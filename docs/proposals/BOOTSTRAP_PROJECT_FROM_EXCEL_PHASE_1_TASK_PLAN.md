@@ -21,11 +21,11 @@
 
 **Acceptance criteria** (full wording in the phase plan):
 
-- [ ] `PH1-AC-1` (`P-AC-3`) Entity names, public ID names and the four naming errors follow the proposal's Sheets rules.
-- [ ] `PH1-AC-2` (`P-AC-4`) Every column with a header is read. An empty column without a header is skipped.
-- [ ] `PH1-AC-3` (`P-AC-5`) Invalid rows, headers, identities, foreign key values and unsaved formulas block the run. No value is assigned or changed.
-- [ ] `PH1-AC-4` (`P-AC-6`) Every non-null reference to a sheet in the workbook matches a `system_id` there, with no override.
-- [ ] `PH1-AC-5` (`P-AC-7`) One run reports all detectable errors with the required details.
+- [x] `PH1-AC-1` (`P-AC-3`) Entity names, public ID names and the four naming errors follow the proposal's Sheets rules.
+- [x] `PH1-AC-2` (`P-AC-4`) Every column with a header is read. An empty column without a header is skipped.
+- [x] `PH1-AC-3` (`P-AC-5`) Invalid rows, headers, identities, foreign key values and unsaved formulas block the run. No value is assigned or changed.
+- [x] `PH1-AC-4` (`P-AC-6`) Every non-null reference to a sheet in the workbook matches a `system_id` there, with no override.
+- [x] `PH1-AC-5` (`P-AC-7`) One run reports all detectable errors with the required details.
 
 ## Repository Findings
 
@@ -117,7 +117,7 @@ These apply to this phase. Raise a disagreement before implementation starts.
 - Rows after the first empty row: all value checks. Their data is reported by `DATA_AFTER_EMPTY_ROW`. Their `system_id` values do not satisfy references.
 - A sheet with `MAPPED_TABLE_UNKNOWN`: checks that need its entity name or public ID name. Do not also report `PUBLIC_ID_NAME_MISSING`.
 - A sheet with `PUBLIC_ID_NAME_MISSING`: public ID value checks, and references that would be found through the missing name. References to its entity name from direct foreign keys are still checked.
-- A repeated entity name or public ID name: references that could mean either sheet.
+- A repeated entity name or public ID name: matching the values of references that could mean either sheet. These columns are still checked for integers (`ID_VALUE_NOT_INTEGER`).
 - A repeated header: value checks on that column name, and references that need it from the referenced sheet.
 - A cell reported by `FORMULA_WITHOUT_VALUE`: other value checks on that cell. If it is in a referenced sheet's `system_id` column, references to that sheet are still checked.
 
@@ -135,23 +135,23 @@ A referenced sheet with no `system_id` column or only blank values is not skippe
 
 **Tasks:**
 
-* [ ] `T1.1` **Change:** Define the result types.
+* [x] `T1.1` **Change:** Define the result types.
   * **Target:** `src/excel_bootstrap/models.py` `NEW`.
   * **Current → required:** No types exist → `CheckResult`, `CheckedSheet` and `ColumnReference` as listed under Interface.
   * **Implementation:** Use dataclasses with type hints. Use `CoreIssue` for errors; do not add a second issue type.
   * **Validation:** `V-4` asserts the fields of a successful result and the empty `sheets` of a blocked one.
-* [ ] `T1.2` **Change:** Load and validate the options file.
+* [x] `T1.2` **Change:** Load and validate the options file.
   * **Target:** `src/excel_bootstrap/options.py` `NEW`.
   * **Current → required:** No options loader exists → A Pydantic model with `sheets` and `public_ids`, both empty by default, with `extra="forbid"`; a loader that returns the options or an `OPTIONS_INVALID` issue.
   * **Implementation:** Read the file with `yaml.safe_load`. Do not resolve directives or environment variables. Entry checks that need sheet names belong to `T2.1`.
   * **Validation:** `V-1`: no file, empty file, valid file, bad YAML, a top level that is not a map, an unknown key such as `skip`, a non-text value, a missing file path.
-* [ ] `T1.3` **Change:** Read the sheets from the workbook.
+* [x] `T1.3` **Change:** Read the sheets from the workbook.
   * **Target:** `src/excel_bootstrap/reader.py` `NEW`.
   * **Current → required:** No reader exists → For each worksheet, return its name, header cells with Excel column letters, rows with Excel row numbers and saved values, and the positions of formulas without a saved result.
   * **Implementation:** Use `openpyxl`, not pandas, because pandas renames repeated headers. Load once with `data_only=False` to find formulas, including array formulas, and once with `data_only=True` for saved values. Do not use `read_only=True`. Trailing empty rows and empty columns without a header produce no rows or columns. Return `WORKBOOK_UNREADABLE` for a missing or invalid file. Never save the workbook.
   * **Constraints:** Keep values and their types as `openpyxl` returns them.
   * **Validation:** `V-1`: header order and letters; integers, decimals, text, dates and booleans unchanged; repeated headers kept as written; styled trailing rows and columns ignored; hidden sheet read; formula with and without a saved result; a row whose only content is an unsaved formula is not empty; unreadable file; file bytes unchanged after reading.
-* [ ] `T1.4` **Change:** Add a helper that builds test workbooks.
+* [x] `T1.4` **Change:** Add a helper that builds test workbooks.
   * **Target:** `tests/excel_bootstrap/workbook_builder.py` `NEW`.
   * **Current → required:** No helper exists → A function writes a workbook into `tmp_path` from a map of sheet names to rows. A second function adds a saved result to a formula cell by rewriting the sheet XML. Phase 2 tests can import both.
   * **Implementation:** Use `openpyxl` to write. Keep a small inline target model, as a dict passed to `TargetModel.model_validate`, in this module. Include a direct foreign key, a `via` foreign key, a self-reference and an entity left out of the test workbooks.
@@ -169,7 +169,7 @@ A referenced sheet with no `system_id` column or only blank values is not skippe
 
 **Tasks:**
 
-* [ ] `T2.1` **Change:** Apply the naming rules and report naming and options entry errors.
+* [x] `T2.1` **Change:** Apply the naming rules and report naming and options entry errors.
   * **Target:** `src/excel_bootstrap/naming.py` `NEW`.
   * **Current → required:** No naming rules exist → For each sheet, apply in order: options mapping to a `target_table`; sheet name equals a model entity name; sheet name equals a `target_table`; outside the model.
   * **Implementation:** Return resolved names and all issues; do not stop at the first. The `PUBLIC_ID_NAME_MISSING` message suggests adding a `sheets` mapping if the name is an altered SEAD table name. Check the `_id` suffix. Find repeated entity names and public ID names across all sheets, including an options-supplied name that repeats a model name used by another sheet. Do not guess a public ID name. Report `OPTIONS_UNKNOWN_SHEET` and `OPTIONS_UNUSED_PUBLIC_ID`.
@@ -187,12 +187,12 @@ A referenced sheet with no `system_id` column or only blank values is not skippe
 
 **Tasks:**
 
-* [ ] `T3.1` **Change:** Check the layout of each sheet.
+* [x] `T3.1` **Change:** Check the layout of each sheet.
   * **Target:** `src/excel_bootstrap/checks.py` `NEW`.
   * **Current → required:** No layout checks exist → Report `HEADER_ROW_MISSING`, `DATA_AFTER_EMPTY_ROW`, `DATA_WITHOUT_HEADER`, `DUPLICATE_HEADER` and `FORMULA_WITHOUT_VALUE`; pass only the first data block and named columns to value checks.
   * **Implementation:** A repeated header is reported even when one of its columns is empty. A column without a header is skipped only when all its cells are blank, including cells after the gap.
   * **Validation:** `V-3`: each code, with row numbers and column letters; one and several empty rows before extra data; trailing empty rows without extra data; empty and non-empty columns without a header; a repeated header with one empty column; header-only sheet; blank row 1.
-* [ ] `T3.2` **Change:** Check `system_id` and public ID values.
+* [x] `T3.2` **Change:** Check `system_id` and public ID values.
   * **Target:** `src/excel_bootstrap/checks.py` `NEW`.
   * **Current → required:** No identity checks exist → Report `SYSTEM_ID_MISSING`, `SYSTEM_ID_INVALID`, `SYSTEM_ID_DUPLICATE`, `PUBLIC_ID_DUPLICATE` and non-integer public ID values.
   * **Implementation:** Put the blank and integer tests in one function each and reuse them in `T4.1`. A missing `system_id` column in a sheet with rows gives `SYSTEM_ID_MISSING` with all rows. A missing public ID column is not an error.
@@ -211,12 +211,12 @@ A referenced sheet with no `system_id` column or only blank values is not skippe
 
 **Tasks:**
 
-* [ ] `T4.1` **Change:** Find reference columns and check their values.
+* [x] `T4.1` **Change:** Find reference columns and check their values.
   * **Target:** `src/excel_bootstrap/checks.py` `NEW`.
   * **Current → required:** No reference checks exist → Apply the Reference Rules; report `ID_VALUE_NOT_INTEGER` and `REFERENCE_UNMATCHED`; return `ColumnReference` entries.
   * **Implementation:** Collect the valid `system_id` and public ID values of all sheets before checking any reference, so sheet order does not matter. Set `matches_public_id` when the unmatched value is a public ID in the referenced sheet; it is false when that sheet has no public ID column. The message gives the sheet, column, referenced sheet, value, all Excel rows and the public ID result. Do not look up entities that are not in the workbook, including `submission` and `data_provider`.
   * **Validation:** `V-3`: direct foreign key, matched and unmatched; column named after another entity's public ID, to and from a sheet outside the model; `via` target column in a sheet; self-reference through the own public ID column and an unlisted column such as `parent_id` are not checked; value that matches only a public ID; null values; referenced entity not in the workbook, with an integer and a text value; referenced sheet without `system_id` values; referenced sheet listed after the referencing sheet; more than 100 unmatched rows, all listed.
-* [ ] `T4.2` **Change:** Add `check_workbook` and apply the skip rules.
+* [x] `T4.2` **Change:** Add `check_workbook` and apply the skip rules.
   * **Target:** `src/excel_bootstrap/checker.py` `NEW`; export it and the result types from `src/excel_bootstrap/__init__.py` `NEW`.
   * **Current → required:** No entry point exists → Run options loading, reading, naming, layout, identity and reference checks, and collect all issues.
   * **Implementation:** Return early only for `WORKBOOK_UNREADABLE` and `OPTIONS_INVALID`. Apply only the checks listed under Skipped checks. Order issues by workbook sheet order, with options issues first, so two runs give the same list. Return `sheets` only when there are no errors. Do not write files.
@@ -234,12 +234,12 @@ A referenced sheet with no `system_id` column or only blank values is not skippe
 
 **Tasks:**
 
-* [ ] `T5.1` **Change:** Run `V-5`, compare the result and record it.
+* [x] `T5.1` **Change:** Run `V-5`, compare the result and record it.
   * **Target:** the `V-5` result under [Validation And Testing](#validation-and-testing).
   * **Current → required:** Only the planning prototype has checked the workbook → the implemented checker's result is recorded.
   * **Implementation:** Compare each issue with the `V-5` expected result. Check any other issue, or any different count, against the workbook cells. If the checker is wrong, fix it and add a test. If the proposal is wrong, stop and report it; the proposal is changed before the code relaxes a rule. Save the full error report outside Git for the curator.
   * **Validation:** `V-5`.
-* [ ] `T5.2` **Change:** Run the final checks and update progress.
+* [x] `T5.2` **Change:** Run the final checks and update progress.
   * **Target:** this task plan.
   * **Current → required:** Open → checklists, baselines and the progress tracker show the results.
   * **Implementation:** Run `V-6` to `V-8`.
@@ -319,7 +319,64 @@ PY
 
 No `SYSTEM_ID_DUPLICATE` is expected for `tbl_value_types`. The repeated values are in rows that the checks skip, so a later run can still report errors there after the empty rows are removed.
 
-**Result:** not run yet. `T5.1` records it here.
+**Result (2026-11-26): pass.** The workbook at the path above had been corrected, so the run used the uncorrected file, uploaded as `data/living_trees_gothenburg_stockholm_20241219_uncorrected.xlsx` (SHA-256 `4f7f517af0b2908278035f5749dc01a3c04f37928923835b4c826e48a8289636`). Only the workbook path in the method differed. The run was blocked with 47 issues and left the file unchanged.
+
+| Code | Sheet and column | Issues | Rows | Compared with the expected result |
+|---|---|---:|---:|---|
+| `REFERENCE_UNMATCHED` | `tbl_site_locations.location_id` | 31 | 96 | Same; no public ID match |
+| `REFERENCE_UNMATCHED` | `tbl_abundances.taxon_id` | 4 | 1009 | Same, with the four expected values; no public ID match |
+| `REFERENCE_UNMATCHED` | `tbl_dataset_submissions.contact_id` | 1 | 38 | Same; value 67, no public ID match |
+| `REFERENCE_UNMATCHED` | `tbl_value_classes.value_type_id` | 1 | 1 | Same; value 11, no public ID match |
+| `REFERENCE_UNMATCHED` | `tbl_taxa_tree_master.genus_id` | 1 | 1 | Same; value 764, no public ID match |
+| `REFERENCE_UNMATCHED` | `tbl_analysis_values.value_class_id` | 5 | 3878 | Same; every value (1, 2, 4, 5, 18) matches a public ID |
+| `DATA_AFTER_EMPTY_ROW` | `tbl_value_types` | 1 | 11 | Same; Excel rows 16 to 26 |
+| `SYSTEM_ID_INVALID` | `tbl_value_types` | 1 | 1 | Same; value 0 in row 2 |
+| `SYSTEM_ID_MISSING` | `tbl_value_classes` | 1 | 23 | Same |
+| `SYSTEM_ID_MISSING` | `tbl_value_qualifiers` | 1 | 11 | Same; the sheet has no `system_id` column |
+
+There were no other issues, and no `SYSTEM_ID_DUPLICATE`. The row counts of the six foreign key columns also match the proposal, so the proposal needs no change.
+
+A separate `openpyxl` calculation that does not use the checker gave the same values, row numbers and public ID matches for all six columns, and the same rows without a `system_id`. The rows per `location_id` value also match the table in the local file `tmp/LIVING_TREES_GBG_STH_ISSUES.md`.
+
+The curator report, with the full message of every issue, is in `data/living_trees_gothenburg_stockholm_20241219_uncorrected.bootstrap_errors.txt`. Git ignores it.
+
+**Corrected workbook.** The corrected file (SHA-256 `e7bfa0826ffd1f1218776003637035b9e6f9961afd41f9a722d09de7199a944b`) gives no issues: 25 sheets, 16 929 rows and 56 reference columns, 27 of them to sheets in the workbook. This is not part of `V-5`.
+
+### Results
+
+Run on 2026-11-26. Before any change, `V-6` gave 2258 passed and 1 skipped.
+
+| ID | Result |
+|---|---|
+| `V-1` | Pass: 32 tests |
+| `V-2` | Pass: 20 tests |
+| `V-3` | Pass: 54 tests |
+| `V-4` | Pass: 17 tests |
+| `V-5` | Pass: see above |
+| `V-6` | Pass: 2381 passed, 1 skipped |
+| `V-7` | Pass: no findings |
+| `V-8` | Pass |
+
+`V-5` led to no code change. The skip rule for ambiguous references was changed afterwards. All checks were run again, and the table shows those results; `V-5` gave the same 47 issues and the same messages.
+
+### Differences And Implementation Notes
+
+**Repository basis.** Implementation started at commit `3f39e339`. Since `e2833142`, the uncommitted changes listed under Repository Findings have been committed, the standard model has gained `dendro_lookup` (version 2.10.0, 138 entities), and the proposal has changed one example column. The findings used by Phase 1 still hold.
+
+**Choices where this plan was silent or could be read two ways:**
+
+- `DUPLICATE_ENTITY_NAME` and `DUPLICATE_PUBLIC_ID_NAME` list the sheets in `metadata["sheets"]`, with the repeated name in `value`. Other issues use `sheet`.
+- When `system_id` is given as a public ID name, `PUBLIC_ID_NAME_INVALID` is reported and the sheet has no public ID name, so the column is checked as `system_id` only. A name without the `_id` suffix is reported and still used in the other checks.
+- `matches_public_id` is `None` when the referenced sheet repeats its public ID header. The message says that the match could not be checked.
+- A header cell holding a formula without a saved result gives `FORMULA_WITHOUT_VALUE` for row 1. Its column is not reported as `DATA_WITHOUT_HEADER`, and its values are not checked.
+- `HEADER_ROW_MISSING` skips the identity and reference checks of that sheet. Layout errors, such as `DATA_WITHOUT_HEADER`, are still reported.
+- `FORMULA_WITHOUT_VALUE` covers row 1 and the first block of data, because rows after an empty row are only reported by `DATA_AFTER_EMPTY_ROW`.
+- A repeated non-positive `system_id` gives both `SYSTEM_ID_INVALID` and `SYSTEM_ID_DUPLICATE`. A non-positive `system_id` does not satisfy a reference.
+- A column that could refer to either of two sheets gets no `ColumnReference`. This affects only blocked runs, which return no sheets. The skip rule was changed on 2026-11-26, after the first implementation skipped the integer check too, although that check can run (`PH1-AC-5`).
+
+**A skip rule without a test.** Under `PUBLIC_ID_NAME_MISSING`, "references to its entity name from direct foreign keys are still checked" cannot occur. A direct foreign key column is named by the target's `public_id`. A sheet without that name is either outside the model, so no model foreign key points to it, or its model entity has no `public_id`, so there is no column name.
+
+**Known limit.** `openpyxl` reads a saved formula result of empty text as no value, so the checker reports such a formula, for example `=""`, as `FORMULA_WITHOUT_VALUE`. This was found in the `openpyxl` cell parser and was not tried with a workbook saved by Excel. The run is blocked rather than loading a wrong value.
 
 ## Deliverables
 
@@ -342,21 +399,21 @@ The curator report holds the full `message` of every issue from the `V-5` run.
 
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
-| 1. Result types, options and reading | Not started | None | |
-| 2. Naming | Not started | Area 1 | |
-| 3. Sheet and identity checks | Not started | Areas 1, 2 | |
-| 4. References and result | Not started | Areas 2, 3 | |
-| 5. Example validation | Not started | Area 4 | |
+| 1. Result types, options and reading | Done | None | `V-1` passes |
+| 2. Naming | Done | Area 1 | `V-2` passes |
+| 3. Sheet and identity checks | Done | Areas 1, 2 | `V-3` passes |
+| 4. References and result | Done | Areas 2, 3 | `V-3` and `V-4` pass |
+| 5. Example validation | Done | Area 4 | `V-5` to `V-8` pass |
 
 ## Definition Of Done
 
-- [ ] `PH1-AC-1` to `PH1-AC-5` have implementation and validation results.
-- [ ] All tasks and deliverables are complete.
-- [ ] `V-1` to `V-8` pass, and the `V-5` comparison is recorded.
-- [ ] No existing code, target model or ingester behavior changed.
-- [ ] No curated workbook or error report is in Git.
-- [ ] Any difference from this plan or the proposal is recorded.
-- [ ] The tracker and checklists in this plan are up to date.
+- [x] `PH1-AC-1` to `PH1-AC-5` have implementation and validation results.
+- [x] All tasks and deliverables are complete.
+- [x] `V-1` to `V-8` pass, and the `V-5` comparison is recorded.
+- [x] No existing code, target model or ingester behavior changed.
+- [x] No curated workbook or error report is in Git.
+- [x] Any difference from this plan or the proposal is recorded.
+- [x] The tracker and checklists in this plan are up to date.
 
 ## Risks And Open Questions
 
