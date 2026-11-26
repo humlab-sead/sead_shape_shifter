@@ -4,11 +4,13 @@
 
 - Proposed feature, draft for review
 - Scope: a command-line tool that creates a project from a workbook with one sheet per table
-- Goal: turn a curated, reconciled dataset into a project with fixed entities, without changing its identities
+- Goal: turn a curated, reconciled dataset into a project that loads and normalizes, without changing its identities
 
 ## Summary
 
 Add a command that turns each sheet of a curated workbook into a `fixed` entity with a Parquet sidecar file. Entity names and foreign keys come from the standard target model, where it covers them. The command keeps all identities and creates no project if the workbook breaks a rule.
+
+This delivery stops at a project that loads and normalizes, for inspection and further work. It does not make the datasets ready for ingestion.
 
 ## Problem
 
@@ -18,7 +20,7 @@ It also cannot be converted as it stands. Other pending workbooks have not been 
 
 - **Altered sheet names.** Most sheets are named after a SEAD table. Three need a mapping, shown under Options File.
 - **Rows and identities.** `tbl_value_types` has 11 extra rows after three empty rows, repeats `system_id` values and uses 0. Some rows in `tbl_value_classes`, and all rows in `tbl_value_qualifiers`, have no `system_id`.
-- **Foreign keys.** Five columns break the foreign key rule:
+- **Foreign keys.** Six columns break the foreign key rule:
 
 | Column                               | Values that match no `system_id` in the referenced sheet                 |
 |--------------------------------------|--------------------------------------------------------------------------|
@@ -26,13 +28,25 @@ It also cannot be converted as it stands. Other pending workbooks have not been 
 | `tbl_abundances.taxon_id`            | 1009 of 1384 rows (taxa 974, 2614, 3590 and 18083)                       |
 | `tbl_dataset_submissions.contact_id` | 38 of 114 rows (contact 67)                                              |
 | `tbl_value_classes.value_type_id`    | 1 of 24 rows (value type 11)                                             |
+| `tbl_taxa_tree_master.genus_id`      | 1 of 3 rows (genus 764)                                                  |
 | `tbl_analysis_values.value_class_id` | All 3878 rows; they match the public ID of rows that have no `system_id` |
 
 The curator must fix these. Where a value is a SEAD ID, the fix is a row in the referenced sheet with that `system_id` and public ID.
 
 ## Scope
 
-Creating a new project from one workbook, including the workbook checks.
+Creating a new project from one workbook, including the workbook checks. A successful change request is not required.
+
+### Needed Before Ingestion
+
+The following remain after this delivery. The list covers known blockers; no full change request was run.
+
+- **Provider and submission tables.** The ingester builds `submission` and `data_provider` itself and rejects input tables with those names. How projects with these entities reach it is unresolved; see [#830](https://github.com/humlab-sead/sead_shape_shifter/issues/830).
+- **Business keys.** The [User Guide](../USER_GUIDE.md) states that a run rejects tracked entities without keys. Some new rows also need an approval matched on `keys`. Both must be added after the project is created.
+- **Existing rows.** Validation must stop requiring other values on rows that only map a `system_id` to a public ID.
+- **Unlisted columns.** The ingester writes them, so deployment is expected to fail if the database lacks one. [#829](https://github.com/humlab-sead/sead_shape_shifter/issues/829) covers whether it should skip them.
+- **Tables outside the target model.** The ingester rejects them.
+- **Project data.** Remaining validation errors must be resolved, including missing required tables and links.
 
 ## Non-Goals
 
@@ -92,9 +106,11 @@ The command declares foreign keys for a created entity under the rules in Foreig
 
 - A sheet holds one header row and one block of data. Data after an empty row blocks the run. The error gives the row numbers, and other checks skip those rows.
 - Every column with a header is loaded, including columns the target model does not list. A column without a header is skipped if empty and blocks the run otherwise.
+- Two columns with the same header in a sheet block the run, even if one is empty. The error gives the sheet, the header and the Excel column letters. The command checks the headers as written in the sheet, because pandas renames a repeated header, for example `name` to `name.1`.
 - The command adds a missing public ID column, left empty. In a sheet where every row has a public ID, it also adds missing columns that the target model marks as required, except generated columns. These are left empty. In a sheet with any new row, it adds no required columns, so conformance validation reports missing and misnamed ones.
 - Every row needs a unique, positive `system_id`. The command never assigns or changes one.
 - Supplied public IDs are kept, never inferred. A row with one exists in SEAD; a row without one is new.
+- A non-blank public ID may appear only once in a sheet, because it names one SEAD row. A repeated one blocks the run. The error gives the sheet, the ID and the Excel row numbers.
 - The command declares `column_types`. Identity and foreign key columns are nullable integers. Mixed-type columns become text. Non-integer identity or foreign key values, and formulas without a saved result, block the run.
 - `keys` is empty for every entity. Business keys serve reconciliation, which is already done.
 
@@ -125,11 +141,7 @@ The command must check linked values itself: Core skips a link when the child al
 
 - **Wrong references can pass.** A mistyped value may match another `system_id`. SEAD IDs are not looked up.
 - **Misnamed optional columns are not reported.** Conformance reports `qualifier_symbol` and `master_set_name` indirectly, because `symbol` and `master_name` are required. It does not report `tbl_sample_dimensions.symbol_id` (1365 values), which may be meant as `qualifier_id`. The command does not report it either.
-- **Validation errors are expected.** The example lacks required tables such as `method` and `sample_type`. Created `submission` and `data_provider` entities have no rows, and `dataset` gets no `submission_id` column. Until validation changes, empty required values on existing rows can also fail data validation and change requests. One target model check is also expected to warn about links to new rows, because it compares them with public IDs.
-- **A change request is expected to fail after project creation.** These limits come from ingester and backend behaviour, which this proposal does not change. No full change request was run.
-  - The ingester builds `submission` and `data_provider` itself and rejects input tables with those names. How projects with these entities reach it is unresolved; see [#830](https://github.com/humlab-sead/sead_shape_shifter/issues/830).
-  - Tracked entities need business keys, and the command sets none. The [User Guide](../USER_GUIDE.md) states that a run rejects missing keys. Some new rows also need an approval matched on `keys`.
-  - The ingester writes unlisted columns, so deployment is expected to fail if the database lacks one. It also rejects tables outside the target model.
+- **A created project can look more finished than it is.** Validation errors are expected, and a change request is expected to fail until the items under Needed Before Ingestion are resolved. The example lacks required tables such as `method` and `sample_type`. Created `submission` and `data_provider` entities have no rows, and `dataset` gets no `submission_id` column. One target model check is also expected to warn about links to new rows, because it compares them with public IDs.
 - **Circular links stop normalization.** For example, `site` and `site_preservation_status` can refer to each other. Cycle detection stops such a project until one link is removed or deferred.
 - **The project is a snapshot.** Later workbook changes do not update it.
 
@@ -145,14 +157,15 @@ The command must check linked values itself: Core skips a link when the child al
 - `P-AC-2` Without circular links, the project loads and normalizes with all `system_id`, public ID and foreign key values unchanged.
 - `P-AC-3` Entity names, public ID names and their blocking errors follow Sheets, using mappings from the options file.
 - `P-AC-4` Every named column is loaded. The only added columns in a sheet are a missing public ID column and, when every row has a public ID, missing non-generated required columns.
-- `P-AC-5` Data after an empty row, data without a header, invalid identity or foreign key values, and formulas without a saved result block the run. The command assigns no `system_id`.
+- `P-AC-5` Data after an empty row, data without a header, repeated column headers, repeated public IDs in a sheet, invalid identity or foreign key values, and formulas without a saved result block the run. The command assigns no `system_id`.
 - `P-AC-6` An unmatched reference to a sheet in the workbook blocks the run, with no override.
 - `P-AC-7` One run lists every detectable error, including all foreign key details under Foreign Keys.
 - `P-AC-8` Declarations follow Foreign Keys.
 - `P-AC-9` A blocked run reports only blocking errors, exits with a non-zero status and writes no project files. No existing project is overwritten.
 - `P-AC-10` A missing `submission` or `data_provider` is created as described under Submission And Data Provider, with no rows.
 - `P-AC-11` The command requires `--data-provider-code` and `--provider-schema`, and writes their values to the project metadata. It does not check whether they are a registered pair.
+- `P-AC-12` This delivery is complete when the criteria above are met and the corrected example workbook produces a project that satisfies `P-AC-2`. Validation errors may remain, and a successful change request is not required.
 
 ## Final Recommendation
 
-Add the bootstrap command with a strict foreign key rule and one complete error list. Load all curated data without changing identities. Handle validation of existing rows, ingester behaviour and the `data_provider` question separately.
+Add the bootstrap command with a strict foreign key rule and one complete error list. Load all curated data without changing identities. Stop at a project that loads and normalizes, and handle the work needed before ingestion separately.
