@@ -13,7 +13,7 @@ Scripts are grouped by who runs them and when:
 | Folder | Purpose | Examples |
 | --- | --- | --- |
 | `_shared/` | Import bootstrap and environment-file helpers used by the scripts below | `paths.py`, `env.py` |
-| `ci/` | Checks run by `make` and CI | `check_doc_links.sh`, `verify_promotion_provenance.sh` |
+| `ci/` | Checks run by `make` and CI | `check_doc_links.sh`, `check_instruction_references.py`, `check_layer_imports.py`, `verify_promotion_provenance.sh` |
 | `workflow/` | Pull request, promotion, and release automation | `create_change_pr.py`, `update_pr_descriptions.py`, `generate_whats_new.py` |
 | `project/` | Shape Shifter project configuration and data tooling | `validate_project.py`, `sort_project_yaml.py`, `auto_reconcile.py` |
 | `target_model/` | Target-model generation, export, and audits | `print_target_model_entity.py`, `export_target_tables.py` |
@@ -78,6 +78,8 @@ worked examples.
 | Script | Purpose |
 | --- | --- |
 | `check_doc_links.sh` | Report relative Markdown links that no longer resolve inside `README.md`, `docs/*.md`, and `deployment/container/*.md`. |
+| `check_instruction_references.py` | Report links and backticked paths in the AI instruction files that point at missing files. |
+| `check_layer_imports.py` | Report `backend` imports in `src/`. |
 | `verify_promotion_provenance.sh` | Fail a promotion when a commit on a protected path reached the source branch without its own pull request. |
 
 ### `workflow/`
@@ -90,7 +92,7 @@ worked examples.
 | `generate_whats_new.py` | Build a versioned What's New note and the rolling `PENDING.md` snapshot from merged pull requests. |
 | `generate_user_release_notes.py` | Build a release-note draft from `CHANGELOG.md` entries. |
 | `prepare_copilot_release_notes.py` | Produce a heuristic release-note draft plus a ready-to-paste Copilot CLI prompt. |
-| `promote_dev_to_staging.sh` | Verify provenance, open a draft promotion pull request, and prepare its description. |
+| `promote_dev_to_staging.sh` | Verify provenance, open a draft promotion pull request, and write its description to GitHub. |
 
 ### `project/`
 
@@ -127,6 +129,7 @@ worked examples.
 | `spinup_disposable_postgres.py` | Start, inspect, and remove a loopback disposable PostgreSQL container for integration tests. |
 | `install-uncanccess.sh` | Download the UCanAccess JDBC package into `lib/ucanaccess/`. |
 | `archie` | Archive a directory to `archive/<name>_<timestamp>.tar.gz`. |
+| `status.sh` | Show the status of graphify, repository hooks, branch promotion and the SEAD schema reference, with the command for each action (`make status`). Read-only and offline. |
 | `graphify-to-wiki.py` | Convert `graphify-out/graph.json` into graphify wiki pages. |
 
 ### `postgres/`
@@ -154,6 +157,25 @@ scripts/ci/check_doc_links.sh
 Broken links print to standard error as `Broken link: <document> -> <link>` and
 the script exits 1. `make lint` runs it, so a broken link fails the standard
 quality gate.
+
+## Instruction File Reference Checking
+
+`scripts/ci/check_instruction_references.py` checks links and backticked paths in
+the AI instruction files: every `AGENTS.md`, `RTK.md`, `.clinerules/`,
+`.agents/skills/` and the instruction, agent and prompt files under `.github/`.
+The script docstring lists what counts as a path and what is skipped. It runs in
+`make lint`, in pre-commit and in CI.
+
+```bash
+make check-instruction-refs
+```
+
+When it reports a path, correct the path in the instruction file. Write the path
+from the repository root when a shorter form is reported. If the text is an
+invented example, add it to `EXAMPLES` in the script, under the file that uses
+it. The script also reports `EXAMPLES` entries that no longer match any text.
+For rules generated into `.claude/rules/`, edit the source in
+`.github/instructions/` and run `make claude-rules`.
 
 ## Read-Only PostgreSQL Role
 
@@ -376,7 +398,7 @@ models.
 # Regenerate and write into frontend/src/schemas/
 make generate-schemas
 
-# Fail when a committed schema is out of date (CI, and part of `make lint`)
+# Fail when a committed schema is out of date
 make check-schemas
 ```
 
@@ -563,8 +585,11 @@ python3 scripts/workflow/prepare_copilot_release_notes.py --version X.Y.Z
 # Draft into docs/whats-new/PRs/PR_<number>.txt
 python3 scripts/workflow/update_pr_descriptions.py 620-634 --draft
 
-# Override the detected included pull requests for a promotion
-python3 scripts/workflow/update_pr_descriptions.py 627 --draft --included-prs 621,626
+# Write a promotion PR's description straight to GitHub (no draft file)
+python3 scripts/workflow/update_pr_descriptions.py 627 --update-promotion
+
+# Same, but list these included pull requests instead of detecting them
+python3 scripts/workflow/update_pr_descriptions.py 627 --update-promotion --included-prs 621,626
 
 # Record commits that reached the base branch without a pull request
 python3 scripts/workflow/update_pr_descriptions.py 620-634 --draft --include-orphaned
@@ -578,6 +603,8 @@ python3 scripts/workflow/update_pr_descriptions.py 620-634 --draft --include-orp
 # Publish the reviewed files
 python3 scripts/workflow/update_pr_descriptions.py 620-634 --publish
 ```
+
+Use `--update-promotion` for promotion pull requests. It writes the description to the pull request on GitHub and stores nothing under `docs/whats-new/PRs/`; review or edit the description on GitHub. It refuses pull requests that are not promotions. `--draft` still writes draft files for promotions too, so the bulk backfill in `draft_all_pr_descriptions.py` never changes GitHub.
 
 Promotion pull requests (`dev` into `staging`, or `staging` into `main`) are drafted from branch history without a model, listing the pull requests merged into the source branch and absent from the target branch. Issues resolved by those pull requests are listed as `Closes #<issue>` lines in `Summary`, so merging the promotion into `main` closes them; they are kept out of `Included PRs`, which the release generator reads as pull request numbers. GitHub records no closing reference for a pull request into `dev`, so the issues come from `Closes` lines at the start of a line in each included pull request's `Summary`, with any recorded reference used as well. A keyword quoted inside a sentence is ignored.
 
@@ -826,15 +853,30 @@ commit provenance, create a draft promotion pull request, and prepare its
 description from branch history:
 
 ```bash
-# Create the draft PR and generate its local description
+# Create the draft PR and write its description to GitHub
 make promote-dev-to-staging
 
 # Or run the script directly
 scripts/workflow/promote_dev_to_staging.sh prepare
 
-# Review or edit docs/whats-new/PRs/PR_<number>.txt, then publish it
+# Review or edit the description on GitHub, then mark the PR ready for review
 scripts/workflow/promote_dev_to_staging.sh publish <pull-request-number>
 ```
+
+No draft file is written. `publish` checks commit provenance again and keeps the
+description as it is on GitHub, including your edits.
+
+For `staging` into `main`, open a draft pull request and write its description
+the same way:
+
+```bash
+gh pr create --draft --base main --head staging --title "chore: promote staging into main" --body "<!-- promotion-pr -->"
+.venv/bin/python scripts/workflow/update_pr_descriptions.py <pull-request-number> --update-promotion
+```
+
+Until promotions are expanded automatically (#793), a `staging` into `main` draft
+lists the `dev` into `staging` promotions; add `--included-prs` with the change
+pull requests they carried.
 
 The script requires authenticated `gh` access, the repository `.venv`, and an
 `origin` remote pointing to `humlab-sead/sead_shape_shifter`. It does not merge
@@ -877,12 +919,15 @@ deployment/container-host/deploy/deploy_environment.sh shapeshifter-prod --branc
 
 Install an NGINX vhost for HTTPS traffic to the Podman service. A TLS
 certificate must exist first; until then install the HTTP-only bootstrap
-vhost and obtain the certificate with it:
+vhost and obtain the certificate with it. The HTTPS template also includes the
+file that `bootstrap-proxy-secret.sh` creates; see
+[Create the proxy secret](../deployment/container-host/README.md#create-the-proxy-secret).
 
 ```bash
 # Run as root
 sudo deployment/container-host/deploy/install_nginx_reverse_proxy.sh --bootstrap shapeshifter.example.com
 sudo certbot certonly --webroot -w /var/www/html -d shapeshifter.example.com
+sudo deployment/container-host/deploy/bootstrap-proxy-secret.sh shapeshifter.example.com <DEPLOY_USER>
 sudo deployment/container-host/deploy/install_nginx_reverse_proxy.sh shapeshifter.example.com 8012
 ```
 

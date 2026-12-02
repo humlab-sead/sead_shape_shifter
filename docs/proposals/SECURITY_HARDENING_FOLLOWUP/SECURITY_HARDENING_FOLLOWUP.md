@@ -29,13 +29,30 @@ Untrusted input reaches files, environment values, SQL, and project configuratio
 
 ## Current Behavior
 
-No `src/`, `backend/`, `frontend/`, or `container/` implementation files changed between the ledger's `54c05d0d` reference and this proposal's checkout. Spot checks confirm that the SPA route returns `frontend_dist / full_path` without containment, bootstrap sources `CONFIG_DIR/authorization.env` before its root check, every `AUTH_USERS` entry receives `AUTH_PASSWORD`, `container/Makefile` defaults `GIT_REF` to `main`, and lifecycle audit records use the actor `system`. The SQL validator rejects known operation keywords but does not restrict read queries to approved operations. The other listed defects are reported by the ledger; their exact reproduction, severity, and fixes must be verified against current code during planning. The ledger's external test package is local to `secrets/` and is not a tracked CI asset.
+No `src/`, `backend/`, `frontend/`, or `container/` implementation files changed between the ledger's `cc4e8d21` reference and this proposal's checkout. Spot checks confirm that the SPA route returns `frontend_dist / full_path` without containment, bootstrap sources `CONFIG_DIR/authorization.env` before its root check, every `AUTH_USERS` entry receives `AUTH_PASSWORD`, `container/Makefile` defaults `GIT_REF` to `main`, and lifecycle audit records use the actor `system`. The SQL validator rejects known operation keywords but does not restrict read queries to approved operations. The other listed defects are reported by the ledger; their exact reproduction, severity, and fixes must be verified against current code during planning. The ledger's external test package is local to `secrets/` and is not a tracked CI asset.
 
 PR #501 merged `dev` into `main` as `2.2.0`, so `main` now carries `proxy_auth.py`, `backend/app/authorization/`, and `src/sql_policy.py`. This retires the pre-hardening half of ledger item 11: a `GIT_REF=main` build no longer produces the authorization-less application the ledger described. The remaining concern is that a moving default still tracks whatever `main` holds at build time, so a fresh host build is not pinned to a reviewed release. The merge did not change any other scoped defect.
 
 The completed [deployment handoff](../done/CENTRALIZED_AUTHORIZATION_CUTOVER/DEPLOYMENT_VERIFICATION_HANDOFF.md) records a `dev` image, a loopback-only backend, an approved PostgreSQL rotation exception, and one-direction access checks. These are deployment-specific results, not fixes for the moving `main` build default or for verification-script false positives.
 
 Issue [#569](https://github.com/humlab-sead/sead_shape_shifter/issues/569) is closed, and the `ingesters/sead` package has been removed. The only ingester implementation currently present is `sead_change_request`. Its generic file-input routes reject the key; its dedicated project-only routes use `project:execute` and do not accept caller-selected source or output paths. The generic routes remain available, so adding another ingester to them could reintroduce the path and destination risks described below.
+
+## Findings Added 2026-11-27
+
+These findings are not in the September 2026 ledger. The phase plan does not sequence them yet. Status is as of 2026-11-28. It covers the production deployment; the test deployment was not checked.
+
+| ID | Finding | Status |
+|---|---|---|
+| N-1 | The approved-folder rule for file reads was not applied to every way project settings can name a file, including during validation. Validation also did not limit environment variable expansion as project mapping does. This reopens part of `P-AC-1` and ledger item A2, which chose the path check by top-level entity type. | Fixed and deployed to production: [#842](https://github.com/humlab-sead/sead_shape_shifter/issues/842), pull request [#845](https://github.com/humlab-sead/sead_shape_shifter/pull/845). Covered by tests, and projects that use data files were confirmed to work. A refused path was not tried on the deployed site. |
+| N-2 | The backend relied on the network setup to ensure that sign-in headers came from the reverse proxy. [SECURITY_CHECK.md](../done/MITIGATE_SECURITY_ISSUES/SECURITY_CHECK.md) recorded this as residual risk. | Fixed and deployed to production: [#843](https://github.com/humlab-sead/sead_shape_shifter/issues/843), pull request [#850](https://github.com/humlab-sead/sead_shape_shifter/pull/850). On the deployed site, direct requests without the secret or with a wrong one were refused, normal requests succeeded, and the secret was not found in the logs. |
+| N-3 | The rule for server-managed data sources allows a wider part of the application folder than the data folders. It also checks the declared path fields, while a loader can read its path from another key. Using these data sources requires rights on shared sources. Found by reading the code; not tested. | Open. Allow only the data folders and check the keys each loader reads. |
+| N-4 | Access data source settings can name the folder that supplies Java libraries. The folder is used only when Java is not already running, which it normally is from application startup. No upload route that accepts Java libraries was found. Found by reading the code; not tested. | Open. The backend should ignore this project setting. |
+| N-5 | Paths that the application writes to were not rechecked during the N-1 work. | Open. Review under `P-AC-1`. |
+| N-6 | When `nginx -t` fails, `install_nginx_reverse_proxy.sh` removes the site's enabled link even if the site was enabled before, and leaves the new files. The N-2 fix stops early for a missing secret file, but not for other failures. This is an availability risk. | Open. |
+
+Related defects found during this work, without a security effect: the SQLite loader reads its database path only from the top level of a data source and otherwise uses an empty in-memory database, and the reconciliation custom-query source fails before it loads data. The N-1 file check is already in place for the latter.
+
+The non-goal below about `read_logs` is out of date: log routes have required it since pull request [#840](https://github.com/humlab-sead/sead_shape_shifter/pull/840).
 
 ## Proposed Design
 

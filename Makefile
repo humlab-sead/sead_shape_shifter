@@ -10,6 +10,14 @@ install:
 	@$(MAKE) install-hooks
 	@echo "✓ Installed shape-shifter with all dependencies (core + api + dev)"
 
+# Shows the status of the local setup: graphify (hooks, code graph, LLM-based results, community
+# names, wiki), repository hooks, branch promotion and the SEAD schema reference, with the command
+# to run for each action. Read-only and offline. With STATUS_STRICT=1 it fails (non-zero exit)
+# when an action is listed.
+.PHONY: status
+status:
+	@scripts/dev/status.sh
+
 .PHONY: install-hooks
 install-hooks:
 	@uv run --extra all pre-commit install
@@ -19,8 +27,9 @@ install-hooks:
 # rebuild the local knowledge graph in graphify-out/ in the background (code only, no LLM).
 # Skipped with a notice when graphify is not installed (see install-graphify).
 # `graphify hook install` also writes a .gitattributes merge driver for graph.json. That only
-# matters when graph.json is committed, and graphify-out/ is git-ignored here, so an untracked
-# .gitattributes holding nothing but that line is removed again.
+# matters when graph.json is committed, and graphify-out/ is git-ignored here. So when
+# .gitattributes is untracked and holds nothing but that line, the file and the merge driver's
+# two Git config entries are removed again.
 .PHONY: install-graphify-hooks
 install-graphify-hooks:
 	@if ! command -v graphify >/dev/null 2>&1; then \
@@ -31,6 +40,8 @@ install-graphify-hooks:
 	if [ -f .gitattributes ] && ! git ls-files --error-unmatch .gitattributes >/dev/null 2>&1 \
 		&& ! grep -qv 'merge=graphify' .gitattributes; then \
 		rm -f .gitattributes; \
+		git config --unset merge.graphify.name || true; \
+		git config --unset merge.graphify.driver || true; \
 	fi
 
 # Re-sync the shared .venv/ from uv.lock without pruning the api/dev extras.
@@ -144,11 +155,29 @@ tidy:
 	@uv run black src tests backend ingesters scripts
 
 .PHONY: lint
-lint: tidy ruff pylint check-target-model-schema-reference sead-schema-check check-doc-links
+lint: tidy ruff pylint check-target-model-schema-reference sead-schema-check check-claude-rules check-doc-links check-instruction-refs check-layer-imports
+
+# Core code in src/ must not import backend.
+.PHONY: check-layer-imports
+check-layer-imports:
+	@python3 scripts/ci/check_layer_imports.py
+
+.PHONY: claude-rules check-claude-rules
+# Generates .claude/rules/ from .github/instructions/ (applyTo becomes paths). Edit the sources, never the generated files.
+claude-rules:
+	@python3 scripts/dev/sync_claude_rules.py
+
+check-claude-rules:
+	@python3 scripts/dev/sync_claude_rules.py --check
 
 .PHONY: check-doc-links
 check-doc-links:
 	@scripts/ci/check_doc_links.sh
+
+# Links and backticked paths in the AI instruction files must point at files that exist.
+.PHONY: check-instruction-refs
+check-instruction-refs:
+	@python3 scripts/ci/check_instruction_references.py
 
 .PHONY: check-doc-links-lychee
 check-doc-links-lychee:
@@ -361,11 +390,6 @@ rtk-install:
 	@rtk init -g --copilot
 	@rtk init -g --codex
 
-create-graphify:
-	@graphify extract . --project
-	@graphify cluster-only $(HOME)/source/sead_shape_shifter
-	@graphify export callflow-html
-
 # Rebuilds the code part of the local graph (AST only, no LLM). The git hooks normally do
 # this after each commit, checkout, merge and rebase; graphify-out/ is not committed.
 # graphify is a uv tool (~/.local/bin), not part of the project .venv.
@@ -402,6 +426,8 @@ graphify-wiki:
 #   make semantic-graphify GRAPHIFY_MODE=deep       # more aggressive inferred-edge extraction
 #   make semantic-graphify GRAPHIFY_RELABEL=1       # rename all communities, not only unnamed ones
 #   make semantic-graphify GRAPHIFY_CONCURRENCY=1   # parallel LLM requests (graphify default: 4)
+#   make semantic-graphify GRAPHIFY_ALLOW_PARTIAL=1 # save the graph even if some LLM chunks failed or it lost
+#                                                   # nodes (graphify refuses this by default; check the log first)
 # Make variable names avoid BACKEND (used further down in this Makefile) and names graphify
 # itself reads from the environment (GRAPHIFY_FORCE, GRAPHIFY_LLM_*).
 .PHONY: semantic-graphify
@@ -428,17 +454,20 @@ semantic-graphify:
 		OPENAI_API_KEY="$${api_key:-none}"; \
 	echo "Using $$model at $$base_url"; \
 	graphify extract $(CURDIR) --backend openai $(if $(GRAPHIFY_CONCURRENCY),--max-concurrency $(GRAPHIFY_CONCURRENCY)) \
-		$(if $(GRAPHIFY_MODE),--mode $(GRAPHIFY_MODE)) $(if $(GRAPHIFY_REEXTRACT),--force); \
+		$(if $(GRAPHIFY_MODE),--mode $(GRAPHIFY_MODE)) $(if $(GRAPHIFY_REEXTRACT),--force) \
+		$(if $(GRAPHIFY_ALLOW_PARTIAL),--allow-partial); \
 	graphify label $(CURDIR) --backend openai $(if $(GRAPHIFY_CONCURRENCY),--max-concurrency $(GRAPHIFY_CONCURRENCY)) \
 		$(if $(GRAPHIFY_RELABEL),,--missing-only); \
 	graphify export wiki; \
 	echo "✓ Semantic graph and wiki rebuilt in graphify-out/"
 
+# Do not add `graphify vscode install` or `graphify codex install` here. They overwrite the
+# graphify section in AGENTS.md, or add one to .github/copilot-instructions.md, with graphify's
+# standard text. The Codex hook file, .codex/hooks.json, is already committed.
+.PHONY: install-graphify
 install-graphify:
 	@uv tool install "graphifyy[all]" --force
 	@$(MAKE) --no-print-directory install-graphify-hooks
-	@graphify vscode install
-	@graphify codex install
 	@echo "✓ Graphify installed and git hooks set up"
 
 ################################################################################
