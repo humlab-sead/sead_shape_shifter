@@ -1,10 +1,10 @@
-"""The blocking checks on sheet layout, identity values and references between sheets."""
+"""The checks on sheet layout, column names, identity values and references between sheets."""
 
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from src.excel_bootstrap.models import ColumnReference, ReferenceKind, blocking_error
+from src.excel_bootstrap.models import ColumnReference, ReferenceKind, workbook_issue
 from src.excel_bootstrap.naming import NamingResult, SheetNames
 from src.excel_bootstrap.reader import SheetColumn, SheetData, SheetRow
 from src.issues import CoreIssue
@@ -13,15 +13,22 @@ from src.types.fixed_entity_types import is_missing_fixed_entity_value as is_bla
 
 HEADER_ROW_NUMBER: int = 1
 
+INTEGER_RANGE: range = range(-(2**63), 2**63)  # Signed 64-bit integers, the largest a project column holds.
+
+# A decimal number holds every whole number exactly up to this size. Core loads an integer column with blank cells
+# as decimal numbers, so a larger ID would be rounded.
+LARGEST_EXACT_INTEGER: int = 2**53
+
 # A repeated name means the column could refer to either of two sheets.
 AMBIGUOUS: Literal["ambiguous"] = "ambiguous"
 
 
 @dataclass(slots=True)
 class SheetLayout:
-    """The part of a sheet that the value checks read: the named columns and the first block of data rows.
+    """The part of a sheet that the value checks read: the loaded columns and the first block of data rows.
 
-    `columns` maps each named column to its position in the values of a row.
+    `columns` maps each column with a valid name to its position in the values of a row. Its headers have no
+    surrounding whitespace.
     """
 
     names: SheetNames
@@ -60,15 +67,28 @@ class IdentityValues:
 def as_integer(value: Any) -> int | None:
     """Returns the value as an integer, or None if it is not one.
 
-    Integers and decimal numbers without a fraction are integers. Text, booleans and dates are not.
+    Integers and decimal numbers without a fraction are integers, within the signed 64-bit range.
+    Text, booleans and dates are not.
     """
-    if isinstance(value, bool):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    if isinstance(value, int):
-        return value
-    if isinstance(value, float) and value.is_integer():
-        return int(value)
-    return None
+    if isinstance(value, float) and not value.is_integer():
+        return None
+    integer: int = int(value)
+    return integer if integer in INTEGER_RANGE else None
+
+
+def as_id(value: Any) -> int | None:
+    """Returns the value as an ID, or None if it is not an integer from -2^53 to 2^53."""
+    integer: int | None = as_integer(value)
+    return integer if integer is not None and abs(integer) <= LARGEST_EXACT_INTEGER else None
+
+
+def is_valid_column_name(name: str) -> bool:
+    """Returns true when the name starts with a letter or `_` and continues with letters, `_` or the digits 0-9."""
+    return bool(name) and all(
+        character.isalpha() or character == "_" or (position > 0 and character in "0123456789") for position, character in enumerate(name)
+    )
 
 
 def format_rows(rows: list[int]) -> str:
@@ -76,34 +96,33 @@ def format_rows(rows: list[int]) -> str:
     return f"{'row' if len(rows) == 1 else 'rows'} {', '.join(str(row) for row in rows)}"
 
 
-def sheet_error(code: str, message: str, names: SheetNames, *, column: str | None = None, **metadata: Any) -> CoreIssue:
-    """Creates a blocking error for one sheet."""
-    return blocking_error(code, message, entity=names.entity_name, column=column, sheet=names.sheet_name, **metadata)
+def sheet_issue(code: str, message: str, names: SheetNames, *, column: str | None = None, **metadata: Any) -> CoreIssue:
+    """Creates a finding for one sheet."""
+    return workbook_issue(code, message, entity=names.entity_name, column=column, sheet=names.sheet_name, **metadata)
 
 
 def check_layout(sheet: SheetData, names: SheetNames) -> tuple[SheetLayout, list[CoreIssue]]:
-    """Checks the header row, columns, empty rows and formulas of a sheet."""
+    """Trims headers, ignores columns with invalid names, and checks the header row, columns, empty rows and formulas.
+
+    An ignored column is treated as absent: it is not checked, and its cells do not make a row non-empty.
+    """
     has_header_row: bool = any(
         column.header is not None or (HEADER_ROW_NUMBER, position) in sheet.unsaved_formulas
         for position, column in enumerate(sheet.columns)
     )
-    block, extra_rows = _split_at_first_empty_row(sheet)
-    layout = SheetLayout(
-        names=names,
-        columns={position: column for position, column in enumerate(sheet.columns) if column.header is not None},
-        rows=block,
-        unsaved_formulas=sheet.unsaved_formulas,
-        has_header_row=has_header_row,
-    )
+    columns, ignored = _select_columns(sheet)
+    block, extra_rows = _split_at_first_empty_row(sheet, ignored)
+    layout = SheetLayout(names=names, columns=columns, rows=block, unsaved_formulas=sheet.unsaved_formulas, has_header_row=has_header_row)
 
     issues: list[CoreIssue] = []
     if not has_header_row:
-        issues.append(sheet_error("HEADER_ROW_MISSING", f"Sheet '{names.sheet_name}' has no headers in row 1.", names))
+        issues.append(sheet_issue("HEADER_ROW_MISSING", f"Sheet '{names.sheet_name}' has no headers in row 1.", names))
+    issues.extend(_report_ignored_columns(sheet, names, ignored))
     issues.extend(_check_repeated_headers(layout))
     issues.extend(_check_columns_without_header(sheet, names))
     if extra_rows:
         issues.append(
-            sheet_error(
+            sheet_issue(
                 "DATA_AFTER_EMPTY_ROW",
                 f"Sheet '{names.sheet_name}' has data after an empty row in {format_rows(extra_rows)}. "
                 "A sheet holds one block of data; these rows are not checked further.",
@@ -111,9 +130,40 @@ def check_layout(sheet: SheetData, names: SheetNames) -> tuple[SheetLayout, list
                 rows=extra_rows,
             )
         )
-    issues.extend(_check_formulas(sheet, layout))
+    issues.extend(_check_formulas(sheet, layout, ignored))
 
     return layout, issues
+
+
+def _select_columns(sheet: SheetData) -> tuple[dict[int, SheetColumn], dict[int, SheetColumn]]:
+    """Returns the columns with a valid name and the ignored columns, by position and with trimmed headers."""
+    columns: dict[int, SheetColumn] = {}
+    ignored: dict[int, SheetColumn] = {}
+
+    for position, column in enumerate(sheet.columns):
+        if column.header is None:
+            continue
+        header: str = column.header.strip()
+        (columns if is_valid_column_name(header) else ignored)[position] = SheetColumn(letter=column.letter, header=header)
+
+    return columns, ignored
+
+
+def _report_ignored_columns(sheet: SheetData, names: SheetNames, ignored: dict[int, SheetColumn]) -> list[CoreIssue]:
+    issues: list[CoreIssue] = []
+
+    for position, column in ignored.items():
+        count: int = sum(1 for row in sheet.rows if _has_data(sheet, row, position))
+        message: str = (
+            f"Sheet '{names.sheet_name}' column {column.letter} ('{column.header}') is ignored, with {count} non-blank "
+            f"{'cell' if count == 1 else 'cells'}. A column name starts with a letter or '_' and continues with letters, "
+            "'_' or the digits 0-9."
+        )
+        issues.append(
+            sheet_issue("COLUMN_IGNORED", message, names, column=column.header, value=column.header, column_letters=[column.letter])
+        )
+
+    return issues
 
 
 def _has_data(sheet: SheetData, row: SheetRow, position: int) -> bool:
@@ -121,14 +171,14 @@ def _has_data(sheet: SheetData, row: SheetRow, position: int) -> bool:
     return (row.number, position) in sheet.unsaved_formulas or not is_blank(row.values[position])
 
 
-def _split_at_first_empty_row(sheet: SheetData) -> tuple[list[SheetRow], list[int]]:
+def _split_at_first_empty_row(sheet: SheetData, ignored: dict[int, SheetColumn]) -> tuple[list[SheetRow], list[int]]:
     """Returns the rows before the first empty row, and the numbers of later rows that hold data."""
     block: list[SheetRow] = []
     extra_rows: list[int] = []
     found_empty_row: bool = False
 
     for row in sheet.rows:
-        if not any(_has_data(sheet, row, position) for position in range(len(row.values))):
+        if not any(_has_data(sheet, row, position) for position in range(len(row.values)) if position not in ignored):
             found_empty_row = True
         elif found_empty_row:
             extra_rows.append(row.number)
@@ -144,7 +194,7 @@ def _check_repeated_headers(layout: SheetLayout) -> list[CoreIssue]:
         letters.setdefault(str(column.header), []).append(column.letter)
 
     return [
-        sheet_error(
+        sheet_issue(
             "DUPLICATE_HEADER",
             f"Sheet '{layout.names.sheet_name}' has the header '{header}' in columns {', '.join(found)}.",
             layout.names,
@@ -167,7 +217,7 @@ def _check_columns_without_header(sheet: SheetData, names: SheetNames) -> list[C
         rows: list[int] = [row.number for row in sheet.rows if _has_data(sheet, row, position)]
         if rows:
             issues.append(
-                sheet_error(
+                sheet_issue(
                     "DATA_WITHOUT_HEADER",
                     f"Sheet '{names.sheet_name}' has data in column {column.letter}, which has no header, in {format_rows(rows)}.",
                     names,
@@ -179,17 +229,20 @@ def _check_columns_without_header(sheet: SheetData, names: SheetNames) -> list[C
     return issues
 
 
-def _check_formulas(sheet: SheetData, layout: SheetLayout) -> list[CoreIssue]:
+def _check_formulas(sheet: SheetData, layout: SheetLayout, ignored: dict[int, SheetColumn]) -> list[CoreIssue]:
     """Reports formulas without a saved result in the header row and the first block of data."""
     checked_rows: list[int] = [HEADER_ROW_NUMBER] + [row.number for row in layout.rows]
     issues: list[CoreIssue] = []
 
-    for position, column in enumerate(sheet.columns):
+    for position, sheet_column in enumerate(sheet.columns):
+        if position in ignored:
+            continue
+        column: SheetColumn = layout.columns.get(position, sheet_column)  # The loaded column has the trimmed header.
         rows: list[int] = [row for row in checked_rows if (row, position) in sheet.unsaved_formulas]
         if rows:
             label: str = f"column {column.letter}" + (f" ('{column.header}')" if column.header is not None else "")
             issues.append(
-                sheet_error(
+                sheet_issue(
                     "FORMULA_WITHOUT_VALUE",
                     f"Sheet '{layout.names.sheet_name}' {label} has formulas without a saved result in {format_rows(rows)}. "
                     "Open the workbook in a spreadsheet program, recalculate it and save it.",
@@ -225,7 +278,7 @@ def read_integers(layout: SheetLayout, position: int) -> tuple[list[tuple[int, i
     for row, value in layout.cells(position):
         if is_blank(value):
             continue
-        integer: int | None = as_integer(value)
+        integer: int | None = as_id(value)
         if integer is None:
             invalid_rows.append(row)
         else:
@@ -236,9 +289,9 @@ def read_integers(layout: SheetLayout, position: int) -> tuple[list[tuple[int, i
 
 def not_integer_error(layout: SheetLayout, column: str, rows: list[int]) -> CoreIssue:
     """Creates the error for ID values that are not integers."""
-    return sheet_error(
+    return sheet_issue(
         "ID_VALUE_NOT_INTEGER",
-        f"Sheet '{layout.names.sheet_name}' column '{column}' has values that are not integers in {format_rows(rows)}.",
+        f"Sheet '{layout.names.sheet_name}' column '{column}' has values that are not integers from -2^53 to 2^53 in {format_rows(rows)}.",
         layout.names,
         column=column,
         rows=rows,
@@ -251,7 +304,7 @@ def _check_repeated_values(layout: SheetLayout, column: str, code: str, integers
         rows_by_value.setdefault(value, []).append(row)
 
     return [
-        sheet_error(
+        sheet_issue(
             code,
             f"Sheet '{layout.names.sheet_name}' column '{column}' repeats the value {value} in {format_rows(rows)}.",
             layout.names,
@@ -275,30 +328,35 @@ def _check_system_ids(layout: SheetLayout) -> tuple[set[int] | None, list[CoreIs
         if not rows:
             return set(), []
         message: str = f"Sheet '{sheet_name}' has no 'system_id' column, so no row has a system_id: {format_rows(rows)}."
-        return set(), [sheet_error("SYSTEM_ID_MISSING", message, layout.names, column="system_id", rows=rows)]
+        return set(), [sheet_issue("SYSTEM_ID_COLUMN_MISSING", message, layout.names, column="system_id", rows=rows)]
 
     integers: list[tuple[int, int]] = []
     missing_rows: list[int] = []
-    invalid: list[tuple[int, Any]] = []
+    not_integer_rows: list[int] = []
+    non_positive: list[tuple[int, Any]] = []
 
     for row, value in layout.cells(positions[0]):
         if is_blank(value):
             missing_rows.append(row)
             continue
-        integer: int | None = as_integer(value)
-        if integer is not None:
-            integers.append((row, integer))
-        if integer is None or integer <= 0:
-            invalid.append((row, value))
+        integer: int | None = as_id(value)
+        if integer is None:
+            not_integer_rows.append(row)
+            continue
+        integers.append((row, integer))
+        if integer <= 0:
+            non_positive.append((row, value))
 
     issues: list[CoreIssue] = []
     if missing_rows:
         message = f"Sheet '{sheet_name}' has no system_id in {format_rows(missing_rows)}."
-        issues.append(sheet_error("SYSTEM_ID_MISSING", message, layout.names, column="system_id", rows=missing_rows))
-    if invalid:
-        listed: str = "; ".join(f"row {row}: {value!r}" for row, value in invalid)
-        message = f"Sheet '{sheet_name}' has system_id values that are not positive integers ({listed})."
-        issues.append(sheet_error("SYSTEM_ID_INVALID", message, layout.names, column="system_id", rows=[row for row, _ in invalid]))
+        issues.append(sheet_issue("SYSTEM_ID_MISSING", message, layout.names, column="system_id", rows=missing_rows))
+    if not_integer_rows:
+        issues.append(not_integer_error(layout, "system_id", not_integer_rows))
+    if non_positive:
+        listed: str = "; ".join(f"row {row}: {value!r}" for row, value in non_positive)
+        message = f"Sheet '{sheet_name}' has system_id values that are not positive ({listed})."
+        issues.append(sheet_issue("SYSTEM_ID_INVALID", message, layout.names, column="system_id", rows=[row for row, _ in non_positive]))
     issues.extend(_check_repeated_values(layout, "system_id", "SYSTEM_ID_DUPLICATE", integers))
 
     return {value for _, value in integers if value > 0}, issues
@@ -384,24 +442,23 @@ def _find_reference_target(
 
     Returns None if no rule matches, or `AMBIGUOUS` if a repeated name means the column could refer to either of two sheets.
     """
-    if names.in_target_model:
-        for foreign_key in target_model.entities[str(names.entity_name)].foreign_keys:
-            if foreign_key.via is not None or foreign_key.entity == names.entity_name:
-                continue
-            spec: EntitySpec | None = target_model.entities.get(foreign_key.entity)
-            if spec is None or spec.public_id != column:
-                continue
-            if foreign_key.entity in naming.repeated_entity_names:
-                return AMBIGUOUS
-            found: int | None = next((i for i, sheet in enumerate(naming.sheets) if sheet.entity_name == foreign_key.entity), None)
-            return _ReferenceTarget(foreign_key.entity, "direct_foreign_key", found)
+    for foreign_key in target_model.entities[names.entity_name].foreign_keys:
+        if foreign_key.via is not None or foreign_key.entity == names.entity_name:
+            continue
+        spec: EntitySpec | None = target_model.entities.get(foreign_key.entity)
+        if spec is None or spec.public_id != column:
+            continue
+        if foreign_key.entity in naming.repeated_entity_names:
+            return AMBIGUOUS
+        found: int | None = next((i for i, sheet in enumerate(naming.sheets) if sheet.entity_name == foreign_key.entity), None)
+        return _ReferenceTarget(foreign_key.entity, "direct_foreign_key", found)
 
     if column in naming.repeated_public_ids:
         return AMBIGUOUS
 
     for sheet_position, sheet in enumerate(naming.sheets):
         if sheet.public_id == column and sheet.entity_name != names.entity_name:
-            return _ReferenceTarget(str(sheet.entity_name), "public_id_name", sheet_position)
+            return _ReferenceTarget(sheet.entity_name, "public_id_name", sheet_position)
 
     for entity_name, spec in target_model.entities.items():
         if spec.public_id == column and entity_name != names.entity_name:
@@ -431,7 +488,7 @@ def _check_matches(
             None: "Whether the value is a public ID in that sheet could not be checked.",
         }[matches_public_id]
         issues.append(
-            sheet_error(
+            sheet_issue(
                 "REFERENCE_UNMATCHED",
                 f"Sheet '{layout.names.sheet_name}' column '{column}' has the value {value}, which is not a system_id "
                 f"in sheet '{referenced_sheet}', in {format_rows(rows)}. {note}",

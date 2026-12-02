@@ -13,33 +13,39 @@ from tests.excel_bootstrap.workbook_builder import TARGET_MODEL, target_model
 STANDARD_MODEL_PATH: Path = Path(__file__).parents[2] / "resources" / "target_models" / "sead_standard_model.yml"
 
 
-def resolve(sheet_names: list[str], sheets: dict[str, str] | None = None, public_ids: dict[str, str] | None = None) -> NamingResult:
-    return resolve_names(sheet_names, target_model(), BootstrapOptions(sheets=sheets or {}, public_ids=public_ids or {}))
+def resolve(sheet_names: list[str], sheets: dict[str, str] | None = None, model: TargetModel | None = None) -> NamingResult:
+    return resolve_names(sheet_names, model or target_model(), BootstrapOptions(sheets=sheets or {}))
 
 
-def names(result: NamingResult) -> list[tuple[str | None, str | None, bool]]:
-    return [(sheet.entity_name, sheet.public_id, sheet.in_target_model) for sheet in result.sheets]
+def names(result: NamingResult) -> list[tuple[str, str, str | None]]:
+    return [(sheet.sheet_name, sheet.entity_name, sheet.public_id) for sheet in result.sheets]
 
 
 def codes(result: NamingResult) -> list[str | None]:
     return [issue.code for issue in result.issues]
 
 
-def test_options_mapping_gives_the_entity_with_that_table() -> None:
+def skipped(result: NamingResult) -> list[str]:
+    return list(result.skipped)
+
+
+def test_options_mapping_to_a_table_name_gives_the_entity_with_that_table() -> None:
     result = resolve(["altered"], sheets={"altered": "tbl_physical_samples"})
 
-    assert names(result) == [("sample", "physical_sample_id", True)]
+    assert names(result) == [("altered", "sample", "physical_sample_id")]
     assert result.issues == []
 
 
-def test_options_mapping_is_applied_before_the_sheet_name() -> None:
-    result = resolve(["site"], sheets={"site": "tbl_locations"})
+def test_options_mapping_to_an_entity_name_gives_that_entity() -> None:
+    assert names(resolve(["altered"], sheets={"altered": "sample"})) == [("altered", "sample", "physical_sample_id")]
 
-    assert names(result) == [("location", "location_id", True)]
+
+def test_options_mapping_is_applied_before_the_sheet_name() -> None:
+    assert names(resolve(["site"], sheets={"site": "tbl_locations"})) == [("site", "location", "location_id")]
 
 
 def test_sheet_named_after_an_entity_uses_that_entity() -> None:
-    assert names(resolve(["sample"])) == [("sample", "physical_sample_id", True)]
+    assert names(resolve(["sample"])) == [("sample", "sample", "physical_sample_id")]
 
 
 def test_entity_name_is_matched_before_table_name() -> None:
@@ -53,63 +59,66 @@ def test_entity_name_is_matched_before_table_name() -> None:
         }
     )
 
-    result = resolve_names(["second"], model, BootstrapOptions())
-
-    assert names(result) == [("second", "second_id", True)]
+    assert names(resolve(["second"], model=model)) == [("second", "second", "second_id")]
 
 
 def test_sheet_named_after_a_table_uses_that_entity() -> None:
-    assert names(resolve(["tbl_physical_samples"])) == [("sample", "physical_sample_id", True)]
+    assert names(resolve(["tbl_physical_samples"])) == [("tbl_physical_samples", "sample", "physical_sample_id")]
 
 
-def test_sheet_outside_the_model_uses_its_name_and_the_options_public_id() -> None:
-    result = resolve(["tbl_local_notes"], public_ids={"tbl_local_notes": "local_note_id"})
+@pytest.mark.parametrize("sheet_name", ["tbl_local_things", "Site", "TBL_SITES", " site"])
+def test_sheet_that_matches_nothing_is_skipped(sheet_name: str) -> None:
+    result = resolve([sheet_name, "region"])
 
-    assert names(result) == [("tbl_local_notes", "local_note_id", False)]
+    assert names(result) == [("region", "region", "region_id")]
+    assert skipped(result) == [sheet_name]
     assert result.issues == []
+    issue = result.skipped[sheet_name]
+    assert (issue.code, issue.severity, issue.entity) == ("ENTITY_SKIPPED", "warning", None)
+    assert issue.metadata == {"sheet": sheet_name, "value": sheet_name}
+    assert f"'{sheet_name}'" in issue.message
+    assert "not a target model entity or table name" in issue.message
+    assert "'sheets' mapping" in issue.message
 
 
-def test_names_are_matched_exactly() -> None:
-    result = resolve(["Site"], public_ids={"Site": "other_id"})
-
-    assert names(result) == [("Site", "other_id", False)]
-
-
-def test_mapping_to_an_unknown_table_blocks_without_a_second_error() -> None:
+def test_sheet_with_an_unmatched_mapped_name_is_skipped_even_if_its_own_name_matches() -> None:
     result = resolve(["site"], sheets={"site": "tbl_unknown"})
 
-    assert names(result) == [(None, None, False)]
-    assert codes(result) == ["MAPPED_TABLE_UNKNOWN"]
-    assert result.issues[0].metadata == {"sheet": "site", "value": "tbl_unknown"}
+    assert names(result) == []
+    assert result.issues == []
+    issue = result.skipped["site"]
+    assert issue.metadata == {"sheet": "site", "value": "tbl_unknown"}
+    assert "'site'" in issue.message and "'tbl_unknown'" in issue.message
 
 
-def test_missing_public_id_name_suggests_a_sheet_mapping() -> None:
-    result = resolve(["tbl_local_notes"])
+def test_entity_without_a_public_id_name_blocks() -> None:
+    model = target_model(unnamed={"target_table": "tbl_unnamed"})
+
+    result = resolve(["tbl_unnamed"], model=model)
 
     (issue,) = result.issues
-    assert (issue.code, issue.entity, issue.severity) == ("PUBLIC_ID_NAME_MISSING", "tbl_local_notes", "error")
-    assert issue.metadata == {"sheet": "tbl_local_notes"}
-    assert "'sheets' mapping" in issue.message
-    assert names(result) == [("tbl_local_notes", None, False)]
+    assert (issue.code, issue.entity, issue.severity) == ("PUBLIC_ID_NAME_MISSING", "unnamed", "error")
+    assert issue.metadata == {"sheet": "tbl_unnamed"}
+    assert names(result) == [("tbl_unnamed", "unnamed", None)]
 
 
-@pytest.mark.parametrize("public_id", ["local_note", "local_note_ID", "_id_local", ""])
+@pytest.mark.parametrize("public_id", ["odd", "odd_ID", "_id_odd", ""])
 def test_public_id_name_without_id_suffix_blocks_and_is_kept(public_id: str) -> None:
-    result = resolve(["notes"], public_ids={"notes": public_id})
+    result = resolve(["odd"], model=target_model(odd={"public_id": public_id}))
 
     assert codes(result) == ["PUBLIC_ID_NAME_INVALID"]
     assert result.sheets[0].public_id == public_id
 
 
 def test_system_id_is_not_a_public_id_name() -> None:
-    result = resolve(["notes"], public_ids={"notes": "system_id"})
+    result = resolve(["odd"], model=target_model(odd={"public_id": "system_id"}))
 
     assert codes(result) == ["PUBLIC_ID_NAME_INVALID"]
     assert result.sheets[0].public_id is None
 
 
 def test_two_sheets_with_the_same_entity_name_block() -> None:
-    result = resolve(["tbl_sites", "other", "site"], public_ids={"other": "other_id"})
+    result = resolve(["tbl_sites", "region", "site"])
 
     assert codes(result) == ["DUPLICATE_ENTITY_NAME", "DUPLICATE_PUBLIC_ID_NAME"]
     assert result.issues[0].metadata == {"sheets": ["tbl_sites", "site"], "value": "site"}
@@ -117,34 +126,36 @@ def test_two_sheets_with_the_same_entity_name_block() -> None:
     assert "'tbl_sites'" in result.issues[0].message and "'site'" in result.issues[0].message
 
 
-def test_options_public_id_that_repeats_a_model_name_blocks() -> None:
-    result = resolve(["site", "notes"], public_ids={"notes": "site_id"})
+def test_two_entities_with_the_same_public_id_name_block() -> None:
+    result = resolve(["site", "twin"], model=target_model(twin={"public_id": "site_id"}))
 
     assert codes(result) == ["DUPLICATE_PUBLIC_ID_NAME"]
     assert result.issues[0].column == "site_id"
-    assert result.issues[0].metadata == {"sheets": ["site", "notes"], "value": "site_id"}
+    assert result.issues[0].metadata == {"sheets": ["site", "twin"], "value": "site_id"}
     assert (result.repeated_entity_names, result.repeated_public_ids) == (set(), {"site_id"})
 
 
+def test_skipped_sheet_takes_no_part_in_repeated_names() -> None:
+    result = resolve(["site", "tbl_sites"], sheets={"tbl_sites": "nothing"})
+
+    assert result.issues == []
+    assert skipped(result) == ["tbl_sites"]
+
+
 def test_options_entry_for_a_sheet_not_in_the_workbook_blocks() -> None:
-    result = resolve(["site"], sheets={"missing": "tbl_sites"}, public_ids={"missing": "missing_id"})
+    result = resolve(["site"], sheets={"missing": "tbl_sites"})
 
-    assert codes(result) == ["OPTIONS_UNKNOWN_SHEET", "OPTIONS_UNKNOWN_SHEET"]
-    assert [issue.metadata["sheet"] for issue in result.options_issues] == ["missing", "missing"]
-
-
-def test_public_id_option_for_a_model_sheet_blocks_and_the_model_name_applies() -> None:
-    result = resolve(["site", "mapped"], sheets={"mapped": "tbl_regions"}, public_ids={"site": "x_id", "mapped": "y_id"})
-
-    assert codes(result) == ["OPTIONS_UNUSED_PUBLIC_ID", "OPTIONS_UNUSED_PUBLIC_ID"]
-    assert names(result) == [("site", "site_id", True), ("region", "region_id", True)]
+    assert codes(result) == ["OPTIONS_UNKNOWN_SHEET"]
+    assert result.options_issues[0].metadata == {"sheet": "missing", "value": "tbl_sites"}
 
 
 def test_all_naming_errors_are_returned_together() -> None:
-    result = resolve(["a", "b", "c", "site"], sheets={"a": "tbl_unknown", "gone": "tbl_sites"}, public_ids={"c": "c_key"})
+    model = target_model(unnamed={}, odd={"public_id": "odd_key"})
 
-    assert codes(result) == ["OPTIONS_UNKNOWN_SHEET", "MAPPED_TABLE_UNKNOWN", "PUBLIC_ID_NAME_MISSING", "PUBLIC_ID_NAME_INVALID"]
-    assert [len(issues) for issues in result.sheet_issues] == [1, 1, 1, 0]
+    result = resolve(["unnamed", "odd", "site"], sheets={"gone": "tbl_sites"}, model=model)
+
+    assert codes(result) == ["OPTIONS_UNKNOWN_SHEET", "PUBLIC_ID_NAME_MISSING", "PUBLIC_ID_NAME_INVALID"]
+    assert [len(issues) for issues in result.sheet_issues] == [1, 1, 0]
 
 
 def test_standard_model_resolves_the_mapped_example_sheets() -> None:

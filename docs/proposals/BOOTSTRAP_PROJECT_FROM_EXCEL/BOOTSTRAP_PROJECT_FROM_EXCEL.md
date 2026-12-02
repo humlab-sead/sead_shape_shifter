@@ -74,7 +74,7 @@ A finding blocks the run only when the command cannot create a loadable project,
 | The workbook cannot be read, the options file is invalid, or it names a sheet that is not in the workbook | The input cannot be used as written |
 | Two columns of a sheet have the same name, or two sheets have the same entity name or public ID name | A project cannot hold both |
 | A matched target model entity has no usable public ID name | The entity cannot be created |
-| A `system_id`, public ID or reference value is not an integer | The project would not load |
+| A `system_id`, public ID or reference value is not an integer from -2^53 to 2^53 | The project would not load, or would load a rounded ID |
 | A sheet with rows has no `system_id` column | Shape Shifter would number the rows itself |
 | A sheet has no header row, has data without a header or after an empty row, or has a formula without a saved result | Data would be left out or loaded as empty |
 
@@ -129,7 +129,7 @@ The command declares foreign keys for a created entity under the rules in Foreig
 - The command declares `column_types`. Identity and foreign key columns are nullable integers.
 - A column that the target model types as text (`string`, `uuid` or `numrange`), and a mixed-type column, is loaded as text. Its values are not changed: each keeps its full content, including the time of a date cell. Because a Parquet column has one type, a number, date or boolean in such a column is stored as its text form. Blank cells, including cells with only whitespace, are empty.
 - Another column that holds only dates is loaded as a date column, without the time of day.
-- Non-integer identity or foreign key values, and formulas without a saved result, block the run.
+- Identity or foreign key values that are not integers from -2^53 to 2^53, and formulas without a saved result, block the run. Loading would round a larger ID in a column with blank cells.
 - `keys` is empty for every entity. Business keys serve reconciliation, which is already done.
 
 ### Foreign Keys
@@ -183,7 +183,7 @@ The command must check linked values itself: Core skips a link when the child al
 - `P-AC-2` Without circular links, the project loads and normalizes with all `system_id`, public ID and foreign key values unchanged. Values in text and mixed-type columns keep their full content.
 - `P-AC-3` Entity names, public ID names and their blocking errors follow Sheets, using mappings from the options file.
 - `P-AC-4` Every column with a valid name is loaded. Other named columns are ignored and logged. Column names are headers without surrounding whitespace. The only added columns in a sheet are a missing public ID column and, when every row has a public ID, missing non-generated required columns.
-- `P-AC-5` A repeated column name, data without a header or after an empty row, a missing header row, a formula without a saved result, a non-integer identity or foreign key value, and a missing `system_id` column in a sheet with rows block the run. Blank, non-positive and repeated `system_id` values and repeated public IDs are logged as warnings. The command assigns and changes no `system_id`.
+- `P-AC-5` A repeated column name, data without a header or after an empty row, a missing header row, a formula without a saved result, an identity or foreign key value that is not an integer from -2^53 to 2^53, and a missing `system_id` column in a sheet with rows block the run. Blank, non-positive and repeated `system_id` values and repeated public IDs are logged as warnings. The command assigns and changes no `system_id`.
 - `P-AC-6` An unmatched reference to a loaded sheet is logged as a warning and does not block the run. References to entities that are not in the workbook are accepted as SEAD IDs.
 - `P-AC-7` One run reports every detectable blocking error and logs every warning, including all foreign key details under Foreign Keys.
 - `P-AC-8` Declarations follow Foreign Keys.

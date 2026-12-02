@@ -1,11 +1,11 @@
-"""Loads the optional YAML file that maps sheet names and supplies public ID names."""
+"""Loads the optional YAML file that maps sheet names to target model names."""
 
 from pathlib import Path
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from src.excel_bootstrap.models import blocking_error
+from src.excel_bootstrap.models import workbook_issue
 from src.issues import CoreIssue
 
 
@@ -14,8 +14,7 @@ class BootstrapOptions(BaseModel):
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    sheets: dict[str, str] = Field(default_factory=dict)  # sheet name: SEAD table name
-    public_ids: dict[str, str] = Field(default_factory=dict)  # sheet name: public ID name
+    sheets: dict[str, str] = Field(default_factory=dict)  # sheet name: target model table or entity name
 
 
 def load_options(options_path: Path | None) -> BootstrapOptions | CoreIssue:
@@ -35,4 +34,4 @@ def load_options(options_path: Path | None) -> BootstrapOptions | CoreIssue:
     except (OSError, ValueError, yaml.YAMLError) as ex:
         details = str(ex)
 
-    return blocking_error("OPTIONS_INVALID", f"Cannot use the options file '{options_path}': {details}")
+    return workbook_issue("OPTIONS_INVALID", f"Cannot use the options file '{options_path}': {details}")

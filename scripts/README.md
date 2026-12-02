@@ -99,6 +99,7 @@ worked examples.
 | Script | Purpose |
 | --- | --- |
 | `validate_project.py` | Run structural, data, and target-model conformance validation for one project file. |
+| `bootstrap_project_from_excel.py` | Create a new project from a curated workbook with one sheet per table. |
 | `sort_project_yaml.py` | Re-order entity keys the way a full project save does, to remove key-order noise from diffs. |
 | `generate_schemas.py` | Generate the frontend Monaco JSON schemas from the backend Pydantic models. |
 | `auto_reconcile.py` | Run the entity reconciliation workflow from the command line. |
@@ -373,6 +374,123 @@ uv run python scripts/project/sort_project_yaml.py data/projects/example/shapesh
 The script reformats only; it runs no project validation. The `sort-project` command
 exists only after installing the project in editable mode (`make install`), so rerun
 that after changing `[project.scripts]` in `pyproject.toml`.
+
+## Creating a Project From a Curated Workbook
+
+`bootstrap_project_from_excel.py` creates a new project of `fixed` entities from a
+workbook with one sheet per table. It bootstraps a project that loads and normalizes.
+It does not certify the data or make it ready for ingestion. The rules are decided in the
+[proposal](../docs/proposals/BOOTSTRAP_PROJECT_FROM_EXCEL/BOOTSTRAP_PROJECT_FROM_EXCEL.md).
+
+```bash
+uv run python scripts/project/bootstrap_project_from_excel.py WORKBOOK OUTPUT_DIRECTORY \
+    --name NAME --data-provider-code CODE --provider-schema SCHEMA [--options FILE] \
+    > errors.txt 2> warnings.txt
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `WORKBOOK` | The `.xlsx` file. It is not changed. |
+| `OUTPUT_DIRECTORY` | The new project directory. It must not exist, or be an empty directory that is not a symbolic link. Its parent must exist. |
+| `--name` | Project name. |
+| `--data-provider-code`, `--provider-schema` | Written to `metadata`. The command does not check that they are a registered pair; project validation does. |
+| `--options` | Optional YAML file that maps sheet names. |
+
+The three option values must not be blank or contain a directive such as `${...}` or `@value:`.
+
+The command writes `shapeshifter.yml` and one `materialized/<entity>.parquet` file per entity.
+
+### Options file
+
+```yaml
+sheets:                       # sheet name: target model table or entity name
+  tbl_s_g_descriptions: tbl_sample_group_descriptions
+  tbl_genera: tbl_taxa_tree_genera
+```
+
+`sheets` is the only key. An entry for a sheet that is not in the workbook blocks the run.
+The file cannot exclude sheets or change which findings block.
+
+### Target model
+
+The command checks the workbook against `resources/target_models/sead_standard_model.yml`
+in the repository. The created project refers to
+`@load: ${GLOBAL_TARGET_MODEL_DIR}/sead_standard_model.yml`, so set
+`SHAPE_SHIFTER_GLOBAL_TARGET_MODEL_DIR` to a directory whose copy matches the repository
+model. An older copy changes validation results and can lack entities that the project names.
+A `GLOBAL_TARGET_MODEL_DIR` variable without the prefix takes precedence when it is set.
+
+### What is loaded
+
+- A sheet is loaded if its name, or its mapped name, is a target model entity name or table
+  name. Other sheets are skipped.
+- Surrounding whitespace is removed from headers. A column is loaded if its name starts with
+  a letter or `_` and continues with letters, `_` or the digits 0-9. Other named columns are
+  ignored. For example, the header `dataset name` drops the column.
+- A skipped sheet or ignored column is not checked or loaded. Only a warning reports it.
+- A missing public ID column is added. When every row of a sheet has a public ID, missing
+  required columns are added too. Added columns are empty.
+- A missing `submission` or `data_provider` entity is created without rows.
+- Columns that the target model types as text, and columns with mixed types, are stored as
+  text with every value in full. A date cell in such a column keeps its time, for example
+  `2024-11-05 00:00:00`, which can look different from Excel. Other columns that hold only
+  dates lose the time of day.
+- `system_id` values are kept as they are, including gaps. Nothing is renumbered.
+
+### Output and exit status
+
+| Result | Exit status | Standard output |
+| --- | ---: | --- |
+| Project created, with or without warnings | 0 | Nothing |
+| Blocked by the workbook or the options file | 1 | One `CODE: message` line per blocking error |
+| Output path cannot be used, or writing fails | 1 | Nothing |
+| Missing or invalid argument | 2 | Nothing |
+
+Redirect standard output to save the error report. Warnings and all other messages go to
+standard error. The command writes no log file, so redirect standard error to keep the
+warnings. A run that does not create a project writes no project files.
+
+### Blocking errors and warnings
+
+A finding blocks the run only when no loadable project can be created, or data would be lost
+or IDs invented without notice.
+
+| Blocks the run |
+| --- |
+| The workbook cannot be read, or the options file is invalid or names a missing sheet. |
+| Two columns of a sheet have the same name, or two sheets have the same entity or public ID name. |
+| A matched target model entity has no usable public ID name. |
+| A `system_id`, public ID or reference value is not an integer from -2^53 to 2^53. Loading would round a larger one. |
+| A sheet with rows has no `system_id` column. |
+| A sheet has no header row, has data without a header or after an empty row, or has a formula without a saved result. |
+
+| Warning | Reported later by Shape Shifter validation |
+| --- | --- |
+| A blank, zero, negative or repeated `system_id` | Structural validation reports an error. |
+| A reference that matches no `system_id` in the referenced sheet | Data validation warns for a declared link, without row numbers. References without a declared link are not checked. |
+| A repeated public ID | None found. The command's warning may be the only report. |
+| A skipped sheet or ignored column | No. |
+
+### After creating a project
+
+- A reference to an entity that is not in the workbook is treated as a SEAD ID, also when its
+  sheet was skipped, missing or wrongly mapped. Review these assumptions under
+  `foreign_key_value_sources` in the project file. A database check cannot show that an
+  existing ID names the intended row.
+- Validation errors are expected, for example for required tables and links that the workbook
+  does not hold.
+- Normalizing a project with circular links fails. The command creates the project and does
+  not report the cycle.
+- Do not add `append` to a bootstrapped entity and save it through the backend: loading then
+  numbers `system_id` from 1 and drops the stored public IDs.
+- The `system_id` auto-fixes assign new values without updating references in other
+  entities. Review such rows by hand.
+- Before ingestion, business keys must be added and the remaining validation errors
+  resolved. See
+  [Needed Before Ingestion](../docs/proposals/BOOTSTRAP_PROJECT_FROM_EXCEL/BOOTSTRAP_PROJECT_FROM_EXCEL.md#needed-before-ingestion),
+  [#829](https://github.com/humlab-sead/sead_shape_shifter/issues/829) (unlisted columns) and
+  [#830](https://github.com/humlab-sead/sead_shape_shifter/issues/830) (`submission` and
+  `data_provider`).
 
 ## Printing a Target Model Entity
 

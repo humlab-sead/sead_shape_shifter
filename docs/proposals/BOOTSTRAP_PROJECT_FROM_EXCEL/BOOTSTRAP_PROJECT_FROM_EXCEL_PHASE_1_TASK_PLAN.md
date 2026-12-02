@@ -97,11 +97,11 @@ Every referenced column must hold integers or blanks. When the referenced entity
 
 These apply to this phase. Raise a disagreement before implementation starts.
 
-| Case | Decision |
-|---|---|
-| Blank cell | `None` or whitespace-only text, as in `is_missing_fixed_entity_value`. A row is empty when all its cells are blank. A cell with a formula is never blank. |
-| Integer value | An integer, or a decimal number with no fraction. Text such as `"5"`, booleans and dates are not integers. |
-| Positive value | Required for `system_id` only. |
+| Case           | Decision                                                                                                                                                  |
+|----------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Blank cell     | `None` or whitespace-only text, as in `is_missing_fixed_entity_value`. A row is empty when all its cells are blank. A cell with a formula is never blank. |
+| Integer value  | An integer, or a decimal number with no fraction. Text such as `"5"`, booleans and dates are not integers.                                                |
+| Positive value | Required for `system_id` only.                                                                                                                            |
 | Options file shape | Only `sheets` and `public_ids`, each a map of text to text. Unreadable YAML, an unknown key or a wrong type gives `OPTIONS_INVALID`. An empty file or no file means no mappings. |
 | Options entry for a sheet not in the workbook | Blocks (`OPTIONS_UNKNOWN_SHEET`), so a misspelled sheet name is not ignored. |
 | `public_ids` entry for a sheet that matches the target model | Blocks (`OPTIONS_UNUSED_PUBLIC_ID`). The model's name applies. |
