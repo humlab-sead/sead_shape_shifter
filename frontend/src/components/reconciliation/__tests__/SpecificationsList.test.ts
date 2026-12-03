@@ -6,7 +6,7 @@ import * as components from 'vuetify/components'
 import * as directives from 'vuetify/directives'
 import { reactive, toRefs } from 'vue'
 
-import type { ReconciliationManifestResult } from '@/types/reconciliation'
+import type { EntityResolutionListItem, ReconciliationManifestResult } from '@/types/reconciliation'
 import SpecificationsList from '../SpecificationsList.vue'
 
 vi.mock('pinia', async () => {
@@ -32,7 +32,7 @@ const specification = {
   entity_name: 'site',
   has_business_keys: true,
   target_field: 'site_code',
-  source: null,
+  source: null as EntityResolutionListItem['source'],
   property_mappings: {},
   remote: { service_type: 'site', columns: [] },
   auto_accept_threshold: 0.95,
@@ -208,6 +208,55 @@ describe('SpecificationsList', () => {
     expect(wrapper.text()).toContain('site (unknown)')
     expect(wrapper.text()).toContain('Reconciliation service metadata has not been checked.')
     expect(wrapper.text()).not.toContain('Valid Configuration')
+  })
+
+  it('leaves loading the specification list to the parent view', async () => {
+    await mountList()
+
+    expect(reconciliationStore.loadSpecifications).not.toHaveBeenCalled()
+  })
+
+  it('requests the fields of a shared entity once for all its specifications', async () => {
+    reconciliationStore.specifications = [
+      specification,
+      { ...specification, target_field: 'site_name' },
+      { ...specification, entity_name: 'sample', target_field: 'sample_name', source: 'site' },
+    ]
+    reconciliationStore.getAvailableFields = vi.fn(async () => ['site_code', 'site_name', 'sample_name'])
+
+    await mountList()
+
+    expect(reconciliationStore.getAvailableFields).toHaveBeenCalledTimes(1)
+    expect(reconciliationStore.getAvailableFields).toHaveBeenCalledWith('test_project', 'site')
+  })
+
+  it('updates compatibility from a new manifest without requesting entity fields again', async () => {
+    const wrapper = await mountList(null)
+    expect(wrapper.text()).toContain('Reconciliation service metadata has not been checked.')
+    expect(reconciliationStore.getAvailableFields).toHaveBeenCalledTimes(1)
+
+    await wrapper.setProps({ manifestResult: validManifestResult })
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('Reconciliation service metadata has not been checked.')
+    expect(wrapper.text()).toContain('Valid Configuration')
+    expect(reconciliationStore.getAvailableFields).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports a missing search field and asks again after a failed field request', async () => {
+    reconciliationStore.getAvailableFields = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('preview failed'))
+      .mockResolvedValue(['other_column'])
+    const wrapper = await mountList()
+
+    expect(wrapper.text()).toContain("Entity 'site' not found or has no columns")
+
+    reconciliationStore.specifications = [{ ...specification }]
+    await flushPromises()
+
+    expect(reconciliationStore.getAvailableFields).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain("Search field 'site_code' not found in entity 'site'")
   })
 
   it('reviews the specification when the review action is used', async () => {

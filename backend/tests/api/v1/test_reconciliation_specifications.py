@@ -10,6 +10,7 @@ from backend.app.core.config import settings
 from backend.app.models.reconciliation import ReconciliationRemote
 from backend.app.services import project_service, validation_service, yaml_service
 from backend.app.services.reconciliation.mapping_manager import EntityMappingManager
+from src.model import ShapeShiftProject
 from src.reconciliation.mapping_manager import MappingManager, MappingVersionConflictError
 
 # pylint: disable=redefined-outer-name, unused-argument
@@ -866,6 +867,7 @@ class TestGetAvailableFields:
 
         mock_service_instance = MagicMock()
         mock_service_instance.preview_entity = AsyncMock(return_value=mock_preview_result)
+        mock_service_instance.project_cache.get_project = AsyncMock(return_value=ShapeShiftProject(cfg={"entities": {}}))
         mock_get_shapeshift_service.return_value = mock_service_instance
 
         response = await authorized_client.get("/api/v1/projects/test_project/reconciliation/available-fields/site")
