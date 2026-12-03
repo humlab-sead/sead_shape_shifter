@@ -144,9 +144,10 @@
       {{ actionError }}
     </v-alert>
 
-    <div @click="handleGridClick">
+    <div ref="gridContainer" @click="handleGridClick">
       <ag-grid-vue
         class="ag-theme-material reconciliation-ag-grid"
+        :style="gridHeight === null ? undefined : { height: `${gridHeight}px` }"
         :columnDefs="columnDefs"
         :rowData="gridData"
         :defaultColDef="defaultColDef"
@@ -273,6 +274,7 @@ import type {
   ReconciliationPreviewRow,
 } from '@/types'
 import AlternativeSearchDialog from './AlternativeSearchDialog.vue'
+import { useFillViewportHeight } from '@/composables/useFillViewportHeight'
 import { hasCatalogEntry } from '@/utils/reconciliationDecision'
 import {
   getReconciliationStatusPresentation,
@@ -309,6 +311,11 @@ const emit = defineEmits<{
   'remove-saved-entry': [row: ReconciliationPreviewRow]
 }>()
 
+/** Below this height the grid is too small to use, and the page scrolls instead. */
+const MIN_GRID_HEIGHT = 240
+
+const gridContainer = ref<HTMLElement | null>(null)
+const gridHeight = useFillViewportHeight(gridContainer, MIN_GRID_HEIGHT)
 const gridApi = ref<GridApi | null>(null)
 const statusFilter = ref<'all' | 'proposed' | 'accepted' | 'rejected' | 'local-only' | 'unresolved' | 'errors'>('all')
 const searchQuery = ref('')
@@ -822,10 +829,9 @@ async function confirmLocalOnly() {
 
 .reconciliation-ag-grid {
   width: 100%;
-  /* Fixed height keeps ag-Grid row virtualization enabled, so only the visible
-     rows are rendered. An auto height would render every row at once. */
+  /* A bounded height keeps ag-Grid row virtualization enabled, so only the visible
+     rows are rendered. This value applies until the height has been measured. */
   height: 68vh;
-  min-height: 400px;
 }
 
 :deep(.current-id-cell) {
