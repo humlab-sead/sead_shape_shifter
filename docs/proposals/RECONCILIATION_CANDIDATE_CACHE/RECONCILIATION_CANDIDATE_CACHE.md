@@ -2,7 +2,7 @@
 
 ## Status
 
-- Proposed change request — draft for review
+- Accepted change request
 - Scope: where candidate search results are stored
 - Goal: keep `shapeshifter.reconciliation.yml` to specifications, decisions and notes
 
