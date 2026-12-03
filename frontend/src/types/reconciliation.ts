@@ -52,7 +52,6 @@ export interface ResolvedEntityPair {
   candidate_id?: string | null
   confidence?: number | null
   notes?: string | null
-  candidates: ReconciliationCandidate[]
   created_at?: string | null
   created_by?: string | null
   last_modified?: string | null

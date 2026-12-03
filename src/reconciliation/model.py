@@ -57,7 +57,6 @@ class ResolvedEntityPair:
     target_id: int | None = None
     confidence: float | None = None
     notes: str | None = None
-    candidates: list[ResolutionCandidate] = field(default_factory=list)
     created_at: str | None = None
     created_by: str | None = None
     last_modified: str | None = None

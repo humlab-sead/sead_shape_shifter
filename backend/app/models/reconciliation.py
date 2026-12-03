@@ -32,7 +32,6 @@ class ResolvedEntityPair(BaseModel):
     candidate_id: str | None = Field(default=None, description="Exact selected candidate URI")
     confidence: float | None = Field(default=None, ge=0.0, le=1.0, description="Mapping confidence (0-1)")
     notes: str | None = Field(default=None, description="Operator notes")
-    candidates: list["ReconciliationCandidate"] = Field(default_factory=list)
     created_at: str | None = Field(default=None, description="ISO timestamp")
     created_by: str | None = Field(default=None, description="User who created mapping")
     last_modified: str | None = Field(default=None, description="Last modification timestamp")

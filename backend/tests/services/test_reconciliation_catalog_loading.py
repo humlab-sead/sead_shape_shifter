@@ -137,7 +137,7 @@ async def test_async_load_parses_outside_the_event_loop_thread(manager: EntityMa
     assert parses[0][1] != threading.get_ident()
 
 
-def test_candidate_type_in_an_existing_catalog_is_ignored_and_not_saved_again(manager: EntityMappingManager, tmp_path: Path):
+def test_candidates_in_an_existing_catalog_are_ignored_and_not_saved_again(manager: EntityMappingManager, tmp_path: Path):
     path = _write_catalog(tmp_path)
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     candidate = {"id": "feature_type/19", "name": "Hearth", "score": 100.0, "type": [{"id": "feature_type", "name": "Feature type"}]}
@@ -147,5 +147,6 @@ def test_candidate_type_in_an_existing_catalog_is_ignored_and_not_saved_again(ma
     catalog = manager.load_catalog(PROJECT)
     manager.save_catalog(PROJECT, catalog)
 
-    saved = yaml.safe_load(path.read_text(encoding="utf-8"))["entities"]["feature"]["name"]["mapping"][0]["candidates"]
-    assert saved == [{"id": "feature_type/19", "name": "Hearth", "score": 100.0}]
+    saved = yaml.safe_load(path.read_text(encoding="utf-8"))["entities"]["feature"]["name"]["mapping"][0]
+    assert saved["target_id"] == 19
+    assert "candidates" not in saved
