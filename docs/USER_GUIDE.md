@@ -808,7 +808,7 @@ Select **Find Candidates** on the specification row to search the normalized row
 
 ## How Mappings Are Stored
 
-Applied ID links and manual overrides are persisted in a **mapping sidecar file** (`shapeshifter.mapping.yml`) stored alongside `shapeshifter.yml`. This file is the source of truth for links applied during normalization. Reconciliation candidates and review choices are held separately in `shapeshifter.reconciliation.yml` and do not become applied links merely by being accepted there.
+Applied ID links and manual overrides are persisted in a **mapping sidecar file** (`shapeshifter.mapping.yml`) stored alongside `shapeshifter.yml`. This file is the source of truth for links applied during normalization. Review choices are held separately in `shapeshifter.reconciliation.yml` and do not become applied links merely by being accepted there. The candidates found by matching are cached in the project's `.cache/candidates/` folder; if that folder is deleted, run **Find Candidates** again.
 
 Shape Shifter blocks renaming an entity that has a mapping entry, including an entry with no links. Ask a project maintainer to move or remove that entry before renaming the entity.
 

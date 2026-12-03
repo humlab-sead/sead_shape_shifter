@@ -18,6 +18,7 @@ from backend.app.mappers.reconciliation_mapper import ReconciliationMapper
 from backend.app.models import reconciliation as dto
 from backend.app.models.project import Project
 from backend.app.services import ProjectService
+from backend.app.services.reconciliation.candidate_cache import CandidateCache
 from backend.app.services.reconciliation.catalog_cache import CatalogCache
 from src.model import ShapeShiftProject
 from src.reconciliation import model as core
@@ -44,6 +45,7 @@ class EntityMappingManager:
     """
 
     CATALOG_FILENAME = "shapeshifter.reconciliation.yml"
+    CANDIDATE_CACHE_DIR = Path(".cache") / "candidates"
 
     def __init__(self, project_service: ProjectService, config_dir: Path):
         """
@@ -63,6 +65,10 @@ class EntityMappingManager:
         inside the project directory.
         """
         return self.config_dir / project_name / self.CATALOG_FILENAME
+
+    def candidate_cache(self, project_name: str) -> CandidateCache:
+        """Returns the candidate cache stored next to the project's reconciliation catalog."""
+        return CandidateCache(self._get_default_catalog_filename(project_name).parent / self.CANDIDATE_CACHE_DIR)
 
     def load_catalog(self, project_name: str, filename: Path | None = None) -> core.EntityResolutionCatalog:
         """

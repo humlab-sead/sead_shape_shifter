@@ -279,7 +279,6 @@ describe('reconciliation store', () => {
                   target_id: 101,
                   candidate_id: 'https://w3id.org/sead/id/feature_type/101',
                   notes: 'kept',
-                  candidates: [],
                 },
               ],
             },

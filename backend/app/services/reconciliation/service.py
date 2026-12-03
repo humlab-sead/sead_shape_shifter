@@ -1,5 +1,6 @@
 """Service for entity reconciliation against SEAD database."""
 
+import asyncio
 import json
 import math
 import re
@@ -383,6 +384,8 @@ class ReconciliationService:
             raise NotFoundError(f"No reconciliation spec for entity '{entity_name}' with target field '{target_field}'")
 
         source_data = await self.get_resolved_source_data(project_name, entity_name, entity_mapping)
+        cache = self.catalog_manager.candidate_cache(project_name)
+        cached = await asyncio.to_thread(cache.read, entity_name, target_field)
         row_keys, key_errors = self.query_builder.index_rows(source_data.rows, source_data.local_key)
         errors: dict[int, list[str]] = {}
         for error in key_errors + source_data.errors:
@@ -407,7 +410,7 @@ class ReconciliationService:
                 "confidence": mapping.confidence if mapping else None,
                 "notes": mapping.notes if mapping else "",
                 "candidates": (
-                    [ReconciliationMapper.candidate_to_dto(candidate).model_dump() for candidate in mapping.candidates] if mapping else []
+                    [ReconciliationMapper.candidate_to_dto(candidate).model_dump() for candidate in cached.get(key, [])] if mapping else []
                 ),
                 "errors": row_errors,
             }
@@ -949,6 +952,9 @@ class ReconciliationService:
                         },
                     ) from exc
                 raise
+            cache = self.catalog_manager.candidate_cache(project_name)
+            for entity_name, target_field in removed_owners:
+                cache.delete(entity_name, target_field)
 
     def delete_specification(
         self,
@@ -977,6 +983,7 @@ class ReconciliationService:
                         },
                     ) from exc
                 raise
+            self.catalog_manager.candidate_cache(project_name).delete(entity_name, target_field)
             return catalog, removed_links, removed_approvals
 
     def _remove_owned_mapping_links_locked(self, project_name: str, owners: set[tuple[str, str]]) -> tuple[int, int]:
@@ -1148,12 +1155,12 @@ class ReconciliationService:
         errors = query_data.errors.copy()
         blocked = {error.row_index for error in source_data.errors}
         candidate_map: dict[str, list[ReconciliationCandidate]] = {}
+        searched: dict[str, list[core.ResolutionCandidate]] = {}
         for index, key in query_data.row_keys.items():
             if index in blocked:
                 continue
             existing = entity_mapping.get(key)
             if existing is not None and existing.status != core.DecisionStatus.PROPOSED:
-                candidate_map[key] = [ReconciliationMapper.candidate_to_dto(candidate) for candidate in existing.candidates]
                 continue
             query_id = f"q{index}"
             if query_id in query_data.queries and query_id not in all_results:
@@ -1161,13 +1168,13 @@ class ReconciliationService:
                 continue
             candidates = all_results.get(query_id, [])
             candidate_map[key] = candidates
+            searched[key] = [ReconciliationMapper.candidate_to_domain(candidate) for candidate in candidates]
             previous = entity_mapping.get(key)
             entity_mapping.add(
                 core.ResolvedEntityPair(
                     local_key_value=key,
                     source_value=source_data.rows[index].get(target_field),
                     status=core.DecisionStatus.PROPOSED,
-                    candidates=[ReconciliationMapper.candidate_to_domain(candidate) for candidate in candidates],
                     notes=previous.notes if previous else None,
                 )
             )
@@ -1184,12 +1191,20 @@ class ReconciliationService:
                 )
                 for decision in entity_mapping.links:
                     saved = latest_mapping.get(decision.local_key_value)
-                    if saved is not None and saved.status != core.DecisionStatus.PROPOSED:
-                        candidate_map[decision.local_key_value] = [
-                            ReconciliationMapper.candidate_to_dto(candidate) for candidate in saved.candidates
-                        ]
-                        continue
-                    latest_mapping.add(decision)
+                    if saved is None or saved.status == core.DecisionStatus.PROPOSED:
+                        latest_mapping.add(decision)
+
+            # Rows decided before or during the search keep their cached candidates and report those.
+            cache = self.catalog_manager.candidate_cache(project_name)
+            cached = cache.read(entity_name, target_field)
+            for link in entity_mapping.links:
+                key = link.local_key_value
+                entry = latest_mapping.get(key)
+                if entry is not None and entry.status != core.DecisionStatus.PROPOSED:
+                    candidate_map[key] = [ReconciliationMapper.candidate_to_dto(candidate) for candidate in cached.get(key, [])]
+                    searched.pop(key, None)
+            cache.replace(entity_name, target_field, searched)
+
             proposed_keys = {
                 key
                 for key in candidate_map
@@ -1248,7 +1263,8 @@ class ReconciliationService:
 
             confidence = None
             if status == core.DecisionStatus.ACCEPTED and candidate_id is not None:
-                for candidate in previous.candidates:
+                cached = self.catalog_manager.candidate_cache(project_name).read(entity_name, target_field)
+                for candidate in cached.get(local_key_value, []):
                     if candidate.id == candidate_id and candidate.score is not None:
                         confidence = candidate.score / 100
                         break
@@ -1260,7 +1276,6 @@ class ReconciliationService:
                 candidate_id=candidate_id,
                 confidence=confidence,
                 notes=notes if notes is not None else previous.notes,
-                candidates=previous.candidates,
                 created_by="user",
                 created_at=previous.created_at,
                 last_modified=datetime.now(timezone.utc).isoformat(),
@@ -1445,6 +1460,7 @@ class ReconciliationService:
                     )
 
             last_modified = datetime.now(timezone.utc).isoformat()
+            cached = self.catalog_manager.candidate_cache(project_name).read(entity_name, target_field)
             saved: list[SavedDecision] = []
             batch_accepted = 0
             batch_local_only = 0
@@ -1453,8 +1469,8 @@ class ReconciliationService:
                 source_value = source_data.rows[row_index].get(target_field)
                 status = core.DecisionStatus.ACCEPTED if draft.status == "accepted" else core.DecisionStatus.LOCAL_ONLY
                 confidence = None
-                if status == core.DecisionStatus.ACCEPTED and previous is not None and draft.candidate_id is not None:
-                    for candidate in previous.candidates:
+                if status == core.DecisionStatus.ACCEPTED and draft.candidate_id is not None:
+                    for candidate in cached.get(draft.local_key_value, []):
                         if candidate.id == draft.candidate_id and candidate.score is not None:
                             confidence = candidate.score / 100
                             break
@@ -1466,7 +1482,6 @@ class ReconciliationService:
                     candidate_id=draft.candidate_id,
                     confidence=confidence,
                     notes=draft.notes if draft.notes is not None else (previous.notes if previous else None),
-                    candidates=previous.candidates if previous else [],
                     created_at=previous.created_at if previous else last_modified,
                     created_by=previous.created_by if previous else "user",
                     last_modified=last_modified,

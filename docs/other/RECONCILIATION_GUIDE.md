@@ -440,18 +440,13 @@ There is no `keys` field in a specification. The search value comes from the sea
 
 ### Decision Records
 
-Each entry in `mapping` records one review decision. The catalog holds decisions; the mapping sidecar holds the links that normalization applies.
+Each entry in `mapping` records one review decision. The catalog holds decisions; the mapping sidecar holds the links that normalization applies. The candidates found by matching are not part of the catalog: they are cached per specification in `data/projects/<project>/.cache/candidates/`, and if that folder is deleted, **Find Candidates** rebuilds it.
 
 ```yaml
 mapping:
   - local_key_value: undecided        # encoded ordered business key
     source_value: "Slöinge Raä 114"   # search label, not row identity
     status: proposed                  # proposed | accepted | rejected | local-only
-    candidates:
-      - id: https://w3id.org/sead/id/site/1
-        name: Slöinge Raä 114
-        score: 100.0
-        match: true
 
   - local_key_value: undecided
     source_value: "Slöinge Raä 114"
