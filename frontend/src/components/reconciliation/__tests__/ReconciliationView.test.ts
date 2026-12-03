@@ -240,6 +240,29 @@ describe('ReconciliationView', () => {
     expect(wrapper.get('[data-testid="reconciliation-tabs-row"]').text()).toContain('0 specifications')
   })
 
+  it('loads the specification list once without waiting for the service health check', async () => {
+    const originalHealthCheck = reconciliationStore.checkServiceHealth
+    let finishHealthCheck: (value: { status: string; service_name: string }) => void = () => {}
+    reconciliationStore.checkServiceHealth = vi.fn(
+      () => new Promise<{ status: string; service_name: string }>((resolve) => (finishHealthCheck = resolve))
+    )
+    reconciliationStore.loadSpecifications = vi.fn(async () => {})
+
+    try {
+      const wrapper = await mountView()
+
+      expect(reconciliationStore.loadSpecifications).toHaveBeenCalledTimes(1)
+      expect(reconciliationStore.loadSpecifications).toHaveBeenCalledWith('test_project')
+      expect(wrapper.get('[data-testid="reconciliation-tabs-row"]').text()).toContain('1 specification')
+
+      finishHealthCheck({ status: 'online', service_name: 'reconciliation' })
+      await flushPromises()
+      expect(reconciliationStore.loadSpecifications).toHaveBeenCalledTimes(1)
+    } finally {
+      reconciliationStore.checkServiceHealth = originalHealthCheck
+    }
+  })
+
   it('opens the reconciliation help dialog from the review tab', async () => {
     const wrapper = await mountView()
 
