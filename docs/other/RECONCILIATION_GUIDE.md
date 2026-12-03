@@ -440,16 +440,17 @@ There is no `keys` field in a specification. The search value comes from the sea
 
 ### Decision Records
 
-Each entry in `mapping` records one review decision. The catalog holds decisions; the mapping sidecar holds the links that normalization applies. The candidates found by matching are not part of the catalog: they are cached per specification in `data/projects/<project>/.cache/candidates/`. If that folder is deleted, **Find Candidates** rebuilds candidates only for rows without a decision; accepted, rejected, and local-only rows stay without candidates until their decision is cleared and matching is run again.
+Each entry in `mapping` records one review decision or the notes on a row. A row without a decision or notes has no entry; if it has cached candidates, the review pages show it as `proposed`. The catalog holds decisions; the mapping sidecar holds the links that normalization applies. The candidates found by matching are not part of the catalog: they are cached per specification in `data/projects/<project>/.cache/candidates/`. If that folder is deleted, **Find Candidates** rebuilds candidates only for rows without a decision; accepted, rejected, and local-only rows stay without candidates until their decision is cleared and matching is run again.
 
 ```yaml
 mapping:
   - local_key_value: undecided        # encoded ordered business key
     source_value: "Slöinge Raä 114"   # search label, not row identity
     status: proposed                  # proposed | accepted | rejected | local-only
+    notes: "Check the parish name"    # a proposed entry is kept only for its notes
 
-  - local_key_value: undecided
-    source_value: "Slöinge Raä 114"
+  - local_key_value: confirmed
+    source_value: "Slöinge Raä 115"
     status: accepted
     target_id: 1
     candidate_id: https://w3id.org/sead/id/site/1
@@ -541,8 +542,8 @@ uv run python scripts/project/auto_reconcile.py my_project site
 uv run python scripts/project/auto_reconcile.py my_project site --target-field site_name --threshold 0.90
 ```
 
-The script writes proposed decisions to the project's reconciliation catalog, so
-review them in the web interface before exporting them to the mapping. Exit
+The script writes the candidates it finds to the candidate cache and accepts none
+of them, so review them in the web interface before exporting to the mapping. Exit
 status 4 means the entity or target field is not in the catalog, 5 means the
 entity has several target fields and none was named, and 6 means the
 reconciliation service is unreachable.

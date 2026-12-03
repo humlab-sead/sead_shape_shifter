@@ -474,6 +474,47 @@ describe('ReconciliationView', () => {
     expect(wrapper.text()).toContain('Review decision cleared; sidecar mapping unchanged.')
   })
 
+  it('reports no saved decision for a proposed row without notes that has a sidecar entry', async () => {
+    reconciliationStore.previewData = {
+      test_project: {
+        site: { site_code: [{ local_key_value: 'A', site_code: 'Same', status: 'proposed', notes: '' }] },
+      },
+    }
+    reconciliationStore.mappingData = {
+      test_project: {
+        site: {
+          entity_name: 'site',
+          local_key: 'site_code',
+          public_id: 'site_id',
+          entity_type: 'primary',
+          protection_target_field: 'site_code',
+          links: {
+            A: {
+              target_id: 101,
+              source: 'reconciliation',
+              created_at: '2026-10-30T00:00:00Z',
+              committed_at: '2026-10-30T00:00:00Z',
+              owner: { entity_name: 'site', target_field: 'site_code' },
+              created_by: 'reconciliation',
+              protected: false,
+            },
+          },
+          local_only_approvals: {},
+        },
+      },
+    }
+    const wrapper = await mountView()
+
+    await wrapper.get('[data-testid="open-reconcile"]').trigger('click')
+    await wrapper.get('[data-testid="open-remove-saved-entry"]').trigger('click')
+    await nextTick()
+
+    expect(wrapper.get('[data-testid="remove-decision-details"]').text()).toContain(
+      'No decision is saved for this key.'
+    )
+    expect(wrapper.get('[data-testid="clear-review-decision"]').attributes('disabled')).toBeDefined()
+  })
+
   it('requires explicit confirmation before deleting a protected sidecar entry', async () => {
     reconciliationStore.previewData = {
       test_project: {

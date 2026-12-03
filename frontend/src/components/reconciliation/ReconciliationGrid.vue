@@ -273,6 +273,7 @@ import type {
   ReconciliationPreviewRow,
 } from '@/types'
 import AlternativeSearchDialog from './AlternativeSearchDialog.vue'
+import { hasCatalogEntry } from '@/utils/reconciliationDecision'
 import {
   getReconciliationStatusPresentation,
   RECONCILIATION_ACTION_ICONS,
@@ -545,7 +546,7 @@ const columnDefs = computed<(ColDef | ColGroupDef)[]>(() => {
         buttons.push(
           `<button type="button" class="manual-link-btn action-icon-btn" data-local-key="${encodedKey}" data-action="manual-link" aria-label="Add a manual link for this row" data-tooltip="Add a manual link for this row" ${!key ? 'disabled' : ''}><span class="mdi ${RECONCILIATION_ACTION_ICONS.manualLink} row-action-icon" aria-hidden="true"></span></button>`
         )
-        const hasSavedDecision = row.status != null
+        const hasSavedDecision = hasCatalogEntry(row.status, row.notes)
         const hasSidecarEntry = Boolean(
           key && (props.mappingData?.links[key] || props.mappingData?.local_only_approvals?.[key])
         )

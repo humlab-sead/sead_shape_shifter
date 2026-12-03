@@ -31,6 +31,7 @@ import type {
 } from '@/types/reconciliation'
 import { apiClient } from '@/api/client'
 import { reconciliationSpecApi, reconciliationServiceApi } from '@/api/reconciliation'
+import { hasCatalogEntry } from '@/utils/reconciliationDecision'
 // import { load } from 'js-yaml'
 
 type PreviewDataByProject = Record<string, Record<string, Record<string, ReconciliationPreviewRow[]>>>
@@ -628,9 +629,12 @@ export const useReconciliationStore = defineStore('reconciliation', () => {
     current: Record<string, DecisionState>,
     draftedKeys: string[]
   ): string[] {
+    // A state without a catalog entry counts as missing on either side.
+    const entry = (state: DecisionState | undefined) =>
+      state && hasCatalogEntry(state.status, state.notes) ? state : undefined
     return draftedKeys.filter((key) => {
-      const before = loaded[key]
-      const after = current[key]
+      const before = entry(loaded[key])
+      const after = entry(current[key])
       if (!before && !after) return false
       if (!before || !after) return true
       return (

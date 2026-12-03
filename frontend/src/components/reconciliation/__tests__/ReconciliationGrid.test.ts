@@ -235,6 +235,21 @@ describe('ReconciliationGrid', () => {
     expect(html).not.toContain('data-action="remove-saved-entry"')
   })
 
+  it.each([
+    ['', false],
+    ['check spelling', true],
+  ])('offers removal for a proposed row only when it has notes (%j)', (notes, offered) => {
+    const data = { ...makeRow('A'), notes }
+    const { wrapper } = mountGrid(vi.fn(), [data])
+    const gridProps = wrapper.findComponent({ name: 'AgGridVue' }).props() as Record<string, unknown>
+    const columnDefs = gridProps.columnDefs as ColDef[]
+    const renderer = columnDefs.find((column) => column.field === 'candidates')?.cellRenderer
+    if (typeof renderer !== 'function') throw new Error('Actions column renderer is unavailable')
+
+    const html = String(renderer({ data } as Parameters<typeof renderer>[0]))
+    expect(html.includes('data-action="remove-saved-entry"')).toBe(offered)
+  })
+
   it('shows confidence as Score and leaves missing values empty', () => {
     const { wrapper } = mountGrid()
     const gridProps = wrapper.findComponent({ name: 'AgGridVue' }).props() as Record<string, unknown>

@@ -132,6 +132,9 @@ class EntityMappingManager:
 
         Maps from Domain → DTO → YAML at the persistence boundary.
 
+        Removes `proposed` entries without notes from the passed catalog before writing, so the
+        catalog the caller holds matches the file. Specifications without entries are kept.
+
         Args:
             project_name: Project name
             catalog: Entity resolution catalog domain model to save
@@ -144,6 +147,9 @@ class EntityMappingManager:
 
         # Ensure parent directory exists
         filename.parent.mkdir(parents=True, exist_ok=True)
+
+        for _, _, resolution_set in catalog.list():
+            resolution_set.remove_empty_proposals()
 
         # Map: Domain → DTO → YAML dict
         dto_catalog: dto.EntityResolutionCatalog = ReconciliationMapper.registry_to_dto(catalog)

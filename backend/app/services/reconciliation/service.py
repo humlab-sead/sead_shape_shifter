@@ -413,6 +413,9 @@ class ReconciliationService:
             key = row_keys.get(index)
             mapping = entity_mapping.get(key) if key else None
             row_errors = list(errors.get(index, []))
+            candidates = cached.get(key, []) if key else []
+            # A row with cached candidates and no catalog entry is waiting for review.
+            status = mapping.status if mapping else (core.DecisionStatus.PROPOSED if candidates else None)
             if mapping is not None and mapping.status == core.DecisionStatus.ACCEPTED:
                 reference_error = accepted_reference_error(mapping.candidate_id, mapping.target_id, service_type)
                 if reference_error is not None:
@@ -420,14 +423,12 @@ class ReconciliationService:
             enriched_row = {
                 **row,
                 "local_key_value": key,
-                "status": mapping.status.value if mapping else None,
+                "status": status.value if status else None,
                 "target_id": mapping.target_id if mapping else None,
                 "candidate_id": mapping.candidate_id if mapping else None,
                 "confidence": mapping.confidence if mapping else None,
                 "notes": mapping.notes if mapping else "",
-                "candidates": (
-                    [ReconciliationMapper.candidate_to_dto(candidate).model_dump() for candidate in cached.get(key, [])] if mapping else []
-                ),
+                "candidates": [ReconciliationMapper.candidate_to_dto(candidate).model_dump() for candidate in candidates],
                 "errors": row_errors,
             }
             enriched_data.append(enriched_row)
@@ -1185,15 +1186,16 @@ class ReconciliationService:
             candidates = all_results.get(query_id, [])
             candidate_map[key] = candidates
             searched[key] = [ReconciliationMapper.candidate_to_domain(candidate) for candidate in candidates]
-            previous = entity_mapping.get(key)
-            entity_mapping.add(
-                core.ResolvedEntityPair(
-                    local_key_value=key,
-                    source_value=source_data.rows[index].get(target_field),
-                    status=core.DecisionStatus.PROPOSED,
-                    notes=previous.notes if previous else None,
+            # Candidates go to the cache. The catalog keeps a searched row only to carry its notes.
+            if existing is not None and not existing.is_empty_proposal:
+                entity_mapping.add(
+                    core.ResolvedEntityPair(
+                        local_key_value=key,
+                        source_value=source_data.rows[index].get(target_field),
+                        status=core.DecisionStatus.PROPOSED,
+                        notes=existing.notes,
+                    )
                 )
-            )
 
         with self.project_service._get_lock(project_name):
             latest_catalog = self.catalog_manager.load_catalog(project_name)
@@ -1213,18 +1215,15 @@ class ReconciliationService:
             # Rows decided before or during the search keep their cached candidates and report those.
             cache = self.catalog_manager.candidate_cache(project_name)
             cached = cache.read(entity_name, target_field)
-            for link in entity_mapping.links:
-                key = link.local_key_value
-                entry = latest_mapping.get(key)
-                if entry is not None and entry.status != core.DecisionStatus.PROPOSED:
+            for entry in latest_mapping.links:
+                if entry.status != core.DecisionStatus.PROPOSED:
+                    key = entry.local_key_value
                     candidate_map[key] = [ReconciliationMapper.candidate_to_dto(candidate) for candidate in cached.get(key, [])]
                     searched.pop(key, None)
             cache.replace(entity_name, target_field, searched)
 
             proposed_keys = {
-                key
-                for key in candidate_map
-                if (entry := latest_mapping.get(key)) is not None and entry.status == core.DecisionStatus.PROPOSED
+                key for key in candidate_map if (entry := latest_mapping.get(key)) is None or entry.status == core.DecisionStatus.PROPOSED
             }
             proposed = len(proposed_keys)
             unmatched = sum(not candidate_map[key] for key in proposed_keys)
@@ -1247,7 +1246,25 @@ class ReconciliationService:
             errors=errors,
         )
 
-    def update_mapping(
+    async def _source_value_for_key(
+        self, project_name: str, entity_name: str, target_field: str, resolution_set: core.EntityResolutionSet, local_key_value: str
+    ) -> Any:
+        """Returns the target field value of the current source row with this business key.
+
+        Reads fresh source rows. Raises BadRequestError when the key is absent or repeated,
+        or when its row has a search-source error.
+        """
+        source_data = await self.get_resolved_source_data(project_name, entity_name, resolution_set, fresh=True)
+        row_keys, _ = self.query_builder.index_rows(source_data.rows, source_data.local_key)
+        index = next((index for index, key in row_keys.items() if key == local_key_value), None)
+        if index is None:
+            raise BadRequestError(f"Business key {local_key_value!r} does not identify exactly one current source row")
+        row_errors = [error.message for error in source_data.errors if error.row_index == index]
+        if row_errors:
+            raise BadRequestError(f"The source row for business key {local_key_value!r} cannot be reviewed: {'; '.join(row_errors)}")
+        return source_data.rows[index].get(target_field)
+
+    async def update_mapping(
         self,
         project_name: str,
         entity_name: str,
@@ -1258,15 +1275,30 @@ class ReconciliationService:
         notes: str | None = None,
         candidate_id: str | None = None,
     ) -> core.EntityResolutionCatalog:
-        """Save an explicit operator decision for an existing business key."""
+        """Saves an explicit operator decision for a business key.
+
+        The key needs a catalog entry or exactly one current source row. Source rows are read
+        only when there is no entry, before the project lock is taken.
+        """
+        missing_spec = f"Entity mapping for entity '{entity_name}' and target field '{target_field}' not found"
+        loaded: core.EntityResolutionSet | None = (await self.catalog_manager.load_catalog_async(project_name)).get(
+            entity_name, target_field
+        )
+        if loaded is None:
+            raise NotFoundError(missing_spec)
+        had_entry = loaded.get(local_key_value) is not None
+        resolved_value: Any = None
+        if not had_entry:
+            resolved_value = await self._source_value_for_key(project_name, entity_name, target_field, loaded, local_key_value)
+
         with self.project_service._get_lock(project_name):
             recon_config: core.EntityResolutionCatalog = self.catalog_manager.load_catalog(project_name)
             entity_mapping: core.EntityResolutionSet | None = recon_config.get(entity_name, target_field)
             if entity_mapping is None:
-                raise NotFoundError(f"Entity mapping for entity '{entity_name}' and target field '{target_field}' not found")
+                raise NotFoundError(missing_spec)
             previous = entity_mapping.get(local_key_value)
-            if previous is None:
-                raise BadRequestError(f"No reconciliation row with business key {local_key_value!r}; run matching first")
+            if previous is None and had_entry:
+                raise BadRequestError(f"The decision for business key {local_key_value!r} was removed during this save; try again")
 
             if status == core.DecisionStatus.ACCEPTED:
                 if target_id is None or candidate_id is None or not candidate_id.strip():
@@ -1281,17 +1313,18 @@ class ReconciliationService:
             if status == core.DecisionStatus.ACCEPTED and candidate_id is not None:
                 cached = self.catalog_manager.candidate_cache(project_name).read(entity_name, target_field)
                 confidence = _accepted_confidence(candidate_id, cached.get(local_key_value, []), previous)
+            last_modified = datetime.now(timezone.utc).isoformat()
             decision = core.ResolvedEntityPair(
                 local_key_value=local_key_value,
-                source_value=previous.source_value,
+                source_value=previous.source_value if previous else resolved_value,
                 status=status,
                 target_id=target_id,
                 candidate_id=candidate_id,
                 confidence=confidence,
-                notes=notes if notes is not None else previous.notes,
+                notes=notes if notes is not None or previous is None else previous.notes,
                 created_by="user",
-                created_at=previous.created_at,
-                last_modified=datetime.now(timezone.utc).isoformat(),
+                created_at=previous.created_at if previous else last_modified,
+                last_modified=last_modified,
             )
             entity_mapping.add(decision)
             self.catalog_manager.save_catalog(project_name, recon_config)
@@ -1551,7 +1584,7 @@ class ReconciliationService:
             self.catalog_manager.save_catalog(project_name, catalog)
             return catalog
 
-    def mark_as_unmatched(
+    async def mark_as_unmatched(
         self,
         project_name: str,
         entity_name: str,
@@ -1559,8 +1592,10 @@ class ReconciliationService:
         local_key_value: str,
         notes: str | None = None,
     ) -> core.EntityResolutionCatalog:
-        """Mark an existing keyed row as local-only."""
-        return self.update_mapping(project_name, entity_name, target_field, local_key_value, core.DecisionStatus.LOCAL_ONLY, None, notes)
+        """Marks a keyed row as local-only."""
+        return await self.update_mapping(
+            project_name, entity_name, target_field, local_key_value, core.DecisionStatus.LOCAL_ONLY, None, notes
+        )
 
     async def _selection_service_type(self, project_name: str, entity_name: str, target_field: str) -> str:
         """Return the fixed record type of the stored specification for selection calls."""

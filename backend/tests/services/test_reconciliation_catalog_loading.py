@@ -150,3 +150,33 @@ def test_candidates_in_an_existing_catalog_are_ignored_and_not_saved_again(manag
     saved = yaml.safe_load(path.read_text(encoding="utf-8"))["entities"]["feature"]["name"]["mapping"][0]
     assert saved["target_id"] == 19
     assert "candidates" not in saved
+
+
+def test_save_removes_proposals_without_notes_and_keeps_everything_else(manager: EntityMappingManager, tmp_path: Path):
+    path = _write_catalog(tmp_path)
+    entries = [
+        {"local_key_value": "empty", "source_value": "x", "status": "proposed"},
+        {"local_key_value": "blank", "source_value": "x", "status": "proposed", "notes": "  "},
+        {"local_key_value": "noted", "source_value": "x", "status": "proposed", "notes": "check"},
+        {"local_key_value": "accepted", "source_value": "x", "status": "accepted", "target_id": 19},
+        {"local_key_value": "rejected", "source_value": "x", "status": "rejected"},
+        {"local_key_value": "local", "source_value": "x", "status": "local-only"},
+    ]
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    data["entities"]["feature"]["name"]["mapping"] = entries
+    data["entities"]["feature"]["other"] = {"remote": {"service_type": "feature_type"}, "mapping": [entries[0]]}
+    path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    original = path.read_bytes()
+
+    catalog = manager.load_catalog(PROJECT)
+
+    assert len(catalog.entities["feature"]["name"].links) == 6
+    assert path.read_bytes() == original
+
+    manager.save_catalog(PROJECT, catalog)
+
+    kept = ["noted", "accepted", "rejected", "local"]
+    assert [link.local_key_value for link in catalog.entities["feature"]["name"].links] == kept
+    saved = manager.load_catalog(PROJECT)
+    assert [link.local_key_value for link in saved.entities["feature"]["name"].links] == kept
+    assert saved.entities["feature"]["other"].links == []
