@@ -1251,10 +1251,11 @@ class ReconciliationService:
     ) -> Any:
         """Returns the target field value of the current source row with this business key.
 
-        Reads fresh source rows. Raises BadRequestError when the key is absent or repeated,
-        or when its row has a search-source error.
+        Reads the same warm or cached rows as the preview, so saving many rows one by one
+        does not reload the source each time. Raises BadRequestError when the key is absent
+        or repeated, or when its row has a search-source error.
         """
-        source_data = await self.get_resolved_source_data(project_name, entity_name, resolution_set, fresh=True)
+        source_data = await self.get_resolved_source_data(project_name, entity_name, resolution_set)
         row_keys, _ = self.query_builder.index_rows(source_data.rows, source_data.local_key)
         index = next((index for index, key in row_keys.items() if key == local_key_value), None)
         if index is None:

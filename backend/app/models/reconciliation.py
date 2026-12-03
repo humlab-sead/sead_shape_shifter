@@ -26,7 +26,7 @@ class ResolvedEntityPair(BaseModel):
     """Single entity resolution entry linking source identity to target identity."""
 
     local_key_value: str = Field(..., min_length=1, description="Encoded ordered business key")
-    source_value: Any = Field(..., description="Search label (not row identity)")
+    source_value: Any = Field(default=None, description="Search label (not row identity); omitted from the file when null")
     status: Literal["proposed", "accepted", "rejected", "local-only"] = "proposed"
     target_id: int | None = Field(default=None, description="Selected target ID for an accepted decision")
     candidate_id: str | None = Field(default=None, description="Exact selected candidate URI")

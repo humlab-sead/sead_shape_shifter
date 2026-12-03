@@ -2245,7 +2245,7 @@ class TestReviewWithoutCatalogEntry:
                 "bare", "site", "site_name", "A", core.DecisionStatus.ACCEPTED, 101, "seen", candidate_id=self.CANDIDATE_URI
             )
 
-        assert source.await_args.kwargs["fresh"] is True
+        assert source.await_args.kwargs.get("fresh", False) is False
         entry = reconciliation_service.catalog_manager.load_catalog("bare").get("site", "site_name").get("A")
         assert (entry.source_value, entry.confidence, entry.notes, entry.target_id) == ("Name A", 0.7, "seen", 101)
         assert entry.created_at is not None
@@ -2259,6 +2259,22 @@ class TestReviewWithoutCatalogEntry:
 
         entry = reconciliation_service.catalog_manager.load_catalog("bare").get("site", "site_name").get("A")
         assert (entry.status, entry.source_value, entry.confidence) == (status, "Name A", None)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("batch", [False, True], ids=["single", "batch"])
+    async def test_save_for_a_row_with_a_null_label_leaves_a_loadable_catalog(self, batch, reconciliation_service, sample_entity_spec):
+        self._save_spec(reconciliation_service, sample_entity_spec)
+        source = ResolvedSourceRows(local_key="site_code", rows=[{"site_code": "A", "site_name": None}])
+        with patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock(return_value=source)):
+            if batch:
+                drafts = [DecisionDraft(local_key_value="A", status="accepted", target_id=101, candidate_id=self.CANDIDATE_URI)]
+                await reconciliation_service.save_decision_batch("bare", "site", "site_name", drafts)
+            else:
+                await reconciliation_service.update_mapping("bare", "site", "site_name", "A", core.DecisionStatus.LOCAL_ONLY, None)
+
+        entry = reconciliation_service.catalog_manager.load_catalog("bare").get("site", "site_name").get("A")
+        expected = core.DecisionStatus.ACCEPTED if batch else core.DecisionStatus.LOCAL_ONLY
+        assert (entry.status, entry.source_value) == (expected, None)
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(

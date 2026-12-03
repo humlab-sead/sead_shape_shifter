@@ -129,7 +129,7 @@ If the verified repository state conflicts with this plan during implementation,
   * **Current → required:** Synchronous; rejects a key without an entry → `async`; accepts a key without an entry when it is a business key of a current source row.
   * **Implementation:**
     1. Load the catalog with `load_catalog_async`; keep the `NotFoundError` for a missing specification.
-    2. Only when the key has no entry: before taking the lock, call `get_resolved_source_data(..., fresh=True)` and `query_builder.index_rows`. Raise `BadRequestError` naming the key when it is not in `row_keys`, or when `source_data.errors` has an error for its row index. Take `source_value` from `row.get(target_field)`.
+    2. Only when the key has no entry: before taking the lock, call `get_resolved_source_data` and `query_builder.index_rows`. This reads the same warm or cached rows as the preview (changed from `fresh=True` in PR #869 review, because it reloaded the source for every saved row). Raise `BadRequestError` naming the key when it is not in `row_keys`, or when `source_data.errors` has an error for its row index. Take `source_value` from `row.get(target_field)`.
     3. Under the project lock, reload the catalog and keep the current validation and the `_accepted_confidence` call, passing the reloaded entry, or `None` when there is none. Use the entry's `source_value` and `created_at` when an entry exists. Otherwise use the resolved `source_value`, set `created_at` to the current time, and keep `notes` as passed.
     4. If the entry existed in step 1 but is gone under the lock, raise `BadRequestError` asking the user to retry; do not write.
     5. Make `mark_as_unmatched` `async` and `await` both methods in the route handlers. Remove the `run matching first` error.
@@ -297,6 +297,7 @@ Acceptance criteria: `PH2-AC-1` and `PH2-AC-5` are shown by the automated checks
 
 - The new service test class `TestReviewWithoutCatalogEntry` is at the end of `test_reconciliation_service.py`. Placed before `TestSpecificationManagement`, it made a full `pylint` run report `no-member` errors on unchanged lines of that class; the file linted alone was clean.
 - Tests added beyond the listed cases: a single-row save for a row with a search-source error, a save whose entry is removed during the save, and a save for an existing entry that reads no source rows.
+- PR #869 review: the single-row save without an entry no longer reads with `fresh=True`; the batch save still does. `source_value` now defaults to null in the catalog model, because a null label is left out of the saved file and the file then failed to load.
 - No independent code review was run; the implementer reviewed the diff.
 
 ## Definition Of Done
