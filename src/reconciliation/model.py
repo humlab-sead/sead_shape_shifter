@@ -34,7 +34,6 @@ class ResolutionCandidate:
     name: str
     score: float | None = None
     match: bool | None = None
-    type: list[dict[str, str]] = field(default_factory=list)
     distance_km: float | None = None
     description: str | None = None
 

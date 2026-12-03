@@ -98,7 +98,7 @@ describe('reconciliation store', () => {
       {
         local_key_value: 'A',
         status: 'proposed' as const,
-        candidates: [{ id: 'site/101', name: 'Site', score: 82, type: [] }],
+        candidates: [{ id: 'site/101', name: 'Site', score: 82 }],
       },
     ]
     mocks.reconciliationServiceApi.getPreview.mockResolvedValueOnce(cached).mockRejectedValueOnce(new Error('HTTP 500'))

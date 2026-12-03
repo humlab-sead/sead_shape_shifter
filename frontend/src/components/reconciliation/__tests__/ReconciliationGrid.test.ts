@@ -88,9 +88,9 @@ function makeRow(localKeyValue: string) {
     site_name: 'Same',
     status: 'proposed' as const,
     candidates: [
-      { id: 'https://w3id.org/sead/id/site/101', name: 'Zero score', score: 0, type: [] },
-      { id: 'https://w3id.org/sead/id/site/102', name: 'Review score', score: 82, type: [] },
-      { id: 'https://w3id.org/sead/id/site/103', name: 'High score', score: 100, type: [] },
+      { id: 'https://w3id.org/sead/id/site/101', name: 'Zero score', score: 0 },
+      { id: 'https://w3id.org/sead/id/site/102', name: 'Review score', score: 82 },
+      { id: 'https://w3id.org/sead/id/site/103', name: 'High score', score: 100 },
     ],
   }
 }
@@ -187,7 +187,6 @@ describe('ReconciliationGrid', () => {
       id: 'https://authority.example.test/site/105',
       name: 'Alternative site',
       score: 76,
-      type: [],
     }
 
     await wrapper.get('button[data-action="search"]').trigger('click')

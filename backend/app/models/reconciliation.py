@@ -139,7 +139,6 @@ class ReconciliationCandidate(BaseModel):
     name: str = Field(..., description="Display name")
     score: float | None = Field(default=None, description="Match confidence score (0-100)")
     match: bool | None = Field(default=None, description="High-confidence match flag")
-    type: list[dict[str, str]] = Field(default_factory=list, description="Entity type info")
     distance_km: float | None = Field(default=None, description="Geographic distance (for sites)")
     description: str | None = Field(default=None, description="Additional context")
 

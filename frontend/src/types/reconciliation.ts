@@ -88,7 +88,6 @@ export interface ReconciliationCandidate {
   name: string
   score?: number | null
   match?: boolean
-  type: { id: string; name: string }[]
   description?: string
 }
 
