@@ -2,7 +2,7 @@
 
 ## Status
 
-- Proposed feature, draft for review
+- Accepted feature
 - Scope: a command-line tool that creates a project from a workbook with one sheet per table
 - Goal: turn a curated, reconciled dataset into a project that loads and normalizes, without changing its identities
 

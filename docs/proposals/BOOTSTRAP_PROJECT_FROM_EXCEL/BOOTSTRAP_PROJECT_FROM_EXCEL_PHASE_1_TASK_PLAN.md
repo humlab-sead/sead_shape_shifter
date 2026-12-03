@@ -419,7 +419,6 @@ The curator report holds the full `message` of every issue from the `V-5` run.
 
 No open question blocks implementation.
 
-- **Draft proposal.** A review change to a design rule or `P-AC-*` criterion means updating the phase plan and this plan first.
 - **Local workbook.** `V-5` depends on a file outside Git. A changed file changes the expected counts.
 - **Hidden errors.** The uncorrected example can show more errors after the curator's fixes, because rows after the empty rows in `tbl_value_types` are skipped.
 - **Headers in Phase 2.** Phase 1 accepts any header text. Phase 2 has to confirm that headers such as those in the example work as project column names.
