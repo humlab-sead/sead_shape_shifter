@@ -182,75 +182,67 @@
                   variant="outlined"
                   density="compact"
                   hide-details
+                  :loading="searchState === 'loading'"
                   @update:model-value="onQueryChange"
                   @keydown.enter="handleSearchKeydown"
                   @compositionstart="composing = true"
                   @compositionend="composing = false"
                 />
 
-                <v-alert
-                  v-if="searchState === 'loading'"
-                  type="info"
-                  variant="tonal"
-                  class="mt-3"
-                  data-testid="workspace-search-loading"
-                >
-                  Searching...
-                </v-alert>
-                <v-alert
-                  v-else-if="searchState === 'invalid'"
-                  type="error"
-                  variant="tonal"
-                  class="mt-3"
-                  data-testid="workspace-search-invalid"
-                >
-                  {{ searchError }}
-                </v-alert>
-                <v-alert
-                  v-else-if="searchState === 'unsupported'"
-                  type="warning"
-                  variant="tonal"
-                  class="mt-3"
-                  data-testid="workspace-search-unsupported"
-                >
-                  {{ searchError }}
-                </v-alert>
-                <v-alert
-                  v-else-if="searchState === 'error'"
-                  type="error"
-                  variant="tonal"
-                  class="mt-3"
-                  data-testid="workspace-search-error"
-                >
-                  {{ searchError }}
-                </v-alert>
-                <v-alert
-                  v-else-if="searchState === 'empty'"
-                  type="info"
-                  variant="tonal"
-                  class="mt-3"
-                  data-testid="workspace-search-empty"
-                >
-                  No targets matched. A miss does not mean this row is new.
-                </v-alert>
-                <v-alert
-                  v-else-if="searchState === 'idle'"
-                  type="info"
-                  variant="tonal"
-                  class="mt-3"
-                  data-testid="workspace-search-idle"
-                >
-                  Search is not running yet.
-                </v-alert>
-
-                <div v-if="searchState === 'ready'" class="mt-2" data-testid="workspace-search-results">
+                <!-- Status messages are laid over the grid, so that they never move it. -->
+                <div class="workspace-search-results mt-2" data-testid="workspace-search-results">
                   <SelectionBrowseGrid
+                    :class="{ 'workspace-search-stale': searchState === 'loading' }"
                     :items="searchResults"
                     :columns="browseColumns"
                     :match-mode="searchMode"
                     :selected-id="selectedRecord?.id ?? null"
                     @select="selectRecord"
                   />
+
+                  <div class="workspace-search-status" role="status">
+                    <v-chip
+                      v-if="searchState === 'loading'"
+                      color="info"
+                      variant="flat"
+                      data-testid="workspace-search-loading"
+                    >
+                      <v-progress-circular indeterminate size="16" width="2" class="mr-2" />
+                      Searching...
+                    </v-chip>
+                    <v-alert
+                      v-else-if="searchState === 'invalid'"
+                      type="error"
+                      variant="tonal"
+                      data-testid="workspace-search-invalid"
+                    >
+                      {{ searchError }}
+                    </v-alert>
+                    <v-alert
+                      v-else-if="searchState === 'unsupported'"
+                      type="warning"
+                      variant="tonal"
+                      data-testid="workspace-search-unsupported"
+                    >
+                      {{ searchError }}
+                    </v-alert>
+                    <v-alert
+                      v-else-if="searchState === 'error'"
+                      type="error"
+                      variant="tonal"
+                      data-testid="workspace-search-error"
+                    >
+                      {{ searchError }}
+                    </v-alert>
+                    <v-alert
+                      v-else-if="searchState === 'empty'"
+                      type="info"
+                      variant="tonal"
+                      data-testid="workspace-search-empty"
+                    >
+                      No targets matched. A miss does not mean this row is new.
+                    </v-alert>
+                  </div>
                 </div>
               </div>
 
@@ -670,6 +662,7 @@ function focusRow(entry: ReviewQueueEntry) {
   if (entry.key !== activeKey.value) {
     activeKey.value = entry.key
     invalidateSelection()
+    if (mode.value === 'search') restartPendingSearch()
   }
   persistDraft()
   void nextTick(() => {
@@ -867,13 +860,32 @@ function invalidateSelection() {
   selectedRecord.value = null
 }
 
-function onQueryChange() {
-  invalidateSelection()
+function clearSearchResults() {
   searchResults.value = []
   searchState.value = 'idle'
-  if (composing.value) return
-  scheduleSearch()
+}
+
+/** Keeps the earlier rows in the grid, marked as searching, until the new result arrives. */
+function onQueryChange() {
+  invalidateSelection()
+  if (composing.value) {
+    clearSearchResults()
+    return
+  }
+  if (searchQuery.value?.trim() && activeKey.value && capabilities.value) {
+    searchState.value = 'loading'
+    scheduleSearch()
+  } else {
+    clearSearchResults()
+  }
   persistDraft()
+}
+
+/** Sends a pending search again after its request was discarded by a row or mode change. */
+function restartPendingSearch() {
+  if (searchState.value !== 'loading') return
+  clearSearchResults()
+  submitSearch()
 }
 
 function scheduleSearch() {
@@ -936,6 +948,8 @@ async function runSearch() {
 }
 
 function selectRecord(record: SelectionRecord) {
+  // While a search is pending, the rows in the Search grid belong to an earlier query.
+  if (mode.value === 'search' && searchState.value === 'loading') return
   selectedRecord.value = record
 }
 
@@ -1058,6 +1072,7 @@ function onModeChange(value: SelectionMode) {
   }
 
   if (value === 'browse' && browseState.value === 'idle') void loadBrowse()
+  if (value === 'search') restartPendingSearch()
   persistDraft()
 }
 
@@ -1246,8 +1261,7 @@ watch(
     loadedStates.value = reconciliationStore.decisionStatesFromPreview(props.previewRows)
     activeKey.value = null
     invalidateSelection()
-    searchResults.value = []
-    searchState.value = 'idle'
+    clearSearchResults()
     browseItems.value = []
     browseState.value = 'idle'
     void loadCapabilities()
@@ -1306,6 +1320,32 @@ watch(
 .workspace-pane-label {
   font-size: 1.125rem;
   line-height: 1.5;
+}
+
+.workspace-search-results {
+  position: relative;
+}
+
+.workspace-search-stale {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.workspace-search-status {
+  position: absolute;
+  /* Starts below the column headers. */
+  inset: 36px 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow: auto;
+  pointer-events: none;
+}
+
+.workspace-search-status > * {
+  flex: 0 1 auto;
+  pointer-events: auto;
 }
 
 /* Keep the mode tabs compact instead of stretching across the pane. */
