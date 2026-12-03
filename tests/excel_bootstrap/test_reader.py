@@ -107,6 +107,16 @@ def test_formula_with_saved_result_returns_the_result(tmp_path: Path) -> None:
     assert sheet.unsaved_formulas == set()
 
 
+def test_formula_with_saved_empty_text_result_is_a_blank_cell(tmp_path: Path) -> None:
+    path: Path = write_workbook(tmp_path, {"s": [["a", "b"], [1, '=IF(1=1,"","x")']]})
+    save_formula_result(path, "s", "B2", "")
+
+    (sheet,) = read_sheets(path)
+
+    assert sheet.rows[0].values == [1, None]
+    assert sheet.unsaved_formulas == set()
+
+
 def test_formula_without_saved_result_is_reported_by_position(tmp_path: Path) -> None:
     path: Path = write_workbook(tmp_path, {"s": [["a", "=1+1"], [1, "=A2*2"]]})
 

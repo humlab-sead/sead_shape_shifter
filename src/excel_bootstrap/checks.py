@@ -270,31 +270,37 @@ def check_identities(layout: SheetLayout) -> tuple[IdentityValues, list[CoreIssu
     return IdentityValues(system_ids=system_ids, public_ids=public_ids), issues + public_id_issues
 
 
-def read_integers(layout: SheetLayout, position: int) -> tuple[list[tuple[int, int]], list[int]]:
-    """Returns (row number, integer) for each integer cell, and the rows whose value is neither an integer nor blank."""
+def read_integers(layout: SheetLayout, position: int) -> tuple[list[tuple[int, int]], list[tuple[int, Any]]]:
+    """Returns (row number, integer) for each integer cell, and (row number, value) for each other non-blank cell."""
     integers: list[tuple[int, int]] = []
-    invalid_rows: list[int] = []
+    invalid: list[tuple[int, Any]] = []
 
     for row, value in layout.cells(position):
         if is_blank(value):
             continue
         integer: int | None = as_id(value)
         if integer is None:
-            invalid_rows.append(row)
+            invalid.append((row, value))
         else:
             integers.append((row, integer))
 
-    return integers, invalid_rows
+    return integers, invalid
 
 
-def not_integer_error(layout: SheetLayout, column: str, rows: list[int]) -> CoreIssue:
-    """Creates the error for ID values that are not integers."""
+def _list_values(cells: list[tuple[int, Any]]) -> str:
+    """Lists each row number with its value. Marks text, which can look like a number in the sheet."""
+    return "; ".join(f"row {row}: {value!r}{' (text)' if isinstance(value, str) else ''}" for row, value in cells)
+
+
+def not_integer_error(layout: SheetLayout, column: str, invalid: list[tuple[int, Any]]) -> CoreIssue:
+    """Creates the error for ID values that are not integers, from (row number, value) pairs."""
     return sheet_issue(
         "ID_VALUE_NOT_INTEGER",
-        f"Sheet '{layout.names.sheet_name}' column '{column}' has values that are not integers from -2^53 to 2^53 in {format_rows(rows)}.",
+        f"Sheet '{layout.names.sheet_name}' column '{column}' has values that are not integers from -2^53 to 2^53 "
+        f"({_list_values(invalid)}).",
         layout.names,
         column=column,
-        rows=rows,
+        rows=[row for row, _ in invalid],
     )
 
 
@@ -332,7 +338,7 @@ def _check_system_ids(layout: SheetLayout) -> tuple[set[int] | None, list[CoreIs
 
     integers: list[tuple[int, int]] = []
     missing_rows: list[int] = []
-    not_integer_rows: list[int] = []
+    not_integers: list[tuple[int, Any]] = []
     non_positive: list[tuple[int, Any]] = []
 
     for row, value in layout.cells(positions[0]):
@@ -341,7 +347,7 @@ def _check_system_ids(layout: SheetLayout) -> tuple[set[int] | None, list[CoreIs
             continue
         integer: int | None = as_id(value)
         if integer is None:
-            not_integer_rows.append(row)
+            not_integers.append((row, value))
             continue
         integers.append((row, integer))
         if integer <= 0:
@@ -351,11 +357,10 @@ def _check_system_ids(layout: SheetLayout) -> tuple[set[int] | None, list[CoreIs
     if missing_rows:
         message = f"Sheet '{sheet_name}' has no system_id in {format_rows(missing_rows)}."
         issues.append(sheet_issue("SYSTEM_ID_MISSING", message, layout.names, column="system_id", rows=missing_rows))
-    if not_integer_rows:
-        issues.append(not_integer_error(layout, "system_id", not_integer_rows))
+    if not_integers:
+        issues.append(not_integer_error(layout, "system_id", not_integers))
     if non_positive:
-        listed: str = "; ".join(f"row {row}: {value!r}" for row, value in non_positive)
-        message = f"Sheet '{sheet_name}' has system_id values that are not positive ({listed})."
+        message = f"Sheet '{sheet_name}' has system_id values that are not positive ({_list_values(non_positive)})."
         issues.append(sheet_issue("SYSTEM_ID_INVALID", message, layout.names, column="system_id", rows=[row for row, _ in non_positive]))
     issues.extend(_check_repeated_values(layout, "system_id", "SYSTEM_ID_DUPLICATE", integers))
 
@@ -373,8 +378,8 @@ def _check_public_ids(layout: SheetLayout) -> tuple[set[int] | None, list[CoreIs
     if not positions:
         return set(), []
 
-    integers, invalid_rows = read_integers(layout, positions[0])
-    issues: list[CoreIssue] = [not_integer_error(layout, public_id, invalid_rows)] if invalid_rows else []
+    integers, invalid = read_integers(layout, positions[0])
+    issues: list[CoreIssue] = [not_integer_error(layout, public_id, invalid)] if invalid else []
     issues.extend(_check_repeated_values(layout, public_id, "PUBLIC_ID_DUPLICATE", integers))
 
     return {value for _, value in integers}, issues
@@ -416,9 +421,9 @@ def check_references(
         if target is None:
             continue
 
-        integers, invalid_rows = read_integers(layout, column_position)
-        if invalid_rows:
-            issues.append(not_integer_error(layout, header, invalid_rows))
+        integers, invalid = read_integers(layout, column_position)
+        if invalid:
+            issues.append(not_integer_error(layout, header, invalid))
         if target == AMBIGUOUS:
             continue
 

@@ -72,8 +72,10 @@ def _read_sheet(formula_sheet: Worksheet, value_sheet: Worksheet) -> SheetData:
     for row_number, cells in enumerate(formula_sheet.iter_rows(min_row=1, min_col=1), start=1):
         row_values: list[Any] = []
         for column_index, cell in enumerate(cells):
-            value: Any = value_sheet.cell(row=row_number, column=column_index + 1).value
-            is_unsaved_formula: bool = cell.data_type == "f" and value is None
+            value_cell = value_sheet.cell(row=row_number, column=column_index + 1)
+            value: Any = value_cell.value
+            # openpyxl reads a saved empty text result as no value, but keeps the cell's "str" type.
+            is_unsaved_formula: bool = cell.data_type == "f" and value is None and value_cell.data_type != "str"
             if is_unsaved_formula:
                 unsaved_formulas.add((row_number, column_index))
             if is_unsaved_formula or not is_blank(value):

@@ -435,6 +435,10 @@ A `GLOBAL_TARGET_MODEL_DIR` variable without the prefix takes precedence when it
   text with every value in full. A date cell in such a column keeps its time, for example
   `2024-11-05 00:00:00`, which can look different from Excel. Other columns that hold only
   dates lose the time of day.
+- A column of numbers is also stored as text when no number type can hold every value
+  exactly: an integer outside the signed 64-bit range, or a column with decimals that has a
+  whole number beyond ±2^53. The text form of a large decimal number can use scientific
+  notation, for example `1e+20`. No warning reports this.
 - `system_id` values are kept as they are, including gaps. Nothing is renumbered.
 
 ### Output and exit status

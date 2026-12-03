@@ -362,6 +362,12 @@ def test_non_integer_public_ids_are_reported_in_one_issue(tmp_path: Path) -> Non
     assert identities.public_ids == {11}
 
 
+def test_non_integer_id_error_lists_each_value_and_marks_text(tmp_path: Path) -> None:
+    _, _, issues = check_sheet(tmp_path, [["system_id"], ["1"], [2], [1.5], [True]])
+
+    assert "row 2: '1' (text); row 4: 1.5; row 5: True" in issues[0].message
+
+
 def test_missing_public_id_column_is_valid(tmp_path: Path) -> None:
     _, identities, issues = check_sheet(tmp_path, [["system_id"], [1]])
 
