@@ -105,6 +105,22 @@ ENTITY_FIELDS_CACHE_TTL_SECONDS: int = 15 * 60
 _entity_fields_cache = EntityFieldsCache(ttl_seconds=ENTITY_FIELDS_CACHE_TTL_SECONDS)
 
 
+def _accepted_confidence(
+    candidate_id: str, candidates: list[core.ResolutionCandidate], previous: core.ResolvedEntityPair | None
+) -> float | None:
+    """Returns the confidence (0.0-1.0) to store when a candidate is accepted.
+
+    Uses the cached candidate's score. If the cache has no score for it, keeps the confidence
+    of the previous decision when that decision accepted the same candidate.
+    """
+    for candidate in candidates:
+        if candidate.id == candidate_id and candidate.score is not None:
+            return candidate.score / 100
+    if previous is not None and previous.candidate_id == candidate_id:
+        return previous.confidence
+    return None
+
+
 def _canonical_value(value: Any) -> str:
     """Return a comparable representation used to detect changed source values.
 
@@ -1264,10 +1280,7 @@ class ReconciliationService:
             confidence = None
             if status == core.DecisionStatus.ACCEPTED and candidate_id is not None:
                 cached = self.catalog_manager.candidate_cache(project_name).read(entity_name, target_field)
-                for candidate in cached.get(local_key_value, []):
-                    if candidate.id == candidate_id and candidate.score is not None:
-                        confidence = candidate.score / 100
-                        break
+                confidence = _accepted_confidence(candidate_id, cached.get(local_key_value, []), previous)
             decision = core.ResolvedEntityPair(
                 local_key_value=local_key_value,
                 source_value=previous.source_value,
@@ -1470,10 +1483,7 @@ class ReconciliationService:
                 status = core.DecisionStatus.ACCEPTED if draft.status == "accepted" else core.DecisionStatus.LOCAL_ONLY
                 confidence = None
                 if status == core.DecisionStatus.ACCEPTED and draft.candidate_id is not None:
-                    for candidate in cached.get(draft.local_key_value, []):
-                        if candidate.id == draft.candidate_id and candidate.score is not None:
-                            confidence = candidate.score / 100
-                            break
+                    confidence = _accepted_confidence(draft.candidate_id, cached.get(draft.local_key_value, []), previous)
                 decision = core.ResolvedEntityPair(
                     local_key_value=draft.local_key_value,
                     source_value=source_value,

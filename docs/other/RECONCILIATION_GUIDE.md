@@ -440,7 +440,7 @@ There is no `keys` field in a specification. The search value comes from the sea
 
 ### Decision Records
 
-Each entry in `mapping` records one review decision. The catalog holds decisions; the mapping sidecar holds the links that normalization applies. The candidates found by matching are not part of the catalog: they are cached per specification in `data/projects/<project>/.cache/candidates/`, and if that folder is deleted, **Find Candidates** rebuilds it.
+Each entry in `mapping` records one review decision. The catalog holds decisions; the mapping sidecar holds the links that normalization applies. The candidates found by matching are not part of the catalog: they are cached per specification in `data/projects/<project>/.cache/candidates/`. If that folder is deleted, **Find Candidates** rebuilds candidates only for rows without a decision; accepted, rejected, and local-only rows stay without candidates until their decision is cleared and matching is run again.
 
 ```yaml
 mapping:

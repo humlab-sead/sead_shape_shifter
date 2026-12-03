@@ -1201,6 +1201,49 @@ class TestReconciliationService:
         assert (decision.status, decision.notes) == (core.DecisionStatus.REJECTED, "operator")
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("save", ["single", "batch"])
+    @pytest.mark.parametrize(("target_id", "expected"), [(101, 0.7), (102, None)])
+    async def test_resave_without_candidate_cache_keeps_confidence_only_for_the_same_candidate(
+        self, save, target_id, expected, reconciliation_service, sample_entity_spec
+    ):
+        sample_entity_spec.links = [
+            core.ResolvedEntityPair(
+                local_key_value="A",
+                source_value="Same",
+                status=core.DecisionStatus.ACCEPTED,
+                target_id=101,
+                candidate_id="https://w3id.org/sead/id/site/101",
+                confidence=0.7,
+            )
+        ]
+        manager = reconciliation_service.catalog_manager
+        manager.save_catalog(
+            "resave",
+            core.EntityResolutionCatalog(
+                version="3.0", service_url="http://localhost:8000", entities={"site": {"site_name": sample_entity_spec}}
+            ),
+        )
+        candidate_id = f"https://w3id.org/sead/id/site/{target_id}"
+
+        if save == "single":
+            reconciliation_service.update_mapping(
+                "resave", "site", "site_name", "A", core.DecisionStatus.ACCEPTED, target_id, candidate_id=candidate_id
+            )
+        else:
+            source = ResolvedSourceRows(local_key="site_code", rows=[{"site_code": "A", "site_name": "Same"}])
+            draft = DecisionDraft(
+                local_key_value="A",
+                displayed_values={"site_name": "Same"},
+                status="accepted",
+                target_id=target_id,
+                candidate_id=candidate_id,
+            )
+            with patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock(return_value=source)):
+                await reconciliation_service.save_decision_batch("resave", "site", "site_name", [draft])
+
+        assert manager.load_catalog("resave").get("site", "site_name").get("A").confidence == expected
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize(
         ("manifest", "service_type", "property_mappings", "error_type"),
         [
