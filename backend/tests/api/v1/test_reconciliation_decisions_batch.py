@@ -268,6 +268,7 @@ class TestDecisionBatchRoutes:
 
         assert response.status_code == 200, response.text
         assert _read_decisions(tmp_path)["A"]["confidence"] == pytest.approx(0.9)
+        assert _read_decisions(tmp_path)["A"]["source_value"] == "Same"
 
     async def test_batch_rejects_local_only_over_a_protected_manual_link(self, authorized_client, tmp_path, monkeypatch) -> None:
         await _create_project(authorized_client, tmp_path, monkeypatch)

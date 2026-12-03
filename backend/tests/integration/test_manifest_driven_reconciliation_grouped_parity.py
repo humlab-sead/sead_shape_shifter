@@ -313,9 +313,12 @@ class TestManifestDrivenGroupedParity:
         _assert_queries(captured, case)
         # A 100% mocked candidate is proposed, never accepted automatically.
         assert not _sidecar_path(tmp_path, case).exists()
-        assert _read_catalog_decisions(tmp_path, case) == {
-            accepted_key: ("proposed", None, SEARCH_LABEL),
-            rejected_key: ("proposed", None, SEARCH_LABEL),
+        assert _read_catalog_decisions(tmp_path, case) == {}
+        searched = await authorized_client.get(f"{case.path}/preview")
+        assert searched.status_code == 200, searched.text
+        assert {row["local_key_value"]: (row["status"], row["target_id"]) for row in searched.json()} == {
+            accepted_key: ("proposed", None),
+            rejected_key: ("proposed", None),
         }
 
         accepted = await authorized_client.post(

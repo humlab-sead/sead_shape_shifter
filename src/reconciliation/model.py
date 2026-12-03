@@ -69,6 +69,11 @@ class ResolvedEntityPair:
         if not self.local_key_value:
             raise ValueError("A reconciliation decision requires an encoded local_key_value")
 
+    @property
+    def is_empty_proposal(self) -> bool:
+        """True for a `proposed` entry without notes, which holds nothing the catalog needs to keep."""
+        return self.status == DecisionStatus.PROPOSED and not (self.notes or "").strip()
+
 
 @dataclass
 class EntityResolutionMetadata:
@@ -133,6 +138,10 @@ class EntityResolutionSet:
         original_length: int = len(self.links)
         self.links = [m for m in self.links if m.local_key_value != local_key_value]
         return len(self.links) < original_length
+
+    def remove_empty_proposals(self) -> None:
+        """Removes `proposed` entries without notes."""
+        self.links = [m for m in self.links if not m.is_empty_proposal]
 
     def get(self, local_key_value: str) -> ResolvedEntityPair | None:
         """Get a decision by encoded business key."""

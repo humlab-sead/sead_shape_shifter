@@ -257,6 +257,26 @@ describe('reconciliation store', () => {
     expect(store.changedDecisionKeys(loaded, current, [])).toEqual([])
   })
 
+  it('treats a proposed row without notes the same as a missing catalog entry', () => {
+    const store = useReconciliationStore()
+    const proposed = { A: { status: 'proposed' as const, target_id: null, candidate_id: null, notes: '' } }
+
+    expect(store.changedDecisionKeys(proposed, {}, ['A'])).toEqual([])
+    expect(store.changedDecisionKeys({}, proposed, ['A'])).toEqual([])
+  })
+
+  it('reports a decision or notes added or removed by someone else', () => {
+    const store = useReconciliationStore()
+    const proposed = { A: { status: 'proposed' as const, target_id: null, candidate_id: null, notes: '' } }
+    const noted = { A: { status: 'proposed' as const, target_id: null, candidate_id: null, notes: 'check' } }
+    const accepted = { A: { status: 'accepted' as const, target_id: 5, candidate_id: 'id/5', notes: null } }
+
+    expect(store.changedDecisionKeys(proposed, accepted, ['A'])).toEqual(['A'])
+    expect(store.changedDecisionKeys(proposed, noted, ['A'])).toEqual(['A'])
+    expect(store.changedDecisionKeys(accepted, {}, ['A'])).toEqual(['A'])
+    expect(store.changedDecisionKeys(noted, {}, ['A'])).toEqual(['A'])
+  })
+
   it('reads saved decisions for comparison without replacing the in-memory catalog', async () => {
     const store = useReconciliationStore()
     store.reconciliationConfig = { version: '3.0', service_url: 'http://service', entities: {} } as never

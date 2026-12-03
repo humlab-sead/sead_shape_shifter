@@ -503,6 +503,7 @@ import type {
 } from '@/types/reconciliation'
 import { getReconciliationCompatibility, parseReconciliationManifest } from '@/utils/reconciliationManifest'
 import { useReviewWorkspaceHelpState } from '@/composables/useReviewWorkspaceHelp'
+import { hasCatalogEntry } from '@/utils/reconciliationDecision'
 import yaml from 'js-yaml'
 
 interface Props {
@@ -670,7 +671,9 @@ const mappingIsLoading = computed(() => {
   return mappingLoading.value[props.projectName]?.[selectedEntity.value] ?? false
 })
 
-const removeDecisionExists = computed(() => removeSavedEntryRow.value?.status != null)
+const removeDecisionExists = computed(() =>
+  hasCatalogEntry(removeSavedEntryRow.value?.status, removeSavedEntryRow.value?.notes)
+)
 
 const removeSidecarLink = computed<MappingLink | undefined>(() => {
   const key = removeSavedEntryRow.value?.local_key_value

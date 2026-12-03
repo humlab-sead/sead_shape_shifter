@@ -131,6 +131,23 @@ class TestReconciliationDecisionRoutes:
         )
         assert rejected_decision["candidate_id"] is None
 
+    async def test_mark_unmatched_saves_a_row_without_an_entry(self, authorized_client, tmp_path, monkeypatch) -> None:
+        await _create_project(authorized_client, tmp_path, monkeypatch)
+        _write_catalog(tmp_path)
+        catalog_path = tmp_path / "review" / "shapeshifter.reconciliation.yml"
+        catalog = yaml.safe_load(catalog_path.read_text(encoding="utf-8"))
+        catalog["entities"]["site"]["site_name"]["mapping"] = []
+        catalog_path.write_text(yaml.safe_dump(catalog), encoding="utf-8")
+        path = "/api/v1/projects/review/reconciliation/site/site_name/mark-unmatched"
+
+        saved = await authorized_client.post(path, params={"local_key_value": "B"})
+        unknown = await authorized_client.post(path, params={"local_key_value": "missing"})
+
+        assert saved.status_code == 200, saved.text
+        decisions = saved.json()["entities"]["site"]["site_name"]["mapping"]
+        assert [(item["local_key_value"], item["status"], item["source_value"]) for item in decisions] == [("B", "local-only", "Same")]
+        assert unknown.status_code == 400, unknown.text
+
     async def test_accepting_candidate_without_score_does_not_invent_confidence(self, authorized_client, tmp_path, monkeypatch) -> None:
         await _create_project(authorized_client, tmp_path, monkeypatch)
         _write_catalog(tmp_path)

@@ -509,7 +509,7 @@ async def update_mapping(
     service: ReconciliationService = Depends(get_reconciliation_service),
 ) -> api.EntityResolutionCatalog:
     """Persist an explicit operator decision for an encoded business key."""
-    domain_registry: core.EntityResolutionCatalog = service.update_mapping(
+    domain_registry: core.EntityResolutionCatalog = await service.update_mapping(
         project_name=authorized_project.resource.locator,
         entity_name=entity_name,
         target_field=target_field,
@@ -606,7 +606,7 @@ async def mark_as_unmatched(
         Updated entity resolution catalog
     """
     # Service returns domain model
-    catalog: core.EntityResolutionCatalog = service.mark_as_unmatched(
+    catalog: core.EntityResolutionCatalog = await service.mark_as_unmatched(
         project_name=authorized_project.resource.locator,
         entity_name=entity_name,
         target_field=target_field,
