@@ -243,7 +243,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, watch } from 'vue'
+import { ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useReconciliationStore } from '@/stores/reconciliation'
 import { useNotification } from '@/composables/useNotification'
@@ -276,8 +276,10 @@ const selectedSpec = ref<EntityResolutionListItem | null>(null)
 const specToDelete = ref<EntityResolutionListItem | null>(null)
 const isNewSpec = ref(false)
 const deletingSpec = ref(false)
-const entityFieldsCache = ref<Record<string, string[]>>({}) // Cache for entity fields from API
-const validationCache = ref<Record<string, ValidationStatus>>({}) // Cache for validation results
+// One request per entity: specifications that share an entity reuse the same pending or finished request.
+const entityFieldsRequests = new Map<string, Promise<string[]>>()
+// Column check results per specification. Manifest compatibility is not stored here; see getValidationStatus.
+const columnCheckCache = ref<Record<string, ColumnCheckResult>>({})
 const validationLoading = ref(false)
 
 // Table headers
@@ -383,36 +385,37 @@ interface ValidationStatus {
   warnings: string[]
 }
 
-async function getEntityFields(entityName: string): Promise<string[]> {
-  // Return cached if available
-  if (entityFieldsCache.value[entityName]) {
-    return entityFieldsCache.value[entityName]
-  }
-
-  try {
-    // Fetch from API - this gets actual available fields including:
-    // 1. Keys
-    // 2. Columns (excluding value_vars if unnest)
-    // 3. Extra columns
-    // 4. FK join columns
-    // 5. var_name & value_name from unnest
-    const fields = await reconciliationStore.getAvailableFields(props.projectName, entityName)
-    entityFieldsCache.value[entityName] = fields
-    return fields
-  } catch (error) {
-    console.error(`Failed to fetch fields for entity '${entityName}':`, error)
-    // Fallback to empty array - will be treated as error
-    return []
-  }
+/** Errors found by comparing a specification with the columns its entity produces. */
+interface ColumnCheckResult {
+  errors: string[]
 }
 
-async function validateSpecification(spec: EntityResolutionListItem): Promise<ValidationStatus> {
-  const status: ValidationStatus = {
-    hasErrors: false,
-    hasWarnings: false,
-    errors: [],
-    warnings: [],
+function specKey(spec: EntityResolutionListItem): string {
+  return `${spec.entity_name}.${spec.target_field}`
+}
+
+/**
+ * Returns the fields the backend reports for an entity: keys, columns, extra columns,
+ * foreign key join columns and unnest columns. Returns an empty list if the request fails.
+ * Concurrent and later calls for the same entity share one request; a failed request is
+ * dropped so the next check asks again.
+ */
+function getEntityFields(entityName: string): Promise<string[]> {
+  let request = entityFieldsRequests.get(entityName)
+  if (!request) {
+    request = reconciliationStore.getAvailableFields(props.projectName, entityName).catch((error: unknown) => {
+      console.error(`Failed to fetch fields for entity '${entityName}':`, error)
+      entityFieldsRequests.delete(entityName)
+      return []
+    })
+    entityFieldsRequests.set(entityName, request)
   }
+  return request
+}
+
+/** Checks that the search field and mapped property columns exist in the source entity. */
+async function checkSpecificationColumns(spec: EntityResolutionListItem): Promise<ColumnCheckResult> {
+  const errors: string[] = []
 
   // Determine which entity to validate against
   let entityForValidation = spec.entity_name
@@ -422,15 +425,12 @@ async function validateSpecification(spec: EntityResolutionListItem): Promise<Va
     entityForValidation = spec.source
   }
 
-  // Get actual available fields from API (includes all column types)
   const entityColumns = await getEntityFields(entityForValidation)
   if (entityColumns.length === 0) {
-    status.hasErrors = true
-    status.errors.push(`Entity '${entityForValidation}' not found or has no columns`)
+    errors.push(`Entity '${entityForValidation}' not found or has no columns`)
   } else {
     if (!entityColumns.includes(spec.target_field)) {
-      status.hasErrors = true
-      status.errors.push(`Search field '${spec.target_field}' not found in entity '${entityForValidation}'`)
+      errors.push(`Search field '${spec.target_field}' not found in entity '${entityForValidation}'`)
     }
 
     const missingColumns: string[] = []
@@ -441,9 +441,37 @@ async function validateSpecification(spec: EntityResolutionListItem): Promise<Va
     })
 
     if (missingColumns.length > 0) {
-      status.hasErrors = true
-      status.errors.push(`Missing columns in mappings: ${missingColumns.join(', ')}`)
+      errors.push(`Missing columns in mappings: ${missingColumns.join(', ')}`)
     }
+  }
+
+  return { errors }
+}
+
+/**
+ * Combines the stored column check with the manifest compatibility check. The compatibility
+ * part is computed on each render, so a new manifest updates the status without new requests.
+ */
+function getValidationStatus(spec: EntityResolutionListItem): ValidationStatus {
+  const columnCheck = columnCheckCache.value[specKey(spec)]
+  if (!columnCheck) {
+    return {
+      hasErrors: false,
+      hasWarnings: true,
+      errors: [],
+      warnings: [
+        validationLoading.value
+          ? 'Checking specification compatibility.'
+          : 'Specification compatibility has not been checked.',
+      ],
+    }
+  }
+
+  const status: ValidationStatus = {
+    hasErrors: columnCheck.errors.length > 0,
+    hasWarnings: false,
+    errors: [...columnCheck.errors],
+    warnings: [],
   }
 
   const compatibility = getCompatibility(spec)
@@ -458,80 +486,45 @@ async function validateSpecification(spec: EntityResolutionListItem): Promise<Va
   return status
 }
 
-function getValidationStatus(spec: EntityResolutionListItem): ValidationStatus {
-  const cacheKey = `${spec.entity_name}.${spec.target_field}`
+let columnCheckRun = 0
 
-  // Return cached if available
-  if (validationCache.value[cacheKey]) {
-    return validationCache.value[cacheKey]
+/**
+ * Runs the column check for every listed specification and replaces the stored results when
+ * all checks are done. Earlier results stay visible until then, so the status icons do not
+ * reset while a check runs. Results from a run that a newer run has replaced are dropped.
+ */
+async function checkAllSpecificationColumns() {
+  const run = ++columnCheckRun
+  const specs = specifications.value
+  if (!specs.length) {
+    columnCheckCache.value = {}
+    return
   }
-
-  // Return pending status if not yet validated
-  return {
-    hasErrors: false,
-    hasWarnings: true,
-    errors: [],
-    warnings: [
-      validationLoading.value
-        ? 'Checking specification compatibility.'
-        : 'Specification compatibility has not been checked.',
-    ],
-  }
-}
-
-async function validateAllSpecifications() {
-  if (!specifications.value.length) return
 
   validationLoading.value = true
-
   try {
-    // Validate all specifications in parallel
-    await Promise.all(
-      specifications.value.map(async (spec) => {
-        const cacheKey = `${spec.entity_name}.${spec.target_field}`
-        const status = await validateSpecification(spec)
-        validationCache.value[cacheKey] = status
-      })
+    const results = await Promise.all(
+      specs.map(async (spec) => [specKey(spec), await checkSpecificationColumns(spec)] as const)
     )
-  } catch (error) {
-    console.error('Failed to validate specifications:', error)
-    const message = error instanceof Error ? error.message : 'Specification compatibility could not be checked.'
-    for (const spec of specifications.value) {
-      validationCache.value[`${spec.entity_name}.${spec.target_field}`] = {
-        hasErrors: true,
-        hasWarnings: false,
-        errors: [message],
-        warnings: [],
-      }
+    if (run === columnCheckRun) {
+      columnCheckCache.value = Object.fromEntries(results)
     }
   } finally {
-    validationLoading.value = false
+    if (run === columnCheckRun) {
+      validationLoading.value = false
+    }
   }
 }
 
-// Lifecycle
-onMounted(async () => {
-  if (props.projectName) {
-    await reconciliationStore.loadSpecifications(props.projectName)
-    // Validate all specifications after loading
-    await validateAllSpecifications()
-  }
-})
-
-// Watch for specification changes and revalidate
-watch(
-  specifications,
-  async () => {
-    await validateAllSpecifications()
-  },
-  { deep: true }
-)
+// ReconciliationView loads the specification list. This component only reacts to it.
+// The store replaces the array on every load, so a shallow watch sees each new list.
+watch(specifications, checkAllSpecificationColumns, { immediate: true })
 
 watch(
-  () => props.manifestResult,
-  async () => {
-    validationCache.value = {}
-    await validateAllSpecifications()
+  () => props.projectName,
+  () => {
+    entityFieldsRequests.clear()
+    columnCheckCache.value = {}
   }
 )
 </script>

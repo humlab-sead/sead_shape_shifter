@@ -1027,12 +1027,15 @@ onMounted(async () => {
   try {
     console.log('[ReconciliationView] Mounted with project:', props.projectName)
 
-    // Check service health and load manifest
-    await checkServiceHealth()
+    // The health check and manifest come from the reconciliation service and can be slow.
+    // Start them without holding back the specification list; checkServiceHealth handles its own errors.
+    const serviceCheck = checkServiceHealth()
 
-    // Load config and specifications
-    await reconciliationStore.loadEntityResolutionCatalog(props.projectName)
-    await reconciliationStore.loadSpecifications(props.projectName)
+    // This is the only place the specification list is loaded when the tab opens.
+    await Promise.all([
+      reconciliationStore.loadEntityResolutionCatalog(props.projectName),
+      reconciliationStore.loadSpecifications(props.projectName),
+    ])
 
     // Load YAML content
     await loadYamlContent()
@@ -1043,6 +1046,8 @@ onMounted(async () => {
     } else {
       console.warn('[ReconciliationView] No reconcilable entities found')
     }
+
+    await serviceCheck
   } catch (e: any) {
     console.error('[ReconciliationView] Failed to load reconciliation config:', e)
     resultMessage.value = `Failed to load reconciliation config: ${e.message || e.response?.data?.detail || 'Unknown error'}`
@@ -1057,7 +1062,10 @@ watch(
   async (newProjectName) => {
     if (newProjectName) {
       selectedEntity.value = null
-      await reconciliationStore.loadEntityResolutionCatalog(newProjectName)
+      await Promise.all([
+        reconciliationStore.loadEntityResolutionCatalog(newProjectName),
+        reconciliationStore.loadSpecifications(newProjectName),
+      ])
       await loadYamlContent()
     }
   }
