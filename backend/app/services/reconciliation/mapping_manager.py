@@ -26,7 +26,7 @@ from src.reconciliation import model as core
 CATALOG_VERSION = "3.0"
 
 # The C loader parses several times faster; it is missing only when PyYAML was built without libyaml.
-_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)  # pylint: disable=invalid-name
 
 # Module level, because a new manager is created for each request.
 _catalog_cache = CatalogCache()

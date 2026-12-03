@@ -25,8 +25,8 @@ Source phase plan: [Reconciliation Candidate Cache — Phase Plan](RECONCILIATIO
 **Acceptance criteria**
 
 1. [x] `PH1-AC-1` (from `P-AC-1`) After a candidate search, the saved catalog contains no candidates.
-2. [ ] `PH1-AC-2` (from `P-AC-2`) Preview, search results and review show the candidates returned by the search, also after a server restart.
-3. [ ] `PH1-AC-3` (from `P-AC-3`) Accepting a candidate found by search saves its confidence value.
+2. [x] `PH1-AC-2` (from `P-AC-2`) Preview, search results and review show the candidates returned by the search, also after a server restart.
+3. [x] `PH1-AC-3` (from `P-AC-3`) Accepting a candidate found by search saves its confidence value.
 4. [x] `PH1-AC-4` (from `P-AC-5`) A new search, and deleting the cache, leave decisions and notes unchanged. With a missing or unreadable cache file, preview still works and rows show as unresolved.
 5. [x] `PH1-AC-5` (from `P-AC-6`) Deleting a specification, directly or through the YAML editor, removes its cache file and no other.
 6. [x] `PH1-AC-6` (from `P-AC-7`) A catalog that contains candidates loads without errors and is saved without them.
@@ -311,13 +311,22 @@ Run on 2026-12-03 on branch `reconciliation-candidate-cache`, commit `8fe1b394` 
 | `V-5` | Pass: 386 passed, 4 skipped |
 | `V-6` | Pass: all schemas in sync |
 | `V-7` | Pass: type check clean; 8 files, 124 tests passed |
-| `V-8` | Fail, existing: `pylint` reports `invalid-name` for `_YAML_LOADER` in `mapping_manager.py`, a line this phase did not change. Formatting, `ruff` and the `make lint` targets after `pylint`, including the layer rule, pass |
-| `V-9` | Not run: needs a reachable matching service, a large project and a browser. No matching service answered on `localhost:8000` |
+| `V-8` | Pass: `make lint`, after silencing an existing `pylint` `invalid-name` warning for `_YAML_LOADER` in `mapping_manager.py` |
+| `V-9` | Pass: run on commit `4e5bff54`; details below |
 | `V-10` | Pass: documentation links are valid |
 
 Also run: `uv run pytest tests backend/tests scripts/tests`: 6289 passed, 37 skipped.
 
-**Acceptance criteria:** `PH1-AC-1`, `PH1-AC-4`, `PH1-AC-5` and `PH1-AC-6` are covered by passing tests. `PH1-AC-2` and `PH1-AC-3` pass in the backend tests (including preview after the services are recreated) and stay unchecked until `V-9` is done.
+**`V-9` in the running application**
+
+Setup: a copy of the `Riia_copy_Brunos-Strucke` project with a new `site.site_name` specification (7,511 rows), a backend and Vite dev server on separate ports, `sead_authority_service` run locally against SEAD staging with the read-only user, and the interface driven in headless Chromium.
+
+- Candidate search took 21 s and reported 7,511 proposed rows, 4,087 without candidates and no row errors.
+- `shapeshifter.reconciliation.yml` had 7,511 entries and no `candidates:` key. `.cache/candidates/site--site_name.feather` (298 KB) held 6,083 candidates for 3,424 rows.
+- Review showed the candidates. Accepting site 4184 saved `confidence: 0.3182` for the cached score 31.82.
+- After a backend restart, review showed the same candidates for the accepted row and for a proposed row. The catalog and cache file were unchanged.
+
+**Acceptance criteria:** `PH1-AC-1` to `PH1-AC-6` are covered by passing tests. `V-9` also covers `PH1-AC-1` to `PH1-AC-3`.
 
 **Deviations**
 
@@ -333,9 +342,9 @@ Phase 2 of the phase plan applies unchanged.
 
 ## Definition Of Done
 
-* [ ] `PH1-AC-1` to `PH1-AC-6` each have passing validation evidence as mapped above.
+* [x] `PH1-AC-1` to `PH1-AC-6` each have passing validation evidence as mapped above.
 * [x] All tasks `T1.1`–`T5.1` and all deliverables are complete.
-* [ ] `V-1` to `V-8` and `V-10` pass; `V-9` was performed in the running application and its result recorded here.
+* [x] `V-1` to `V-8` and `V-10` pass; `V-9` was performed in the running application and its result recorded here.
 * [x] Existing behavior is covered by `V-5` and `V-7`: decisions survive reruns, preview and search result shapes are unchanged, export is unaffected.
 * [x] The generated schema, frontend type and three documents match the shipped storage.
 * [x] Deviations and follow-up work are recorded in this plan; the phase plan's Phase 2 still applies unchanged or its changes are noted.
