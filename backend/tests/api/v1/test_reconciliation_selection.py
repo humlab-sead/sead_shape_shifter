@@ -7,6 +7,7 @@ request shapes, the adapted responses, and the distinguishable error codes witho
 contacting a service or writing target data.
 """
 
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +35,7 @@ from backend.app.models.reconciliation import (
 )
 from backend.app.services import project_service, validation_service, yaml_service
 from backend.app.services.reconciliation import ReconciliationService
+from backend.app.services.reconciliation.mapping_manager import EntityMappingManager
 
 ID_BASE = "https://w3id.org/sead/id/"
 PROJECT = "selection"
@@ -554,3 +556,85 @@ class TestSelectionBrowseRoute:
 
         assert (await authorized_client.get(f"{BASE}/browse")).status_code == 200
         assert path.read_bytes() == original
+
+
+class TestSelectionSearchCost:
+    """A search reads the catalog once and makes no capability request that the cache can answer."""
+
+    def setup_method(self) -> None:
+        _reset_services()
+
+    def teardown_method(self) -> None:
+        _reset_services()
+
+    @pytest.mark.parametrize("query", ["bronze", "id: 7"])
+    async def test_search_loads_the_catalog_once_and_uses_cached_capabilities(
+        self, authorized_client, tmp_path, monkeypatch, query: str
+    ) -> None:
+        await _create_project(authorized_client, tmp_path, monkeypatch)
+        _write_catalog(tmp_path)
+        fake = FakeSelectionClient(details=_record(7))
+        _install_service(monkeypatch, fake, tmp_path)
+        loads: list[str] = []
+        real_load = EntityMappingManager.load_catalog
+
+        def counting_load(self, project_name: str, filename: Path | None = None):
+            loads.append(project_name)
+            return real_load(self, project_name, filename)
+
+        monkeypatch.setattr(EntityMappingManager, "load_catalog", counting_load)
+
+        response = await authorized_client.post(f"{BASE}/search", json={"query": query})
+
+        assert response.status_code == 200, response.text
+        assert len(loads) == 1
+        assert fake.capability_calls == [False]
+
+    async def test_browse_loads_the_catalog_once(self, authorized_client, tmp_path, monkeypatch) -> None:
+        await _create_project(authorized_client, tmp_path, monkeypatch)
+        _write_catalog(tmp_path)
+        fake = FakeSelectionClient(records=[_record(1)])
+        _install_service(monkeypatch, fake, tmp_path)
+        loads: list[str] = []
+        real_load = EntityMappingManager.load_catalog
+
+        def counting_load(self, project_name: str, filename: Path | None = None):
+            loads.append(project_name)
+            return real_load(self, project_name, filename)
+
+        monkeypatch.setattr(EntityMappingManager, "load_catalog", counting_load)
+
+        response = await authorized_client.get(f"{BASE}/browse")
+
+        assert response.status_code == 200, response.text
+        assert len(loads) == 1
+        assert fake.capability_calls == [True]
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            f"/api/v1/projects/{PROJECT}/reconciliation",
+            f"/api/v1/projects/{PROJECT}/reconciliation/mapping-registry",
+            f"{BASE}/capabilities",
+        ],
+    )
+    async def test_read_routes_load_the_catalog_outside_the_event_loop_thread(
+        self, authorized_client, tmp_path, monkeypatch, path: str
+    ) -> None:
+        await _create_project(authorized_client, tmp_path, monkeypatch)
+        _write_catalog(tmp_path)
+        _install_service(monkeypatch, FakeSelectionClient(), tmp_path)
+        threads: list[int] = []
+        real_load = EntityMappingManager.load_catalog
+
+        def recording_load(self, project_name: str, filename: Path | None = None):
+            threads.append(threading.get_ident())
+            return real_load(self, project_name, filename)
+
+        monkeypatch.setattr(EntityMappingManager, "load_catalog", recording_load)
+
+        response = await authorized_client.get(path)
+
+        assert response.status_code == 200, response.text
+        assert threads
+        assert threads[0] != threading.get_ident()
