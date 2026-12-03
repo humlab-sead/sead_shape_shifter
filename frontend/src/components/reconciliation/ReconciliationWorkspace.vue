@@ -65,10 +65,15 @@
                 <v-btn data-testid="workspace-next" variant="text" :disabled="!canGoNext" @click="nextRow">Next</v-btn>
               </div>
               <div class="workspace-pane-context">
-                <span class="workspace-pane-label font-weight-medium">{{ activeEntry?.label || 'Select a row' }}</span>
+                <span class="workspace-pane-label font-weight-medium" :tabindex="activeEntry ? 0 : undefined">
+                  {{ activeEntry?.label || 'Select a row' }}
+                  <v-tooltip v-if="activeEntry" activator="parent" location="bottom">
+                    <span data-testid="workspace-target-tooltip">{{ entityName }}.{{ targetField }}</span>
+                  </v-tooltip>
+                </span>
                 <template v-if="activeEntry">
                   <span class="text-caption">
-                    {{ entityName }}.{{ targetField }} · key: {{ activeEntry.key ?? 'none' }} ·
+                    key: {{ activeEntry.key ?? 'none' }} ·
                     {{ activeEntry.savedStatus ? `saved ${activeEntry.savedStatus}` : 'no saved decision' }}
                   </span>
                   <span class="text-caption" data-testid="workspace-selection">
