@@ -30,7 +30,7 @@
     </v-alert>
 
     <template v-else>
-      <div class="workspace-layout">
+      <div class="workspace-layout" :style="{ '--queue-width': `${queueWidth}px` }">
         <v-card variant="outlined" class="workspace-queue">
           <v-card-title class="text-subtitle-1 d-flex align-center justify-space-between">
             <span>Needs review</span>
@@ -40,32 +40,17 @@
             {{ unsavedCount }} unsaved {{ unsavedCount === 1 ? 'decision' : 'decisions' }} staged
           </v-card-subtitle>
           <v-divider />
-          <v-list density="compact" nav class="workspace-queue-list">
-            <v-list-item
-              v-for="entry in queueRows"
-              :key="entry.key ?? `row-${entry.index}`"
-              :data-testid="`workspace-row-${entry.index}`"
-              :active="entry.key === activeKey"
-              :disabled="entry.unreviewable"
-              @click="focusRow(entry)"
-            >
-              <v-list-item-title>
-                {{ entry.label || '(no label)' }}
-                <v-icon v-if="hasDraft(entry.key)" size="x-small" color="primary" class="ml-1" title="Unsaved decision">
-                  mdi-circle-edit-outline
-                </v-icon>
-              </v-list-item-title>
-              <v-list-item-subtitle>
-                <span class="text-caption">{{ entry.key ?? 'No business key' }}</span>
-                <span v-if="entry.unreviewable" class="text-caption text-warning"> · {{ entry.reason }}</span>
-                <span v-else-if="entry.savedStatus" class="text-caption"> · saved {{ entry.savedStatus }}</span>
-              </v-list-item-subtitle>
-            </v-list-item>
-            <v-list-item v-if="!queueRows.length">
-              <v-list-item-title class="text-caption text-medium-emphasis">No rows need review.</v-list-item-title>
-            </v-list-item>
-          </v-list>
+          <ReviewQueueGrid ref="queueGrid" :rows="queueRows" :active-key="activeKey" @select="focusRow" />
         </v-card>
+
+        <PaneDivider
+          v-model="queueWidth"
+          class="workspace-divider"
+          data-testid="workspace-divider"
+          label="Resize the Needs review pane"
+          :min="QUEUE_WIDTH.min"
+          :max="QUEUE_WIDTH.max"
+        />
 
         <v-card variant="outlined" class="workspace-pane">
           <v-card-title
@@ -79,11 +64,25 @@
                 </v-btn>
                 <v-btn data-testid="workspace-next" variant="text" :disabled="!canGoNext" @click="nextRow">Next</v-btn>
               </div>
-              <span class="workspace-pane-label font-weight-medium">{{ activeEntry?.label || 'Select a row' }}</span>
-              <span v-if="activeEntry" class="text-caption text-medium-emphasis">
-                {{ entityName }}.{{ targetField }} · key: {{ activeEntry.key ?? 'none' }} ·
-                {{ activeEntry.savedStatus ? `saved ${activeEntry.savedStatus}` : 'no saved decision' }}
-              </span>
+              <div class="workspace-pane-context">
+                <span class="workspace-pane-label font-weight-medium">{{ activeEntry?.label || 'Select a row' }}</span>
+                <template v-if="activeEntry">
+                  <span class="text-caption">
+                    {{ entityName }}.{{ targetField }} · key: {{ activeEntry.key ?? 'none' }} ·
+                    {{ activeEntry.savedStatus ? `saved ${activeEntry.savedStatus}` : 'no saved decision' }}
+                  </span>
+                  <span class="text-caption" data-testid="workspace-selection">
+                    <template v-if="activeDraft.decision">
+                      <v-icon size="x-small" class="mr-1">mdi-circle-edit-outline</v-icon>
+                      <strong v-if="activeDraft.decision.status === 'accepted'">
+                        Staged target {{ activeDraft.decision.name }} ({{ activeDraft.decision.id }})
+                      </strong>
+                      <strong v-else>Staged New (local-only) decision</strong>
+                    </template>
+                    <template v-else>nothing staged</template>
+                  </span>
+                </template>
+              </div>
             </div>
             <v-tooltip location="bottom">
               <template #activator="{ props: helpButtonProps }">
@@ -239,29 +238,15 @@
                   Search is not running yet.
                 </v-alert>
 
-                <v-list
-                  v-if="searchState === 'ready'"
-                  density="compact"
-                  data-testid="workspace-search-results"
-                  class="mt-2"
-                >
-                  <v-list-item
-                    v-for="record in searchResults"
-                    :key="record.id"
-                    :data-testid="`workspace-result-${record.target_id}`"
-                    :active="selectedRecord?.id === record.id"
-                    @click="selectRecord(record)"
-                  >
-                    <v-list-item-title>{{ record.name }}</v-list-item-title>
-                    <v-list-item-subtitle class="text-caption">
-                      {{ record.id }}
-                      <span v-if="record.score !== null && record.score !== undefined">
-                        · score {{ record.score }}</span
-                      >
-                      <span v-if="searchMode === 'exact'"> · exact match</span>
-                    </v-list-item-subtitle>
-                  </v-list-item>
-                </v-list>
+                <div v-if="searchState === 'ready'" class="mt-2" data-testid="workspace-search-results">
+                  <SelectionBrowseGrid
+                    :items="searchResults"
+                    :columns="browseColumns"
+                    :match-mode="searchMode"
+                    :selected-id="selectedRecord?.id ?? null"
+                    @select="selectRecord"
+                  />
+                </div>
               </div>
 
               <div v-else>
@@ -348,66 +333,53 @@
                 hide-details
                 @update:model-value="updateActiveDraft({ notes: $event })"
               />
-
-              <div class="mt-4" data-testid="workspace-selection">
-                <div v-if="activeDraft.decision" class="d-flex align-center">
-                  <v-icon start size="small" color="primary">mdi-check-circle-outline</v-icon>
-                  <span v-if="activeDraft.decision.status === 'accepted'">
-                    Staged target {{ activeDraft.decision.name }} ({{ activeDraft.decision.id }})
-                  </span>
-                  <span v-else>Staged New (local-only) decision</span>
-                </div>
-                <div v-else class="text-caption text-medium-emphasis">Nothing staged for this row.</div>
-              </div>
-
-              <div class="d-flex flex-wrap align-center mt-4 workspace-gap" data-testid="workspace-actions">
-                <v-tooltip location="top" max-width="280">
-                  <template #activator="{ props: stageProps }">
-                    <v-btn
-                      v-bind="stageProps"
-                      data-testid="workspace-stage-next"
-                      variant="elevated"
-                      color="primary"
-                      :disabled="!selectedRecord || selectedRecord.target_id === null"
-                      @click="stageSelected"
-                    >
-                      Stage selected
-                    </v-btn>
-                  </template>
-                  Stages the selected target and moves to the next row. Saving is separate.
-                </v-tooltip>
-                <v-tooltip location="top" max-width="280">
-                  <template #activator="{ props: newProps }">
-                    <v-btn
-                      v-bind="newProps"
-                      data-testid="workspace-stage-new"
-                      variant="tonal"
-                      color="primary"
-                      @click="stageNew"
-                    >
-                      Stage New
-                    </v-btn>
-                  </template>
-                  Approves later new-record handling for this row and moves to the next row. It does not create a
-                  record.
-                </v-tooltip>
-                <v-btn data-testid="workspace-skip" variant="text" @click="skipRow">Skip for now</v-btn>
-                <v-btn
-                  data-testid="workspace-clear-draft"
-                  variant="text"
-                  :disabled="!activeDraft.decision"
-                  @click="clearDraft"
-                >
-                  Clear staged
-                </v-btn>
-              </div>
             </template>
           </v-card-text>
 
-          <v-divider />
-          <v-card-actions class="flex-wrap">
-            <v-spacer />
+          <v-card-actions class="flex-wrap px-4 pb-4 workspace-gap" data-testid="workspace-actions">
+            <template v-if="activeEntry">
+              <v-tooltip location="top" max-width="280">
+                <template #activator="{ props: stageProps }">
+                  <v-btn
+                    v-bind="stageProps"
+                    data-testid="workspace-stage-next"
+                    variant="elevated"
+                    color="primary"
+                    :disabled="!selectedRecord || selectedRecord.target_id === null"
+                    @click="stageSelected"
+                  >
+                    Stage selected
+                  </v-btn>
+                </template>
+                Stages the selected target and moves to the next row. Saving is separate.
+              </v-tooltip>
+              <v-tooltip location="top" max-width="280">
+                <template #activator="{ props: newProps }">
+                  <v-btn
+                    v-bind="newProps"
+                    data-testid="workspace-stage-new"
+                    variant="tonal"
+                    color="primary"
+                    @click="stageNew"
+                  >
+                    Stage New
+                  </v-btn>
+                </template>
+                Approves later new-record handling for this row and moves to the next row. It does not create a record.
+              </v-tooltip>
+              <v-btn data-testid="workspace-skip" variant="text" @click="skipRow">Skip for now</v-btn>
+              <v-btn
+                data-testid="workspace-clear-draft"
+                variant="text"
+                :disabled="!activeDraft.decision"
+                @click="clearDraft"
+              >
+                Clear staged
+              </v-btn>
+            </template>
+            <!-- An auto margin keeps Save on the right when the row wraps. -->
             <v-btn
+              class="ms-auto"
               data-testid="workspace-save"
               variant="elevated"
               color="primary"
@@ -493,7 +465,10 @@ import {
   setReviewWorkspaceNotices,
 } from '@/composables/useReviewWorkspaceHelp'
 import { reconciliationWorkspaceHelp } from './reconciliationHelp'
+import PaneDivider from './PaneDivider.vue'
+import ReviewQueueGrid from './ReviewQueueGrid.vue'
 import SelectionBrowseGrid from './SelectionBrowseGrid.vue'
+import { QUEUE_WIDTH, readQueueWidth, storeQueueWidth, type ReviewQueueEntry } from './reviewQueue'
 import { displayedSelectionFields, selectionFieldValue } from '@/utils/selectionRecord'
 import type {
   DecisionBatchIssue,
@@ -518,15 +493,6 @@ interface Props {
   selectionDescriptor: ReconciliationSelectionDescriptor | null
 }
 
-interface QueueEntry {
-  key: string | null
-  index: number
-  label: string
-  unreviewable: boolean
-  reason: string | null
-  savedStatus: string | null
-}
-
 const props = defineProps<Props>()
 
 const emit = defineEmits<{
@@ -537,6 +503,9 @@ const emit = defineEmits<{
 
 const reconciliationStore = useReconciliationStore()
 const workspaceRoot = ref<HTMLDivElement | null>(null)
+const queueGrid = ref<InstanceType<typeof ReviewQueueGrid> | null>(null)
+const queueWidth = ref(readQueueWidth())
+watch(queueWidth, storeQueueWidth)
 
 /** Preview columns that carry reconciliation state rather than source data. */
 const STATUS_FIELDS = new Set([
@@ -639,7 +608,7 @@ function rowLabel(row: ReconciliationPreviewRow): string {
 
 const activeRowErrors = computed(() => (activeEntry.value ? rowErrors(activeEntry.value.row) : []))
 
-const queueRows = computed<QueueEntry[]>(() => {
+const queueRows = computed<ReviewQueueEntry[]>(() => {
   return props.previewRows
     .map((row, index) => {
       const key = typeof row.local_key_value === 'string' && row.local_key_value ? row.local_key_value : null
@@ -652,17 +621,17 @@ const queueRows = computed<QueueEntry[]>(() => {
         unreviewable: key === null || errors.length > 0,
         reason: key === null ? 'No business key' : errors.length ? (errors[0] ?? 'Row has errors') : null,
         savedStatus: status && status !== 'proposed' ? status : null,
+        staged: Boolean(key && rowsByKey.value[key]?.decision),
       }
     })
     .filter((entry) => {
       if (entry.unreviewable) return true
       if (!entry.savedStatus) return true
-      const draft = entry.key ? rowsByKey.value[entry.key] : undefined
-      return Boolean(draft?.decision)
+      return entry.staged
     })
 })
 
-interface ActiveEntry extends QueueEntry {
+interface ActiveEntry extends ReviewQueueEntry {
   row: ReconciliationPreviewRow
 }
 
@@ -691,11 +660,7 @@ const stagedKeys = computed(() =>
     .map(([key]) => key)
 )
 
-function hasDraft(key: string | null): boolean {
-  return Boolean(key && rowsByKey.value[key]?.decision)
-}
-
-function focusRow(entry: QueueEntry) {
+function focusRow(entry: ReviewQueueEntry) {
   if (entry.unreviewable || !entry.key) return
   if (entry.key !== activeKey.value) {
     activeKey.value = entry.key
@@ -703,8 +668,7 @@ function focusRow(entry: QueueEntry) {
   }
   persistDraft()
   void nextTick(() => {
-    if (activeKey.value !== entry.key) return
-    workspaceRoot.value?.querySelector<HTMLElement>(`[data-testid="workspace-row-${entry.index}"]`)?.focus()
+    if (entry.key && activeKey.value === entry.key) queueGrid.value?.focusRow(entry.key)
   })
 }
 
@@ -1293,9 +1257,13 @@ watch(
 
 .workspace-layout {
   display: grid;
-  grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
-  gap: 16px;
+  /* The second limit keeps room for the target pane in a narrow window. */
+  grid-template-columns: max(220px, min(var(--queue-width), calc(100% - 436px))) 16px minmax(0, 1fr);
   align-items: start;
+}
+
+.workspace-divider {
+  align-self: stretch;
 }
 
 .workspace-pane-heading {
@@ -1314,14 +1282,25 @@ watch(
   align-items: center;
 }
 
+/* A fixed pale blue with dark text, so the reviewed row stands out in both themes. */
+.workspace-pane-context {
+  display: flex;
+  flex: 1 1 0;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 12px;
+  min-width: 0;
+  padding: 4px 12px;
+  border-radius: 4px;
+  background-color: #bbdefb;
+  color: #102a43;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .workspace-pane-label {
   font-size: 1.125rem;
   line-height: 1.5;
-}
-
-.workspace-queue-list {
-  max-height: 520px;
-  overflow-y: auto;
 }
 
 /* Keep the mode tabs compact instead of stretching across the pane. */
@@ -1338,6 +1317,11 @@ watch(
 @media (max-width: 960px) {
   .workspace-layout {
     grid-template-columns: minmax(0, 1fr);
+    row-gap: 16px;
+  }
+
+  .workspace-divider {
+    display: none;
   }
 }
 </style>

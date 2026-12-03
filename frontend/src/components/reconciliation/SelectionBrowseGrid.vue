@@ -17,10 +17,10 @@
 
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { useTheme } from 'vuetify'
 import { AgGridVue } from 'ag-grid-vue3'
 import type { ColDef, GridApi, GridReadyEvent, RowClickedEvent, RowSelectionOptions } from 'ag-grid-community'
 import type { SelectionDisplayField, SelectionRecord } from '@/types/reconciliation'
+import { useAgGridTheme } from '@/composables/useAgGridTheme'
 import { selectionFieldValue } from '@/utils/selectionRecord'
 
 import 'ag-grid-community/styles/ag-grid.css'
@@ -33,6 +33,8 @@ interface Props {
   columns: SelectionDisplayField[]
   /** Record ID of the current selection, or null when nothing is selected. */
   selectedId: string | null
+  /** For search results: how the records matched. Adds a score or match column. */
+  matchMode?: 'ranked' | 'exact'
 }
 
 const props = defineProps<Props>()
@@ -45,16 +47,7 @@ const ROW_HEIGHT = 32
 
 const gridApi = ref<GridApi<SelectionRecord> | null>(null)
 
-/**
- * Follow the active application theme.
- *
- * ag-Grid ships both material variants in one stylesheet, so switching the
- * class is enough. The auto-dark variant is not used because it follows the
- * operating system rather than the theme toggle stored by the application.
- */
-const theme = useTheme()
-const isDark = computed(() => theme.global.current.value.dark)
-const themeClass = computed(() => (isDark.value ? 'ag-theme-material-dark' : 'ag-theme-material'))
+const themeClass = useAgGridTheme()
 
 /** Numeric IDs stay narrow so the text columns get the remaining width. */
 function sizingFor(field: string): ColDef<SelectionRecord> {
@@ -64,7 +57,18 @@ function sizingFor(field: string): ColDef<SelectionRecord> {
   return { flex: 1, minWidth: 140 }
 }
 
-const columnDefs = computed<ColDef<SelectionRecord>[]>(() =>
+function matchColumn(mode: 'ranked' | 'exact'): ColDef<SelectionRecord> {
+  if (mode === 'exact') return { colId: 'match', headerName: 'Match', width: 130, valueGetter: () => 'exact match' }
+  return {
+    colId: 'score',
+    headerName: 'Score',
+    width: 110,
+    type: 'numericColumn',
+    valueGetter: (params) => params.data?.score ?? null,
+  }
+}
+
+const fieldColumns = computed<ColDef<SelectionRecord>[]>(() =>
   props.columns.map((column) => ({
     headerName: column.label,
     colId: column.name,
@@ -75,6 +79,10 @@ const columnDefs = computed<ColDef<SelectionRecord>[]>(() =>
       ? { tooltipValueGetter: (params: { value?: unknown }) => (params.value == null ? '' : String(params.value)) }
       : {}),
   }))
+)
+
+const columnDefs = computed<ColDef<SelectionRecord>[]>(() =>
+  props.matchMode ? [...fieldColumns.value, matchColumn(props.matchMode)] : fieldColumns.value
 )
 
 const defaultColDef: ColDef<SelectionRecord> = {

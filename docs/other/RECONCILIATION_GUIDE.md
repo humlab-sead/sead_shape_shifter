@@ -194,11 +194,13 @@ Preview failures and matching failures are shown apart from an empty result, so 
 
 Select **Review** on a specification row to open the Interactive Search/Browse workspace. It does not run ranked candidate matching, so rows that were never matched can be reviewed. **Find Candidates** stays available for the candidate-grid workflow.
 
-The workspace keeps the row queue on the left and the target pane on the right.
+The workspace keeps the row queue on the left and the target pane on the right. Drag the divider between them, or focus it and use the arrow keys, to change the queue width; the browser remembers it. In a narrow window the two panes are stacked and there is no divider.
+
+The highlighted heading of the target pane shows the active row, its saved decision, and any decision staged for it. Search results and the complete Browse list are shown as tables; search results also show the score, or "exact match" for an ID lookup.
 
 | Part | Behavior |
 |------|----------|
-| Needs review queue | Rows with no saved decision, plus rows that cannot be reviewed. A row without a business key, or one with unresolved source errors, stays visible but cannot be reviewed. |
+| Needs review queue | One line per row with label, business key, and saved status; a marker shows an unsaved decision. It lists rows with no saved decision, plus rows that cannot be reviewed. A row without a business key, or one with unresolved source errors, stays visible but cannot be reviewed. |
 | Search | Searches text and optional context entered by the reviewer; results may be ranked. Enter searches immediately; typing waits about 300 ms. Results are limited suggestions, not proof that a record is absent. |
 | `id: <number>` | Exact lookup of one record by target ID. Invalid syntax is an input error and is never retried as text search. |
 | Browse | Downloads the complete target list when it fits the service's advertised row and byte limits, then filters and sorts it in the browser. `%`, `_`, and `*` are literal characters. A list that is too large is reported explicitly; no partial list is shown. |
