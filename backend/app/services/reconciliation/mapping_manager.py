@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import tempfile
 from pathlib import Path
@@ -17,10 +18,17 @@ from backend.app.mappers.reconciliation_mapper import ReconciliationMapper
 from backend.app.models import reconciliation as dto
 from backend.app.models.project import Project
 from backend.app.services import ProjectService
+from backend.app.services.reconciliation.catalog_cache import CatalogCache
 from src.model import ShapeShiftProject
 from src.reconciliation import model as core
 
 CATALOG_VERSION = "3.0"
+
+# The C loader parses several times faster; it is missing only when PyYAML was built without libyaml.
+_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+# Module level, because a new manager is created for each request.
+_catalog_cache = CatalogCache()
 
 
 class EntityMappingManager:
@@ -76,10 +84,24 @@ class EntityMappingManager:
             dto_catalog = dto.EntityResolutionCatalog(service_url=settings.reconciliation_service_url, entities={}, version=CATALOG_VERSION)
             return ReconciliationMapper.registry_to_domain(dto_catalog)
 
-        logger.debug(f"Loading reconciliation config from {filename}")
+        return _catalog_cache.get(filename, filename.read_bytes(), lambda content: self._parse_catalog(project_name, filename, content))
+
+    async def load_catalog_async(self, project_name: str) -> core.EntityResolutionCatalog:
+        """
+        Runs `load_catalog` in a worker thread, so the event loop keeps serving requests while a
+        large catalog is parsed.
+
+        Use this for reads in async code. Do not use it between loading and saving a catalog under
+        the project lock: the added await would let another request change the catalog in between.
+        """
+        return await asyncio.to_thread(self.load_catalog, project_name)
+
+    @staticmethod
+    def _parse_catalog(project_name: str, filename: Path, content: bytes) -> core.EntityResolutionCatalog:
+        """Parses and validates the YAML content of a catalog file and maps it to the domain model."""
+        logger.debug(f"Parsing reconciliation config from {filename}")
         try:
-            with open(filename, "r", encoding="utf-8") as f:
-                data = yaml.safe_load(f)
+            data = yaml.load(content.decode("utf-8"), Loader=_YAML_LOADER)
         except yaml.YAMLError as exc:
             raise ValidationError(f"Malformed reconciliation catalog for '{project_name}'") from exc
 
@@ -144,7 +166,9 @@ class EntityMappingManager:
             if temporary_path is not None:
                 temporary_path.unlink(missing_ok=True)
 
-    def list_entity_mappings(self, project_name: str) -> list[dto.EntityResolutionListItem]:
+    def list_entity_mappings(
+        self, project_name: str, catalog: core.EntityResolutionCatalog | None = None
+    ) -> list[dto.EntityResolutionListItem]:
         """
         List all entity mappings for a project (flattened view).
 
@@ -152,11 +176,12 @@ class EntityMappingManager:
 
         Args:
             project_name: Project name
+            catalog: The project's catalog, when the caller has already loaded it
 
         Returns:
             List of flattened entity mapping items (DTOs)
         """
-        catalog: core.EntityResolutionCatalog = self.load_catalog(project_name)
+        catalog = catalog or self.load_catalog(project_name)
         if not catalog.entities:
             return []
 

@@ -381,11 +381,11 @@ class TestReconciliationDecisionRoutes:
             sync_response = await authorized_client.post(f"{path}/auto-reconcile-sync?threshold=0.8")
             async_response = await authorized_client.post(f"{path}/auto-reconcile?threshold=0.8")
             operation_id = async_response.json()["operation_id"]
-            for _ in range(10):
+            for _ in range(500):  # the background task loads the catalog in a worker thread
                 progress = operation_manager.get_progress(operation_id)
                 if progress and progress.status == OperationStatus.FAILED:
                     break
-                await asyncio.sleep(0)
+                await asyncio.sleep(0.01)
 
         assert sync_response.status_code == 400
         assert "not supported for reconciliation" in sync_response.json()["detail"]["message"]

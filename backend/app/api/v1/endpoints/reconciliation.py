@@ -80,7 +80,7 @@ async def get_entity_mapping_registry(
     Maps domain model to DTO at API boundary.
     """
     # Service returns domain model
-    domain_registry: core.EntityResolutionCatalog = service.catalog_manager.load_catalog(authorized_project.resource.locator)
+    domain_registry: core.EntityResolutionCatalog = await service.catalog_manager.load_catalog_async(authorized_project.resource.locator)
 
     # Map to DTO for API response
     return ReconciliationMapper.registry_to_dto(domain_registry)
@@ -190,7 +190,7 @@ async def auto_reconcile_entity(
         Dictionary with operation_id for tracking progress
     """
     # Load entity resolution catalog (service returns domain model)
-    catalog: core.EntityResolutionCatalog = service.catalog_manager.load_catalog(authorized_project.resource.locator)
+    catalog: core.EntityResolutionCatalog = await service.catalog_manager.load_catalog_async(authorized_project.resource.locator)
 
     entity_mapping: core.EntityResolutionSet | None = catalog.get(entity_name, target_field)
     if entity_mapping is None:
@@ -359,7 +359,7 @@ async def auto_reconcile_entity_sync(
         AutoReconcileResult with counts and candidates
     """
     # Load reconciliation config (service returns domain model)
-    catalog: core.EntityResolutionCatalog = service.catalog_manager.load_catalog(authorized_project.resource.locator)
+    catalog: core.EntityResolutionCatalog = await service.catalog_manager.load_catalog_async(authorized_project.resource.locator)
 
     # Get entity mapping using domain model method
     resolution_set: core.EntityResolutionSet | None = catalog.get(entity_name, target_field)
@@ -411,7 +411,7 @@ async def suggest_entities(
         list of matching candidates with scores
     """
     # Get entity spec to resolve service type (service returns domain model)
-    catalog: core.EntityResolutionCatalog = service.catalog_manager.load_catalog(authorized_project.resource.locator)
+    catalog: core.EntityResolutionCatalog = await service.catalog_manager.load_catalog_async(authorized_project.resource.locator)
 
     # Use domain model method
     resolution_set: core.EntityResolutionSet | None = catalog.get(entity_name, target_field)
@@ -640,7 +640,8 @@ async def list_entity_mappings(
         List of entity resolution items with metadata
     """
 
-    return service.catalog_manager.list_entity_mappings(authorized_project.resource.locator)
+    catalog: core.EntityResolutionCatalog = await service.catalog_manager.load_catalog_async(authorized_project.resource.locator)
+    return service.catalog_manager.list_entity_mappings(authorized_project.resource.locator, catalog)
 
 
 @router.post("/projects/{project_name}/reconciliation/mapping-registry", status_code=201)

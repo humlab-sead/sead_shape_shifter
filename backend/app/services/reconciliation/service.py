@@ -375,7 +375,7 @@ class ReconciliationService:
             List of rows with source data + reconciliation status (target_id, confidence, etc.)
         """
         # Load entity mapping registry (now returns domain model)
-        registry: core.EntityResolutionCatalog = self.catalog_manager.load_catalog(project_name)
+        registry: core.EntityResolutionCatalog = await self.catalog_manager.load_catalog_async(project_name)
 
         # Use domain model method
         entity_mapping: core.EntityResolutionSet | None = registry.get(entity_name, target_field)
@@ -1048,7 +1048,7 @@ class ReconciliationService:
             ValueError: If project has unsaved changes
         """
         # Check the saved type and properties before changing or saving the catalog.
-        registry: core.EntityResolutionCatalog = self.catalog_manager.load_catalog(project_name)
+        registry: core.EntityResolutionCatalog = await self.catalog_manager.load_catalog_async(project_name)
         existing_mapping: core.EntityResolutionSet | None = registry.get(entity_name, target_field)
         mapping_to_check = existing_mapping or entity_mapping
         service_type: str | None = mapping_to_check.metadata.remote.service_type
@@ -1282,7 +1282,7 @@ class ReconciliationService:
         is validated against the current source rows, so a changed, missing, or
         repeated row rejects the whole batch without touching the catalog.
         """
-        catalog = self.catalog_manager.load_catalog(project_name)
+        catalog = await self.catalog_manager.load_catalog_async(project_name)
         resolution_set = catalog.get(entity_name, target_field)
         if resolution_set is None:
             raise ResourceNotFoundError(
@@ -1537,9 +1537,9 @@ class ReconciliationService:
         """Mark an existing keyed row as local-only."""
         return self.update_mapping(project_name, entity_name, target_field, local_key_value, core.DecisionStatus.LOCAL_ONLY, None, notes)
 
-    def _selection_resolution_set(self, project_name: str, entity_name: str, target_field: str) -> tuple[core.EntityResolutionSet, str]:
-        """Return the specification and its fixed record type for selection calls."""
-        catalog = self.catalog_manager.load_catalog(project_name)
+    async def _selection_service_type(self, project_name: str, entity_name: str, target_field: str) -> str:
+        """Return the fixed record type of the stored specification for selection calls."""
+        catalog = await self.catalog_manager.load_catalog_async(project_name)
         resolution_set = catalog.get(entity_name, target_field)
         if resolution_set is None:
             raise ResourceNotFoundError(
@@ -1553,7 +1553,7 @@ class ReconciliationService:
                 f"Entity '{entity_name}' has no remote service type configured, so record selection is unavailable.",
                 error_code="RECORD_SELECTION_UNSUPPORTED",
             )
-        return resolution_set, service_type.strip().lower()
+        return service_type.strip().lower()
 
     @staticmethod
     def _raise_selection_failure(exc: RecordSelectionServiceError) -> NoReturn:
@@ -1581,7 +1581,14 @@ class ReconciliationService:
         self, project_name: str, entity_name: str, target_field: str, *, fresh: bool = True
     ) -> RecordSelectionCapabilities:
         """Return the versioned selection capabilities advertised for the specification's type."""
-        _, service_type = self._selection_resolution_set(project_name, entity_name, target_field)
+        service_type = await self._selection_service_type(project_name, entity_name, target_field)
+        return await self._selection_capabilities(service_type, fresh=fresh)
+
+    async def _selection_capabilities(self, service_type: str, *, fresh: bool) -> RecordSelectionCapabilities:
+        """Return the advertised capabilities for a record type.
+
+        When `fresh` is false, the client answers from its short-lived cache if it can.
+        """
         try:
             version, descriptors = await self.reconciliation_client.get_record_selection_capabilities(fresh=fresh)
         except RecordSelectionServiceError as exc:
@@ -1648,9 +1655,13 @@ class ReconciliationService:
         target_field: str,
         request: RecordSelectionSearchRequest,
     ) -> RecordSelectionSearchResult:
-        """Run a bounded ranked search, or an exact type-scoped lookup for ``id:`` text."""
-        _, service_type = self._selection_resolution_set(project_name, entity_name, target_field)
-        capabilities = await self.get_selection_capabilities(project_name, entity_name, target_field)
+        """Run a bounded ranked search, or an exact type-scoped lookup for ``id:`` text.
+
+        Capabilities may come from the client's short-lived cache, so that searching while
+        typing does not ask the service to describe itself before every search.
+        """
+        service_type = await self._selection_service_type(project_name, entity_name, target_field)
+        capabilities = await self._selection_capabilities(service_type, fresh=False)
 
         text = request.query.strip()
         if not text:
@@ -1724,8 +1735,8 @@ class ReconciliationService:
 
     async def browse_selection(self, project_name: str, entity_name: str, target_field: str) -> RecordSelectionBrowseResult:
         """Return the complete record list for the specification's type, or a too-large error."""
-        _, service_type = self._selection_resolution_set(project_name, entity_name, target_field)
-        capabilities = await self.get_selection_capabilities(project_name, entity_name, target_field)
+        service_type = await self._selection_service_type(project_name, entity_name, target_field)
+        capabilities = await self._selection_capabilities(service_type, fresh=True)
         if not capabilities.type.browse_supported:
             raise ValidationError(
                 f"Browse is not enabled for remote type '{service_type}'.",
