@@ -61,6 +61,7 @@ The catalog entry no longer has `candidates`. It keeps `candidate_id`, which rec
 | Candidate search           | Replaces the cached rows for the keys it searched and keeps the other rows. It no longer creates empty `proposed` entries in the catalog.                                                           |
 | Preview                    | Adds cached candidates to each row by `local_key_value`. A row with candidates and no catalog entry is returned as `proposed`.                                                                      |
 | Saving a decision          | Takes the confidence value from the cached score. A single-row save no longer requires an existing catalog entry if the key has cached candidates, and takes the source value from the source rows. |
+| Deleting a single decision | Keeps the cached candidates. The row is returned as `proposed` again, without a new search.                                                                                                         |
 | Deleting a specification   | Deletes its cache file, also when the specification is removed in the YAML editor.                                                                                                                  |
 | Missing or unreadable file | Treated as empty. An unreadable file is logged. Rows show as unresolved until the search is run again.                                                                                              |
 
