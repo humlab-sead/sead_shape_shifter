@@ -16,11 +16,11 @@ Candidate search stores an entry for every row it searches, with the returned ca
 
 In one deployed catalog of 3.0 MB with about 8,500 entries, five entries held a decision. Splitting its content in memory gave:
 
-| Content | Size | Read time |
-|---|---|---|
-| Catalog today | 3033 KB | about 520 ms |
-| Catalog with only decisions and notes | 2.3 KB | under 1 ms |
-| Candidates for the largest specification, as Feather | 510 KB | about 3 ms |
+| Content                                              | Size    | Read time    |
+|------------------------------------------------------|---------|--------------|
+| Catalog today                                        | 3033 KB | about 520 ms |
+| Catalog with only decisions and notes                | 2.3 KB  | under 1 ms   |
+| Candidates for the largest specification, as Feather | 510 KB  | about 3 ms   |
 
 Saving a catalog of this size took about 1.6 s in an earlier test, and the server handles no other request during that time.
 
@@ -56,13 +56,13 @@ The catalog entry no longer has `candidates`. It keeps `candidate_id`, which rec
 
 ### Behavior
 
-| Action | Behavior |
-|---|---|
-| Candidate search | Replaces the cached rows for the keys it searched and keeps the other rows. It no longer creates empty `proposed` entries in the catalog. |
-| Preview | Adds cached candidates to each row by `local_key_value`. A row with candidates and no catalog entry is returned as `proposed`. |
-| Saving a decision | Takes the confidence value from the cached score. A single-row save no longer requires an existing catalog entry if the key has cached candidates, and takes the source value from the source rows. |
-| Deleting a specification | Deletes its cache file, also when the specification is removed in the YAML editor. |
-| Missing or unreadable file | Treated as empty. An unreadable file is logged. Rows show as unresolved until the search is run again. |
+| Action                     | Behavior                                                                                                                                                                                            |
+|----------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Candidate search           | Replaces the cached rows for the keys it searched and keeps the other rows. It no longer creates empty `proposed` entries in the catalog.                                                           |
+| Preview                    | Adds cached candidates to each row by `local_key_value`. A row with candidates and no catalog entry is returned as `proposed`.                                                                      |
+| Saving a decision          | Takes the confidence value from the cached score. A single-row save no longer requires an existing catalog entry if the key has cached candidates, and takes the source value from the source rows. |
+| Deleting a specification   | Deletes its cache file, also when the specification is removed in the YAML editor.                                                                                                                  |
+| Missing or unreadable file | Treated as empty. An unreadable file is logged. Rows show as unresolved until the search is run again.                                                                                              |
 
 Cache files are written through a temporary file and a rename, under the existing project lock. Copying or renaming a project needs no special handling, since the cache is part of the project folder.
 
