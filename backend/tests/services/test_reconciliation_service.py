@@ -29,6 +29,7 @@ from backend.app.services.reconciliation.resolvers import (
 from backend.app.services.reconciliation.service import ResolvedSourceRows, _canonical_value
 from backend.app.utils.exceptions import NotFoundError
 from backend.tests.test_reconciliation_client import RECONCILIATION_SERVICE_URL
+from src.model import ShapeShiftProject
 from src.reconciliation import model as core
 from src.reconciliation.source_strategy import ReconciliationSourceStrategy, SourceStrategyType
 
@@ -1737,29 +1738,78 @@ class TestSpecificationManagement:
         # Entity should be removed entirely
         assert "site" not in updated_config.entities
 
-    async def test_get_available_target_fields_success(self, reconciliation_service: ReconciliationService, tmp_path, catalog):
-        """Test getting available target fields from preview."""
-        # Mock preview result
-        mock_preview_result = MagicMock()
-        mock_preview_result.columns = [
-            MagicMock(name="site_code"),
-            MagicMock(name="site_name"),
-            MagicMock(name="latitude"),
-            MagicMock(name="longitude"),
-        ]
+    @staticmethod
+    def _fields_preview(*names: str) -> MagicMock:
+        """Returns a preview result without rows whose column list holds the given names."""
+        preview = MagicMock()
+        preview.rows = []
+        preview.columns = [MagicMock(name=name) for name in names]
+        return preview
 
-        # Mock shapeshift service
-        mock_ss_service = MagicMock()
-        mock_ss_service.preview_entity = AsyncMock(return_value=mock_preview_result)
-        reconciliation_service.shapeshift_service = mock_ss_service
+    @staticmethod
+    def _shapeshift_service(project: ShapeShiftProject, preview: MagicMock | Exception) -> MagicMock:
+        """Returns a shapeshift service stand-in whose project cache returns `project`."""
+        service = MagicMock()
+        service.project_cache.get_project = AsyncMock(return_value=project)
+        if isinstance(preview, Exception):
+            service.preview_entity = AsyncMock(side_effect=preview)
+        else:
+            service.preview_entity = AsyncMock(return_value=preview)
+        return service
 
-        config_file = tmp_path / "shapeshifter.reconciliation.yml"
-        with open(config_file, "w", encoding="utf-8") as f:
-            yaml.dump(catalog.model_dump(exclude_none=True), f)
+    @pytest.mark.asyncio
+    async def test_get_available_target_fields_success(self, reconciliation_service: ReconciliationService):
+        """Returns the column names of a one-row preview."""
+        project = ShapeShiftProject(cfg={"entities": {}})
+        ss_service = self._shapeshift_service(project, self._fields_preview("site_code", "site_name", "latitude", "longitude"))
+        reconciliation_service.shapeshift_service = ss_service
 
         fields = await reconciliation_service.get_available_target_fields("test", "site")
 
         assert fields == ["site_code", "site_name", "latitude", "longitude"]
+        ss_service.preview_entity.assert_awaited_once_with("test", "site", limit=1)
+
+    @pytest.mark.asyncio
+    async def test_get_available_target_fields_reuses_fields_for_same_project(self, reconciliation_service: ReconciliationService):
+        """A second lookup for the same loaded project does not run the preview again."""
+        project = ShapeShiftProject(cfg={"entities": {}})
+        ss_service = self._shapeshift_service(project, self._fields_preview("site_code"))
+        reconciliation_service.shapeshift_service = ss_service
+
+        first = await reconciliation_service.get_available_target_fields("test", "site")
+        first.append("changed_by_caller")
+        second = await reconciliation_service.get_available_target_fields("test", "site")
+
+        assert second == ["site_code"]
+        assert ss_service.preview_entity.await_count == 1
+
+    @pytest.mark.asyncio
+    async def test_get_available_target_fields_reruns_preview_after_project_reload(self, reconciliation_service: ReconciliationService):
+        """A reloaded project, after a configuration change, gets its fields from a new preview."""
+        old_project = ShapeShiftProject(cfg={"entities": {}})
+        new_project = ShapeShiftProject(cfg={"entities": {}})
+        ss_service = self._shapeshift_service(old_project, self._fields_preview("site_code"))
+        reconciliation_service.shapeshift_service = ss_service
+        await reconciliation_service.get_available_target_fields("test", "site")
+
+        ss_service.project_cache.get_project = AsyncMock(return_value=new_project)
+        ss_service.preview_entity = AsyncMock(return_value=self._fields_preview("site_code", "site_name"))
+
+        assert await reconciliation_service.get_available_target_fields("test", "site") == ["site_code", "site_name"]
+        ss_service.preview_entity.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_get_available_target_fields_does_not_store_failures(self, reconciliation_service: ReconciliationService):
+        """A failed preview raises NotFoundError and the next lookup tries the preview again."""
+        project = ShapeShiftProject(cfg={"entities": {}})
+        ss_service = self._shapeshift_service(project, RuntimeError("source unavailable"))
+        reconciliation_service.shapeshift_service = ss_service
+
+        with pytest.raises(NotFoundError):
+            await reconciliation_service.get_available_target_fields("test", "site")
+
+        ss_service.preview_entity = AsyncMock(return_value=self._fields_preview("site_code"))
+        assert await reconciliation_service.get_available_target_fields("test", "site") == ["site_code"]
 
     def test_get_mapping_count_success(self, reconciliation_service: ReconciliationService, tmp_path, catalog):
         """Test getting mapping count."""

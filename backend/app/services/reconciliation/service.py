@@ -66,6 +66,7 @@ from backend.app.services.reconciliation.reference_validation import (
     parse_record_uri,
 )
 from backend.app.services.reconciliation.resolvers import ReconciliationSourceResolver
+from backend.app.utils.caches import EntityFieldsCache
 from backend.app.utils.exceptions import BadRequestError, NotFoundError
 from src.model import ShapeShiftProject
 from src.reconciliation import model as core
@@ -95,6 +96,12 @@ class ResolvedSourceRows:
 
 # Operator text that starts with ``id:`` always means an exact target-ID lookup.
 _EXACT_IDENTIFIER_PATTERN = re.compile(r"^id:\s*(.*)$", re.IGNORECASE | re.DOTALL)
+
+# Entity field names for the reconciliation specification checks. Module level, because a new
+# ReconciliationService is created for each request. The time limit bounds how long a column
+# change in source data, without a configuration change, can go unnoticed.
+ENTITY_FIELDS_CACHE_TTL_SECONDS: int = 15 * 60
+_entity_fields_cache = EntityFieldsCache(ttl_seconds=ENTITY_FIELDS_CACHE_TTL_SECONDS)
 
 
 def _canonical_value(value: Any) -> str:
@@ -1742,7 +1749,12 @@ class ReconciliationService:
 
     async def get_available_target_fields(self, project_name: str, entity_name: str) -> list[str]:
         """
-        Get available target fields for an entity (from preview schema).
+        Returns the column names an entity produces, read from a one-row preview.
+
+        The preview runs the entity's pipeline, which is slow when the preview cache is cold. The
+        reconciliation tab asks for these fields each time it opens, to check the specifications, so
+        the names are kept in `_entity_fields_cache` for the loaded project configuration (see
+        `EntityFieldsCache`). Failed lookups are not stored.
 
         Args:
             project_name: Project name
@@ -1764,25 +1776,35 @@ class ReconciliationService:
             self.shapeshift_service = get_shapeshift_service()
 
         try:
+            # Returns the cached project object; a new object means the configuration changed.
+            project: ShapeShiftProject = await self.shapeshift_service.project_cache.get_project(project_name)
+            cached_fields: list[str] | None = _entity_fields_cache.get(project, entity_name)
+            if cached_fields is not None:
+                return cached_fields
+
             preview_result: PreviewResult = await self.shapeshift_service.preview_entity(project_name, entity_name, limit=1)
-            if isinstance(preview_result.rows, list) and preview_result.rows:
-                return list(preview_result.rows[0].keys())
-
-            if preview_result.columns:
-                fields: list[str] = []
-                for col in preview_result.columns:
-                    column_name = getattr(col, "name", None)
-                    if not isinstance(column_name, str):
-                        column_name = getattr(col, "_mock_name", None)
-                    if isinstance(column_name, str):
-                        fields.append(column_name)
-                return fields
-
-            return []
+            fields: list[str] = self._preview_field_names(preview_result)
+            _entity_fields_cache.set(project, entity_name, fields)
+            return fields
 
         except Exception as e:
             logger.error(f"Failed to get fields for entity '{entity_name}': {e}")
             raise NotFoundError(f"Entity '{entity_name}' not found or failed to load") from e
+
+    @staticmethod
+    def _preview_field_names(preview_result: PreviewResult) -> list[str]:
+        """Returns the column names of a preview, from its first row or else from its column list."""
+        if isinstance(preview_result.rows, list) and preview_result.rows:
+            return list(preview_result.rows[0].keys())
+
+        fields: list[str] = []
+        for col in preview_result.columns or []:
+            column_name = getattr(col, "name", None)
+            if not isinstance(column_name, str):
+                column_name = getattr(col, "_mock_name", None)
+            if isinstance(column_name, str):
+                fields.append(column_name)
+        return fields
 
     def get_mapping_count(self, project_name: str, entity_name: str, target_field: str) -> int:
         """
