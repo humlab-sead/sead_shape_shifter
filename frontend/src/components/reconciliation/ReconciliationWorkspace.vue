@@ -30,7 +30,26 @@
     </v-alert>
 
     <template v-else>
-      <div class="workspace-layout" :style="{ '--queue-width': `${queueWidth}px` }">
+      <v-alert v-if="saveError" type="error" variant="tonal" class="mb-4" data-testid="workspace-save-error">
+        {{ saveError }}
+      </v-alert>
+      <div v-if="saveIssues.length" class="mb-4" data-testid="workspace-save-issues">
+        <div v-for="(issue, index) in saveIssues" :key="index" class="text-caption text-error">
+          {{ issue.local_key_value ? `${issue.local_key_value}: ` : '' }}{{ issue.message }}
+        </div>
+      </div>
+      <v-alert v-if="saveSummary" type="success" variant="tonal" class="mb-4" data-testid="workspace-save-summary">
+        {{ saveSummary }}
+      </v-alert>
+
+      <div
+        ref="workspaceLayout"
+        class="workspace-layout"
+        :style="{
+          '--queue-width': `${queueWidth}px`,
+          '--workspace-height': workspaceHeight === null ? undefined : `${workspaceHeight}px`,
+        }"
+      >
         <v-card variant="outlined" class="workspace-queue">
           <v-card-title class="text-subtitle-1 d-flex align-center justify-space-between">
             <span>Needs review</span>
@@ -40,7 +59,9 @@
             {{ unsavedCount }} unsaved {{ unsavedCount === 1 ? 'decision' : 'decisions' }} staged
           </v-card-subtitle>
           <v-divider />
-          <ReviewQueueGrid ref="queueGrid" :rows="queueRows" :active-key="activeKey" @select="focusRow" />
+          <div class="workspace-grid-fill">
+            <ReviewQueueGrid ref="queueGrid" :rows="queueRows" :active-key="activeKey" @select="focusRow" />
+          </div>
         </v-card>
 
         <PaneDivider
@@ -105,7 +126,7 @@
             </v-tooltip>
           </v-card-title>
 
-          <v-card-text>
+          <v-card-text class="workspace-pane-body">
             <v-alert v-if="!activeEntry" type="info" variant="tonal" data-testid="workspace-no-active-row">
               Choose a row in Needs review to search or browse targets.
             </v-alert>
@@ -174,7 +195,7 @@
                 {{ modeAvailabilityHint }}
               </div>
 
-              <div v-if="mode === 'search'">
+              <div v-if="mode === 'search'" class="workspace-mode-body">
                 <v-text-field
                   v-model="searchQuery"
                   data-testid="workspace-search-input"
@@ -190,7 +211,7 @@
                 />
 
                 <!-- Status messages are laid over the grid, so that they never move it. -->
-                <div class="workspace-search-results mt-2" data-testid="workspace-search-results">
+                <div class="workspace-search-results workspace-grid-fill mt-2" data-testid="workspace-search-results">
                   <SelectionBrowseGrid
                     :class="{ 'workspace-search-stale': searchState === 'loading' }"
                     :items="searchResults"
@@ -246,7 +267,7 @@
                 </div>
               </div>
 
-              <div v-else>
+              <div v-else class="workspace-mode-body">
                 <v-alert
                   v-if="browseState === 'too-large'"
                   type="warning"
@@ -301,7 +322,11 @@
                     }}
                   </div>
 
-                  <div v-if="visibleBrowseItems.length" data-testid="workspace-browse-results">
+                  <div
+                    v-if="visibleBrowseItems.length"
+                    class="workspace-grid-fill"
+                    data-testid="workspace-browse-results"
+                  >
                     <SelectionBrowseGrid
                       :items="visibleBrowseItems"
                       :columns="browseColumns"
@@ -326,7 +351,7 @@
                 rows="2"
                 density="compact"
                 variant="outlined"
-                class="mt-4"
+                class="mt-2"
                 hide-details
                 @update:model-value="updateActiveDraft({ notes: $event })"
               />
@@ -390,18 +415,6 @@
         </v-card>
       </div>
 
-      <v-alert v-if="saveError" type="error" variant="tonal" class="mt-4" data-testid="workspace-save-error">
-        {{ saveError }}
-      </v-alert>
-      <div v-if="saveIssues.length" class="mt-2" data-testid="workspace-save-issues">
-        <div v-for="(issue, index) in saveIssues" :key="index" class="text-caption text-error">
-          {{ issue.local_key_value ? `${issue.local_key_value}: ` : '' }}{{ issue.message }}
-        </div>
-      </div>
-      <v-alert v-if="saveSummary" type="success" variant="tonal" class="mt-4" data-testid="workspace-save-summary">
-        {{ saveSummary }}
-      </v-alert>
-
       <v-dialog :model-value="conflict !== null" max-width="640" persistent data-testid="workspace-conflict-dialog">
         <v-card>
           <v-card-title>Saved decisions changed since this workspace loaded</v-card-title>
@@ -462,6 +475,7 @@ import {
   setReviewWorkspaceNotices,
 } from '@/composables/useReviewWorkspaceHelp'
 import { reconciliationWorkspaceHelp } from './reconciliationHelp'
+import { useFillViewportHeight } from '@/composables/useFillViewportHeight'
 import PaneDivider from './PaneDivider.vue'
 import ReviewQueueGrid from './ReviewQueueGrid.vue'
 import SelectionBrowseGrid from './SelectionBrowseGrid.vue'
@@ -499,6 +513,9 @@ const emit = defineEmits<{
 }>()
 
 const reconciliationStore = useReconciliationStore()
+const workspaceLayout = ref<HTMLElement | null>(null)
+// The grids set their own minimum heights, so the layout needs none.
+const workspaceHeight = useFillViewportHeight(workspaceLayout, 0)
 const workspaceRoot = ref<HTMLDivElement | null>(null)
 const queueGrid = ref<InstanceType<typeof ReviewQueueGrid> | null>(null)
 const queueWidth = ref(readQueueWidth())
@@ -1275,10 +1292,49 @@ watch(
 }
 
 .workspace-layout {
+  /* A minimum, not a fixed height: in a short window the grids keep their own minimum and the page scrolls. */
+  min-height: var(--workspace-height, 600px);
   display: grid;
   /* The second limit keeps room for the target pane in a narrow window. */
   grid-template-columns: max(220px, min(var(--queue-width), calc(100% - 436px))) 16px minmax(0, 1fr);
-  align-items: start;
+  align-items: stretch;
+}
+
+.workspace-queue,
+.workspace-pane,
+.workspace-pane-body,
+.workspace-mode-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.workspace-queue > *,
+.workspace-pane > *,
+.workspace-pane-body > *,
+.workspace-mode-body > * {
+  flex: 0 0 auto;
+}
+
+.workspace-pane > .workspace-pane-body,
+.workspace-pane-body > .workspace-mode-body {
+  flex: 1 0 auto;
+}
+
+/*
+ * Takes the height left in its pane. The grid inside is positioned absolutely, so its number of rows does not
+ * affect the pane height.
+ */
+.workspace-queue > .workspace-grid-fill,
+.workspace-mode-body > .workspace-grid-fill {
+  position: relative;
+  flex: 1 0 0;
+  min-height: 180px;
+}
+
+.workspace-grid-fill > :deep(.review-queue-grid),
+.workspace-grid-fill > :deep(.selection-browse-grid) {
+  position: absolute;
+  inset: 0;
 }
 
 .workspace-divider {
@@ -1322,10 +1378,6 @@ watch(
   line-height: 1.5;
 }
 
-.workspace-search-results {
-  position: relative;
-}
-
 .workspace-search-stale {
   opacity: 0.5;
   pointer-events: none;
@@ -1360,7 +1412,13 @@ watch(
 }
 
 @media (max-width: 960px) {
+  .workspace-queue > .workspace-grid-fill,
+  .workspace-mode-body > .workspace-grid-fill {
+    min-height: 320px;
+  }
+
   .workspace-layout {
+    min-height: 0;
     grid-template-columns: minmax(0, 1fr);
     row-gap: 16px;
   }

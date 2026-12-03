@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createVuetify } from 'vuetify'
 import * as components from 'vuetify/components'
@@ -520,6 +520,52 @@ describe('ReconciliationWorkspace', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  describe('pane layout', () => {
+    afterEach(() => vi.restoreAllMocks())
+
+    it('gives both panes the height left in the browser window', async () => {
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+        () => ({ top: 300, width: 1200 }) as DOMRect
+      )
+      window.innerHeight = 1000
+
+      const wrapper = await mountWorkspace({ attachTo: document.body })
+
+      expect(wrapper.get<HTMLElement>('.workspace-layout').element.style.getPropertyValue('--workspace-height')).toBe(
+        '700px'
+      )
+      wrapper.unmount()
+    })
+
+    it('lets each grid fill the rest of its pane, in both modes', async () => {
+      const wrapper = await mountWorkspace({ rows: previewRows(2) })
+      await wrapper.find('[data-testid="workspace-row-0"]').trigger('click')
+      expect(wrapper.find('.workspace-queue .workspace-grid-fill .review-queue-grid').exists()).toBe(true)
+      expect(wrapper.find('.workspace-pane .workspace-grid-fill .selection-browse-grid').exists()).toBe(true)
+
+      reconciliationStore.browseSelection.mockResolvedValueOnce({ completeness: 'complete', items: [record(1, 'A')] })
+      await wrapper.find('[data-testid="workspace-mode-browse"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('[data-testid="workspace-browse-results"].workspace-grid-fill').exists()).toBe(true)
+    })
+
+    it('shows save results above the panes, so that nothing is pushed below the window', async () => {
+      reconciliationStore.saveDecisionBatch.mockImplementation(async (_project, _entity, _field, drafts) =>
+        batchResult(drafts.map((draft: { local_key_value: string }) => draft.local_key_value))
+      )
+      const wrapper = await mountWorkspace({ rows: previewRows(2) })
+      await wrapper.find('[data-testid="workspace-row-0"]').trigger('click')
+      await searchAndSelect(wrapper)
+      await wrapper.find('[data-testid="workspace-stage-next"]').trigger('click')
+      await wrapper.find('[data-testid="workspace-save"]').trigger('click')
+      await flushPromises()
+
+      const summary = wrapper.get('[data-testid="workspace-save-summary"]').element
+      const layout = wrapper.get('.workspace-layout').element
+      expect(summary.compareDocumentPosition(layout) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
   })
 
   describe('search results grid', () => {

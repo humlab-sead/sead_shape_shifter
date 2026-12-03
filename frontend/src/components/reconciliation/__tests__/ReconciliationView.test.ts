@@ -8,6 +8,7 @@ import type { ExportToMappingOutcome } from '@/types'
 import type { MappingEntityResponse } from '@/types/reconciliation'
 
 import ReconciliationView from '../ReconciliationView.vue'
+import SpecificationsList from '../SpecificationsList.vue'
 
 vi.mock('pinia', async () => {
   const actual = await vi.importActual<typeof import('pinia')>('pinia')
@@ -261,6 +262,21 @@ describe('ReconciliationView', () => {
     } finally {
       reconciliationStore.checkServiceHealth = originalHealthCheck
     }
+  })
+
+  it('heads the review tab with the selected entity name', async () => {
+    const wrapper = await mountView()
+    const specifications = wrapper.get('[data-testid="open-reconcile"]')
+
+    await specifications.trigger('click')
+    await nextTick()
+    const heading = () => wrapper.get('[data-testid="reconcile-entity-heading"]').text()
+    expect(heading()).toBe('SITE')
+
+    const list = wrapper.findComponent(SpecificationsList)
+    list.vm.$emit('reconcile', 'sample_feature_type', 'name')
+    await nextTick()
+    expect(heading()).toBe('SAMPLE FEATURE TYPE')
   })
 
   it('opens the reconciliation help dialog from the review tab', async () => {

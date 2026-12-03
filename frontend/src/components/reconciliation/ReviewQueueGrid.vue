@@ -212,8 +212,7 @@ defineExpose({ focusRow })
 <style scoped>
 .review-queue-grid {
   width: 100%;
-  height: min(70vh, 600px);
-  min-height: 260px;
+  height: 100%;
   --ag-selected-row-background-color: rgba(var(--v-theme-primary), 0.24);
 }
 
