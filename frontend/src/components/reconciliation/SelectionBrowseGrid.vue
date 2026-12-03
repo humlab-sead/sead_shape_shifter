@@ -9,6 +9,7 @@
     :rowSelection="rowSelection"
     :getRowId="getRowId"
     :animateRows="false"
+    :suppressNoRowsOverlay="true"
     :domLayout="'normal'"
     @grid-ready="onGridReady"
     @row-clicked="onRowClicked"

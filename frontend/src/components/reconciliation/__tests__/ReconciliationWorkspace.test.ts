@@ -522,6 +522,94 @@ describe('ReconciliationWorkspace', () => {
     }
   })
 
+  describe('search results grid', () => {
+    const grid = '[data-testid="workspace-search-results"] [data-testid="selection-browse-grid-stub"]'
+    const indicator = '[data-testid="workspace-search-loading"]'
+
+    async function mountSearch() {
+      const wrapper = await mountWorkspace({ rows: previewRows(2) })
+      await wrapper.find('[data-testid="workspace-row-0"]').trigger('click')
+      const input = wrapper.find('[data-testid="workspace-search-input"] input')
+      const search = async (query: string) => {
+        await input.setValue(query)
+        await input.trigger('keydown', { key: 'Enter' })
+        await flushPromises()
+      }
+      return { wrapper, input, search }
+    }
+
+    it('is shown before the first search, without a status notice', async () => {
+      const { wrapper } = await mountSearch()
+
+      expect(wrapper.find(grid).exists()).toBe(true)
+      expect(wrapper.find(indicator).exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('Search is not running yet')
+    })
+
+    it('keeps the earlier rows, unselectable, with an indicator while the query changes', async () => {
+      const { wrapper, input } = await mountSearch()
+      await searchAndSelect(wrapper)
+
+      await input.setValue('bronzes')
+
+      expect(wrapper.find(grid).exists()).toBe(true)
+      expect(wrapper.get(indicator).text()).toContain('Searching')
+      await wrapper.get('[data-testid="workspace-result-101"]').trigger('click')
+      expect(wrapper.get('[data-testid="workspace-stage-next"]').attributes('disabled')).toBeDefined()
+    })
+
+    it('removes the earlier rows when the new search matches nothing or fails', async () => {
+      const { wrapper, search } = await mountSearch()
+      await search('bronze')
+
+      reconciliationStore.searchSelection.mockResolvedValueOnce({ mode: 'ranked', items: [] })
+      await search('zzz')
+      expect(wrapper.find(grid).exists()).toBe(true)
+      expect(wrapper.find('[data-testid="workspace-result-101"]').exists()).toBe(false)
+      expect(wrapper.get('[data-testid="workspace-search-empty"]').text()).toContain('No targets matched')
+
+      await search('bronze')
+      reconciliationStore.searchSelection.mockRejectedValueOnce(new Error('boom'))
+      await search('bronz')
+      expect(wrapper.find(grid).exists()).toBe(true)
+      expect(wrapper.find('[data-testid="workspace-result-101"]').exists()).toBe(false)
+      expect(wrapper.get('[data-testid="workspace-search-error"]').text()).toContain('boom')
+    })
+
+    it('empties the grid when the query is cleared', async () => {
+      const { wrapper, input, search } = await mountSearch()
+      await search('bronze')
+
+      await input.setValue('')
+
+      expect(wrapper.find(grid).exists()).toBe(true)
+      expect(wrapper.find('[data-testid="workspace-result-101"]').exists()).toBe(false)
+      expect(wrapper.find(indicator).exists()).toBe(false)
+    })
+
+    it.each(['row', 'mode'])('restarts a pending search without earlier rows after a %s change', async (change) => {
+      const { wrapper, input, search } = await mountSearch()
+      await search('bronze')
+      reconciliationStore.searchSelection.mockImplementationOnce(() => new Promise<SelectionSearchResult>(() => {}))
+      await input.setValue('iron')
+      await input.trigger('keydown', { key: 'Enter' })
+      reconciliationStore.searchSelection.mockResolvedValueOnce({ mode: 'ranked', items: [record(202, 'Iron Age')] })
+
+      if (change === 'row') {
+        await wrapper.find('[data-testid="workspace-next"]').trigger('click')
+      } else {
+        await wrapper.find('[data-testid="workspace-mode-browse"]').trigger('click')
+        await flushPromises()
+        await wrapper.find('[data-testid="workspace-mode-search"]').trigger('click')
+      }
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="workspace-result-101"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="workspace-result-202"]').exists()).toBe(true)
+      expect(wrapper.find(indicator).exists()).toBe(false)
+    })
+  })
+
   it('discards a stale success and a stale failure from an earlier request', async () => {
     const wrapper = await mountWorkspace({ rows: previewRows(2) })
     await wrapper.find('[data-testid="workspace-row-0"]').trigger('click')
@@ -582,7 +670,7 @@ describe('ReconciliationWorkspace', () => {
     expect(invalidMessage.text()).toContain('Enter a whole number.')
     expect(invalidMessage.text()).not.toContain('Request failed with status code 400')
     expect(wrapper.find('[data-testid="workspace-search-error"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="workspace-search-results"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid^="workspace-result-"]').exists()).toBe(false)
 
     reconciliationStore.searchSelection.mockResolvedValueOnce({ mode: 'exact', items: [] })
     await input.setValue('id: 987654')
@@ -865,7 +953,7 @@ describe('ReconciliationWorkspace', () => {
     expect(workspaceHelp.reviewWorkspaceNotices.value.restoreNotice).toContain('Restored 1 unsaved')
     expect(wrapper.find('[data-testid="workspace-save"]').text()).toContain('1')
     expect(wrapper.text()).toContain('key: K2')
-    expect(wrapper.find('[data-testid="workspace-search-results"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid^="workspace-result-"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="workspace-selection"]').text()).toContain('Staged New')
   })
 
