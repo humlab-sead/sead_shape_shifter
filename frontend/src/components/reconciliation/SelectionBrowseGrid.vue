@@ -149,13 +149,12 @@ watch(
 
 <style scoped>
 /*
- * A fixed height keeps row virtualization on. Without it ag-Grid renders every
+ * The container sets the height. A bounded height keeps row virtualization on; without it ag-Grid renders every
  * row, and the page scrolls once more as the record count grows.
  */
 .selection-browse-grid {
   width: 100%;
-  height: min(56vh, 460px);
-  min-height: 260px;
+  height: 100%;
   /* Derived from the theme so the full-row highlight stays readable in both modes. */
   --ag-selected-row-background-color: rgba(var(--v-theme-primary), 0.16);
 }

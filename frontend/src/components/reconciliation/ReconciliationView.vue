@@ -119,9 +119,9 @@
             <div class="py-4">
               <div class="d-flex justify-space-between align-center mb-4">
                 <div class="d-flex align-center">
-                  <h3 class="text-h6">
+                  <h3 class="text-h6" data-testid="reconcile-entity-heading">
                     <v-icon start>mdi-auto-fix</v-icon>
-                    Reconcile & Review
+                    {{ entityHeading }}
                   </h3>
                   <v-tooltip location="top">
                     <template #activator="{ props: tooltipProps }">
@@ -531,6 +531,8 @@ const {
 const activeTab = ref<string>('configuration') // Tab state: configuration, reconcile
 const selectedEntity = ref<string | null>(null)
 const selectedTarget = ref<string | null>(null) // Selected target field
+/** The selected entity name as a heading, for example `feature_type` becomes "FEATURE TYPE". */
+const entityHeading = computed(() => (selectedEntity.value ?? '').replace(/_/g, ' ').toUpperCase())
 const autoAcceptThreshold = ref<number>(95) // User-adjustable threshold (percentage)
 const showResultSnackbar = ref(false)
 const resultMessage = ref('')
