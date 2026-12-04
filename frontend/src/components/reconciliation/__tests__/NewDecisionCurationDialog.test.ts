@@ -135,6 +135,29 @@ describe('NewDecisionCurationDialog', () => {
     })
   })
 
+  it('allows an optional column with no source value to remain uncurated', async () => {
+    const wrapper = await mountDialog({ sourceValues: { site_name: 'Source name' } })
+
+    expect(wrapper.text()).toContain('Source: not present')
+    expect(wrapper.find('[data-testid="curation-form-error"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="confirm-new"]').attributes('disabled')).toBeUndefined()
+    await wrapper.get('[data-testid="confirm-new"]').trigger('click')
+
+    expect(wrapper.emitted('save')?.[0]?.[0]).toEqual({
+      curated_values: {},
+      notes: null,
+    })
+  })
+
+  it('still requires a value for a required column when its source value is absent', async () => {
+    const wrapper = await mountDialog({ sourceValues: { description: 'Source description' } })
+
+    expect(wrapper.get('[data-testid="curation-form-error"]').text()).toBe(
+      "Required target column 'site_name' needs a value."
+    )
+    expect(wrapper.get('[data-testid="confirm-new"]').attributes('disabled')).toBeDefined()
+  })
+
   it('ignores a stale name-check reply after a later value is checked', async () => {
     vi.useFakeTimers()
     const pending: Array<(result: NameCheckResult) => void> = []
