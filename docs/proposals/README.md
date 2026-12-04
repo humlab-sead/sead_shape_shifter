@@ -20,7 +20,7 @@ This index covers proposals and initiative records that need attention or provid
 | [Git-Backed Project Backups](GIT_BACKED_PROJECT_BACKUP.md) | Proposed feature — draft for review | Add an opt-in per-project git repository backend that commits project source files at the operation boundary, keeping the file-copy backend as default. |
 | [Store Reconciliation Candidates In A Cache Outside The Catalog](RECONCILIATION_CANDIDATE_CACHE/RECONCILIATION_CANDIDATE_CACHE.md) | Accepted change request | Move candidate search results into one Feather file per specification and keep only specifications, decisions, and notes in the reconciliation catalog. |
 | [Output Expectations Sidecar File](OUTPUT_EXPECTATIONS_SIDECAR/OUTPUT_EXPECTATIONS_SIDECAR.md) | Proposed change request | Move output expectation declarations from `options.output_expectations` into a fixed-name `shapeshifter.expectations.yml` project file and deprecate the options key. |
-| [Group Variant Labels And Curate New Entities During Reconciliation](RECONCILIATION_LABEL_GROUPING.md) | Proposed feature — draft for review | Group variant classifier labels under a parent row, curate values when marking New, and mint one SEAD ID per new group with every source key bound to it in SIMS; drag and drop and suggestions follow later. |
+| [Group Variant Labels And Curate New Entities During Reconciliation](RECONCILIATION_LABEL_GROUPING/RECONCILIATION_LABEL_GROUPING.md) | Proposed feature — draft for review | Group variant classifier labels under a parent row, curate values when marking New, and mint one SEAD ID per new group with every source key bound to it in SIMS; drag and drop and suggestions follow later. |
 
 ## Current Initiatives
 
