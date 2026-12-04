@@ -4,6 +4,7 @@ These models represent the business domain and are independent of API/persistenc
 They mirror the Pydantic DTO models but use dataclasses for flexibility and independence.
 """
 
+import math
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
@@ -61,6 +62,7 @@ class ResolvedEntityPair:
     created_by: str | None = None
     last_modified: str | None = None
     candidate_id: str | None = None
+    curated_values: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         # Reads tolerate legacy version 3.0 entries, including accepted decisions
@@ -68,6 +70,25 @@ class ResolvedEntityPair:
         # the shared reference validator before saving a decision.
         if not self.local_key_value:
             raise ValueError("A reconciliation decision requires an encoded local_key_value")
+        if self.curated_values is not None:
+            if self.status != DecisionStatus.LOCAL_ONLY:
+                raise ValueError("Only New reconciliation decisions may contain curated values")
+            if not self.curated_values:
+                self.curated_values = None
+            else:
+                for column, value in self.curated_values.items():
+                    if not isinstance(column, str) or not column.strip():
+                        raise ValueError("Curated value columns must be non-empty strings")
+                    item = getattr(value, "item", None)
+                    if callable(item) and not isinstance(value, (str, bytes, bytearray)):
+                        try:
+                            value = item()
+                        except (TypeError, ValueError):
+                            pass
+                    if value is not None and type(value) not in {str, int, float, bool}:
+                        raise ValueError(f"Curated value for column '{column}' must be a scalar")
+                    if type(value) is float and not math.isfinite(value):
+                        raise ValueError(f"Curated value for column '{column}' must be finite")
 
     @property
     def is_empty_proposal(self) -> bool:

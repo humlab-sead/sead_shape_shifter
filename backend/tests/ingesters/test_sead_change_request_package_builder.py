@@ -17,6 +17,7 @@ from ingesters.sead_change_request.contracts import (
     TargetProjectionResult,
 )
 from ingesters.sead_change_request.package_builder import build_staging_package
+from src.reconciliation.mapping_model import LinkOwner, LocalOnlyApproval, encode_local_key
 from src.target_model.models import TargetModel
 
 
@@ -381,3 +382,55 @@ class TestBuildStagingPackage:
         assert package.tables["location"].frame["location_type_id"].tolist() == [1]
         assert package.direct_foreign_keys == [DirectForeignKey("location", "location_type", "location_type_id")]
         assert [(item.entity_name, item.system_id, item.target_id) for item in package.known_id_mappings] == [("site", 1, 7001)]
+
+
+def test_local_only_overrides_keep_per_row_column_presence_and_source_keys():
+    source_frame = pd.DataFrame(
+        {
+            "system_id": [1, 2, 3],
+            "site_code": ["A", "B", "C"],
+            "site_id": [None, None, None],
+        }
+    )
+    projected_frame = source_frame.copy()
+    projected_frame["site_id"] = [101, 102, 103]
+    row_states = pd.Series([ChangeRowState.NEWLY_ALLOCATED_ENTITY] * 3, index=source_frame.index)
+    identity_result = IdentityResolutionResult(
+        tables={
+            "site": ResolvedIdentityTable(
+                entity_name="site",
+                frame=source_frame.copy(),
+                row_states=row_states,
+                resolved_target_ids=pd.Series([101, 102, 103], index=source_frame.index, dtype="Int64"),
+            )
+        }
+    )
+    planned_tables = [
+        PlannedTable(
+            entity_name="site",
+            frame=source_frame,
+            planned_actions=pd.Series([PlannedRowAction.ALLOCATE] * 3, index=source_frame.index),
+        )
+    ]
+    owner = LinkOwner(entity_name="site", target_field="site_name")
+    approvals = {
+        encode_local_key(["site_code"], ["A"]): LocalOnlyApproval(owner=owner, curated_values={"optional_note": "provided"}),
+        encode_local_key(["site_code"], ["B"]): LocalOnlyApproval(owner=owner, curated_values={"optional_note": None}),
+        encode_local_key(["site_code"], ["C"]): LocalOnlyApproval(owner=owner),
+    }
+
+    package = build_change_request_package(
+        TargetProjectionResult(tables={"site": ProjectedTable(entity_name="site", frame=projected_frame)}),
+        identity_result,
+        planned_tables,
+        local_key_columns_by_entity={"site": ("site_code",)},
+        local_only_approvals={"site": approvals},
+    )
+
+    table = package.tables["site"]
+    assert table.frame["site_code"].tolist() == ["A", "B", "C"]
+    assert table.frame["optional_note"].tolist()[:2] == ["provided", None]
+    assert "optional_note" not in source_frame.columns
+    assert "optional_note" in table.columns_present_for_row(0)
+    assert "optional_note" in table.columns_present_for_row(1)
+    assert "optional_note" not in table.columns_present_for_row(2)

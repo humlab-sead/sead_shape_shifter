@@ -1,16 +1,21 @@
 """Tests for SEAD change request target-side collision checks."""
 
 import pandas as pd
+import psycopg
 import pytest
 
-from ingesters.sead_change_request import ChangeRowState, check_projected_collisions
+from ingesters.sead_change_request import ChangeRowState, PlannedRowAction, check_projected_collisions
 from ingesters.sead_change_request.contracts import (
+    ChangeRequestPackage,
+    ChangeRequestTable,
     IdentityResolutionResult,
+    PlannedTable,
     ProjectedTable,
     ResolvedIdentityTable,
     TargetProjectionResult,
 )
 from ingesters.sead_change_request.staging_eligibility import PendingDeploymentMap
+from src.reconciliation.mapping_model import LinkOwner, LocalOnlyApproval, encode_local_key
 from src.target_model.models import TargetModel
 
 
@@ -28,15 +33,24 @@ class FakeCollisionChecker:
     """Minimal async collision checker for pure ingester tests."""
 
     def __init__(
-        self, *, target_ids: set[tuple[str, str, int]] | None = None, rows: set[tuple[str, tuple[tuple[str, object], ...]]] | None = None
+        self,
+        *,
+        target_ids: set[tuple[str, str, int]] | None = None,
+        rows: set[tuple[str, tuple[tuple[str, object], ...]]] | None = None,
+        row_error: Exception | None = None,
     ) -> None:
         self.target_ids = target_ids or set()
         self.rows = rows or set()
+        self.row_error = row_error
+        self.row_calls: list[tuple[str, dict[str, object]]] = []
 
     async def target_id_exists(self, table_name: str, public_id_column: str, target_id: int) -> bool:
         return (table_name, public_id_column, target_id) in self.target_ids
 
     async def row_exists(self, table_name: str, filters: dict[str, object]) -> bool:
+        self.row_calls.append((table_name, filters.copy()))
+        if self.row_error is not None:
+            raise self.row_error
         return (table_name, tuple(sorted(filters.items()))) in self.rows
 
 
@@ -264,3 +278,244 @@ class TestPendingDeploymentCollisions:
         assert result.diagnostics == [
             "Bridge entity 'abundance_ident_level' cannot run collision checks because unique_sets metadata is missing"
         ]
+
+
+def _approved_new_collision_inputs(
+    *,
+    local_method_ids: list[int],
+    projected_method_ids: list[int | None],
+    item_names: list[str],
+    row_state: ChangeRowState = ChangeRowState.NEWLY_ALLOCATED_ENTITY,
+    target_schema: str | None = None,
+):
+    source_frame = pd.DataFrame(
+        {
+            "system_id": [index + 1 for index in range(len(item_names))],
+            "local_code": [chr(ord("A") + index) for index in range(len(item_names))],
+            "method_id": local_method_ids,
+            "item_name": [f"source-{name}" for name in item_names],
+        }
+    )
+    projected_frame = pd.DataFrame(
+        {
+            "system_id": source_frame["system_id"],
+            "item_id": [901 + index for index in range(len(item_names))],
+            "method_id": projected_method_ids,
+            "item_name": item_names,
+        }
+    )
+    row_states = pd.Series([row_state] * len(item_names), index=source_frame.index)
+    approvals = {
+        encode_local_key(["local_code"], [source_frame.at[index, "local_code"]]): LocalOnlyApproval(
+            owner=LinkOwner(entity_name="item", target_field="item_name"),
+            curated_values={"item_name": item_names[index]},
+        )
+        for index in source_frame.index
+    }
+    package_table = ChangeRequestTable(
+        name="item",
+        frame=pd.DataFrame(
+            {
+                "system_id": source_frame["system_id"],
+                "item_id": projected_frame["item_id"],
+                "method_id": local_method_ids,
+                "item_name": item_names,
+            }
+        ),
+        row_states=row_states.copy(),
+    )
+    package = ChangeRequestPackage(tables={"item": package_table}, target_schema=target_schema)
+    identity_result = IdentityResolutionResult(
+        tables={
+            "item": ResolvedIdentityTable(
+                entity_name="item",
+                frame=source_frame.copy(),
+                row_states=row_states.copy(),
+                resolved_target_ids=pd.Series(projected_frame["item_id"], index=source_frame.index, dtype="Int64"),
+            )
+        }
+    )
+    projection_result = TargetProjectionResult(tables={"item": ProjectedTable(entity_name="item", frame=projected_frame)})
+    planned_tables = [
+        PlannedTable(
+            entity_name="item",
+            frame=source_frame,
+            planned_actions=pd.Series([PlannedRowAction.ALLOCATE] * len(item_names), index=source_frame.index),
+        )
+    ]
+    target_model = minimal_target_model(
+        method={"role": "lookup", "public_id": "method_id", "target_table": "tbl_methods"},
+        item={
+            "role": "fact",
+            "identity_tracking": "reconciled",
+            "reconciliation": "allocate",
+            "public_id": "item_id",
+            "target_table": "tbl_items",
+            "foreign_keys": [{"entity": "method", "required": True}],
+            "unique_sets": [["method_id", "item_name"]],
+            "columns": {
+                "item_id": {"type": "integer"},
+                "method_id": {"type": "integer"},
+                "item_name": {"type": "string"},
+            },
+        },
+    )
+    return (
+        projection_result,
+        identity_result,
+        target_model,
+        package,
+        planned_tables,
+        {"item": ("local_code",)},
+        {"item": approvals},
+    )
+
+
+class TestApprovedNewUniqueSetCollisions:
+    @pytest.mark.asyncio
+    async def test_checks_projected_curated_values_in_the_package_schema(self):
+        inputs = _approved_new_collision_inputs(
+            local_method_ids=[10],
+            projected_method_ids=[501],
+            item_names=["curated"],
+            target_schema="sandbox",
+        )
+        checker = FakeCollisionChecker(rows={("sandbox.tbl_items", (("item_name", "curated"), ("method_id", 501)))})
+
+        result = await check_projected_collisions(
+            *inputs[:3],
+            checker,
+            change_package=inputs[3],
+            planned_tables=inputs[4],
+            local_key_columns_by_entity=inputs[5],
+            local_only_approvals=inputs[6],
+        )
+
+        assert result.has_conflicts
+        assert "business key {local_code='A'}" in result.diagnostics[0]
+        assert "'sandbox.tbl_items'" in result.diagnostics[0]
+        assert "['method_id', 'item_name']" in result.diagnostics[0]
+        assert checker.row_calls == [("sandbox.tbl_items", {"method_id": 501, "item_name": "curated"})]
+
+    @pytest.mark.asyncio
+    async def test_reports_same_batch_duplicates_after_fk_projection(self):
+        inputs = _approved_new_collision_inputs(
+            local_method_ids=[10, 11],
+            projected_method_ids=[501, 501],
+            item_names=["same", "same"],
+        )
+        checker = FakeCollisionChecker()
+
+        result = await check_projected_collisions(
+            *inputs[:3],
+            checker,
+            change_package=inputs[3],
+            planned_tables=inputs[4],
+            local_key_columns_by_entity=inputs[5],
+            local_only_approvals=inputs[6],
+        )
+
+        assert result.has_conflicts
+        assert len(result.diagnostics) == 1
+        assert "business key {local_code='A'}" in result.diagnostics[0]
+        assert "business key {local_code='B'}" in result.diagnostics[0]
+        assert checker.row_calls == [("tbl_items", {"method_id": 501, "item_name": "same"})]
+
+    @pytest.mark.asyncio
+    async def test_reports_missing_or_failing_checker_for_checkable_sets(self):
+        inputs = _approved_new_collision_inputs(
+            local_method_ids=[10],
+            projected_method_ids=[501],
+            item_names=["curated"],
+        )
+
+        missing_result = await check_projected_collisions(
+            *inputs[:3],
+            None,
+            change_package=inputs[3],
+            planned_tables=inputs[4],
+            local_key_columns_by_entity=inputs[5],
+            local_only_approvals=inputs[6],
+        )
+        failing_checker = FakeCollisionChecker(row_error=psycopg.OperationalError("database unavailable"))
+        failing_result = await check_projected_collisions(
+            *inputs[:3],
+            failing_checker,
+            change_package=inputs[3],
+            planned_tables=inputs[4],
+            local_key_columns_by_entity=inputs[5],
+            local_only_approvals=inputs[6],
+        )
+
+        assert "checker is unavailable" in missing_result.diagnostics[0]
+        assert "database unavailable" in failing_result.diagnostics[0]
+
+    @pytest.mark.asyncio
+    async def test_defers_a_unique_set_with_a_pending_staging_fk(self):
+        inputs = _approved_new_collision_inputs(
+            local_method_ids=[10],
+            projected_method_ids=[None],
+            item_names=["curated"],
+            row_state=ChangeRowState.PENDING_DEPLOYMENT_ID,
+            target_schema="sandbox",
+        )
+        pending = PendingDeploymentMap(
+            pending_row_mask={"item": pd.Series([True], index=[0])},
+            pending_fk_mask={"item": {"method_id": pd.Series([True], index=[0])}},
+        )
+        checker = FakeCollisionChecker()
+
+        result = await check_projected_collisions(
+            *inputs[:3],
+            checker,
+            pending=pending,
+            change_package=inputs[3],
+            planned_tables=inputs[4],
+            local_key_columns_by_entity=inputs[5],
+            local_only_approvals=inputs[6],
+        )
+
+        assert result.has_conflicts is False
+        assert checker.row_calls == []
+
+    @pytest.mark.asyncio
+    async def test_does_not_require_checker_without_a_local_only_approval(self):
+        inputs = _approved_new_collision_inputs(
+            local_method_ids=[10],
+            projected_method_ids=[501],
+            item_names=["source"],
+        )
+
+        result = await check_projected_collisions(
+            *inputs[:3],
+            None,
+            change_package=inputs[3],
+            planned_tables=inputs[4],
+            local_key_columns_by_entity=inputs[5],
+            local_only_approvals={"item": {}},
+        )
+
+        assert result.has_conflicts is False
+
+    @pytest.mark.asyncio
+    async def test_does_not_probe_a_partial_unique_set_when_a_column_was_omitted(self):
+        inputs = _approved_new_collision_inputs(
+            local_method_ids=[10],
+            projected_method_ids=[501],
+            item_names=["curated"],
+        )
+        package_table = inputs[3].tables["item"]
+        package_table.frame["optional_note"] = None
+        package_table.row_column_presence = {0: frozenset(column for column in package_table.frame.columns if column != "optional_note")}
+        inputs[2].entities["item"].unique_sets = [["method_id", "item_name", "optional_note"]]
+
+        result = await check_projected_collisions(
+            *inputs[:3],
+            None,
+            change_package=inputs[3],
+            planned_tables=inputs[4],
+            local_key_columns_by_entity=inputs[5],
+            local_only_approvals=inputs[6],
+        )
+
+        assert result.has_conflicts is False

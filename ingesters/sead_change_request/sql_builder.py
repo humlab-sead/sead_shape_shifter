@@ -44,6 +44,13 @@ SAFE_BUNDLE_TABLE_NAME_PATTERN = re.compile(r"^[A-Za-z0-9_]+$")
 SAFE_SCHEMA_NAME_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
+def _insert_row_columns(package_table: ChangeRequestTable, row_index: object, generated_columns: set[str]) -> list[str]:
+    """Return the renderable columns present for one insert row."""
+    row = package_table.frame.loc[row_index]
+    present_columns = package_table.columns_present_for_row(row_index)
+    return [column for column in _renderable_columns(row, generated_columns) if column in present_columns]
+
+
 class DeployArtifactStrategy(Protocol):
     """Strategy boundary for rendering deploy artifacts from a prepared change package."""
 
@@ -86,7 +93,9 @@ class InlineInsertDeployStrategy:
                         )
                     )
                 else:
-                    statements.append(_render_insert_statement(table_name, row, generated_columns, column_types))
+                    present_columns = package_table.columns_present_for_row(row_index)
+                    insert_row = row.loc[[column for column in row.index if column in present_columns]]
+                    statements.append(_render_insert_statement(table_name, insert_row, generated_columns, column_types))
 
         statements = _add_sequence_synchronization(change_package, target_model, statements)
         deploy_sql_lines = ["BEGIN;", "SET CONSTRAINTS ALL DEFERRED;"]
@@ -130,16 +139,31 @@ class CopyCsvDeployStrategy:
 
             if bool(insert_mask.any()):
                 generated_columns = {name for name, column in entity_spec.columns.items() if column.generated}
-                columns = _renderable_columns(package_table.frame.loc[insert_mask], generated_columns)
-                if columns:
-                    bundle_name = _artifact_directory_name(submission_context)
-                    payload_relative_path = _build_bundle_payload_relative_path(bundle_name, table_name)
-                    bundle_files[f"deploy/{payload_relative_path}"] = _render_copy_csv_bundle_file(
-                        package_table.frame.loc[insert_mask], columns, column_types
-                    )
+                insert_indexes = list(package_table.frame.index[insert_mask])
+                column_groups: dict[tuple[str, ...], list[object]] = {}
+                default_indexes: list[object] = []
+                for row_index in insert_indexes:
+                    columns = tuple(_insert_row_columns(package_table, row_index, generated_columns))
+                    if columns:
+                        column_groups.setdefault(columns, []).append(row_index)
+                    else:
+                        default_indexes.append(row_index)
+
+                if column_groups or default_indexes:
                     emitted_table_order.append(table_name)
-                    emitted_row_counts[table_name] = len(package_table.frame.loc[insert_mask].index)
-                    statements.append(_render_copy_statement(table_name, columns, payload_relative_path))
+                    emitted_row_counts[table_name] = len(insert_indexes)
+                    bundle_name = _artifact_directory_name(submission_context)
+                    multiple_groups = len(column_groups) > 1
+                    for group_index, (columns, row_indexes) in enumerate(sorted(column_groups.items()), start=1):
+                        payload_relative_path = _build_bundle_payload_relative_path(bundle_name, table_name)
+                        if multiple_groups:
+                            payload_relative_path = f"{payload_relative_path[:-3]}.columns_{group_index:03d}.gz"
+                        group_frame = package_table.frame.loc[row_indexes]
+                        bundle_files[f"deploy/{payload_relative_path}"] = _render_copy_csv_bundle_file(
+                            group_frame, list(columns), column_types
+                        )
+                        statements.append(_render_copy_statement(table_name, list(columns), payload_relative_path))
+                    statements.extend(_render_default_insert_statement(table_name) for _ in default_indexes)
 
             if bool(update_mask.any()):
                 for _, row in package_table.frame.loc[update_mask].iterrows():
@@ -509,9 +533,16 @@ def _render_insert_statement(
     """Render a single INSERT statement from a projected row."""
     declared_types = column_types or {}
     columns = _renderable_columns(row, generated_columns)
+    if not columns:
+        return _render_default_insert_statement(table_name)
     identifiers = ", ".join(_quote_identifier(column) for column in columns)
     values = ", ".join(_render_literal(row[column], declared_types.get(column)) for column in columns)
     return f"INSERT INTO {_quote_identifier(table_name)} ({identifiers}) VALUES ({values});"
+
+
+def _render_default_insert_statement(table_name: str) -> str:
+    """Render an INSERT that lets the target table supply every column value."""
+    return f"INSERT INTO {_quote_identifier(table_name)} DEFAULT VALUES;"
 
 
 def _render_update_statement(

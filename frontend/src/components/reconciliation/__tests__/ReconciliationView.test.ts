@@ -81,6 +81,11 @@ const reconciliationStore = reactive({
   loadEntityResolutionCatalog: vi.fn(async () => {}),
   loadSpecifications: vi.fn(async () => {}),
   loadPreviewData: vi.fn(async () => {}),
+  getCurationOptions: vi.fn(() => null),
+  loadCurationOptions: vi.fn(async () => ({ available: false, columns: [] })),
+  loadSelectionCapabilities: vi.fn(),
+  browseSelection: vi.fn(),
+  searchSelection: vi.fn(),
   loadMappingData: vi.fn(async () => {}),
   deleteReviewDecision: vi.fn(async () => {}),
   deleteMappingEntry: vi.fn(async () => ({ deleted_link: true, deleted_local_only_approval: false })),
@@ -134,7 +139,8 @@ async function mountView() {
             "<button data-testid=\"open-review\" @click=\"$emit('review', 'site', 'site_code')\">Review</button></div>",
         },
         ReconciliationWorkspace: {
-          props: ['previewRows', 'selectionDescriptor', 'serviceType'],
+          name: 'ReconciliationWorkspace',
+          props: ['previewRows', 'selectionDescriptor', 'serviceType', 'checkName'],
           template:
             '<div data-testid="workspace-stub">' +
             '<button data-testid="workspace-stub-fallback" @click="$emit(\'fallback\')">Fallback</button>' +
@@ -198,6 +204,11 @@ describe('ReconciliationView', () => {
     reconciliationStore.mappingLoading = {}
     reconciliationStore.loadMappingData = vi.fn(async () => {})
     reconciliationStore.loadPreviewData = vi.fn(async () => {})
+    reconciliationStore.getCurationOptions = vi.fn(() => null)
+    reconciliationStore.loadCurationOptions = vi.fn(async () => ({ available: false, columns: [] }))
+    reconciliationStore.loadSelectionCapabilities = vi.fn()
+    reconciliationStore.browseSelection = vi.fn()
+    reconciliationStore.searchSelection = vi.fn()
     reconciliationStore.loadEntityResolutionCatalog = vi.fn(async () => {})
     reconciliationStore.deleteReviewDecision = vi.fn(async () => {})
     reconciliationStore.deleteMappingEntry = vi.fn(async () => ({
@@ -818,6 +829,69 @@ describe('ReconciliationView', () => {
     expect(wrapper.find('[data-testid="workspace-stub"]').exists()).toBe(true)
     expect(reconciliationStore.autoReconcile).not.toHaveBeenCalled()
     expect(wrapper.find('[data-testid="find-candidates-button"]').exists()).toBe(true)
+  })
+
+  it('uses complete Browse results for exact New-name checks', async () => {
+    reconciliationStore.previewData = {
+      test_project: {
+        site: { site_code: [{ local_key_value: 'A', site_code: 'Same', status: null, errors: [] }] },
+      },
+    }
+    reconciliationStore.loadSelectionCapabilities = vi.fn(async () => ({
+      type: { browse_supported: true, search_supported: true },
+    }))
+    reconciliationStore.browseSelection = vi.fn(async () => ({
+      items: [{ name: 'Existing name' }, { name: 'Other name' }],
+    }))
+    const wrapper = await mountView()
+
+    await wrapper.get('[data-testid="open-review"]').trigger('click')
+    await flushPromises()
+    const checkName = wrapper
+      .findComponent({ name: 'ReconciliationWorkspace' })
+      .props('checkName') as (name: string) => Promise<{ coverage: string; duplicate: boolean; message: string }>
+
+    await expect(checkName('Existing name')).resolves.toMatchObject({ coverage: 'complete', duplicate: true })
+    await expect(checkName('Missing name')).resolves.toMatchObject({ coverage: 'complete', duplicate: false })
+    expect(reconciliationStore.browseSelection).toHaveBeenCalledTimes(2)
+    expect(reconciliationStore.searchSelection).not.toHaveBeenCalled()
+  })
+
+  it('falls back to bounded Search and skips id syntax as a name query', async () => {
+    reconciliationStore.previewData = {
+      test_project: {
+        site: { site_code: [{ local_key_value: 'A', site_code: 'Same', status: null, errors: [] }] },
+      },
+    }
+    reconciliationStore.loadSelectionCapabilities = vi.fn(async () => ({
+      type: {
+        browse_supported: true,
+        search_supported: true,
+        interactive_search_max_results: 7,
+      },
+    }))
+    reconciliationStore.browseSelection = vi.fn().mockRejectedValue(new Error('complete list exceeds browse limits'))
+    reconciliationStore.searchSelection = vi.fn(async () => ({
+      mode: 'ranked',
+      items: [{ name: 'Existing name' }],
+    }))
+    const wrapper = await mountView()
+
+    await wrapper.get('[data-testid="open-review"]').trigger('click')
+    await flushPromises()
+    const checkName = wrapper
+      .findComponent({ name: 'ReconciliationWorkspace' })
+      .props('checkName') as (name: string) => Promise<{ coverage: string; duplicate: boolean; message: string }>
+
+    await expect(checkName('Existing name')).resolves.toMatchObject({ coverage: 'limited', duplicate: true })
+    await expect(checkName('id: 42')).resolves.toMatchObject({ coverage: 'unavailable', duplicate: false })
+    expect(reconciliationStore.searchSelection).toHaveBeenCalledTimes(1)
+    expect(reconciliationStore.searchSelection).toHaveBeenCalledWith(
+      'test_project',
+      'site',
+      'site_code',
+      { query: 'Existing name', limit: 7 }
+    )
   })
 
   it('returns to the review grid when the workspace falls back', async () => {

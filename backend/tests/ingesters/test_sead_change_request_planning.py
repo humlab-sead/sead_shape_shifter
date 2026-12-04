@@ -344,6 +344,30 @@ class TestPlanTable:
 class TestSubmissionOutcomeClassification:
     """Tests for phase-2 submission outcome classification."""
 
+    def test_classification_reports_matched_allocate_rows_referenced_in_sead(self):
+        """A matched New row that references SEAD should appear in the outcome summary."""
+        planned_table = plan_table(
+            "sample",
+            pd.DataFrame({"sample_id": [None], "sample_name": ["Sample A"]}),
+            EntitySpec(role="fact", public_id="sample_id"),
+        )
+        identity_result = IdentityResolutionResult(
+            tables={
+                "sample": ResolvedIdentityTable(
+                    entity_name="sample",
+                    frame=planned_table.frame,
+                    row_states=pd.Series([ChangeRowState.EXISTING_ENTITY], index=planned_table.frame.index, name="_row_state"),
+                    resolved_target_ids=pd.Series([501], index=planned_table.frame.index, dtype="Int64", name="_target_id"),
+                )
+            }
+        )
+
+        summary = classify_submission_outcomes([planned_table], identity_result, has_pending_review=False)
+
+        assert summary.new_data_rows == 0
+        assert any("1 New row references an existing SEAD row" in diagnostic for diagnostic in summary.diagnostics)
+        assert not any("No existing-row references detected" in diagnostic for diagnostic in summary.diagnostics)
+
     def test_classification_reports_all_outcome_classes(self):
         """Classification should count new/no-op/allowed/pending-review/blocked rows."""
         planned = [

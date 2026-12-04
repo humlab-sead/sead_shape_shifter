@@ -20,6 +20,7 @@ from backend.app.core.state_manager import get_app_state_manager
 from backend.app.mappers.reconciliation_mapper import ReconciliationMapper
 from backend.app.models import reconciliation as api
 from backend.app.services.reconciliation import ReconciliationService
+from backend.app.services.reconciliation.mapping_manager import has_catalog_curated_values, validate_catalog_version
 from backend.app.utils.error_handlers import handle_endpoint_errors
 from backend.app.utils.exceptions import BadRequestError, NotFoundError
 from src.reconciliation import model as core
@@ -100,12 +101,14 @@ async def update_entity_mapping_registry(
     Maps DTO to domain model at API boundary.
     """
     # Map DTO to domain model
+    try:
+        validate_catalog_version(recon_config.version, has_catalog_curated_values(recon_config.model_dump()))
+    except ValueError as exc:
+        raise BadRequestError(str(exc)) from exc
+
     domain_config: core.EntityResolutionCatalog = ReconciliationMapper.registry_to_domain(recon_config)
-
-    service.replace_catalog(authorized_project.resource.locator, domain_config)
-
-    # Return original DTO (unchanged)
-    return recon_config
+    saved = service.replace_catalog(authorized_project.resource.locator, domain_config)
+    return ReconciliationMapper.registry_to_dto(saved)
 
 
 @router.put("/projects/{project_name}/reconciliation/raw")
@@ -129,17 +132,18 @@ async def update_entity_resolution_catalog_raw(
 
         if not isinstance(config_dict, dict):
             raise BadRequestError("Reconciliation catalog must be a YAML mapping")
-        if config_dict.get("version") != "3.0":
-            raise BadRequestError("Only reconciliation catalog version 3.0 may be saved")
+        try:
+            validate_catalog_version(config_dict.get("version"), has_catalog_curated_values(config_dict))
+        except ValueError as exc:
+            raise BadRequestError(str(exc)) from exc
 
         catalog: api.EntityResolutionCatalog = api.EntityResolutionCatalog(**config_dict)
 
         # Map DTO → Domain for service
         domain_config: core.EntityResolutionCatalog = ReconciliationMapper.registry_to_domain(catalog)
 
-        service.replace_catalog(authorized_project.resource.locator, domain_config)
-
-        return catalog
+        saved = service.replace_catalog(authorized_project.resource.locator, domain_config)
+        return ReconciliationMapper.registry_to_dto(saved)
     except pyyaml.YAMLError as e:
         raise BadRequestError(f"Invalid YAML: {str(e)}") from e
     except ValidationError as e:
@@ -161,6 +165,22 @@ async def get_reconciliation_preview(
     Returns source data enriched with reconciliation status (target_id, confidence, etc.)
     """
     return await service.get_reconciliation_preview(authorized_project.resource.locator, entity_name, target_field)
+
+
+@router.get(
+    "/projects/{project_name}/reconciliation/{entity_name}/{target_field}/curation-options",
+    response_model=api.CurationOptionsResponse,
+)
+@handle_endpoint_errors
+async def get_reconciliation_curation_options(
+    project_name: str,  # pylint: disable=unused-argument
+    entity_name: str,
+    target_field: str,
+    authorized_project: Annotated[AuthorizedResource, Depends(require_project(Action.READ))],
+    service: ReconciliationService = Depends(get_reconciliation_service),
+) -> api.CurationOptionsResponse:
+    """Return editable target-model columns for reconciliation New decisions."""
+    return await service.get_curation_options(authorized_project.resource.locator, entity_name, target_field)
 
 
 @router.post("/projects/{project_name}/reconciliation/{entity_name}/{target_field}/auto-reconcile")
@@ -518,6 +538,8 @@ async def update_mapping(
         target_id=decision.target_id,
         notes=decision.notes,
         candidate_id=decision.candidate_id,
+        curated_values=decision.curated_values,
+        expected_curated_values=decision.expected_curated_values,
     )
 
     # Map to DTO for API response
@@ -550,6 +572,7 @@ async def delete_mapping(
     entity_name: str,
     target_field: str,
     authorized_project: Annotated[AuthorizedResource, Depends(require_project(Action.EDIT))],
+    request: api.DecisionDiscardRequest | None = Body(default=None),
     local_key_value: str = Query(..., min_length=1),
     service: ReconciliationService = Depends(get_reconciliation_service),
 ) -> api.EntityResolutionCatalog:
@@ -559,6 +582,7 @@ async def delete_mapping(
         entity_name=entity_name,
         target_field=target_field,
         local_key_value=local_key_value,
+        expected_curated_values=request.expected_curated_values if request else None,
     )
 
     # Map to DTO for API response

@@ -124,6 +124,7 @@ async def prepare_change_request(
                 inputs.submission_context,
                 sims_client=sims_client,
                 database_sequence_reserver=collision_checker,
+                target_row_lookup=collision_checker,
                 target_model_entities=inputs.target_model.entities,
                 fallback_assignments=inputs.fallback_assignments,
                 approved_existing_target_ids=approved_existing_target_ids,
@@ -165,6 +166,8 @@ async def prepare_change_request(
             inputs.target_model,
             str(inputs.staging_target_schema),
             foreign_key_value_sources=inputs.foreign_key_value_sources,
+            local_key_columns_by_entity=inputs.local_key_columns_by_entity,
+            local_only_approvals=inputs.local_only_approvals,
         )
         if inputs.is_staging
         else build_change_request_package(
@@ -173,6 +176,8 @@ async def prepare_change_request(
             planned.tables,
             foreign_key_value_sources=inputs.foreign_key_value_sources,
             target_model=inputs.target_model,
+            local_key_columns_by_entity=inputs.local_key_columns_by_entity,
+            local_only_approvals=inputs.local_only_approvals,
         )
     )
     direct_fk_diagnostics = await validate_direct_foreign_keys(

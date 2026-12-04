@@ -314,6 +314,7 @@ describe('reconciliation store', () => {
       target_id: 101,
       candidate_id: 'https://w3id.org/sead/id/feature_type/101',
       notes: 'kept',
+      curated_values: null,
     })
     expect(store.reconciliationConfig).toEqual({ version: '3.0', service_url: 'http://service', entities: {} })
   })

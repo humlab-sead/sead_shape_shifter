@@ -355,6 +355,12 @@
                 hide-details
                 @update:model-value="updateActiveDraft({ notes: $event })"
               />
+              <div v-if="Object.keys(displayedCurationValues).length" class="mt-3" data-testid="workspace-curated-values">
+                <div class="text-caption font-weight-medium">Saved or staged New insert values</div>
+                <div v-for="(value, column) in displayedCurationValues" :key="column" class="text-caption">
+                  {{ column }}: {{ formatCurationValue(value) }}
+                </div>
+              </div>
             </template>
           </v-card-text>
 
@@ -384,7 +390,7 @@
                     color="primary"
                     @click="stageNew"
                   >
-                    Stage New
+                    {{ activeEntry.savedStatus === 'local-only' || activeDraft.decision?.status === 'local-only' ? 'Edit New values' : 'Stage New' }}
                   </v-btn>
                 </template>
                 Approves later new-record handling for this row and moves to the next row. It does not create a record.
@@ -461,6 +467,41 @@
           </v-card-actions>
         </v-card>
       </v-dialog>
+
+      <NewDecisionCurationDialog
+        v-model="curationDialog"
+        :available="Boolean(props.curationOptions?.available)"
+        :unavailable-message="props.curationOptionsError"
+        :columns="props.curationOptions?.columns ?? []"
+        :source-values="activeEntry?.row.curation_source_values ?? {}"
+        :initial-values="initialCurationValues"
+        :initial-notes="initialCurationNotes"
+        :original-label="activeEntry?.label ?? ''"
+        :other-new-names="otherNewNames"
+        :check-name="props.checkName"
+        @save="saveCuratedNew"
+      />
+
+      <v-dialog v-model="discardCurationDialog" max-width="640" persistent data-testid="workspace-discard-curation">
+        <v-card>
+          <v-card-title>Discard New values?</v-card-title>
+          <v-card-text>
+            <p class="mb-2">This action replaces the New decision. These curated insert values will be removed:</p>
+            <ul>
+              <li v-for="(value, column) in pendingDiscard?.values" :key="column">
+                {{ column }}: {{ formatCurationValue(value) }}
+              </li>
+            </ul>
+          </v-card-text>
+          <v-card-actions>
+            <v-btn data-testid="workspace-discard-cancel" variant="text" @click="cancelDiscardCuration">Cancel</v-btn>
+            <v-spacer />
+            <v-btn data-testid="workspace-discard-confirm" color="error" variant="tonal" @click="confirmDiscardCuration">
+              Replace New decision
+            </v-btn>
+          </v-card-actions>
+        </v-card>
+      </v-dialog>
     </template>
   </div>
 </template>
@@ -486,6 +527,8 @@ import type {
   DecisionBatchResult,
   DecisionDraftRequest,
   DecisionState,
+  CurationOptionsResponse,
+  CuratedValues,
   ReconciliationPreviewRow,
   ReconciliationSelectionDescriptor,
   SelectionCapabilities,
@@ -494,6 +537,7 @@ import type {
   WorkspaceDraft,
   WorkspaceRowDraft,
 } from '@/types/reconciliation'
+import NewDecisionCurationDialog from './NewDecisionCurationDialog.vue'
 
 interface Props {
   projectName: string
@@ -502,9 +546,16 @@ interface Props {
   serviceType: string | null
   previewRows: ReconciliationPreviewRow[]
   selectionDescriptor: ReconciliationSelectionDescriptor | null
+  curationOptions?: CurationOptionsResponse | null
+  curationOptionsError?: string | null
+  checkName?: (name: string) => Promise<{ coverage: 'complete' | 'limited' | 'unavailable'; duplicate: boolean; message: string }>
 }
 
 const props = defineProps<Props>()
+
+type PendingDiscardAction =
+  | { kind: 'stage-selected'; record: SelectionRecord; values: CuratedValues }
+  | { kind: 'clear-draft'; values: CuratedValues }
 
 const emit = defineEmits<{
   fallback: []
@@ -584,6 +635,9 @@ const conflict = ref<{ keys: string[]; current: Record<string, DecisionState> } 
 
 const rowsByKey = ref<Record<string, WorkspaceRowDraft>>({})
 const loadedStates = ref<Record<string, DecisionState>>({})
+const curationDialog = ref(false)
+const discardCurationDialog = ref(false)
+const pendingDiscard = ref<PendingDiscardAction | null>(null)
 
 let searchSequence = 0
 let browseSequence = 0
@@ -641,7 +695,7 @@ const queueRows = computed<ReviewQueueEntry[]>(() => {
     .filter((entry) => {
       if (entry.unreviewable) return true
       if (!entry.savedStatus) return true
-      return entry.staged
+      return entry.savedStatus === 'local-only' || entry.staged
     })
 })
 
@@ -657,6 +711,56 @@ const activeEntry = computed<ActiveEntry | null>(() => {
   if (!entry || !row) return null
   return { ...entry, row }
 })
+
+const initialCurationValues = computed<CuratedValues | null>(() => {
+  if (activeDraft.value.decision?.status === 'local-only' && activeDraft.value.decision.curated_values) {
+    return activeDraft.value.decision.curated_values
+  }
+  return activeEntry.value?.row.status === 'local-only' ? activeEntry.value.row.curated_values ?? null : null
+})
+
+const initialCurationNotes = computed(() => {
+  if (activeDraft.value.decision?.status === 'local-only') return activeDraft.value.notes
+  return activeEntry.value?.row.status === 'local-only' ? activeEntry.value.row.notes ?? null : null
+})
+
+const displayedCurationValues = computed<CuratedValues>(() => {
+  if (activeDraft.value.decision?.status === 'local-only') return activeDraft.value.decision.curated_values ?? {}
+  return activeEntry.value?.row.status === 'local-only' ? activeEntry.value.row.curated_values ?? {} : {}
+})
+
+const otherNewNames = computed(() => {
+  const nameColumn = props.curationOptions?.columns.find((column) => column.is_name)
+  if (!nameColumn) return []
+  const names: string[] = []
+  for (const row of props.previewRows) {
+    const key = row.local_key_value
+    if (!key || key === activeKey.value) continue
+    const draft = rowsByKey.value[key]
+    const isNew = draft?.decision
+      ? draft.decision.status === 'local-only'
+      : row.status === 'local-only'
+    if (!isNew) continue
+    const values = draft?.decision?.status === 'local-only' ? draft.decision.curated_values : row.curated_values
+    const value = values && Object.prototype.hasOwnProperty.call(values, nameColumn.name)
+      ? values[nameColumn.name]
+      : draft?.decision?.status === 'local-only'
+        ? draft.displayedValues[nameColumn.name]
+        : row.curation_source_values?.[nameColumn.name] ?? row[nameColumn.name]
+    if (typeof value === 'string' && value !== '') names.push(value)
+  }
+  for (const [key, draft] of Object.entries(rowsByKey.value)) {
+    if (key === activeKey.value || !draft.decision || draft.decision.status !== 'local-only') continue
+    if (props.previewRows.some((row) => row.local_key_value === key)) continue
+    const value = draft.decision.curated_values?.[nameColumn.name] ?? draft.displayedValues[nameColumn.name]
+    if (typeof value === 'string' && value !== '') names.push(value)
+  }
+  return names
+})
+
+function formatCurationValue(value: unknown): string {
+  return value === null ? 'NULL' : String(value)
+}
 
 const reviewableQueue = computed(() => queueRows.value.filter((entry) => !entry.unreviewable && entry.key !== null))
 
@@ -718,8 +822,32 @@ function stageSelected() {
   if (!entry || entry.unreviewable) return
   const record = selectedRecord.value
   if (!record || record.target_id === null) return
+  const values = curationValuesToDiscard()
+  if (Object.keys(values).length > 0) {
+    pendingDiscard.value = { kind: 'stage-selected', record, values }
+    discardCurationDialog.value = true
+    return
+  }
+  stageSelectedNow(record)
+}
+
+function stageSelectedNow(record: SelectionRecord) {
+  const entry = activeEntry.value
+  if (!entry || entry.unreviewable || record.target_id === null) return
+  const expectedValues =
+    activeDraft.value.decision?.status === 'local-only'
+      ? activeDraft.value.decision.expected_curated_values
+      : entry.row.status === 'local-only'
+        ? entry.row.curated_values ?? {}
+        : undefined
   updateActiveDraft({
-    decision: { status: 'accepted', id: record.id, target_id: record.target_id, name: record.name },
+    decision: {
+      status: 'accepted',
+      id: record.id,
+      target_id: record.target_id,
+      name: record.name,
+      ...(expectedValues === undefined ? {} : { expected_curated_values: expectedValues }),
+    },
     displayedValues: displayedValuesFor(entry.row),
   })
   nextRow()
@@ -728,12 +856,67 @@ function stageSelected() {
 function stageNew() {
   const entry = activeEntry.value
   if (!entry || entry.unreviewable) return
-  updateActiveDraft({ decision: { status: 'local-only' }, displayedValues: displayedValuesFor(entry.row) })
+  curationDialog.value = true
+}
+
+function saveCuratedNew(value: { curated_values: CuratedValues; notes: string | null }) {
+  const entry = activeEntry.value
+  if (!entry || entry.unreviewable) return
+  const expectedValues =
+    activeDraft.value.decision?.status === 'local-only'
+      ? activeDraft.value.decision.expected_curated_values
+      : entry.row.status === 'local-only'
+        ? entry.row.curated_values ?? {}
+        : undefined
+  updateActiveDraft({
+    decision: {
+      status: 'local-only',
+      curated_values: value.curated_values,
+      ...(expectedValues === undefined ? {} : { expected_curated_values: expectedValues }),
+    },
+    notes: value.notes ?? '',
+    displayedValues: displayedValuesFor(entry.row),
+  })
+  curationDialog.value = false
   nextRow()
 }
 
 function clearDraft() {
+  const values = activeDraft.value.decision?.status === 'local-only' ? activeDraft.value.decision.curated_values ?? {} : {}
+  if (Object.keys(values).length > 0) {
+    pendingDiscard.value = { kind: 'clear-draft', values }
+    discardCurationDialog.value = true
+    return
+  }
+  clearDraftNow()
+}
+
+function clearDraftNow() {
   updateActiveDraft({ decision: null })
+}
+
+function curationValuesToDiscard(): CuratedValues {
+  if (
+    activeDraft.value.decision?.status === 'local-only' &&
+    Object.keys(activeDraft.value.decision.curated_values ?? {}).length > 0
+  ) {
+    return activeDraft.value.decision.curated_values ?? {}
+  }
+  return activeEntry.value?.row.status === 'local-only' ? activeEntry.value.row.curated_values ?? {} : {}
+}
+
+function cancelDiscardCuration() {
+  discardCurationDialog.value = false
+  pendingDiscard.value = null
+}
+
+function confirmDiscardCuration() {
+  const pending = pendingDiscard.value
+  if (!pending) return
+  discardCurationDialog.value = false
+  pendingDiscard.value = null
+  if (pending.kind === 'stage-selected') stageSelectedNow(pending.record)
+  else clearDraftNow()
 }
 
 // ---------- Draft persistence ----------
@@ -1117,6 +1300,9 @@ function buildDrafts(): DecisionDraftRequest[] {
         target_id: draft.decision.target_id,
         candidate_id: draft.decision.id,
         notes: notes || null,
+        ...(draft.decision.expected_curated_values === undefined
+          ? {}
+          : { expected_curated_values: draft.decision.expected_curated_values }),
       })
     } else {
       drafts.push({
@@ -1126,6 +1312,10 @@ function buildDrafts(): DecisionDraftRequest[] {
         target_id: null,
         candidate_id: null,
         notes: notes || null,
+        curated_values: draft.decision.curated_values ?? {},
+        ...(draft.decision.expected_curated_values === undefined
+          ? {}
+          : { expected_curated_values: draft.decision.expected_curated_values }),
       })
     }
   }

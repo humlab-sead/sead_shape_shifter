@@ -4,7 +4,7 @@ Source: [Group Variant Labels And Curate New Entities During Reconciliation](REC
 
 ## Summary
 
-Deliver the proposal in six phases. Phases 1 to 3 give reviewers curated New rows and make submissions safe to repeat, without groups. Phase 4 adds the same-batch reference to SIMS in the Authority Service and can run in parallel with Phases 1 to 3. Phases 5 and 6 add groups, first in reconciliation and export, then in the change request.
+Deliver the proposal in six phases. Phases 1 to 3 give reviewers curated New rows and make submissions safe to repeat, without groups; Phases 2 and 3 can be implemented in either order. Phase 4 adds the same-batch reference to SIMS in the Authority Service and can run in parallel with Phases 1 to 3. Phases 5 and 6 add groups, first in reconciliation and export, then in the change request.
 
 The application works after each phase. Duplicate rows for variant labels stop after Phase 6.
 
@@ -125,10 +125,15 @@ A reviewer can enter curated values when marking a row New, and the change reque
 - The name warnings are guidance; the unique-set check is the rule.
 - The uniqueness check uses the collision checker's existing row-exists check.
 - Without a resolved target model, curation is unavailable and New rows behave as today.
+- If Phase 3 is implemented first, add a test that a New row referencing an existing SEAD row (Phase 3) receives no curated values.
 
 **Readiness**
 
 Ready for a task plan.
+
+**Status**
+
+Implemented on 2026-12-04. `PH2-AC-1` through `PH2-AC-5` have supporting implementation and validation results; see the [Phase 2 execution record](RECONCILIATION_LABEL_GROUPING_PHASE_2_TASK_PLAN.md#execution-record). Checks `V-1` through `V-6` pass.
 
 ### Phase 3: Submission After An Earlier Attempt
 
@@ -145,7 +150,7 @@ The change request decides from the SIMS outcome and the target database whether
 
 **Depends On**
 
-- Phase 2, for the rule that curated values are not applied to a referenced row
+- None for implementation. A referenced row is left out of the change package, so no curated values can reach it. Whichever of Phase 2 or Phase 3 lands second adds the test that a referenced row receives no curated values.
 
 **Outputs**
 
@@ -170,6 +175,10 @@ The change request decides from the SIMS outcome and the target database whether
 **Readiness**
 
 Ready for a task plan.
+
+**Status**
+
+Implemented on 2026-12-04 in the current worktree. `PH3-AC-1` through `PH3-AC-3` have supporting implementation and validation results; see the [Phase 3 execution record](RECONCILIATION_LABEL_GROUPING_PHASE_3_TASK_PLAN.md#execution-record). Phase 2 curation changes are also present in the worktree, and the Phase 3 referenced-row test confirms curated values are not applied.
 
 ### Phase 4: SIMS Same-Batch Reference
 

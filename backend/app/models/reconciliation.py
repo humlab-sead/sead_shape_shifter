@@ -1,8 +1,26 @@
 """Reconciliation models for entity matching against SEAD database."""
 
+import math
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+CuratedScalar = str | int | float | bool | None
+
+
+def _validate_curated_values(value: Any) -> Any:
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ValueError("Curated values must be a mapping")
+    for column, item in value.items():
+        if not isinstance(column, str) or not column.strip():
+            raise ValueError("Curated value columns must be non-empty strings")
+        if item is not None and type(item) not in {str, int, float, bool}:
+            raise ValueError(f"Curated value for column '{column}' must be a scalar")
+        if type(item) is float and not math.isfinite(item):
+            raise ValueError(f"Curated value for column '{column}' must be finite")
+    return value
 
 
 class ReconciliationSource(BaseModel):
@@ -35,10 +53,24 @@ class ResolvedEntityPair(BaseModel):
     created_at: str | None = Field(default=None, description="ISO timestamp")
     created_by: str | None = Field(default=None, description="User who created mapping")
     last_modified: str | None = Field(default=None, description="Last modification timestamp")
+    curated_values: dict[str, CuratedScalar] | None = Field(default=None, description="Values to use only when inserting a New row")
 
     # This model also reads legacy version 3.0 catalogs, so it deliberately does not
     # enforce the accepted/target/candidate relationship on load. Write paths run the
     # shared reference validator before saving a decision.
+
+    @field_validator("curated_values", mode="before")
+    @classmethod
+    def validate_curated_map(cls, value: Any) -> Any:
+        return _validate_curated_values(value)
+
+    @model_validator(mode="after")
+    def validate_curated_status(self) -> "ResolvedEntityPair":
+        if self.curated_values and self.status != "local-only":
+            raise ValueError("Only New reconciliation decisions may contain curated values")
+        if not self.curated_values:
+            self.curated_values = None
+        return self
 
 
 class EntityResolutionSet(BaseModel):
@@ -180,6 +212,13 @@ class DecisionUpdateRequest(BaseModel):
     target_id: int | None = None
     candidate_id: str | None = Field(default=None)
     notes: str | None = None
+    curated_values: dict[str, CuratedScalar] | None = None
+    expected_curated_values: dict[str, CuratedScalar] | None = None
+
+    @field_validator("curated_values", "expected_curated_values", mode="before")
+    @classmethod
+    def validate_curated_maps(cls, value: Any) -> Any:
+        return _validate_curated_values(value)
 
     @model_validator(mode="after")
     def validate_status(self) -> "DecisionUpdateRequest":
@@ -266,6 +305,16 @@ class DecisionDraft(BaseModel):
     target_id: int | None = Field(default=None, description="Selected target ID for an accepted decision")
     candidate_id: str | None = Field(default=None, description="Exact selected candidate URI for an accepted decision")
     notes: str | None = Field(default=None, description="Operator notes")
+    curated_values: dict[str, CuratedScalar] | None = Field(default=None, description="Values to use only when inserting a New row")
+    expected_curated_values: dict[str, CuratedScalar] | None = Field(
+        default=None,
+        description="Previously displayed curated values required to confirm a destructive change",
+    )
+
+    @field_validator("curated_values", "expected_curated_values", mode="before")
+    @classmethod
+    def validate_curated_maps(cls, value: Any) -> Any:
+        return _validate_curated_values(value)
 
 
 class DecisionBatchRequest(BaseModel):
@@ -283,6 +332,36 @@ class SavedDecision(BaseModel):
     candidate_id: str | None = None
     notes: str | None = None
     last_modified: str | None = None
+    curated_values: dict[str, CuratedScalar] | None = None
+
+
+class CurationColumnOption(BaseModel):
+    """Editable target-model column shown in the New decision form."""
+
+    name: str
+    required: bool
+    nullable: bool | None
+    type: str | None
+    allowed_values: list[str | int | float | bool]
+    is_name: bool = False
+
+
+class CurationOptionsResponse(BaseModel):
+    """Curation metadata for a target entity, or an unavailable state."""
+
+    available: bool
+    columns: list[CurationColumnOption] = Field(default_factory=list)
+
+
+class DecisionDiscardRequest(BaseModel):
+    """Expected previous values for deleting a curated New decision."""
+
+    expected_curated_values: dict[str, CuratedScalar] | None = None
+
+    @field_validator("expected_curated_values", mode="before")
+    @classmethod
+    def validate_expected_values(cls, value: Any) -> Any:
+        return _validate_curated_values(value)
 
 
 class SpecificationDecisionCounts(BaseModel):

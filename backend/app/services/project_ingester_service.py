@@ -392,6 +392,11 @@ class ProjectIngesterService:
                             f"Local-only approval for '{entity_name}' key '{encoded_key}' has no matching local-only "
                             f"decision in reconciliation specification '{owner.entity_name}.{owner.target_field}'"
                         )
+                    if not _same_curated_values(approval.curated_values, decision.curated_values):
+                        raise ProjectIngesterConfigurationError(
+                            f"Curated New values for '{entity_name}' key '{encoded_key}' changed after export; "
+                            "re-export the reconciliation approval before submitting"
+                        )
                     verified_local_only_approval_owners.setdefault(entity_name, {})[encoded_key] = owner
 
             for entity_name, links in candidate_reconciliation_links.items():
@@ -474,3 +479,12 @@ class ProjectIngesterService:
 
 class ProjectIngesterConfigurationError(ValueError):
     """Raised when required backend-owned project-ingester settings or data are missing."""
+
+
+def _same_curated_values(left: dict[str, Any] | None, right: dict[str, Any] | None) -> bool:
+    """Compare curated maps without treating booleans and numbers as interchangeable."""
+    left_values = left or {}
+    right_values = right or {}
+    if left_values.keys() != right_values.keys():
+        return False
+    return all(type(left_values[key]) is type(right_values[key]) and left_values[key] == right_values[key] for key in left_values)
