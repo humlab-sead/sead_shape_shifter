@@ -101,24 +101,153 @@ flowchart LR
 
 ## Reconciliation Workflow
 
-Reconciliation produces reviewed mappings in a sidecar file. Draft links do not affect normalization until they are committed.
+Review decisions are stored in the reconciliation catalog. Candidates from candidate search are kept in a cache. Normalization applies only the links in the mapping sidecar. `local_key_value` identifies a source row; `target_id` identifies a record in the target system.
 
 ```mermaid
 flowchart LR
-    Values[Entity values] --> Query[Reconciliation query]
-    Query --> Matches[Candidate matches]
-    Matches --> Review[Review and adjust]
-    Review --> Draft[Draft mapping]
-    Draft --> Commit[Commit accepted links]
-    Commit --> Sidecar[Mapping sidecar]
+    Values[Entity values] --> Query[Find candidates or search]
+    Query --> Review[Review rows]
+    Review --> Catalog[Reconciliation catalog]
+    Catalog --> Export[Export to Mapping]
+    Export --> Sidecar[Mapping sidecar]
+    Manual[Add Manual Link] --> Sidecar
     Sidecar --> Normalize[Normalization]
 
     classDef data fill:#f5efe3,stroke:#9b8153,color:#3b3020;
     classDef action fill:#e7eef5,stroke:#58728c,color:#243241;
     classDef stored fill:#e1f1e7,stroke:#5c9670,color:#233b2b;
-    class Values,Matches data;
-    class Query,Review,Commit,Normalize action;
-    class Draft,Sidecar stored;
+    class Values data;
+    class Query,Review,Export,Manual,Normalize action;
+    class Catalog,Sidecar stored;
+```
+
+### Ranked candidate matching
+
+```mermaid
+sequenceDiagram
+    actor Reviewer
+    participant View as Reconciliation view
+    participant API as Shape Shifter API
+    participant Authority as Authority Service
+    participant Cache as Candidate cache
+
+    Reviewer->>View: Select Find Candidates
+    View->>API: Start candidate search for the entity and search field
+    API->>Authority: Request candidates for the normalized rows
+    Authority-->>API: Return scored candidate URI and target_id values
+    API->>Cache: Save candidates under local_key_value
+    API-->>View: Show scored candidates in the candidate grid
+    Note over View,Cache: Matching strategy ranks candidates. local_key_value keeps the source row identity.
+```
+
+### Interactive Search/Browse
+
+```mermaid
+sequenceDiagram
+    actor Reviewer
+    participant View as Review workspace
+    participant API as Shape Shifter API
+    participant Authority as Authority Service
+
+    alt Search
+        Reviewer->>View: Enter search text and optional context
+        View->>API: Send reviewer-entered search request
+        API->>Authority: Search for matching records
+        Authority-->>API: Return matching records, possibly ranked
+        API-->>View: Show search results
+    else Browse
+        Reviewer->>View: Select Browse
+        View->>API: Request the complete eligible list
+        API->>Authority: Load list within advertised limits
+        Authority-->>API: Return complete list or too-large result
+        API-->>View: Show list or explicit size message
+    end
+    Note over Reviewer,Authority: The workflow starts from reviewer input or browsing. Search may also rank results.
+```
+
+### Accept a candidate
+
+```mermaid
+sequenceDiagram
+    actor Reviewer
+    participant View as Reconciliation view
+    participant API as Shape Shifter API
+    participant Catalog as Reconciliation catalog
+
+    Reviewer->>View: Select a candidate
+    View->>API: Save local_key_value, candidate URI, and target_id
+    API->>Catalog: Store accepted decision
+    API-->>View: Return saved review state
+    Note over Catalog: The decision is saved, but normalized output does not change until export.
+```
+
+### Mark a row New
+
+```mermaid
+sequenceDiagram
+    actor Reviewer
+    participant View as Reconciliation view
+    participant API as Shape Shifter API
+    participant Catalog as Reconciliation catalog
+
+    Reviewer->>View: Mark row New
+    View->>API: Save New decision for local_key_value
+    API->>Catalog: Store explicit decision without target_id
+    API-->>View: Return saved review state
+    Note over Reviewer,Catalog: An empty search result does not mark a row New. The reviewer makes this decision.
+```
+
+### Export accepted decisions
+
+```mermaid
+sequenceDiagram
+    actor Reviewer
+    participant View as Reconciliation view
+    participant API as Shape Shifter API
+    participant Authority as Authority Service
+    participant Catalog as Reconciliation catalog
+    participant Mapping as Mapping sidecar
+
+    Reviewer->>View: Select Export to Mapping
+    View->>API: Export to Mapping
+    API->>Catalog: Read accepted and New decisions by local_key_value
+    API->>Authority: Verify accepted candidates
+    Authority-->>API: Return verification outcome
+    API->>Mapping: Save verified links and New approvals
+    API-->>View: Return per-row export results
+    Note over Catalog,Mapping: If verification fails or is unavailable, the sidecar is not changed.
+```
+
+### Add a manual link
+
+```mermaid
+sequenceDiagram
+    actor Reviewer
+    participant View as Reconciliation view
+    participant API as Shape Shifter API
+    participant Mapping as Mapping sidecar
+
+    Reviewer->>View: Enter local_key_value and target_id
+    View->>API: Add Manual Link
+    API->>Mapping: Write a manual link directly
+    Mapping-->>API: Save link
+    API-->>View: Confirm saved link
+    Note over API,Mapping: Manual links are trusted and are not checked against the Authority Service.
+```
+
+### Run normalization
+
+```mermaid
+sequenceDiagram
+    participant Runner as Normalization workflow
+    participant Normalizer
+    participant Mapping as Mapping sidecar
+
+    Runner->>Normalizer: Normalize entity
+    Normalizer->>Mapping: Read current links by source key
+    Mapping-->>Normalizer: Return local_key_value → target_id links
+    Normalizer-->>Runner: Write mapped target IDs to output public_id
+    Note over Normalizer: Core foreign-key links continue to use local system_id values.
 ```
 
 ## Deployment Architecture

@@ -24,7 +24,7 @@ This compact index preserves the original R numbers used by dependencies. The cl
 
 ## Reconciliation ID flow
 
-See [RECONCILIATION_DIAGRAMS.md](./RECONCILIATION_DIAGRAMS.md) for separate sequence diagrams of candidate search, review decisions, export, manual links, targeted removal (R32), and normalization.
+See the [reconciliation diagrams](../DIAGRAMS.md#reconciliation-workflow) for sequence diagrams of candidate search, review decisions, export, manual links, and normalization. The proposed targeted removal is drawn under [R32](#r32-clear-a-review-decision-a-sidecar-mapping-or-both).
 
 Each active item below is intended for its own GitHub issue. The `Tracking issue` line gives a suggested title; replace `TBD` with the number when the issue is created. Where one item unblocks another, the dependency is listed and the issue should reference it. R19 and R20 also need issues in the Authority Service repository for their service changes. When an item is complete, close its tracking issue with links to the merged pull request and validation, remove its detailed entry from this backlog, and retain its R number in the completed-items index. Rewrite partially delivered items to describe only the remaining work.
 
@@ -511,6 +511,56 @@ The Interactive Search/Browse workspace and per-row query drafts are complete; s
 - A manual or protected link is never removed by `Clear decision` alone, and any direct deletion of it requires explicit confirmation.
 
 - A missing target disables its action; a failed or partial deletion shows which record remains, and other keys and specifications are unchanged.
+
+Proposed workflow (not current behavior):
+
+```mermaid
+sequenceDiagram
+    actor Reviewer
+    participant View as Reconciliation view
+    participant API as Shape Shifter API
+    participant Catalog as Reconciliation catalog
+    participant Mapping as Mapping sidecar
+
+    Reviewer->>View: Select project, entity, target field, and business key
+    View->>API: Load records for the selected key
+    API->>Catalog: Read decision
+    Catalog-->>API: Decision or none
+    API->>Mapping: Read link or New approval
+    Mapping-->>API: Sidecar entry or none
+    API-->>View: Return matching records
+    View-->>Reviewer: Show records and affected files, and disable unavailable actions
+    Reviewer->>View: Choose Clear decision, Delete sidecar mapping, or Clear both
+    View-->>Reviewer: Show changes and ask for confirmation
+    Note over Reviewer,View: Deleting a manual or protected link requires explicit sidecar-delete confirmation.
+    Reviewer->>View: Confirm action
+
+    alt Clear decision
+        View->>API: Clear decision for key
+        API->>Catalog: Delete decision
+        Catalog-->>API: Deletion result
+        Note over Catalog,Mapping: The sidecar entry remains unchanged.
+    else Delete sidecar mapping
+        View->>API: Delete sidecar entry for key
+        API->>Mapping: Delete link or New approval
+        Mapping-->>API: Deletion result
+        Note over Catalog,Mapping: The decision remains. A later export may recreate the entry.
+    else Clear both
+        View->>API: Clear decision and sidecar entry for key
+        API->>Catalog: Delete decision
+        Catalog-->>API: Deletion result
+        API->>Mapping: Delete link or New approval
+        Mapping-->>API: Deletion result
+    end
+
+    API-->>View: Return individual deletion results
+    alt Any deletion succeeds
+        View->>API: Refresh row and outstanding-change state
+        API-->>View: Return current state
+    end
+    View-->>Reviewer: Show what was removed and what remains, including failures
+    Note over API,Mapping: Other keys and specifications remain unchanged.
+```
 
 ---
 
