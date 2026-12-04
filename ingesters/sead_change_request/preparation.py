@@ -124,6 +124,7 @@ async def prepare_change_request(
                 inputs.submission_context,
                 sims_client=sims_client,
                 database_sequence_reserver=collision_checker,
+                target_row_lookup=collision_checker,
                 target_model_entities=inputs.target_model.entities,
                 fallback_assignments=inputs.fallback_assignments,
                 approved_existing_target_ids=approved_existing_target_ids,

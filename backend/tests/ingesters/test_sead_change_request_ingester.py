@@ -46,12 +46,14 @@ class FakeSimsClient:
         confirmed_binding_set_state: str | None = None,
         target_id: int | None = 501,
         target_ids: dict[str, int] | None = None,
+        outcome: str | None = None,
     ) -> None:
         self.binding_set_uuid = binding_set_uuid
         self.binding_set_state = binding_set_state
         self.confirmed_binding_set_state = confirmed_binding_set_state or binding_set_state
         self.target_id = target_id
         self.target_ids = target_ids or {}
+        self.outcome = outcome
         self.approved_aggregate_ids: list[int] = []
         self.associated_change_requests: list[tuple[str, str]] = []
         self.scope_names: list[str | None] = []
@@ -72,6 +74,8 @@ class FakeSimsClient:
                     "target_id": self.target_ids.get(item.entity_name, self.target_id),
                     "tracked_identity_uuid": None,
                 }
+                if self.outcome is not None:
+                    outcome["outcome"] = self.outcome
                 outcomes.append(outcome)
         return {
             "outcomes": outcomes,
@@ -137,12 +141,14 @@ class FakeBackendSimsClient:
         lifecycle_state: str = "confirmed",
         *,
         target_id: int | None = None,
+        outcome: str = "new",
         resolve_error: httpx.HTTPStatusError | None = None,
         contract_error: httpx.HTTPStatusError | None = None,
     ) -> None:
         self.binding_set_uuid = binding_set_uuid
         self.lifecycle_state = lifecycle_state
         self.target_id = target_id
+        self.outcome = outcome
         self.resolve_error = resolve_error
         self.contract_error = contract_error
         self.contract_requests: list[Any] = []
@@ -165,7 +171,7 @@ class FakeBackendSimsClient:
                 type(
                     "Outcome",
                     (),
-                    {"tracked_identity_uuid": None, "target_id": target_id},
+                    {"tracked_identity_uuid": None, "target_id": target_id, "outcome": self.outcome},
                 )()
             )
         return cast(
@@ -3290,3 +3296,124 @@ async def test_curated_new_value_changes_only_the_insert_copy(tmp_path: Path):
     assert source_frame["taxon_name"].tolist() == ["Source Name"]
     assert result.deploy_artifact is not None
     assert 'INSERT INTO "tbl_taxa" ("taxon_id", "taxon_name") VALUES (501, \'Curated Name\');' in result.deploy_artifact["deploy_sql"]
+
+
+class TestSubmissionAfterEarlierAttempt:
+    """Tests the four outcomes when SIMS reuses an earlier binding."""
+
+    @staticmethod
+    def _ingester(
+        tmp_path: Path,
+        *,
+        outcome: str,
+        target_ids: set[tuple[str, str, int]] | None = None,
+        curated_values: dict[str, str | int | float | bool | None] | None = None,
+    ) -> tuple[SeadChangeRequestIngester, FakeSimsClient, FakeCollisionChecker]:
+        sims_client = FakeSimsClient(outcome=outcome)
+        collision_checker = FakeCollisionChecker(target_ids=target_ids)
+        ingester = SeadChangeRequestIngester(
+            IngesterConfig(
+                host="localhost",
+                port=5432,
+                dbname="test_db",
+                user="test_user",
+                output_folder=str(tmp_path),
+                extra={
+                    "tables": {"taxon": pd.DataFrame({"system_id": [1], "taxon_id": [None], "taxon_name": ["Approved taxon"]})},
+                    "target_model": minimal_target_model(
+                        taxon={
+                            "role": "classifier",
+                            "public_id": "taxon_id",
+                            "target_table": "tbl_taxa",
+                            "reconciliation": "reconcile-exact",
+                            "unique_sets": [["taxon_name"]],
+                            "columns": {
+                                "taxon_id": {"type": "integer"},
+                                "taxon_name": {"type": "string", "required": True, "nullable": False},
+                            },
+                        }
+                    ),
+                    "submission_context": minimal_submission_context(),
+                    "trusted_project_context": trusted_context_with_local_only_approval(
+                        "taxon",
+                        ("taxon_name",),
+                        ("Approved taxon",),
+                        owner_target_field="taxon_name",
+                        curated_values=curated_values,
+                    ),
+                    "sims_client": sims_client,
+                    "collision_checker": collision_checker,
+                },
+            )
+        )
+        return ingester, sims_client, collision_checker
+
+    @pytest.mark.asyncio
+    async def test_new_outcome_without_existing_row_inserts_row(self, tmp_path: Path):
+        ingester, _, _ = self._ingester(tmp_path, outcome="new")
+
+        result = await ingest_bundle(ingester)
+
+        assert result.success is True
+        assert result.records_inserted == 1
+        assert result.deploy_artifact is not None
+        assert "referenced_existing_rows" not in result.deploy_artifact["metadata"]
+
+    @pytest.mark.asyncio
+    async def test_new_outcome_with_existing_row_blocks_submission(self, tmp_path: Path):
+        ingester, _, _ = self._ingester(
+            tmp_path,
+            outcome="new",
+            target_ids={("tbl_taxa", "taxon_id", 501)},
+        )
+
+        result = await ingest_bundle(ingester)
+
+        assert result.success is False
+        assert result.message == "Target collision checks failed"
+        assert "collides with existing target ID 501" in (result.error_details or "")
+
+    @pytest.mark.asyncio
+    async def test_matched_outcome_without_existing_row_inserts_row_once(self, tmp_path: Path):
+        ingester, sims_client, collision_checker = self._ingester(tmp_path, outcome="matched")
+
+        result = await ingest_bundle(ingester)
+
+        assert result.success is True
+        assert result.records_inserted == 1
+        assert result.deploy_artifact is not None
+        assert 'INSERT INTO "tbl_taxa" ("taxon_id", "taxon_name") VALUES (501, \'Approved taxon\');' in result.deploy_artifact["deploy_sql"]
+        assert len(sims_client.resolve_items) == 1
+        assert len(sims_client.resolve_items[0]) == 1
+        assert collision_checker.checked_ids == [("tbl_taxa", "taxon_id", 501)]
+
+    @pytest.mark.asyncio
+    async def test_matched_outcome_with_existing_row_references_it(self, tmp_path: Path):
+        ingester, _, _ = self._ingester(
+            tmp_path,
+            outcome="matched",
+            target_ids={("tbl_taxa", "taxon_id", 501)},
+            curated_values={"taxon_name": "Curated taxon"},
+        )
+
+        result = await ingest_bundle(ingester)
+
+        assert result.success is True
+        assert result.records_inserted == 0
+        assert result.deploy_artifact is not None
+        assert 'INSERT INTO "tbl_taxa"' not in result.deploy_artifact["deploy_sql"]
+        assert "Curated taxon" not in result.deploy_artifact["deploy_sql"]
+        assert result.deploy_artifact["metadata"]["referenced_existing_rows"] == [{"entity": "taxon", "row": "0", "target_id": 501}]
+
+    @pytest.mark.asyncio
+    async def test_matched_outcome_with_existing_row_is_reported_on_validation(self, tmp_path: Path):
+        ingester, _, _ = self._ingester(
+            tmp_path,
+            outcome="matched",
+            target_ids={("tbl_taxa", "taxon_id", 501)},
+        )
+
+        result = await validate_bundle(ingester)
+
+        assert result.is_valid is True
+        assert len([warning for warning in result.warnings if "referenced and not inserted" in warning]) == 1

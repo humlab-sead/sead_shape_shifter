@@ -1,5 +1,6 @@
 """Target-side collision checks for the SEAD change request ingester."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -61,6 +62,7 @@ async def check_projected_collisions(
     planned_tables: list[PlannedTable] | None = None,
     local_key_columns_by_entity: dict[str, tuple[str, ...]] | None = None,
     local_only_approvals: dict[str, dict[str, LocalOnlyApproval]] | None = None,
+    known_target_id_results: Mapping[tuple[str, str, int], bool] | None = None,
 ) -> CollisionCheckResult:
     """Run target-side collision checks for rows that would be inserted.
 
@@ -95,7 +97,16 @@ async def check_projected_collisions(
             continue
 
         if collision_checker is not None:
-            diagnostics.extend(await _check_target_id_collisions(entity_name, table_name, entity_spec, insert_frame, collision_checker))
+            diagnostics.extend(
+                await _check_target_id_collisions(
+                    entity_name,
+                    table_name,
+                    entity_spec,
+                    insert_frame,
+                    collision_checker,
+                    known_target_id_results,
+                )
+            )
 
     if change_package is not None:
         diagnostics.extend(
@@ -115,7 +126,12 @@ async def check_projected_collisions(
 
 
 async def _check_target_id_collisions(
-    entity_name: str, table_name: str, entity_spec: EntitySpec, insert_frame: pd.DataFrame, collision_checker: TargetCollisionChecker
+    entity_name: str,
+    table_name: str,
+    entity_spec: EntitySpec,
+    insert_frame: pd.DataFrame,
+    collision_checker: TargetCollisionChecker,
+    known_target_id_results: Mapping[tuple[str, str, int], bool] | None = None,
 ) -> list[str]:
     diagnostics: list[str] = []
     public_id_column: str | None = entity_spec.public_id
@@ -133,10 +149,14 @@ async def _check_target_id_collisions(
             )
             continue
 
-        if await collision_checker.target_id_exists(table_name, public_id_column, int(target_id)):
+        normalized_target_id = int(target_id)
+        exists = (known_target_id_results or {}).get((table_name, public_id_column, normalized_target_id))
+        if exists is None:
+            exists = await collision_checker.target_id_exists(table_name, public_id_column, normalized_target_id)
+        if exists:
             diagnostics.append(
                 f"Entity '{entity_name}' row '{row_index}' collides "
-                f"with existing target ID {int(target_id)} in '{table_name}.{public_id_column}'"
+                f"with existing target ID {normalized_target_id} in '{table_name}.{public_id_column}'"
             )
 
     return diagnostics

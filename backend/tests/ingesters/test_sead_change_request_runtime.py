@@ -50,9 +50,22 @@ class FakeBindingSetResponse:
 class FakeResolveResponse:
     """Minimal resolve response double."""
 
-    def __init__(self, binding_set_uuid: str, lifecycle_state: str, *, target_id: int | None = None) -> None:
+    def __init__(
+        self,
+        binding_set_uuid: str,
+        lifecycle_state: str,
+        *,
+        target_id: int | None = None,
+        outcome: str = "new",
+    ) -> None:
         self.binding_set = FakeBindingSetResponse(binding_set_uuid, lifecycle_state)
-        self.outcomes = [SimpleNamespace(tracked_identity_uuid=UUID("12345678-1234-5678-1234-567812345678"), target_id=target_id)]
+        self.outcomes = [
+            SimpleNamespace(
+                tracked_identity_uuid=UUID("12345678-1234-5678-1234-567812345678"),
+                target_id=target_id,
+                outcome=outcome,
+            )
+        ]
 
 
 class FakeBackendSimsClient:
@@ -64,12 +77,14 @@ class FakeBackendSimsClient:
         lifecycle_state: str = "confirmed",
         *,
         target_id: int | None = None,
+        outcome: str = "new",
         resolve_error: httpx.HTTPStatusError | None = None,
         contract_error: httpx.HTTPStatusError | None = None,
     ) -> None:
         self.binding_set_uuid = binding_set_uuid
         self.lifecycle_state = lifecycle_state
         self.target_id = target_id
+        self.outcome = outcome
         self.resolve_error = resolve_error
         self.contract_error = contract_error
         self.resolve_requests: list[ResolveRequest] = []
@@ -89,7 +104,12 @@ class FakeBackendSimsClient:
         self.resolve_requests.append(request)
         if self.resolve_error is not None:
             raise self.resolve_error
-        return FakeResolveResponse(self.binding_set_uuid, self.lifecycle_state, target_id=self.target_id)
+        return FakeResolveResponse(
+            self.binding_set_uuid,
+            self.lifecycle_state,
+            target_id=self.target_id,
+            outcome=self.outcome,
+        )
 
     async def get_binding_set(self, binding_set_uuid: UUID) -> FakeBindingSetResponse:
         return FakeBindingSetResponse(str(binding_set_uuid), self.lifecycle_state)
@@ -197,6 +217,19 @@ class TestSeadChangeRequestSimsAdapter:
         assert len(request.requests) == 2  # type: ignore
         assert result["binding_set_uuid"] == "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
         assert result["binding_set_state"] == "confirmed"
+
+    @pytest.mark.asyncio
+    async def test_resolve_batch_returns_sims_outcome(self):
+        context = minimal_submission_context()
+        item = SimsResolveItem(entity_name="sample", row={"sample_id": None})
+
+        default_result = await SeadChangeRequestSimsAdapter(cast(Any, FakeBackendSimsClient())).resolve_batch([item], context)
+        matched_result = await SeadChangeRequestSimsAdapter(cast(Any, FakeBackendSimsClient(outcome="matched"))).resolve_batch(
+            [item], context
+        )
+
+        assert default_result["outcomes"][0]["outcome"] == "new"
+        assert matched_result["outcomes"][0]["outcome"] == "matched"
 
     @pytest.mark.asyncio
     async def test_resolve_batch_mints_run_id_when_context_has_none(self):
