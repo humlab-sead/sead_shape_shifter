@@ -78,7 +78,7 @@ Delivery history: the SEAD v2 plan (Milestones 1–3 complete) and the completen
 - `columns.csv` (declared source of truth: current run of `exported-columns.sql` against `sead_staging`)
 - `resources/target_models/TARGET_MODEL_MISSING_ENTITY_CANDIDATES.md`, `TARGET_MODEL_CONDITIONAL_CANDIDATES.md`, `TARGET_MODEL_REVIEW.md` (prior gap triage)
 - `docs/proposals/SEAD_TARGET_MODEL_COVERAGE_BOUNDARY.md` and issue #532 (pending coverage design)
-- `docs/proposals/CHANGE_REQUEST_INGESTER/resources/filtered_import_tables.csv` (the 136-table snapshot with `is_lookup` / `is_unknown` flags)
+- `docs/proposals/done/CHANGE_REQUEST_INGESTER/resources/filtered_import_tables.csv` (the 136-table snapshot with `is_lookup` / `is_unknown` flags)
 - `docs/sead/01_tables.sql`, `docs/sead/05_constraints.sql` (pinned 137-table schema dump)
 - `src/target_model/spec_validator.py`, `src/target_model/models.py` (what is and is not validated today)
 - `sead_change_control/projects.txt` and per-project deploy SQL (to attribute unmapped tables to owning Sqitch projects)
@@ -97,7 +97,7 @@ Delivery history: the SEAD v2 plan (Milestones 1–3 complete) and the completen
 
 ### 2. Close out the provenance claims
 
-- Deployment of the submission DDL is confirmed (maintainer, 2026-11-10): the five tables are live. Narrowed check: compare the deployed column shapes (live database read-only, or `columns.csv` once its provenance is verified) against the proposed DDL in `docs/proposals/CHANGE_REQUEST_INGESTER/done/REFACTOR_SEAD_SUBMISSION_METADATA/`, and record which Sqitch CR deployed them for dated evidence.
+- Deployment of the submission DDL is confirmed (maintainer, 2026-11-10): the five tables are live. Narrowed check: compare the deployed column shapes (live database read-only, or `columns.csv` once its provenance is verified) against the proposed DDL in `docs/proposals/done/CHANGE_REQUEST_INGESTER/done/REFACTOR_SEAD_SUBMISSION_METADATA/`, and record which Sqitch CR deployed them for dated evidence.
 - The colour tables are excluded from the completeness surface by decision (2026-11-10); report their live-database status only as context, not as an open dispute.
 - Export provenance is declared (maintainer, 2026-11-10): `columns.csv` is a current run of `exported-columns.sql` against `sead_staging`. findings.md should restate this as the declared source and record the Priority-1 re-run as the freshness confirmation.
 
@@ -151,5 +151,5 @@ Produce `docs/investigations/sead-target-model-completeness/findings.md` contain
 - Pending proposal: `docs/proposals/SEAD_TARGET_MODEL_COVERAGE_BOUNDARY.md`, issue [#532](https://github.com/humlab-sead/sead_shape_shifter/issues/532)
 - Completed work: `docs/proposals/done/SEAD_V2_IMPLEMENTATION_PLAN.md`, `docs/proposals/done/SEAD_V2_TARGET_MODEL_COMPLETENESS.md`, `docs/proposals/done/SEAD_V2_TARGET_MODEL_FOLLOWUP_ISSUES.md` (issues #447–#453)
 - Gap triage: `resources/target_models/TARGET_MODEL_MISSING_ENTITY_CANDIDATES.md`, `TARGET_MODEL_CONDITIONAL_CANDIDATES.md`
-- Schema sources: `docs/sead/01_tables.sql`, `docs/sead/05_constraints.sql`, `docs/proposals/CHANGE_REQUEST_INGESTER/resources/filtered_import_tables.csv`
+- Schema sources: `docs/sead/01_tables.sql`, `docs/sead/05_constraints.sql`, `docs/proposals/done/CHANGE_REQUEST_INGESTER/resources/filtered_import_tables.csv`
 - Validator: `src/target_model/spec_validator.py`; guide: `docs/TARGET_MODEL_GUIDE.md`

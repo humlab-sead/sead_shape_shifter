@@ -287,7 +287,7 @@ The `data_provider.columns` entries now use block mappings, consistent with most
 
 ## 11. Aggregate-child inventory and root-row rules
 
-The inventory below is derived from effective identity and the full `aggregate_parent` chain (`resolve_aggregate_chain`) for model version 2.8.0. It contains 54 valid aggregate children. The chain starts at the child and ends at the root. Section 13 is a historical ID-generator audit and does not cover every child in this current inventory. The deployment-time ID-resolution design and its validation requirements are covered by the [Deployment-Time Staging proposal](../../CHANGE_REQUEST_INGESTER/done/DEPLOYMENT_TIME_STAGING/DEPLOYMENT_TIME_STAGING.md).
+The inventory below is derived from effective identity and the full `aggregate_parent` chain (`resolve_aggregate_chain`) for model version 2.8.0. It contains 54 valid aggregate children. The chain starts at the child and ends at the root. Section 13 is a historical ID-generator audit and does not cover every child in this current inventory. The deployment-time ID-resolution design and its validation requirements are covered by the [Deployment-Time Staging proposal](../../done/CHANGE_REQUEST_INGESTER/done/DEPLOYMENT_TIME_STAGING/DEPLOYMENT_TIME_STAGING.md).
 
 | Entity | Parent chain | Root (effective identity) | Target table | `public_id` |
 | --- | --- | --- | --- | --- |

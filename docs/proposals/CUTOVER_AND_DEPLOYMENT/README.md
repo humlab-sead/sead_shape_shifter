@@ -6,8 +6,8 @@ This folder collects the operational decisions and validation gates for adopting
 
 - [Backfill existing SEAD identities into SIMS](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md) — entity set, all-or-nothing backfill, UUIDs, allocators, and coverage checks.
 - [SIMS-SEAD trust-contract adoption proposal](./SIMS_SEAD_TRUST_CONTRACT_ADOPTION_PROPOSAL.md) — writer changes, SEAD sequences, cutover rules, deployment gates, and acceptance criteria.
-- [PostgreSQL contract validation handoff](../CHANGE_REQUEST_INGESTER/done/POSTGRESQL_CONTRACT_VALIDATION.md) — disposable-database procedure and passing checks for both generated-artifact strategies.
-- [Completed submission metadata proposal](../CHANGE_REQUEST_INGESTER/done/REFACTOR_SEAD_SUBMISSION_METADATA/REFACTOR_SEAD_SUBMISSION_METADATA.md) — implemented package contract; upstream schema deployment and compatibility remain release dependencies.
+- [PostgreSQL contract validation handoff](../done/CHANGE_REQUEST_INGESTER/done/POSTGRESQL_CONTRACT_VALIDATION.md) — disposable-database procedure and passing checks for both generated-artifact strategies.
+- [Completed submission metadata proposal](../done/CHANGE_REQUEST_INGESTER/done/REFACTOR_SEAD_SUBMISSION_METADATA/REFACTOR_SEAD_SUBMISSION_METADATA.md) — implemented package contract; upstream schema deployment and compatibility remain release dependencies.
 
 ## Gates To Resolve
 
@@ -19,4 +19,4 @@ This folder collects the operational decisions and validation gates for adopting
 6. Prevent a regenerated package from becoming eligible until the earlier package for the same logical submission has been withdrawn or superseded. SIMS Binding Set status does not revoke generated SQL.
 7. Run SEAD-to-SIMS coverage, UUID parity, allocator, sequence-safety, and SEAD persistence checks before adoption. Submission and dataset sequence advancement passed package-level checks on disposable clones; broader cutover checks remain. Do not use SIMS as the enforcement mechanism for SEAD database integrity.
 
-Closed artifact-format and renderer work remains documented under [done/CHANGE_REQUEST_INGESTER_MVP](../CHANGE_REQUEST_INGESTER/done/CHANGE_REQUEST_INGESTER_MVP); it describes implementation history, not cutover approval.
+Closed artifact-format and renderer work remains documented under [done/CHANGE_REQUEST_INGESTER_MVP](../done/CHANGE_REQUEST_INGESTER/done/CHANGE_REQUEST_INGESTER_MVP); it describes implementation history, not cutover approval.

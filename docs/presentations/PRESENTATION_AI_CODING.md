@@ -495,9 +495,9 @@ Every acceptance criterion must map to ≥1 work area and ≥1 DoD item.
 
 ## A Live Example: SEAD Submission Metadata Refactor
 
-The completed task plan (`CHANGE_REQUEST_INGESTER/done/REFACTOR_SEAD_SUBMISSION_METADATA/REFACTOR_SEAD_SUBMISSION_METADATA_TASK_PLAN.md`) shows the discipline in action:
+The completed task plan (`done/CHANGE_REQUEST_INGESTER/done/REFACTOR_SEAD_SUBMISSION_METADATA/REFACTOR_SEAD_SUBMISSION_METADATA_TASK_PLAN.md`) shows the discipline in action:
 
-- Proposal `CHANGE_REQUEST_INGESTER/done/REFACTOR_SEAD_SUBMISSION_METADATA/REFACTOR_SEAD_SUBMISSION_METADATA.md` → task plan → work areas (5).
+- Proposal `done/CHANGE_REQUEST_INGESTER/done/REFACTOR_SEAD_SUBMISSION_METADATA/REFACTOR_SEAD_SUBMISSION_METADATA.md` → task plan → work areas (5).
 - Acceptance criteria tracked with real state:
   - `[x]` stable defaults round-trip; `[x]` one Pending submission emitted; …
 -  - `[x]` both package strategies pass PostgreSQL contract checks on separate disposable clones.
@@ -627,7 +627,7 @@ Rules of thumb: keep files small, make them operational not encyclopedic, follow
 - `RTK.md`, `Makefile` (`rtk-install`, `install-graphify`, `update-graphify`)
 - `docs/proposals/future/RULESYNC_AGENT_INSTRUCTIONS_UNIFICATION.md`
 - `docs/ai/copilot-codex-instruction-comparison.md`
-- `docs/proposals/` — e.g. `CHANGE_REQUEST_INGESTER/`, `SHAPESHIFTER_PROJECT_AI_ADVISOR/`
+- `docs/proposals/` — e.g. `done/CHANGE_REQUEST_INGESTER/`, `SHAPESHIFTER_PROJECT_AI_ADVISOR/`
 - `graphify-out/` — knowledge graph + wiki
 
 <!-- _class: lead -->

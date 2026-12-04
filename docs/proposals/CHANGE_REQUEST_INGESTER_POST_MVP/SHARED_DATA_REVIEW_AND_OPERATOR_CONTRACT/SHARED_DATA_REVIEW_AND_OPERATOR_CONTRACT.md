@@ -93,7 +93,7 @@ Those two uses need different routing rules. Treating a reconciliation miss as p
 
 ## Relationship To Provider Lifecycle Docs
 
-- The archived provider lifecycle docs live in [DATA_PROVIDER_SUBMISSION_LIFECYCLE](../../CHANGE_REQUEST_INGESTER/done/DATA_PROVIDER_SUBMISSION_LIFECYCLE)
+- The archived provider lifecycle docs live in [DATA_PROVIDER_SUBMISSION_LIFECYCLE](../../done/CHANGE_REQUEST_INGESTER/done/DATA_PROVIDER_SUBMISSION_LIFECYCLE)
 - The archived lifecycle plan and issue drafts describe the provider-owned path that was completed first
 - This proposal adds a separate, post-MVP review path for shared data without changing the provider-owned lifecycle rules
 

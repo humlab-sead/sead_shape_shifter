@@ -6,7 +6,7 @@
 - Scope: writer changes, cutover and deployment for SIMS-issued identities in SEAD
 - Goal: keep cutover and deployment separate from the SIMS identity-allocation development work
 
-Related documents: [completed SIMS identity-allocation phase plan](../CHANGE_REQUEST_INGESTER/done/SIMS_IDENTITY_ALLOCATION/SIMS_IDENTITY_ALLOCATION_PHASE_PLAN.md) and [backfill of existing identities](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md).
+Related documents: [completed SIMS identity-allocation phase plan](../done/CHANGE_REQUEST_INGESTER/done/SIMS_IDENTITY_ALLOCATION/SIMS_IDENTITY_ALLOCATION_PHASE_PLAN.md) and [backfill of existing identities](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md).
 
 ## Summary
 
@@ -63,7 +63,7 @@ Use SEAD Change Control for writer and schema changes. Include any Sqitch change
 
 Confirm that the submission schema, required legacy migration, and any required compatibility behavior are deployed before generated packages become eligible. The upstream release and compatibility-view owner remain to be confirmed.
 
-The [PostgreSQL contract validation handoff](../CHANGE_REQUEST_INGESTER/done/POSTGRESQL_CONTRACT_VALIDATION.md) records passing inline INSERT and copy-CSV checks on separate disposable clones, including sequence advancement after SIMS-assigned submission and dataset IDs. These checks used a SIMS test double; they do not verify live Authority Service allocation or complete the broader production cutover gates.
+The [PostgreSQL contract validation handoff](../done/CHANGE_REQUEST_INGESTER/done/POSTGRESQL_CONTRACT_VALIDATION.md) records passing inline INSERT and copy-CSV checks on separate disposable clones, including sequence advancement after SIMS-assigned submission and dataset IDs. These checks used a SIMS test double; they do not verify live Authority Service allocation or complete the broader production cutover gates.
 
 Define deployment and package-supersession gates in the operational delivery plan. A regenerated package must not become eligible until its earlier package for the same logical submission has been withdrawn or superseded. SIMS Binding Set state remains audit state and does not revoke generated SQL.
 

@@ -20,13 +20,6 @@ This index covers proposals and initiative records that need attention or provid
 | [Allow The Change Request To Insert New Classifier Rows](ALLOW_NEW_CLASSIFIER_ROWS.md) | Proposed change request — draft for review | Generate a SIMS target model that allows allocation and enable `allocate_new` and `auto_confirm`, starting with `feature_type`; depends on the identity backfill. |
 | [Backfill Existing SEAD Identities Into SIMS](CUTOVER_AND_DEPLOYMENT/BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md) | Proposed change — draft for review | Backfill all tracked SEAD entities into SIMS in one all-or-nothing run, keeping IDs and supplied UUIDs, minting the other UUIDs and writing them back to SEAD, initializing allocators, and checking coverage. |
 
-## Current Initiatives
-
-| Initiative | Status | Reference |
-|---|---|---|
-| SEAD Change Request Ingester | MVP Delivery is closed; post-MVP proposals remain deferred. | [Initiative overview](CHANGE_REQUEST_INGESTER/README.md); [post-MVP proposal portfolio](CHANGE_REQUEST_INGESTER_POST_MVP/README.md) |
-| Submission metadata | Complete; both package strategies passed disposable PostgreSQL validation. Upstream deployment and compatibility remain release dependencies. | [Completed submission metadata work](CHANGE_REQUEST_INGESTER/done/REFACTOR_SEAD_SUBMISSION_METADATA/REFACTOR_SEAD_SUBMISSION_METADATA.md) |
-
 ## Future Proposals
 
 These proposals are deferred or not yet approved. See each document for its detailed status and scope.

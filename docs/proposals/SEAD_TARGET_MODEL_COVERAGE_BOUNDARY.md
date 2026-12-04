@@ -23,11 +23,11 @@ This is the right time because the shared model is now the metadata boundary for
 
 Future imports will use several target models, one per kind of data. A table required by one dataset may be irrelevant to another, so completeness is a property of each model against its own SEAD surface — not of one global list. No document states which surface the shared model covers, so a missing table cannot be told apart from a deliberate omission.
 
-The measurable state: counting the in-scope tables in [filtered_import_tables.csv](CHANGE_REQUEST_INGESTER/resources/filtered_import_tables.csv) against the model's `target_table` values gives 136 in-scope tables, 94 mapped, and 42 unmapped. That number has never appeared in a repository document.
+The measurable state: counting the in-scope tables in [filtered_import_tables.csv](done/CHANGE_REQUEST_INGESTER/resources/filtered_import_tables.csv) against the model's `target_table` values gives 136 in-scope tables, 94 mapped, and 42 unmapped. That number has never appeared in a repository document.
 
 ### The model and its reference snapshot disagree in both directions
 
-- 5 model entities target tables the snapshot never contained: `tbl_data_providers`, `tbl_submissions`, `tbl_submission_states`, `tbl_submission_tasks`, `tbl_submission_task_types`. These come from a proposed upstream DDL change ([REFACTOR_SEAD_SUBMISSION_METADATA.md](CHANGE_REQUEST_INGESTER/done/REFACTOR_SEAD_SUBMISSION_METADATA/REFACTOR_SEAD_SUBMISSION_METADATA.md)) that is not yet deployed.
+- 5 model entities target tables the snapshot never contained: `tbl_data_providers`, `tbl_submissions`, `tbl_submission_states`, `tbl_submission_tasks`, `tbl_submission_task_types`. These come from a proposed upstream DDL change ([REFACTOR_SEAD_SUBMISSION_METADATA.md](done/CHANGE_REQUEST_INGESTER/done/REFACTOR_SEAD_SUBMISSION_METADATA/REFACTOR_SEAD_SUBMISSION_METADATA.md)) that is not yet deployed.
 - 2 model entities target tables the earlier review excluded from the snapshot: `tbl_colours` and `tbl_sample_colours`.
 
 The schema dump (`docs/sead/01_tables.sql`, 137 tables) and the filtered snapshot (136 tables) agree on the 42-table gap set; they differ only on `tbl_colours` and `tbl_sample_colours` (in the dump, not the snapshot) and `tbl_feature_properties` (in the snapshot, not the dump).
@@ -79,7 +79,7 @@ model:
   version: 2.1.0
   coverage:
     source_kind: pinned-snapshot   # or: sead-database
-    source: docs/proposals/CHANGE_REQUEST_INGESTER/resources/filtered_import_tables.csv
+    source: docs/proposals/done/CHANGE_REQUEST_INGESTER/resources/filtered_import_tables.csv
     provenance: >
       Filtered ingestion snapshot from the change-request ingester review;
       deployed SEAD ingestion schema as of the snapshot date.
