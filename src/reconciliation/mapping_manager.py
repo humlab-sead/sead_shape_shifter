@@ -19,7 +19,15 @@ from typing import TYPE_CHECKING
 import yaml
 from loguru import logger
 
-from src.reconciliation.mapping_model import EntityMapping, Link, LinkSource, MappingCatalog, Metadata
+from src.reconciliation.mapping_model import (
+    MAPPING_SIDECAR_VERSION,
+    SUPPORTED_MAPPING_SIDECAR_VERSIONS,
+    EntityMapping,
+    Link,
+    LinkSource,
+    MappingCatalog,
+    Metadata,
+)
 
 MISSING_CONTENT_VERSION = "missing"
 
@@ -34,6 +42,10 @@ class MappingSnapshot:
 
 class MappingVersionConflictError(RuntimeError):
     """Raised when the sidecar changed after a writer read it."""
+
+
+class UnsupportedMappingVersionError(ValueError):
+    """Raised when the sidecar declares a format version that this release cannot load."""
 
 
 if TYPE_CHECKING:
@@ -112,13 +124,24 @@ class MappingManager:
 
     @staticmethod
     def _parse_catalog(sidecar: Path, content: bytes | None) -> MappingCatalog:
-        """Parse one disk snapshot into a new catalog instance."""
+        """Parse one disk snapshot into a new catalog instance.
+
+        Raises:
+            UnsupportedMappingVersionError: If the sidecar declares an unsupported format version.
+        """
         if content is None:
             project_name = sidecar.parent.name
             now = datetime.now(timezone.utc)
             return MappingCatalog(metadata=Metadata(project=project_name, created_at=now, updated_at=now))
 
         data = yaml.safe_load(content.decode("utf-8")) or {}
+        if isinstance(data, dict):
+            version = data.get("version", MAPPING_SIDECAR_VERSION)
+            if not isinstance(version, str) or version not in SUPPORTED_MAPPING_SIDECAR_VERSIONS:
+                supported = ", ".join(repr(v) for v in sorted(SUPPORTED_MAPPING_SIDECAR_VERSIONS))
+                raise UnsupportedMappingVersionError(
+                    f"Unsupported mapping sidecar version {version!r} in '{sidecar}'; supported versions: {supported}"
+                )
         return MappingCatalog.model_validate(data)
 
     def load_snapshot(self, project_path: str | Path) -> MappingSnapshot:

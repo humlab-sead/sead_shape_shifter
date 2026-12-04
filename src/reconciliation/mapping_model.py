@@ -22,6 +22,9 @@ _COMPOUND_SEPARATOR = "|"
 _COMPOUND_ESCAPE = "\\"
 _COMPOUND_NULL_MARKER = "<NULL>"
 
+MAPPING_SIDECAR_VERSION = "2.0"
+SUPPORTED_MAPPING_SIDECAR_VERSIONS = frozenset({"2.0"})
+
 
 def encode_local_key(local_key: Union[str, list[str]], values: Any) -> str:
     """Encode one or more local-key column values into a stable string key.
@@ -206,7 +209,7 @@ class MappingCatalog(BaseModel):
     insertion, and filtering (committed vs. draft).
     """
 
-    version: str = "2.0"
+    version: str = MAPPING_SIDECAR_VERSION
     metadata: Metadata
     entities: dict[str, EntityMapping] = Field(default_factory=dict)
 

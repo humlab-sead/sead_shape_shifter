@@ -73,6 +73,12 @@ The reconciliation catalog and the mapping sidecar have format versions that the
 
 Ready for a task plan.
 
+**Status**
+
+Implemented 2026-12-04; see the [task plan](RECONCILIATION_LABEL_GROUPING_PHASE_1_TASK_PLAN.md#execution-record). Check deployed sidecars for a `version` other than `"2.0"` before release.
+
+Deviation: Phase 1 adds only the version check. It adds no new format version and no conditional writing of one, because no new fields exist yet. Phase 2 adds the first new version with curated values. `PH1-AC-1` and `PH1-AC-2` are unaffected.
+
 ### Phase 2: Curated Values And Uniqueness
 
 **Goal**
