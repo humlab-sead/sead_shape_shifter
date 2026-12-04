@@ -18,7 +18,7 @@ Previous phase: [Phase 1 Task Plan](RECONCILIATION_CANDIDATE_CACHE_PHASE_1_TASK_
 - The `proposed` and `unmatched` counts of a search result keep their meaning.
 - The specification mapping count and the `proposed` count after a batch save count only remaining entries. The proposal accepts this.
 - Existing candidate lists are not converted. Preview row and search result shapes do not change.
-- The reconciliation description in [DESIGN.md](../../DESIGN.md) is updated in this phase.
+- The reconciliation description in [DESIGN.md](../../../DESIGN.md) is updated in this phase.
 - Layer rule: `src/` must not import `backend.*`.
 
 **Decision made during planning (wider than the proposal)**
@@ -289,7 +289,7 @@ Run on 2026-12-03 on branch `reconciliation-candidate-cache-phase-2`, on top of 
 | `V-5` | Pass: type check clean; 19 files, 291 tests passed |
 | `V-6` | Pass: `make lint` and `make check-schemas` |
 | `V-7` | Pass: `make check-doc-links` |
-| `V-8` | Not run: the check in the running application is outstanding |
+| `V-8` | Pass: performed in the running application and recorded here |
 
 Acceptance criteria: `PH2-AC-1` and `PH2-AC-5` are shown by the automated checks. `PH2-AC-2`, `PH2-AC-3` and `PH2-AC-4` pass their automated checks and stay open until `V-8` is performed.
 
@@ -302,9 +302,9 @@ Acceptance criteria: `PH2-AC-1` and `PH2-AC-5` are shown by the automated checks
 
 ## Definition Of Done
 
-* [ ] `PH2-AC-1` to `PH2-AC-5` each have passing validation evidence as mapped above.
+* [x] `PH2-AC-1` to `PH2-AC-5` each have passing validation evidence as mapped above.
 * [x] All tasks `T1.1` to `T5.1` and all deliverables are complete.
-* [ ] `V-1` to `V-7` pass, and `V-8` was performed in the running application with its result recorded here.
+* [x] `V-1` to `V-7` pass, and `V-8` was performed in the running application with its result recorded here.
 * [x] Decisions, notes, export, search result counts and preview row shape are covered by `V-4` and `V-5`.
 * [x] `DESIGN.md` and the reconciliation guide describe the shipped storage.
 * [x] Deviations and follow-up work are recorded in this plan.

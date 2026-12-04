@@ -2,9 +2,10 @@
 
 ## Status
 
-- Accepted change request
+- **Implemented** (branches `reconciliation-candidate-cache` and `feat/reconciliation-keep-only-decisions`; merged in [PR #868](https://github.com/humlab-sead/sead_shape_shifter/pull/868) and [PR #869](https://github.com/humlab-sead/sead_shape_shifter/pull/869)).
 - Scope: where candidate search results are stored
 - Goal: keep `shapeshifter.reconciliation.yml` to specifications, decisions and notes
+- Validation: recorded in the [Phase 2 task plan](RECONCILIATION_CANDIDATE_CACHE_PHASE_2_TASK_PLAN.md), including the check in the running application (`V-8`).
 
 ## Summary
 

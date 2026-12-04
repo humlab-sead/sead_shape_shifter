@@ -125,7 +125,7 @@ Ready for a task plan after Phase 1.
 
 - Do not convert existing candidate lists. Users run the search again.
 - Keep the current preview and search result shapes.
-- Update the reconciliation description in [DESIGN.md](../../DESIGN.md) in the phase that changes the behavior it describes.
+- Update the reconciliation description in [DESIGN.md](../../../DESIGN.md) in the phase that changes the behavior it describes.
 
 ## Validation Strategy
 
