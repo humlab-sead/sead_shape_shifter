@@ -245,6 +245,8 @@ entities:
         created_by: "user@example.com"
 ```
 
+The application refuses to load a sidecar whose `version` it does not support, and leaves the file unchanged. The same applies to the reconciliation catalog.
+
 **Precedence during normalization** (first match wins):
 
 1. Manual overrides (`source: "manual"`, committed) — highest priority

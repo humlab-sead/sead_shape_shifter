@@ -1366,8 +1366,10 @@ class TestReconciliationService:
         assert reconciliation_service.catalog_manager.load_catalog("old", filename=filename).entities == {}
         assert filename.read_bytes() == original
         filename.write_text("version: '4.0'\nentities: {}\n", encoding="utf-8")
+        newer = filename.read_bytes()
         with pytest.raises(ValidationError, match="Unsupported reconciliation catalog version"):
             reconciliation_service.catalog_manager.load_catalog("old", filename=filename)
+        assert filename.read_bytes() == newer
         filename.write_text("version: [\n", encoding="utf-8")
         with pytest.raises(ValidationError, match="Malformed reconciliation catalog"):
             reconciliation_service.catalog_manager.load_catalog("old", filename=filename)

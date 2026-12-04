@@ -64,18 +64,18 @@
 
 **Tasks:**
 
-* [ ] `T1.1` **Change:** Define the supported sidecar versions.
+* [x] `T1.1` **Change:** Define the supported sidecar versions.
   * **Target:** `src/reconciliation/mapping_model.py`, new module constants `MAPPING_SIDECAR_VERSION = "2.0"` and `SUPPORTED_MAPPING_SIDECAR_VERSIONS = frozenset({"2.0"})`.
   * **Current → required:** The literal `"2.0"` is the default of `MappingCatalog.version` → the default uses `MAPPING_SIDECAR_VERSION`.
   * **Constraints:** The serialized output stays `version: '2.0'`.
   * **Validation:** `V-2`.
-* [ ] `T1.2` **Change:** Reject unsupported versions on load.
+* [x] `T1.2` **Change:** Reject unsupported versions on load.
   * **Target:** `src/reconciliation/mapping_manager.py::MappingManager._parse_catalog`, and a new exception class `UnsupportedMappingVersionError(ValueError)` in the same module.
   * **Current → required:** Any `version` value is accepted → after `yaml.safe_load`, read `data.get("version", MAPPING_SIDECAR_VERSION)`. If the value is not in `SUPPORTED_MAPPING_SIDECAR_VERSIONS`, raise `UnsupportedMappingVersionError` with a message naming the sidecar path, the found version, and the supported versions.
   * **Implementation:** A missing `version` key is treated as `"2.0"`, matching today's model default. A non-string value, such as an unquoted `2.0`, is treated as unsupported. The check runs before `MappingCatalog.model_validate`. Nothing is cached when the error is raised.
   * **Constraints:** Do not change `load`, `load_snapshot` or `save`, the cache, or content hashing.
   * **Validation:** `V-1`.
-* [ ] `T1.3` **Change:** Add Core tests.
+* [x] `T1.3` **Change:** Add Core tests.
   * **Target:** `tests/reconciliation/test_mapping_sidecar.py`, new tests:
     * `test_mapping_manager_rejects_newer_sidecar_version_without_changing_file`: write a sidecar with `version: "3.0"`. Both `MappingManager().load(project_dir)` and `load_snapshot(project_dir)` raise `UnsupportedMappingVersionError`. The message contains the sidecar path and `'3.0'`, and the file bytes are unchanged.
     * `test_mapping_manager_rejects_non_string_sidecar_version`: `version: 2.0` (unquoted) raises the same error.
@@ -94,17 +94,17 @@
 
 **Tasks:**
 
-* [ ] `T2.1` **Change:** Translate the Core error to HTTP 400.
+* [x] `T2.1` **Change:** Translate the Core error to HTTP 400.
   * **Target:** `backend/app/utils/error_handlers.py::handle_endpoint_errors`.
   * **Current → required:** `UnsupportedMappingVersionError` falls through to the generic handler (500, generic message) → an `except UnsupportedMappingVersionError` clause, placed before the generic handlers, raises `HTTPException(status_code=400, detail=ValidationError(str(e)).to_dict())`, using `backend.app.exceptions.ValidationError`.
   * **Constraints:** Import from `src.reconciliation.mapping_manager` (absolute import; backend may import Core). Do not change other mappings.
   * **Validation:** `V-3`, `V-4`.
-* [ ] `T2.2` **Change:** Add backend tests.
+* [x] `T2.2` **Change:** Add backend tests.
   * **Target:**
     * `backend/tests/test_error_handlers.py`, new test `test_unsupported_mapping_version_returns_400`: a decorated function that raises `UnsupportedMappingVersionError("... version '3.0' ...")` produces `HTTPException` 400, and its detail message contains `'3.0'`.
     * `backend/tests/api/v1/test_mapping.py::TestMappingApi`, new test `test_get_entity_mapping_returns_400_for_newer_sidecar_version`: follows the setup of `test_get_entity_mapping_returns_local_only_approval`, writes a sidecar with `version: "3.0"`, and expects status 400 and an unchanged sidecar file.
   * **Validation:** `V-3`, `V-4`.
-* [ ] `T2.3` **Change:** Check that a rejected newer catalog is unchanged.
+* [x] `T2.3` **Change:** Check that a rejected newer catalog is unchanged.
   * **Target:** `backend/tests/services/test_reconciliation_service.py::TestReconciliationService::test_old_catalog_is_ignored_but_invalid_future_is_rejected`.
   * **Current → required:** After the `"4.0"` rejection, the test does not check the file → assert `filename.read_bytes()` equals the bytes written before the call.
   * **Validation:** `V-5`.
@@ -121,7 +121,7 @@
 
 **Tasks:**
 
-* [ ] `T3.1` **Change:** Add one sentence after the sidecar file structure example: the application refuses to load a sidecar whose `version` it does not support, and leaves the file unchanged. The same applies to the reconciliation catalog.
+* [x] `T3.1` **Change:** Add one sentence after the sidecar file structure example: the application refuses to load a sidecar whose `version` it does not support, and leaves the file unchanged. The same applies to the reconciliation catalog.
   * **Target:** `docs/DESIGN.md`.
   * **Constraints:** Follow "Sources to trust" in `.github/instructions/design.instructions.md`.
   * **Validation:** `V-6`.
@@ -164,19 +164,43 @@
 
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
-| Area 1 | Not started | None | |
-| Area 2 | Not started | Area 1 | |
-| Area 3 | Not started | Areas 1, 2 | |
+| Area 1 | Done | None | `V-1`, `V-2` pass |
+| Area 2 | Done | Area 1 | `V-3` to `V-5` pass; see the route note below |
+| Area 3 | Done | Areas 1, 2 | `V-6` passes |
 
 ## Definition Of Done
 
-* [ ] `PH1-AC-1` and `PH1-AC-2` have passing evidence from `V-1` to `V-5` and `V-7`.
-* [ ] All tasks and deliverables are complete.
-* [ ] `V-8` and `V-9` pass with no new findings.
-* [ ] A current sidecar and catalog round trip without changes (`V-2`, `V-5`).
-* [ ] `docs/DESIGN.md` describes the version check.
-* [ ] The phase plan's Phase 1 status is updated, and the deviation below is recorded there.
-* [ ] If repository state conflicts with this plan, stop and report the evidence instead of changing the design.
+* [x] `PH1-AC-1` and `PH1-AC-2` have passing evidence from `V-1` to `V-5` and `V-7`.
+* [x] All tasks and deliverables are complete.
+* [x] `V-8` and `V-9` pass with no new findings.
+* [x] A current sidecar and catalog round trip without changes (`V-2`, `V-5`).
+* [x] `docs/DESIGN.md` describes the version check.
+* [x] The phase plan's Phase 1 status is updated, and the deviation below is recorded there.
+* [x] If repository state conflicts with this plan, stop and report the evidence instead of changing the design.
+
+## Execution Record
+
+Implemented 2026-12-04 on branch `dev` from `1570b405`. Uncommitted at the time of this record.
+
+| ID | Result |
+|---|---|
+| `V-1` | Pass: 4 tests (3 new, 1 existing test that matches `-k version`) |
+| `V-2` | Pass: 34 tests |
+| `V-3` | Pass: 19 tests |
+| `V-4` | Pass: 26 tests |
+| `V-5` | Pass: 3 tests |
+| `V-6` | Pass: "Documentation links are valid." |
+| `V-7` | Pass: 59 tests |
+| `V-8` | `make tidy` reformatted `backend/tests/api/v1/test_mapping.py` only. `make check-layer-imports` and `ruff check` on the changed files pass. `make lint-changed` exits non-zero on one pylint `C1803` finding at `tests/reconciliation/test_mapping_sidecar.py:372`, a line that predates this work (`0f881b44`). No new findings. |
+| `V-9` | Pass: 1728 tests, 3 of them skipped, no failures or errors |
+
+Before implementation, the new Core and error decorator tests failed on the missing `UnsupportedMappingVersionError`, and the new API test failed.
+
+`PH1-AC-1` is supported by `V-1`, `V-3`, `V-4` and `V-5`. `PH1-AC-2` is supported by `V-2`, `V-5` and `V-7`.
+
+**Route note:** `UnsupportedMappingVersionError` is a `ValueError`, as `T1.2` specifies. A route that catches `ValueError` inside `handle_endpoint_errors` handles it first. Read from the code, not tested: `update_entity_values` in `backend/app/api/v1/endpoints/entities.py` returns 422 with the message, and the `ValueError` clauses in `backend/app/api/v1/endpoints/preview.py` would report it as their own error type. The sidecar is not written in either case.
+
+**Open before release:** check the deployed projects' sidecars for a `version` other than `"2.0"`. Not done; this checkout contains no sidecar files.
 
 ## Risks And Open Questions
 
