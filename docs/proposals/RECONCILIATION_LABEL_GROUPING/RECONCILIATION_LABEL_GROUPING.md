@@ -206,7 +206,7 @@ Suggestions follow the same grouping rules as manual groups, and no suggestion i
 - **Clean the source data.** Not always permitted, and has to be repeated for each new delivery.
 - **Merge rows during normalization.** All dispatchers would see one row per group. It requires re-pointing every child foreign key in Core and removes labels from the data that reconciliation reads. Deferred until another dispatcher needs it.
 - **Bind children in a second SIMS request after the parent is minted.** Uses the existing `approved_aggregate_id`, but needs two round trips and leaves the parent bound without its children if the second request fails, which then needs recovery work.
-- **Group only rows with identical matching inputs** (backlog item R18 in [Reconciliation improvement backlog](RECONCILIATION_IMPROVEMENTS_BACKLOG.md)). R18 saves repeated clicks but does not cover different spellings and keeps one decision per key.
+- **Group only rows with identical matching inputs** (backlog item R18 in [Reconciliation improvement backlog](../RECONCILIATION_IMPROVEMENTS_BACKLOG.md)). R18 saves repeated clicks but does not cover different spellings and keeps one decision per key.
 - **Automatic grouping above a similarity score.** Rejected: a wrong merge is harder to notice than a duplicate.
 
 ## Risks And Tradeoffs
