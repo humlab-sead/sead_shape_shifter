@@ -470,6 +470,14 @@ class SeadChangeRequestIngester:
             logger.warning("SEAD change request ingest failed at deploy-rendering boundary: {}", exc)
             return IngestionResult.create_failed_result(message="Deploy strategy not implemented", details=str(exc))
 
+        referenced_existing_rows = preparation.orchestration_result.referenced_existing_rows
+        if referenced_existing_rows:
+            deploy_artifact.metadata["referenced_existing_rows"] = [
+                {"entity": entity_name, "row": str(row_index), "target_id": target_id}
+                for entity_name, entity_rows in sorted(referenced_existing_rows.items())
+                for row_index, target_id in sorted(entity_rows.items(), key=lambda item: str(item[0]))
+            ]
+
         sims_client: Any | None = self._get_client("sims_client")
         if (
             sims_client is not None

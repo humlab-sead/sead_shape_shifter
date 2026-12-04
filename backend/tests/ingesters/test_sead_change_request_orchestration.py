@@ -27,11 +27,13 @@ class FakeSimsClient:
         binding_set_state: str = "confirmed",
         confirmed_binding_set_state: str | None = None,
         target_id: int | None = 501,
+        outcome: str | None = None,
     ) -> None:
         self.binding_set_uuid = binding_set_uuid
         self.binding_set_state = binding_set_state
         self.confirmed_binding_set_state = confirmed_binding_set_state or binding_set_state
         self.target_id = target_id
+        self.outcome = outcome
         self.approved_aggregate_ids: list[int] = []
         self.allocated_entities: list[str] = []
         self.batch_calls: list[list[SimsResolveItem]] = []
@@ -84,7 +86,10 @@ class FakeSimsClient:
                 outcomes.append({"target_id": item.approved_aggregate_id, "tracked_identity_uuid": None})
             else:
                 self.allocated_entities.append(item.entity_name)
-                outcomes.append({"target_id": self.target_id, "tracked_identity_uuid": None})
+                outcome = {"target_id": self.target_id, "tracked_identity_uuid": None}
+                if self.outcome is not None:
+                    outcome["outcome"] = self.outcome
+                outcomes.append(outcome)
         return {
             "outcomes": outcomes,
             "binding_set_uuid": self.binding_set_uuid,
@@ -98,6 +103,25 @@ class FakeSimsClient:
 
     async def associate_change_request(self, binding_set_uuid: str, change_request_name: str) -> None:
         return None
+
+
+class FakeTargetRowLookup:
+    """Read target IDs from an in-memory set and record lookup calls."""
+
+    def __init__(
+        self,
+        existing: set[tuple[str, str, int]] | None = None,
+        error: Exception | None = None,
+    ) -> None:
+        self.existing = existing or set()
+        self.error = error
+        self.calls: list[tuple[str, str, int]] = []
+
+    async def target_id_exists(self, table_name: str, public_id_column: str, target_id: int) -> bool:
+        self.calls.append((table_name, public_id_column, target_id))
+        if self.error is not None:
+            raise self.error
+        return (table_name, public_id_column, target_id) in self.existing
 
 
 class FakeDatabaseSequenceReserver:
@@ -594,3 +618,184 @@ class TestOrchestrateIdentityAssignments:
         assert assignment.state == ChangeRowState.NEWLY_ALLOCATED_ENTITY
         assert assignment.target_id == 501
         assert sims_client.allocated_entities == ["site"]
+
+    @staticmethod
+    def _approved_site_plan(identity_tracking: str = "reconciled") -> tuple[EntitySpec, PlannedTable]:
+        entity_spec = EntitySpec(
+            role="lookup",
+            public_id="site_id",
+            target_table="tbl_sites",
+            identity_tracking=identity_tracking,
+            reconciliation="reconcile-exact",
+        )
+        frame = pd.DataFrame({"site_id": [None], "site_name": ["A"]})
+        planned_table = plan_table(
+            "site",
+            frame,
+            entity_spec,
+            local_key_columns=("site_name",),
+            approved_local_only_keys={encode_local_key("site_name", "A")},
+        )
+        return entity_spec, planned_table
+
+    @pytest.mark.asyncio
+    async def test_new_outcome_without_existing_row_is_allocated(self):
+        entity_spec, planned_table = self._approved_site_plan()
+        sims_client = FakeSimsClient(outcome="new")
+        lookup = FakeTargetRowLookup()
+
+        result = await orchestrate_identity_assignments(
+            [planned_table],
+            minimal_submission_context(),
+            sims_client=sims_client,  # type: ignore
+            target_row_lookup=lookup,
+            target_model_entities={"site": entity_spec},
+        )
+
+        assignment = result.assignments["site"][0]
+        assert assignment.state == ChangeRowState.NEWLY_ALLOCATED_ENTITY
+        assert assignment.target_id == 501
+        assert not lookup.calls
+
+    @pytest.mark.asyncio
+    async def test_new_outcome_with_existing_row_stays_allocated(self):
+        entity_spec, planned_table = self._approved_site_plan()
+        sims_client = FakeSimsClient(outcome="new")
+        lookup = FakeTargetRowLookup({("tbl_sites", "site_id", 501)})
+
+        result = await orchestrate_identity_assignments(
+            [planned_table],
+            minimal_submission_context(),
+            sims_client=sims_client,  # type: ignore
+            target_row_lookup=lookup,
+            target_model_entities={"site": entity_spec},
+        )
+
+        assert result.assignments["site"][0].state == ChangeRowState.NEWLY_ALLOCATED_ENTITY
+        assert not lookup.calls
+
+    @pytest.mark.asyncio
+    async def test_matched_outcome_without_existing_row_is_inserted(self):
+        entity_spec, planned_table = self._approved_site_plan()
+        sims_client = FakeSimsClient(outcome="matched")
+        lookup = FakeTargetRowLookup()
+
+        result = await orchestrate_identity_assignments(
+            [planned_table],
+            minimal_submission_context(),
+            sims_client=sims_client,  # type: ignore
+            target_row_lookup=lookup,
+            target_model_entities={"site": entity_spec},
+        )
+
+        assignment = result.assignments["site"][0]
+        assert assignment.state == ChangeRowState.NEWLY_ALLOCATED_ENTITY
+        assert assignment.target_id == 501
+        assert "matched an earlier binding" in (assignment.note or "")
+        assert result.referenced_existing_rows == {}
+        assert lookup.calls == [("tbl_sites", "site_id", 501)]
+
+    @pytest.mark.asyncio
+    async def test_matched_outcome_with_existing_row_is_referenced(self):
+        entity_spec, planned_table = self._approved_site_plan()
+        sims_client = FakeSimsClient(outcome="matched")
+        lookup = FakeTargetRowLookup({("tbl_sites", "site_id", 501)})
+
+        result = await orchestrate_identity_assignments(
+            [planned_table],
+            minimal_submission_context(),
+            sims_client=sims_client,  # type: ignore
+            target_row_lookup=lookup,
+            target_model_entities={"site": entity_spec},
+        )
+
+        assignment = result.assignments["site"][0]
+        assert assignment.state == ChangeRowState.EXISTING_ENTITY
+        assert assignment.target_id == 501
+        assert result.referenced_existing_rows == {"site": {0: 501}}
+        assert "tbl_sites.site_id" in (assignment.note or "")
+
+    @pytest.mark.asyncio
+    async def test_matched_outcome_for_tracked_entity_keeps_allocation(self):
+        entity_spec = EntitySpec(
+            role="fact",
+            public_id="sample_id",
+            target_table="tbl_samples",
+            identity_tracking="tracked",
+            reconciliation="allocate",
+        )
+        planned_table = plan_table("sample", pd.DataFrame({"sample_id": [None]}), entity_spec)
+        sims_client = FakeSimsClient(outcome="matched")
+        lookup = FakeTargetRowLookup({("tbl_samples", "sample_id", 501)})
+
+        result = await orchestrate_identity_assignments(
+            [planned_table],
+            minimal_submission_context(),
+            sims_client=sims_client,  # type: ignore
+            target_row_lookup=lookup,
+            target_model_entities={"sample": entity_spec},
+        )
+
+        assert result.assignments["sample"][0].state == ChangeRowState.NEWLY_ALLOCATED_ENTITY
+        assert not lookup.calls
+
+    @pytest.mark.asyncio
+    async def test_matched_outcomes_use_each_entities_target_spec(self):
+        site_spec, site_plan = self._approved_site_plan()
+        sample_spec = EntitySpec(
+            role="fact",
+            public_id="sample_id",
+            target_table="tbl_samples",
+            identity_tracking="tracked",
+            reconciliation="allocate",
+        )
+        sample_plan = plan_table("sample", pd.DataFrame({"sample_id": [None]}), sample_spec)
+        sims_client = FakeSimsClient(outcome="matched")
+        lookup = FakeTargetRowLookup({("tbl_sites", "site_id", 501)})
+
+        result = await orchestrate_identity_assignments(
+            [site_plan, sample_plan],
+            minimal_submission_context(),
+            sims_client=sims_client,  # type: ignore
+            target_row_lookup=lookup,
+            target_model_entities={"site": site_spec, "sample": sample_spec},
+        )
+
+        assert result.assignments["site"][0].state == ChangeRowState.EXISTING_ENTITY
+        assert result.assignments["sample"][0].state == ChangeRowState.NEWLY_ALLOCATED_ENTITY
+        assert lookup.calls == [("tbl_sites", "site_id", 501)]
+
+    @pytest.mark.asyncio
+    async def test_matched_outcome_lookup_error_blocks_row(self):
+        entity_spec, planned_table = self._approved_site_plan()
+        sims_client = FakeSimsClient(outcome="matched")
+        lookup = FakeTargetRowLookup(error=RuntimeError("db down"))
+
+        result = await orchestrate_identity_assignments(
+            [planned_table],
+            minimal_submission_context(),
+            sims_client=sims_client,  # type: ignore
+            target_row_lookup=lookup,
+            target_model_entities={"site": entity_spec},
+        )
+
+        assignment = result.assignments["site"][0]
+        assert assignment.state == ChangeRowState.BLOCKED_UNRESOLVED
+        assert "db down" in (assignment.note or "")
+
+    @pytest.mark.asyncio
+    async def test_matched_reference_is_blocked_when_binding_set_is_proposed(self):
+        entity_spec, planned_table = self._approved_site_plan()
+        sims_client = FakeSimsClient(binding_set_state="proposed", outcome="matched")
+        lookup = FakeTargetRowLookup({("tbl_sites", "site_id", 501)})
+
+        result = await orchestrate_identity_assignments(
+            [planned_table],
+            minimal_submission_context(),
+            sims_client=sims_client,  # type: ignore
+            target_row_lookup=lookup,
+            target_model_entities={"site": entity_spec},
+        )
+
+        assert result.assignments["site"][0].state == ChangeRowState.BLOCKED_UNRESOLVED
+        assert result.referenced_existing_rows == {}
