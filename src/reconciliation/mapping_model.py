@@ -6,11 +6,12 @@ sidecar file.  Compound local keys are encoded with a pipe separator;
 embedded pipes and nulls are escaped for reliable round-tripping.
 """
 
+import math
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Optional, Union
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 # pylint: disable=no-member, comparison-with-itself
 
@@ -23,7 +24,8 @@ _COMPOUND_ESCAPE = "\\"
 _COMPOUND_NULL_MARKER = "<NULL>"
 
 MAPPING_SIDECAR_VERSION = "2.0"
-SUPPORTED_MAPPING_SIDECAR_VERSIONS = frozenset({"2.0"})
+CURATED_MAPPING_SIDECAR_VERSION = "2.1"
+SUPPORTED_MAPPING_SIDECAR_VERSIONS = frozenset({"2.0", "2.1"})
 
 
 def encode_local_key(local_key: Union[str, list[str]], values: Any) -> str:
@@ -153,6 +155,23 @@ class LocalOnlyApproval(BaseModel):
 
     owner: LinkOwner
     committed_at: datetime | None = None
+    curated_values: dict[str, str | int | float | bool | None] | None = None
+
+    @field_validator("curated_values", mode="before")
+    @classmethod
+    def validate_curated_values(cls, value: Any) -> Any:
+        if value is None:
+            return None
+        if not isinstance(value, dict):
+            raise ValueError("Curated values must be a mapping")
+        for column, item in value.items():
+            if not isinstance(column, str) or not column.strip():
+                raise ValueError("Curated value columns must be non-empty strings")
+            if item is not None and type(item) not in {str, int, float, bool}:
+                raise ValueError(f"Curated value for column '{column}' must be a scalar")
+            if type(item) is float and not math.isfinite(item):
+                raise ValueError(f"Curated value for column '{column}' must be finite")
+        return value or None
 
 
 class EntityType(str, Enum):
@@ -212,6 +231,10 @@ class MappingCatalog(BaseModel):
     version: str = MAPPING_SIDECAR_VERSION
     metadata: Metadata
     entities: dict[str, EntityMapping] = Field(default_factory=dict)
+
+    def has_curated_values(self) -> bool:
+        """Return whether any committed or draft local-only approval has overrides."""
+        return any(bool(approval.curated_values) for entity in self.entities.values() for approval in entity.local_only_approvals.values())
 
     # -- Link accessors ---------------------------------------------------
 

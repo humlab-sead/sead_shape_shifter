@@ -1176,23 +1176,24 @@ class TestReconciliationService:
         source = ResolvedSourceRows(local_key="site_code", rows=[{"site_code": key, "site_name": "Same"} for key in ("A", "B")])
         with patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock(return_value=source)):
             await reconciliation_service.auto_reconcile_entity("damaged", "site", "site_name", sample_entity_spec)
-            searched = await reconciliation_service.get_reconciliation_preview("damaged", "site", "site_name")
-            assert [(row["status"], [candidate["id"] for candidate in row["candidates"]]) for row in searched] == [
-                ("rejected", []),
-                ("proposed", ["new"]),
-            ]
+            with patch.object(reconciliation_service, "_resolve_curation_target_model", return_value=None):
+                searched = await reconciliation_service.get_reconciliation_preview("damaged", "site", "site_name")
+                assert [(row["status"], [candidate["id"] for candidate in row["candidates"]]) for row in searched] == [
+                    ("rejected", []),
+                    ("proposed", ["new"]),
+                ]
 
-            path = manager.candidate_cache("damaged").path("site", "site_name")
-            if damage == "deleted":
-                path.unlink()
-            else:
-                path.write_bytes(b"not a feather file")
-            preview = await reconciliation_service.get_reconciliation_preview("damaged", "site", "site_name")
+                path = manager.candidate_cache("damaged").path("site", "site_name")
+                if damage == "deleted":
+                    path.unlink()
+                else:
+                    path.write_bytes(b"not a feather file")
+                preview = await reconciliation_service.get_reconciliation_preview("damaged", "site", "site_name")
 
-            assert [(row["status"], row["notes"], row["candidates"]) for row in preview] == [
-                ("rejected", "operator", []),
-                (None, "", []),
-            ]
+                assert [(row["status"], row["notes"], row["candidates"]) for row in preview] == [
+                    ("rejected", "operator", []),
+                    (None, "", []),
+                ]
 
             await reconciliation_service.auto_reconcile_entity("damaged", "site", "site_name", sample_entity_spec)
 
@@ -2231,7 +2232,8 @@ class TestReviewWithoutCatalogEntry:
         mock_recon_client.reconcile_batch.return_value = {"q0": []}
         with patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock(return_value=self._source("A"))):
             result = await reconciliation_service.auto_reconcile_entity("bare", "site", "site_name", sample_entity_spec)
-            preview = await reconciliation_service.get_reconciliation_preview("bare", "site", "site_name")
+            with patch.object(reconciliation_service, "_resolve_curation_target_model", return_value=None):
+                preview = await reconciliation_service.get_reconciliation_preview("bare", "site", "site_name")
 
         assert result.proposed == result.unmatched == 1
         assert reconciliation_service.catalog_manager.load_catalog("bare").get("site", "site_name").links == []
@@ -2348,7 +2350,8 @@ class TestReviewWithoutCatalogEntry:
 
         reconciliation_service.delete_decision("bare", "site", "site_name", "A")
         with patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock(return_value=self._source("A"))):
-            preview = await reconciliation_service.get_reconciliation_preview("bare", "site", "site_name")
+            with patch.object(reconciliation_service, "_resolve_curation_target_model", return_value=None):
+                preview = await reconciliation_service.get_reconciliation_preview("bare", "site", "site_name")
 
         assert [(row["status"], row["target_id"], row["candidates"][0]["id"]) for row in preview] == [
             ("proposed", None, self.CANDIDATE_URI)

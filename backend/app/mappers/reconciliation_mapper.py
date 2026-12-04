@@ -69,6 +69,7 @@ class ReconciliationMapper:
             created_at=dto.created_at,
             created_by=dto.created_by,
             last_modified=dto.last_modified,
+            curated_values=dict(dto.curated_values) if dto.curated_values else None,
         )
 
     @staticmethod
@@ -85,6 +86,7 @@ class ReconciliationMapper:
             created_at=domain.created_at,
             created_by=domain.created_by,
             last_modified=domain.last_modified,
+            curated_values=dict(domain.curated_values) if domain.curated_values else None,
         )
 
     @staticmethod

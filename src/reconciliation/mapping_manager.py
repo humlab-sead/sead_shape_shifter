@@ -20,6 +20,7 @@ import yaml
 from loguru import logger
 
 from src.reconciliation.mapping_model import (
+    CURATED_MAPPING_SIDECAR_VERSION,
     MAPPING_SIDECAR_VERSION,
     SUPPORTED_MAPPING_SIDECAR_VERSIONS,
     EntityMapping,
@@ -46,6 +47,23 @@ class MappingVersionConflictError(RuntimeError):
 
 class UnsupportedMappingVersionError(ValueError):
     """Raised when the sidecar declares a format version that this release cannot load."""
+
+
+def _raw_sidecar_has_curated_values(data: dict) -> bool:
+    """Return whether raw sidecar data contains a nonempty curated-value map."""
+    entities = data.get("entities")
+    if not isinstance(entities, dict):
+        return False
+    for entity in entities.values():
+        if not isinstance(entity, dict):
+            continue
+        approvals = entity.get("local_only_approvals")
+        if not isinstance(approvals, dict):
+            continue
+        for approval in approvals.values():
+            if isinstance(approval, dict) and approval.get("curated_values"):
+                return True
+    return False
 
 
 if TYPE_CHECKING:
@@ -142,6 +160,12 @@ class MappingManager:
                 raise UnsupportedMappingVersionError(
                     f"Unsupported mapping sidecar version {version!r} in '{sidecar}'; supported versions: {supported}"
                 )
+            has_curated_values = _raw_sidecar_has_curated_values(data)
+            if has_curated_values and version != CURATED_MAPPING_SIDECAR_VERSION:
+                raise UnsupportedMappingVersionError(
+                    f"Mapping sidecar '{sidecar}' contains curated values but declares version {version!r}; "
+                    f"use {CURATED_MAPPING_SIDECAR_VERSION!r}"
+                )
         return MappingCatalog.model_validate(data)
 
     def load_snapshot(self, project_path: str | Path) -> MappingSnapshot:
@@ -206,6 +230,9 @@ class MappingManager:
 
         updated_at = datetime.now(timezone.utc)
         catalog_to_save = catalog.model_copy(deep=True)
+        if catalog_to_save.version not in SUPPORTED_MAPPING_SIDECAR_VERSIONS:
+            raise ValueError(f"Cannot save mapping sidecar version {catalog_to_save.version!r}")
+        catalog_to_save.version = CURATED_MAPPING_SIDECAR_VERSION if catalog_to_save.has_curated_values() else MAPPING_SIDECAR_VERSION
         catalog_to_save.metadata.updated_at = updated_at
         serialized_catalog = catalog_to_save.model_dump(mode="json", exclude_none=True)
         for entity_name, entity_mapping in catalog_to_save.entities.items():
@@ -253,6 +280,7 @@ class MappingManager:
             raise
 
         catalog.metadata.updated_at = updated_at
+        catalog.version = catalog_to_save.version
         self._cache[cache_key] = catalog
         self._cache_versions[cache_key] = written_version
         logger.info(f"Saved mapping sidecar to {sidecar}")

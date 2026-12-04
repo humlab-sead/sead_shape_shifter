@@ -45,6 +45,7 @@ declare module 'vue' {
     MaterializeDialog: typeof import('./components/entities/MaterializeDialog.vue')['default']
     MetadataEditor: typeof import('./components/MetadataEditor.vue')['default']
     MonacoTextEditor: typeof import('./components/common/MonacoTextEditor.vue')['default']
+    NewDecisionCurationDialog: typeof import('./components/reconciliation/NewDecisionCurationDialog.vue')['default']
     NodeLegend: typeof import('./components/dependencies/NodeLegend.vue')['default']
     PaneDivider: typeof import('./components/reconciliation/PaneDivider.vue')['default']
     PreviewError: typeof import('./components/entities/PreviewError.vue')['default']

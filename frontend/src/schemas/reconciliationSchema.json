@@ -138,7 +138,8 @@
           "type": "string"
         },
         "source_value": {
-          "description": "Search label (not row identity)",
+          "default": null,
+          "description": "Search label (not row identity); omitted from the file when null",
           "title": "Source Value"
         },
         "status": {
@@ -244,11 +245,42 @@
           "default": null,
           "description": "Last modification timestamp",
           "title": "Last Modified"
+        },
+        "curated_values": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Values to use only when inserting a New row",
+          "title": "Curated Values"
         }
       },
       "required": [
-        "local_key_value",
-        "source_value"
+        "local_key_value"
       ],
       "title": "ResolvedEntityPair",
       "type": "object"

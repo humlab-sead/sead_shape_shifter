@@ -125,10 +125,15 @@ A reviewer can enter curated values when marking a row New, and the change reque
 - The name warnings are guidance; the unique-set check is the rule.
 - The uniqueness check uses the collision checker's existing row-exists check.
 - Without a resolved target model, curation is unavailable and New rows behave as today.
+- If Phase 3 is implemented first, add a test that a New row referencing an existing SEAD row (Phase 3) receives no curated values.
 
 **Readiness**
 
 Ready for a task plan.
+
+**Status**
+
+Implemented on 2026-12-04. `PH2-AC-1` through `PH2-AC-5` have supporting implementation and validation results; see the [Phase 2 execution record](RECONCILIATION_LABEL_GROUPING_PHASE_2_TASK_PLAN.md#execution-record). Checks `V-1` through `V-6` pass.
 
 ### Phase 3: Submission After An Earlier Attempt
 

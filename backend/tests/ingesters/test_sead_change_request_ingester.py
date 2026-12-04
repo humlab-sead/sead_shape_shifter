@@ -56,8 +56,10 @@ class FakeSimsClient:
         self.associated_change_requests: list[tuple[str, str]] = []
         self.scope_names: list[str | None] = []
         self.run_ids: list[str | None] = []
+        self.resolve_items: list[list[SimsResolveItem]] = []
 
     async def resolve_batch(self, items: list[SimsResolveItem], submission_context) -> dict:
+        self.resolve_items.append(list(items))
         self.scope_names.append(submission_context.scope_name)
         self.run_ids.append(submission_context.run_id)
         outcomes = []
@@ -66,7 +68,11 @@ class FakeSimsClient:
                 self.approved_aggregate_ids.append(item.approved_aggregate_id)
                 outcomes.append({"target_id": item.approved_aggregate_id, "tracked_identity_uuid": None})
             else:
-                outcomes.append({"target_id": self.target_ids.get(item.entity_name, self.target_id), "tracked_identity_uuid": None})
+                outcome = {
+                    "target_id": self.target_ids.get(item.entity_name, self.target_id),
+                    "tracked_identity_uuid": None,
+                }
+                outcomes.append(outcome)
         return {
             "outcomes": outcomes,
             "binding_set_uuid": self.binding_set_uuid,
@@ -436,12 +442,14 @@ def trusted_context_with_local_only_approval(
     key_columns: tuple[str, ...],
     key_values: tuple[object, ...],
     owner_target_field: str,
+    curated_values: dict[str, str | int | float | bool | None] | None = None,
 ) -> TrustedProjectContext:
     """Build trusted project metadata for one committed local-only approval."""
     encoded_key = encode_local_key(list(key_columns), list(key_values))
     approval = LocalOnlyApproval(
         owner=LinkOwner(entity_name=entity_name, target_field=owner_target_field),
         committed_at=datetime.fromisoformat("2026-05-23T22:00:00+00:00"),
+        curated_values=curated_values,
     )
     return minimal_trusted_project_context(
         business_keys={entity_name: key_columns},
@@ -3233,3 +3241,52 @@ class TestRetiredFileInput:
         assert result.records_inserted == 0
         assert sims_client.batch_calls == 0
         assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.asyncio
+async def test_curated_new_value_changes_only_the_insert_copy(tmp_path: Path):
+    source_frame = pd.DataFrame({"taxon_id": [None], "taxon_name": ["Source Name"]})
+    sims_client = CountingSimsClient(target_id=501)
+    ingester = SeadChangeRequestIngester(
+        IngesterConfig(
+            host="localhost",
+            port=5432,
+            dbname="test_db",
+            user="test_user",
+            output_folder=str(tmp_path),
+            extra={
+                "tables": {"taxon": source_frame},
+                "target_model": minimal_target_model(
+                    taxon={
+                        "role": "classifier",
+                        "public_id": "taxon_id",
+                        "target_table": "tbl_taxa",
+                        "reconciliation": "reconcile-exact",
+                        "unique_sets": [["taxon_name"]],
+                        "columns": {
+                            "taxon_id": {"type": "integer"},
+                            "taxon_name": {"type": "string", "required": True, "nullable": False},
+                        },
+                    }
+                ),
+                "submission_context": minimal_submission_context(),
+                "trusted_project_context": trusted_context_with_local_only_approval(
+                    "taxon",
+                    ("taxon_name",),
+                    ("Source Name",),
+                    owner_target_field="taxon_name",
+                    curated_values={"taxon_name": "Curated Name"},
+                ),
+                "sims_client": sims_client,
+                "collision_checker": FakeCollisionChecker(),
+            },
+        )
+    )
+
+    result = await ingest_bundle(ingester)
+
+    assert result.success is True
+    assert sims_client.resolve_items[0][0].row["taxon_name"] == "Source Name"
+    assert source_frame["taxon_name"].tolist() == ["Source Name"]
+    assert result.deploy_artifact is not None
+    assert 'INSERT INTO "tbl_taxa" ("taxon_id", "taxon_name") VALUES (501, \'Curated Name\');' in result.deploy_artifact["deploy_sql"]

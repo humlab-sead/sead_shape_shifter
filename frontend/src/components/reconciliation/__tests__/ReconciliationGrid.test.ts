@@ -6,6 +6,7 @@ import type { ColDef, ColGroupDef } from 'ag-grid-community'
 import * as components from 'vuetify/components'
 import * as directives from 'vuetify/directives'
 import type { MappingEntityResponse, ReconciliationCandidate, ReconciliationPreviewRow } from '@/types'
+import type { CurationOptionsResponse } from '@/types/reconciliation'
 
 vi.mock('ag-grid-vue3', () => ({
   AgGridVue: {
@@ -36,6 +37,7 @@ vi.mock('ag-grid-vue3', () => ({
 
 import ReconciliationGrid from '../ReconciliationGrid.vue'
 import AlternativeSearchDialog from '../AlternativeSearchDialog.vue'
+import NewDecisionCurationDialog from '../NewDecisionCurationDialog.vue'
 import PreviewMatchedDataDialog from '../PreviewMatchedDataDialog.vue'
 import { RECONCILIATION_ACTION_ICONS } from '../reconciliationHelp'
 
@@ -60,6 +62,7 @@ const stubs = {
   VChip: passthrough('span'),
   VSpacer: passthrough('span'),
   VTextField: passthrough('input'),
+  VSelect: passthrough('select'),
   VBtn: passthrough('button'),
   VAlert: passthrough('div'),
   VDialog: passthrough('div'),
@@ -99,7 +102,8 @@ function mountGrid(
   submitDecision = vi.fn().mockResolvedValue(undefined),
   previewData: ReconciliationPreviewRow[] = [makeRow('A')],
   mappingData: MappingEntityResponse | null = null,
-  propertyMappings: Record<string, string> = {}
+  propertyMappings: Record<string, string> = {},
+  curationOptions: CurationOptionsResponse | null = null
 ) {
   const row = previewData[0]!
   const wrapper = mount(ReconciliationGrid, {
@@ -118,6 +122,7 @@ function mountGrid(
       entityName: 'site',
       targetField: 'site_name',
       submitDecision,
+      curationOptions,
     },
     global: { plugins: [vuetify], stubs },
   })
@@ -148,11 +153,82 @@ describe('ReconciliationGrid', () => {
     expect(submitDecision).toHaveBeenLastCalledWith({ local_key_value: 'A', status: 'rejected' })
 
     await wrapper.get('button[data-action="local-only"]').trigger('click')
-    expect(wrapper.text()).toContain('Mark row as New')
-    expect(wrapper.text()).toContain('Mark as New')
+    expect(wrapper.text()).toContain('Review New decision')
+    expect(wrapper.text()).toContain('Save as New')
     await wrapper.get('[data-testid="confirm-new"]').trigger('click')
     await flushPromises()
-    expect(submitDecision).toHaveBeenLastCalledWith({ local_key_value: 'A', status: 'local-only' })
+    expect(submitDecision).toHaveBeenLastCalledWith({
+      local_key_value: 'A',
+      status: 'local-only',
+      notes: null,
+      curated_values: {},
+    })
+  })
+
+  it('submits edited New values from the candidate grid without changing source values', async () => {
+    const row = { ...makeRow('A'), curation_source_values: { site_name: 'Source name' } }
+    const curationOptions: CurationOptionsResponse = {
+      available: true,
+      columns: [
+        {
+          name: 'site_name',
+          required: true,
+          nullable: false,
+          type: 'string',
+          allowed_values: [],
+          is_name: true,
+        },
+      ],
+    }
+    const { wrapper, submitDecision } = mountGrid(
+      vi.fn().mockResolvedValue(undefined),
+      [row],
+      null,
+      {},
+      curationOptions
+    )
+
+    await wrapper.get('button[data-action="local-only"]').trigger('click')
+    const dialog = wrapper.findComponent(NewDecisionCurationDialog)
+    expect(dialog.props('sourceValues')).toEqual({ site_name: 'Source name' })
+    dialog.vm.$emit('save', { curated_values: { site_name: 'Edited name' }, notes: 'Reviewed' })
+    await flushPromises()
+
+    expect(submitDecision).toHaveBeenCalledWith({
+      local_key_value: 'A',
+      status: 'local-only',
+      notes: 'Reviewed',
+      curated_values: { site_name: 'Edited name' },
+    })
+    expect(row.curation_source_values).toEqual({ site_name: 'Source name' })
+  })
+
+  it('requires confirmation before replacing a curated New decision', async () => {
+    const submitDecision = vi.fn().mockResolvedValue(undefined)
+    const row: ReconciliationPreviewRow = {
+      ...makeRow('A'),
+      status: 'local-only',
+      curated_values: { site_name: 'Curated name' },
+    }
+    const { wrapper } = mountGrid(submitDecision, [row])
+
+    await wrapper.get('button[data-action="reject"]').trigger('click')
+    await flushPromises()
+    expect(submitDecision).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="discard-curation-dialog"]').text()).toContain('site_name: Curated name')
+
+    await wrapper.get('[data-testid="cancel-discard-curation"]').trigger('click')
+    await flushPromises()
+    expect(submitDecision).not.toHaveBeenCalled()
+
+    await wrapper.get('button[data-action="reject"]').trigger('click')
+    await wrapper.get('[data-testid="confirm-discard-curation"]').trigger('click')
+    await flushPromises()
+    expect(submitDecision).toHaveBeenCalledWith({
+      local_key_value: 'A',
+      status: 'rejected',
+      expected_curated_values: { site_name: 'Curated name' },
+    })
   })
 
   it('accepts only the candidate explicitly selected by the operator', async () => {

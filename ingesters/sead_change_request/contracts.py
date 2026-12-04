@@ -353,6 +353,13 @@ class ChangeRequestTable:
     row_states: pd.Series
     planned_actions: pd.Series | None = None
     mutable_fields: list[str] | None = None
+    row_column_presence: dict[object, frozenset[str]] | None = None
+
+    def columns_present_for_row(self, row_index: object) -> frozenset[str]:
+        """Return the columns that should be written for one row."""
+        if self.row_column_presence is None:
+            return frozenset(str(column) for column in self.frame.columns)
+        return self.row_column_presence.get(row_index, frozenset(str(column) for column in self.frame.columns))
 
 
 @dataclass(slots=True)

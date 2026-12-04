@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 import httpx
+import yaml
 from loguru import logger
 from pydantic import ValidationError as PydanticValidationError
 from pydantic_core import to_jsonable_python
@@ -42,6 +43,8 @@ from backend.app.models import AutoReconcileResult, Project, ReconciliationCandi
 from backend.app.models.reconciliation import (
     CandidateVerificationRequestItem,
     CandidateVerificationResult,
+    CurationColumnOption,
+    CurationOptionsResponse,
     DecisionBatchCounts,
     DecisionBatchResult,
     DecisionDraft,
@@ -60,7 +63,11 @@ from backend.app.models.reconciliation import (
 from backend.app.models.shapeshift import PreviewResult
 from backend.app.services import ProjectService, ShapeShiftService
 from backend.app.services.mapping_service import MappingService
-from backend.app.services.reconciliation.mapping_manager import EntityMappingManager
+from backend.app.services.reconciliation.mapping_manager import (
+    EntityMappingManager,
+    has_catalog_curated_values,
+    validate_catalog_version,
+)
 from backend.app.services.reconciliation.reference_validation import (
     POSTGRES_INTEGER_MAX,
     accepted_reference_error,
@@ -71,6 +78,12 @@ from backend.app.utils.caches import EntityFieldsCache
 from backend.app.utils.exceptions import BadRequestError, NotFoundError
 from src.model import ShapeShiftProject
 from src.reconciliation import model as core
+from src.reconciliation.curation import (
+    complete_unique_set_values,
+    editable_columns,
+    effective_values,
+    validate_curated_row,
+)
 from src.reconciliation.mapping_manager import MappingManager, MappingSnapshot, MappingVersionConflictError
 from src.reconciliation.mapping_model import (
     EntityMapping,
@@ -83,6 +96,7 @@ from src.reconciliation.mapping_model import (
     encode_local_key,
 )
 from src.reconciliation.source_strategy import ReconciliationSourceStrategy, SourceStrategyType
+from src.target_model import TargetModel, TargetModelSpecValidator
 from src.types.fixed_entity_types import is_missing_fixed_entity_value
 
 
@@ -93,6 +107,7 @@ class ResolvedSourceRows:
     rows: list[dict[str, Any]]
     local_key: str | list[str]
     errors: list[ReconciliationRowError] = field(default_factory=list)
+    target_rows: list[dict[str, Any]] = field(default_factory=list)
 
 
 # Operator text that starts with ``id:`` always means an exact target-ID lookup.
@@ -147,6 +162,11 @@ def _canonical_value(value: Any) -> str:
     return json.dumps(converted, sort_keys=True, default=str)
 
 
+def _normalized_curated_map(values: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Treat absent and empty curated maps as the same persisted state."""
+    return dict(values) if values else None
+
+
 @dataclass
 class ReconciliationExportPreflight:
     """Files and decisions captured before awaiting candidate verification."""
@@ -165,6 +185,7 @@ class ReconciliationExportPreflight:
     expected_local_key: str | list[str]
     expected_public_id: str
     owner: LinkOwner
+    resolution_set: core.EntityResolutionSet
     accepted: dict[str, core.ResolvedEntityPair]
     local_only: dict[str, core.ResolvedEntityPair]
     exportable: dict[str, core.ResolvedEntityPair]
@@ -409,6 +430,9 @@ class ReconciliationService:
 
         enriched_data: list[dict] = []
         service_type = entity_mapping.metadata.remote.service_type
+        target_model = self._resolve_curation_target_model(project_name)
+        target_spec = target_model.entities.get(entity_name) if target_model is not None else None
+        editable = editable_columns(target_spec, target_model) if target_spec is not None and target_model is not None else {}
         for index, row in enumerate(source_data.rows):
             key = row_keys.get(index)
             mapping = entity_mapping.get(key) if key else None
@@ -420,6 +444,8 @@ class ReconciliationService:
                 reference_error = accepted_reference_error(mapping.candidate_id, mapping.target_id, service_type)
                 if reference_error is not None:
                     row_errors.append(reference_error)
+            target_row = source_data.target_rows[index] if index < len(source_data.target_rows) else {}
+            curation_source_values = {column: target_row[column] for column in editable if column in target_row}
             enriched_row = {
                 **row,
                 "local_key_value": key,
@@ -428,6 +454,8 @@ class ReconciliationService:
                 "candidate_id": mapping.candidate_id if mapping else None,
                 "confidence": mapping.confidence if mapping else None,
                 "notes": mapping.notes if mapping else "",
+                "curated_values": mapping.curated_values if mapping else None,
+                "curation_source_values": curation_source_values,
                 "candidates": [ReconciliationMapper.candidate_to_dto(candidate).model_dump() for candidate in candidates],
                 "errors": row_errors,
             }
@@ -435,6 +463,69 @@ class ReconciliationService:
 
         logger.info(f"Retrieved {len(enriched_data)} preview rows for entity '{entity_name}'")
         return enriched_data
+
+    async def get_curation_options(self, project_name: str, entity_name: str, target_field: str) -> CurationOptionsResponse:
+        """Return editable target-model columns for one reconciliation entity."""
+        registry = await self.catalog_manager.load_catalog_async(project_name)
+        if registry.get(entity_name, target_field) is None:
+            raise NotFoundError(f"No reconciliation spec for entity '{entity_name}' with target field '{target_field}'")
+
+        target_model = self._resolve_curation_target_model(project_name)
+        if target_model is None:
+            return CurationOptionsResponse(available=False)
+        entity_spec = target_model.entities.get(entity_name)
+        if entity_spec is None:
+            return CurationOptionsResponse(available=False)
+
+        columns = editable_columns(entity_spec, target_model)
+        if not columns:
+            return CurationOptionsResponse(available=False)
+        name_column = f"{entity_name}_name"
+        return CurationOptionsResponse(
+            available=True,
+            columns=[
+                CurationColumnOption(
+                    name=name,
+                    required=column.required,
+                    nullable=column.nullable,
+                    type=column.type,
+                    allowed_values=column.allowed_values,
+                    is_name=name == name_column,
+                )
+                for name, column in columns.items()
+            ],
+        )
+
+    def _resolve_curation_target_model(self, project_name: str) -> TargetModel | None:
+        """Resolve the configured target model, or return None when none is configured."""
+        api_project = self.project_service.load_project(project_name)
+        if api_project.metadata is None or api_project.metadata.target_model is None:
+            return None
+
+        try:
+            core_project: ShapeShiftProject = ProjectMapper.to_core(api_project)
+            target_model_data: Any = core_project.metadata.target_model
+            if not isinstance(target_model_data, dict):
+                raise ValueError("Resolved target model must be a mapping")
+            target_model = TargetModel.model_validate(target_model_data)
+            issues = TargetModelSpecValidator().validate(target_model)
+            if issues:
+                details = "; ".join(issue.message for issue in issues)
+                raise ValueError(details)
+        except (
+            ConfigurationError,
+            FileNotFoundError,
+            OSError,
+            UnicodeError,
+            yaml.YAMLError,
+            ValueError,
+            TypeError,
+            PydanticValidationError,
+        ) as exc:
+            logger.warning("Could not resolve target model for reconciliation curation in '{}': {}", project_name, exc)
+            raise BadRequestError("The configured target model could not be loaded or is invalid for reconciliation curation") from exc
+
+        return target_model
 
     async def get_resolved_source_data(
         self, project_name: str, entity_name: str, entity_mapping: core.EntityResolutionSet, *, fresh: bool = False
@@ -462,12 +553,9 @@ class ReconciliationService:
         mapping_service = MappingService(self.project_service)
         sidecar_entity = mapping_service.get_entity_mapping(project_name, entity_name)
         local_key = sidecar_entity.local_key
-        target_resolver = ReconciliationSourceResolver.get_resolver_cls_for_strategy(SourceStrategyType.TARGET_ENTITY)(
-            project_name, project, self.project_service
-        )
-        target_rows = await target_resolver.resolve(entity_name, entity_mapping, fresh=fresh)
+        target_rows = await self._resolve_target_entity_rows(project_name, entity_name, entity_mapping, project, fresh=fresh)
         if strategy == SourceStrategyType.TARGET_ENTITY:
-            return ResolvedSourceRows(rows=target_rows, local_key=local_key)
+            return ResolvedSourceRows(rows=target_rows, local_key=local_key, target_rows=target_rows)
 
         resolver_cls = ReconciliationSourceResolver.get_resolver_cls_for_strategy(strategy)
         search_rows = await resolver_cls(project_name, project, self.project_service).resolve(entity_name, entity_mapping, fresh=fresh)
@@ -496,7 +584,22 @@ class ReconciliationService:
                     },
                 }
             )
-        return ResolvedSourceRows(rows=rows, local_key=local_key, errors=errors)
+        return ResolvedSourceRows(rows=rows, local_key=local_key, errors=errors, target_rows=target_rows)
+
+    async def _resolve_target_entity_rows(
+        self,
+        project_name: str,
+        entity_name: str,
+        entity_mapping: core.EntityResolutionSet,
+        project: ShapeShiftProject,
+        *,
+        fresh: bool,
+    ) -> list[dict[str, Any]]:
+        """Resolve normalized rows from the target entity without merging a search source."""
+        target_resolver = ReconciliationSourceResolver.get_resolver_cls_for_strategy(SourceStrategyType.TARGET_ENTITY)(
+            project_name, project, self.project_service
+        )
+        return await target_resolver.resolve(entity_name, entity_mapping, fresh=fresh)
 
     @staticmethod
     def _reference_issue(
@@ -716,12 +819,125 @@ class ReconciliationService:
             expected_local_key=expected_local_key,
             expected_public_id=expected_public_id,
             owner=owner,
+            resolution_set=resolution_set,
             accepted=accepted,
             local_only=local_only,
             exportable=exportable,
             verification_items=verification_items,
             skipped_manual=skipped_manual,
         )
+
+    async def _validate_local_only_export_rows(self, preflight: ReconciliationExportPreflight) -> None:
+        """Validate New values and unique sets before exporting approvals."""
+        if not preflight.local_only:
+            return
+
+        target_model = self._resolve_curation_target_model(preflight.project_name)
+        has_saved_curations = any(decision.curated_values for decision in preflight.local_only.values())
+        if target_model is None:
+            if has_saved_curations:
+                raise ValidationError("Curated New values require the target model used to validate them; no approvals were exported.")
+            return
+
+        entity_spec = target_model.entities.get(preflight.entity_name)
+        if entity_spec is None:
+            if has_saved_curations:
+                raise ValidationError(
+                    f"Target model has no entity '{preflight.entity_name}' for its saved curated New values; no approvals were exported."
+                )
+            return
+
+        api_project = self.project_service.load_project(preflight.project_name)
+        project: ShapeShiftProject = ProjectMapper.to_core(api_project)
+        rows = await self._resolve_target_entity_rows(
+            preflight.project_name,
+            preflight.entity_name,
+            preflight.resolution_set,
+            project,
+            fresh=True,
+        )
+        row_keys, key_errors = self.query_builder.index_rows(rows, preflight.expected_local_key)
+        issues: list[ReconciliationIssue] = []
+        rows_by_key: dict[str, dict[str, Any]] = {}
+        for key, decision in preflight.local_only.items():
+            matches = [index for index, row_key in row_keys.items() if row_key == key]
+            ambiguous = any(error.local_key_value == key for error in key_errors)
+            if len(matches) != 1 or ambiguous:
+                issues.append(
+                    ReconciliationIssue(
+                        local_key_value=key,
+                        code="new_row_not_found" if not matches else "ambiguous_new_row",
+                        message=f"New business key {key!r} does not identify exactly one current normalized target row.",
+                    )
+                )
+                continue
+            row = rows[matches[0]]
+            rows_by_key[key] = row
+            if decision.curated_values:
+                for issue in validate_curated_row(
+                    preflight.entity_name,
+                    entity_spec,
+                    target_model,
+                    row,
+                    decision.curated_values,
+                ):
+                    issues.append(
+                        ReconciliationIssue(
+                            local_key_value=key,
+                            field=issue.field,
+                            code=issue.code,
+                            message=issue.message,
+                        )
+                    )
+
+        foreign_key_namespaces: dict[str, tuple[str, str]] = {}
+        project_table = project.get_table(preflight.entity_name)
+        for foreign_key in entity_spec.foreign_keys:
+            if foreign_key.via is not None:
+                continue
+            parent_spec = target_model.entities.get(foreign_key.entity)
+            if parent_spec is None or not parent_spec.public_id:
+                continue
+            foreign_key_namespaces[parent_spec.public_id] = (
+                foreign_key.entity,
+                project_table.foreign_key_value_sources.get(foreign_key.entity, "system_id"),
+            )
+
+        seen_unique_values: dict[tuple[int, tuple[tuple[str, Any], ...]], str] = {}
+        for key, row in rows_by_key.items():
+            decision = preflight.local_only[key]
+            values = effective_values(row, decision.curated_values)
+            for set_index, unique_set in enumerate(entity_spec.unique_sets):
+                normalized = complete_unique_set_values(unique_set, values)
+                if normalized is None:
+                    continue
+                comparison = tuple(
+                    (
+                        column,
+                        ("direct_fk", *foreign_key_namespaces[column], *value) if column in foreign_key_namespaces else value,
+                    )
+                    for column, value in normalized
+                )
+                identity = (set_index, comparison)
+                previous_key = seen_unique_values.get(identity)
+                if previous_key is not None:
+                    columns = ", ".join(unique_set)
+                    issues.append(
+                        ReconciliationIssue(
+                            local_key_value=key,
+                            field=columns,
+                            code="duplicate_new_values",
+                            message=(f"New rows {previous_key!r} and {key!r} have the same values for target unique set " f"({columns})."),
+                        )
+                    )
+                else:
+                    seen_unique_values[identity] = key
+
+        if issues:
+            raise ValidationError(
+                "New reconciliation decisions could not be exported; correct the reported target-row or uniqueness issues first.",
+                issues=[issue.model_dump() for issue in issues],
+            )
 
     def _export_inputs_unchanged(self, preflight: ReconciliationExportPreflight) -> bool:
         return (
@@ -786,8 +1002,12 @@ class ReconciliationService:
         """Verify accepted candidates and update only the links owned by this specification."""
         with self.project_service._get_lock(project_name):
             preflight = self._prepare_export_to_mapping_locked(project_name, entity_name, target_field)
-            if not preflight.verification_items:
-                return self._export_to_mapping_locked(preflight, None)
+
+        await self._validate_local_only_export_rows(preflight)
+        if not preflight.verification_items:
+            with self.project_service._get_lock(project_name):
+                current = self._refresh_export_preflight_locked(preflight)
+                return self._export_to_mapping_locked(current, None)
 
         try:
             verification_results = await self.reconciliation_client.verify_candidates(list(preflight.verification_items.values()))
@@ -872,11 +1092,19 @@ class ReconciliationService:
 
         for local_key_value in preflight.local_only:
             existing_approval = entity_mapping.local_only_approvals.get(local_key_value)
-            if existing_approval is not None and existing_approval.owner == preflight.owner and existing_approval.committed_at is not None:
+            expected_values = _normalized_curated_map(preflight.local_only[local_key_value].curated_values)
+            existing_values = _normalized_curated_map(existing_approval.curated_values) if existing_approval is not None else None
+            if (
+                existing_approval is not None
+                and existing_approval.owner == preflight.owner
+                and existing_approval.committed_at is not None
+                and existing_values == expected_values
+            ):
                 continue
             entity_mapping.local_only_approvals[local_key_value] = LocalOnlyApproval(
                 owner=preflight.owner,
                 committed_at=committed_at,
+                curated_values=expected_values,
             )
             exported_local_only_approvals += 1
 
@@ -910,6 +1138,8 @@ class ReconciliationService:
         self, project_name: str, entity_name: str, target_field: str, entity_mapping: core.EntityResolutionSet
     ) -> core.EntityResolutionCatalog:
         """Create a specification with its catalog read-modify-write under the project lock."""
+        if any(decision.curated_values for decision in entity_mapping.links):
+            raise ValidationError("Create New decisions without curated values, then edit them in the reconciliation row editor.")
         with self.project_service._get_lock(project_name):
             return self.catalog_manager.create_entity_mapping(project_name, entity_name, target_field, entity_mapping)
 
@@ -937,9 +1167,10 @@ class ReconciliationService:
                 review_threshold,
             )
 
-    def replace_catalog(self, project_name: str, catalog: core.EntityResolutionCatalog) -> None:
+    def replace_catalog(self, project_name: str, catalog: core.EntityResolutionCatalog) -> core.EntityResolutionCatalog:
         """Save a whole catalog and remove links owned by specifications it removes."""
         with self.project_service._get_lock(project_name):
+            validate_catalog_version(catalog.version, has_catalog_curated_values(catalog))
             self.catalog_manager.validate_catalog_business_keys(project_name, catalog)
             issues = self._catalog_reference_issues(catalog)
             if issues:
@@ -948,6 +1179,25 @@ class ReconciliationService:
                     issues=[issue.model_dump() for issue in issues],
                 )
             previous = self.catalog_manager.load_catalog(project_name)
+            previous_curated = {
+                (entity_name, target_field, decision.local_key_value): decision.curated_values
+                for entity_name, fields in previous.entities.items()
+                for target_field, resolution_set in fields.items()
+                for decision in resolution_set.links
+                if decision.curated_values
+            }
+            replacement_curated = {
+                (entity_name, target_field, decision.local_key_value): decision.curated_values
+                for entity_name, fields in catalog.entities.items()
+                for target_field, resolution_set in fields.items()
+                for decision in resolution_set.links
+                if decision.curated_values
+            }
+            if previous_curated != replacement_curated:
+                raise ValidationError(
+                    "Whole-catalog updates cannot add, change, or remove curated New decisions. "
+                    "Use the row editor so each change can be checked against its current source row."
+                )
             removed_owners = {
                 (entity_name, target_field)
                 for entity_name, target_mappings in previous.entities.items()
@@ -972,6 +1222,7 @@ class ReconciliationService:
             cache = self.catalog_manager.candidate_cache(project_name)
             for entity_name, target_field in removed_owners:
                 cache.delete(entity_name, target_field)
+            return catalog
 
     def delete_specification(
         self,
@@ -983,6 +1234,12 @@ class ReconciliationService:
         """Delete a specification after removing only its owned sidecar entries."""
         with self.project_service._get_lock(project_name):
             catalog = self.catalog_manager.load_catalog(project_name)
+            resolution_set = catalog.get(entity_name, target_field)
+            if resolution_set is not None and any(decision.curated_values for decision in resolution_set.links):
+                raise ResourceConflictError(
+                    f"Specification '{entity_name}.{target_field}' contains curated New decisions. "
+                    "Delete or clear them in the row editor before deleting the specification."
+                )
             self.catalog_manager.remove_specification(catalog, entity_name, target_field, force)
             removed_links, removed_approvals = self._remove_owned_mapping_links_locked(project_name, {(entity_name, target_field)})
             try:
@@ -1265,6 +1522,49 @@ class ReconciliationService:
             raise BadRequestError(f"The source row for business key {local_key_value!r} cannot be reviewed: {'; '.join(row_errors)}")
         return source_data.rows[index].get(target_field)
 
+    async def _normalized_target_row_for_key(
+        self,
+        project_name: str,
+        entity_name: str,
+        resolution_set: core.EntityResolutionSet,
+        local_key_value: str,
+    ) -> dict[str, Any]:
+        """Return the unmerged normalized target row for one business key."""
+        source_data = await self.get_resolved_source_data(project_name, entity_name, resolution_set, fresh=True)
+        row_keys, key_errors = self.query_builder.index_rows(source_data.target_rows, source_data.local_key)
+        matches = [index for index, key in row_keys.items() if key == local_key_value]
+        matching_errors = [error for error in key_errors if error.local_key_value == local_key_value]
+        if len(matches) != 1 or matching_errors:
+            raise BadRequestError(f"Business key {local_key_value!r} does not identify exactly one current target row")
+        return source_data.target_rows[matches[0]]
+
+    @staticmethod
+    def _validate_curated_values(
+        entity_name: str,
+        target_model: TargetModel,
+        target_row: dict[str, Any],
+        curated_values: dict[str, Any],
+        local_key_value: str,
+    ) -> None:
+        """Reject curated values that do not match the target-model rules."""
+        entity_spec = target_model.entities.get(entity_name)
+        if entity_spec is None:
+            raise BadRequestError(f"Target model has no entity '{entity_name}' for curated reconciliation values")
+        issues = validate_curated_row(entity_name, entity_spec, target_model, target_row, curated_values)
+        if issues:
+            raise ValidationError(
+                f"Curated values for business key {local_key_value!r} are invalid; no decision was saved.",
+                issues=[
+                    ReconciliationIssue(
+                        local_key_value=local_key_value,
+                        field=issue.field,
+                        code=issue.code,
+                        message=issue.message,
+                    ).model_dump()
+                    for issue in issues
+                ],
+            )
+
     async def update_mapping(
         self,
         project_name: str,
@@ -1275,11 +1575,13 @@ class ReconciliationService:
         target_id: int | None,
         notes: str | None = None,
         candidate_id: str | None = None,
+        curated_values: dict[str, Any] | None = None,
+        expected_curated_values: dict[str, Any] | None = None,
     ) -> core.EntityResolutionCatalog:
         """Saves an explicit operator decision for a business key.
 
         The key needs a catalog entry or exactly one current source row. Source rows are read
-        only when there is no entry, before the project lock is taken.
+        before the project lock is taken when the decision needs a current row.
         """
         missing_spec = f"Entity mapping for entity '{entity_name}' and target field '{target_field}' not found"
         loaded: core.EntityResolutionSet | None = (await self.catalog_manager.load_catalog_async(project_name)).get(
@@ -1292,6 +1594,18 @@ class ReconciliationService:
         if not had_entry:
             resolved_value = await self._source_value_for_key(project_name, entity_name, target_field, loaded, local_key_value)
 
+        if status != core.DecisionStatus.LOCAL_ONLY and curated_values:
+            raise ValidationError("Only New decisions may include curated values")
+
+        target_model: TargetModel | None = None
+        target_row: dict[str, Any] | None = None
+        if status == core.DecisionStatus.LOCAL_ONLY and curated_values:
+            target_model = self._resolve_curation_target_model(project_name)
+            if target_model is None:
+                raise BadRequestError("Curated values require a configured target model")
+            target_row = await self._normalized_target_row_for_key(project_name, entity_name, loaded, local_key_value)
+            self._validate_curated_values(entity_name, target_model, target_row, curated_values, local_key_value)
+
         with self.project_service._get_lock(project_name):
             recon_config: core.EntityResolutionCatalog = self.catalog_manager.load_catalog(project_name)
             entity_mapping: core.EntityResolutionSet | None = recon_config.get(entity_name, target_field)
@@ -1300,6 +1614,22 @@ class ReconciliationService:
             previous = entity_mapping.get(local_key_value)
             if previous is None and had_entry:
                 raise BadRequestError(f"The decision for business key {local_key_value!r} was removed during this save; try again")
+
+            previous_curated_values = _normalized_curated_map(previous.curated_values if previous else None)
+            expected_values = _normalized_curated_map(expected_curated_values)
+            next_curated_values = (
+                _normalized_curated_map(curated_values)
+                if curated_values is not None
+                else previous_curated_values if status == core.DecisionStatus.LOCAL_ONLY else None
+            )
+            changes_curated_values = next_curated_values != previous_curated_values
+            discards_curated_values = previous_curated_values is not None and (
+                status != core.DecisionStatus.LOCAL_ONLY or changes_curated_values
+            )
+            if expected_curated_values is not None and expected_values != previous_curated_values:
+                raise ResourceConflictError("Saved New values changed. Reload the decision before saving.")
+            if discards_curated_values and expected_values != previous_curated_values:
+                raise ResourceConflictError("Confirm the displayed New values before replacing or clearing this decision.")
 
             if status == core.DecisionStatus.ACCEPTED:
                 if target_id is None or candidate_id is None or not candidate_id.strip():
@@ -1326,6 +1656,7 @@ class ReconciliationService:
                 created_by="user",
                 created_at=previous.created_at if previous else last_modified,
                 last_modified=last_modified,
+                curated_values=next_curated_values,
             )
             entity_mapping.add(decision)
             self.catalog_manager.save_catalog(project_name, recon_config)
@@ -1352,6 +1683,11 @@ class ReconciliationService:
                 resource_type="entity_mapping",
                 resource_id=f"{entity_name}.{target_field}",
             )
+
+        needs_curation_validation = any(draft.status == "local-only" and draft.curated_values for draft in drafts)
+        target_model = self._resolve_curation_target_model(project_name) if needs_curation_validation else None
+        if needs_curation_validation and target_model is None:
+            raise BadRequestError("Curated values require a configured target model")
 
         # Steps 1-2: resolve current source rows once, before the project lock.
         try:
@@ -1443,6 +1779,16 @@ class ReconciliationService:
         # Step 5: validate the accepted references introduced by this batch.
         for draft, row_index in valid:
             if draft.status == "accepted":
+                if draft.curated_values:
+                    issues.append(
+                        ReconciliationIssue(
+                            row_index=row_index,
+                            local_key_value=draft.local_key_value,
+                            field="curated_values",
+                            code="invalid_draft",
+                            message="Only New decisions may include curated values.",
+                        )
+                    )
                 error = accepted_reference_error(draft.candidate_id, draft.target_id, service_type)
                 if error is not None:
                     issues.append(
@@ -1454,16 +1800,46 @@ class ReconciliationService:
                             message=error,
                         )
                     )
-            elif draft.target_id is not None or draft.candidate_id is not None:
-                issues.append(
-                    ReconciliationIssue(
-                        row_index=row_index,
-                        local_key_value=draft.local_key_value,
-                        field="candidate_id" if draft.candidate_id is not None else "target_id",
-                        code="invalid_draft",
-                        message="A local-only decision must not include a target ID or candidate URI.",
+            else:
+                if draft.target_id is not None or draft.candidate_id is not None:
+                    issues.append(
+                        ReconciliationIssue(
+                            row_index=row_index,
+                            local_key_value=draft.local_key_value,
+                            field="candidate_id" if draft.candidate_id is not None else "target_id",
+                            code="invalid_draft",
+                            message="A local-only decision must not include a target ID or candidate URI.",
+                        )
                     )
-                )
+                if draft.curated_values:
+                    target_spec = target_model.entities.get(entity_name) if target_model is not None else None
+                    if target_model is None or target_spec is None:
+                        issues.append(
+                            ReconciliationIssue(
+                                row_index=row_index,
+                                local_key_value=draft.local_key_value,
+                                field="curated_values",
+                                code="target_model_unavailable",
+                                message="Curated values require a matching target-model entity.",
+                            )
+                        )
+                    else:
+                        for issue in validate_curated_row(
+                            entity_name,
+                            target_spec,
+                            target_model,
+                            source_data.target_rows[row_index],
+                            draft.curated_values,
+                        ):
+                            issues.append(
+                                ReconciliationIssue(
+                                    row_index=row_index,
+                                    local_key_value=draft.local_key_value,
+                                    field=issue.field,
+                                    code=issue.code,
+                                    message=issue.message,
+                                )
+                            )
 
         if issues:
             raise ValidationError(
@@ -1480,6 +1856,46 @@ class ReconciliationService:
                     f"No reconciliation registry for entity '{entity_name}' target '{target_field}'",
                     resource_type="entity_mapping",
                     resource_id=f"{entity_name}.{target_field}",
+                )
+
+            curation_updates: dict[str, dict[str, Any] | None] = {}
+            for draft, row_index in valid:
+                previous = latest_set.get(draft.local_key_value)
+                previous_values = _normalized_curated_map(previous.curated_values if previous else None)
+                expected_values = _normalized_curated_map(draft.expected_curated_values)
+                has_curated_update = "curated_values" in draft.model_fields_set and draft.curated_values is not None
+                if draft.status == "accepted":
+                    next_values = None
+                elif has_curated_update:
+                    next_values = _normalized_curated_map(draft.curated_values)
+                else:
+                    next_values = previous_values
+                discards_values = previous_values is not None and (draft.status != "local-only" or next_values != previous_values)
+                if expected_values != previous_values and draft.expected_curated_values is not None:
+                    issues.append(
+                        ReconciliationIssue(
+                            row_index=row_index,
+                            local_key_value=draft.local_key_value,
+                            field="expected_curated_values",
+                            code="stale_confirmation",
+                            message="Saved New values changed. Reload the decision before saving.",
+                        )
+                    )
+                elif discards_values and expected_values != previous_values:
+                    issues.append(
+                        ReconciliationIssue(
+                            row_index=row_index,
+                            local_key_value=draft.local_key_value,
+                            field="expected_curated_values",
+                            code="confirmation_required",
+                            message="Confirm the displayed New values before replacing or clearing this decision.",
+                        )
+                    )
+                curation_updates[draft.local_key_value] = next_values
+            if issues:
+                raise ValidationError(
+                    "The decision batch was rejected; no catalog or sidecar change was saved.",
+                    issues=[issue.model_dump() for issue in issues],
                 )
 
             owner = LinkOwner(entity_name=entity_name, target_field=target_field)
@@ -1529,6 +1945,7 @@ class ReconciliationService:
                     created_at=previous.created_at if previous else last_modified,
                     created_by=previous.created_by if previous else "user",
                     last_modified=last_modified,
+                    curated_values=curation_updates[draft.local_key_value],
                 )
                 latest_set.add(decision)
                 if status == core.DecisionStatus.ACCEPTED:
@@ -1543,6 +1960,7 @@ class ReconciliationService:
                         candidate_id=draft.candidate_id,
                         notes=decision.notes,
                         last_modified=last_modified,
+                        curated_values=decision.curated_values,
                     )
                 )
 
@@ -1573,13 +1991,32 @@ class ReconciliationService:
             ),
         )
 
-    def delete_decision(self, project_name: str, entity_name: str, target_field: str, local_key_value: str) -> core.EntityResolutionCatalog:
+    def delete_decision(
+        self,
+        project_name: str,
+        entity_name: str,
+        target_field: str,
+        local_key_value: str,
+        expected_curated_values: dict[str, Any] | None = None,
+    ) -> core.EntityResolutionCatalog:
         """Delete a decision by encoded business key."""
         with self.project_service._get_lock(project_name):
             catalog = self.catalog_manager.load_catalog(project_name)
             resolution_set = catalog.get(entity_name, target_field)
             if resolution_set is None:
                 raise NotFoundError(f"No reconciliation spec for {entity_name}.{target_field}")
+            decision = resolution_set.get(local_key_value)
+            if decision is None:
+                raise NotFoundError(f"No reconciliation decision for business key {local_key_value!r}")
+            current_values = _normalized_curated_map(decision.curated_values)
+            expected_values = _normalized_curated_map(expected_curated_values)
+            if current_values is not None and expected_values != current_values:
+                message = (
+                    "Saved New values changed. Reload the decision before deleting it."
+                    if expected_curated_values is not None
+                    else "Confirm the displayed New values before deleting this decision."
+                )
+                raise ResourceConflictError(message)
             if not resolution_set.remove(local_key_value):
                 raise NotFoundError(f"No reconciliation decision for business key {local_key_value!r}")
             self.catalog_manager.save_catalog(project_name, catalog)

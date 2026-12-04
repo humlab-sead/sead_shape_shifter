@@ -129,7 +129,7 @@ def render_inline_staging_deploy(
     for plan in plans:
         statements.extend(_render_unique_set_checks(plan))
     for plan in insert_order:
-        statements.append(_render_target_insert(plan))
+        statements.extend(_render_target_inserts(plan))
     for plan in plans:
         if plan.spec.synchronize_sequence_after_insert and plan.loads_public_id:
             statements.append(_render_sequence_sync_block(plan))
@@ -528,15 +528,52 @@ def _render_single_unique_set_check(plan: StagedEntityPlan, unique_set: list[str
     return _block(lines)
 
 
-def _render_target_insert(plan: StagedEntityPlan) -> str:
+def _render_target_inserts(plan: StagedEntityPlan) -> list[str]:
+    """Return target inserts grouped by each row's supplied columns."""
+    column_groups: dict[tuple[str, ...], list[object]] = {}
+    for row_index in plan.table.frame.index:
+        present_columns = plan.table.columns_present_for_row(row_index)
+        columns = tuple(column for column in plan.insert_columns if column in present_columns)
+        column_groups.setdefault(columns, []).append(row_index)
+
+    if len(column_groups) <= 1:
+        return [_render_target_insert(plan)]
+
+    statements: list[str] = []
+    for group_index, (columns, row_indexes) in enumerate(sorted(column_groups.items()), start=1):
+        statements.append(
+            _render_target_insert(
+                plan,
+                insert_columns=list(columns),
+                row_indexes=row_indexes,
+                block_suffix=f"_{group_index:03d}",
+            )
+        )
+    return statements
+
+
+def _render_target_insert(
+    plan: StagedEntityPlan,
+    *,
+    insert_columns: list[str] | None = None,
+    row_indexes: list[object] | None = None,
+    block_suffix: str = "",
+) -> str:
     """Return a block that inserts staged rows into the target table."""
-    column_names = list(plan.insert_columns)
+    column_names = list(plan.insert_columns if insert_columns is None else insert_columns)
     if plan.writes_public_id:
         column_names.append(plan.public_id)
     identifiers = ", ".join(quote_identifier(column) for column in column_names)
     insert_sql = f"INSERT INTO {plan.qualified_relation} ({identifiers})"
     select_sql = f"SELECT {identifiers} FROM {plan.staging_relation} ORDER BY {quote_identifier(LOCAL_ID_COLUMN)}"
-    block = f"{INSERT_BLOCK}_{plan.entity_name}"
+    if row_indexes is not None:
+        local_ids = ", ".join(render_literal(_local_key(plan.table.frame, row_index)) for row_index in row_indexes)
+        select_sql = (
+            f"SELECT {identifiers} FROM {plan.staging_relation} "
+            f"WHERE {quote_identifier(LOCAL_ID_COLUMN)} IN ({local_ids}) "
+            f"ORDER BY {quote_identifier(LOCAL_ID_COLUMN)}"
+        )
+    block = f"{INSERT_BLOCK}_{plan.entity_name}{block_suffix}"
     lines = [
         f"DO ${block}$",
         "DECLARE",

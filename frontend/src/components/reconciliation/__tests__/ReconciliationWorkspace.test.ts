@@ -7,6 +7,7 @@ import { nextTick, reactive, toRefs } from 'vue'
 import type {
   DecisionBatchIssue,
   DecisionState,
+  CurationOptionsResponse,
   ReconciliationPreviewRow,
   SelectionCapabilities,
   SelectionRecord,
@@ -17,6 +18,7 @@ import type {
 
 import ReconciliationWorkspace from '../ReconciliationWorkspace.vue'
 import ReviewQueueGrid from '../ReviewQueueGrid.vue'
+import NewDecisionCurationDialog from '../NewDecisionCurationDialog.vue'
 import { clearReviewWorkspaceNotices, useReviewWorkspaceHelpState } from '@/composables/useReviewWorkspaceHelp'
 
 vi.mock('pinia', async () => {
@@ -180,6 +182,8 @@ function batchResult(keys: string[]) {
 interface MountOptions {
   rows?: ReconciliationPreviewRow[]
   descriptor?: { version: number; typesPath: string } | null
+  curationOptions?: CurationOptionsResponse | null
+  curationOptionsError?: string | null
   attachTo?: Element
   projectName?: string
 }
@@ -215,6 +219,8 @@ async function mountWorkspace(options: MountOptions = {}) {
       previewRows: options.rows ?? previewRows(),
       selectionDescriptor:
         options.descriptor === undefined ? { version: 1, typesPath: '/records/types' } : options.descriptor,
+      curationOptions: options.curationOptions ?? null,
+      curationOptionsError: options.curationOptionsError ?? null,
     },
   })
 
@@ -871,6 +877,85 @@ describe('ReconciliationWorkspace', () => {
     expect(wrapper.find('[data-testid="workspace-save-error"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="workspace-save-issues"]').text()).toContain('K1')
     expect(wrapper.find('[data-testid="workspace-save"]').text()).toContain('1')
+  })
+
+  it('keeps curated New values after a rejected batch and confirms clearing the staged decision', async () => {
+    reconciliationStore.saveDecisionBatch.mockRejectedValueOnce({
+      response: { data: { detail: { message: 'The decision batch was rejected', issues: [] } } },
+    })
+    reconciliationStore.getDecisionBatchIssues.mockReturnValueOnce([
+      { local_key_value: 'K1', code: 'row_changed', message: 'Column changed since it was displayed.' },
+    ])
+    const rows = previewRows(2)
+    rows[0] = { ...rows[0]!, curation_source_values: { site_name: 'Source name' } }
+    const curationOptions: CurationOptionsResponse = {
+      available: true,
+      columns: [
+        {
+          name: 'site_name',
+          required: true,
+          nullable: false,
+          type: 'string',
+          allowed_values: [],
+          is_name: true,
+        },
+      ],
+    }
+    const wrapper = await mountWorkspace({ rows, curationOptions })
+
+    await wrapper.find('[data-testid="workspace-row-0"]').trigger('click')
+    await wrapper.get('[data-testid="workspace-stage-new"]').trigger('click')
+    const dialog = wrapper.findComponent(NewDecisionCurationDialog)
+    expect(dialog.props('sourceValues')).toEqual({ site_name: 'Source name' })
+    dialog.vm.$emit('save', { curated_values: { site_name: 'Curated name' }, notes: 'Reviewed' })
+    await nextTick()
+    await wrapper.find('[data-testid="workspace-row-0"]').trigger('click')
+
+    await wrapper.get('[data-testid="workspace-save"]').trigger('click')
+    await flushPromises()
+
+    expect(reconciliationStore.saveDecisionBatch).toHaveBeenCalledWith(
+      'project',
+      'site',
+      'site_name',
+      expect.arrayContaining([
+        expect.objectContaining({
+          local_key_value: 'K1',
+          status: 'local-only',
+          curated_values: { site_name: 'Curated name' },
+        }),
+      ])
+    )
+    expect(wrapper.find('[data-testid="workspace-save-error"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="workspace-curated-values"]').text()).toContain('site_name: Curated name')
+
+    await wrapper.get('[data-testid="workspace-clear-draft"]').trigger('click')
+    await settleOverlay()
+    expect(document.body.textContent).toContain('site_name: Curated name')
+    clickDialog('workspace-discard-cancel')
+    await settleOverlay()
+    expect(wrapper.get('[data-testid="workspace-curated-values"]').text()).toContain('site_name: Curated name')
+    expect(wrapper.get('[data-testid="workspace-save"]').text()).toContain('1')
+
+    await wrapper.get('[data-testid="workspace-clear-draft"]').trigger('click')
+    await settleOverlay()
+    clickDialog('workspace-discard-confirm')
+    await settleOverlay()
+    expect(wrapper.find('[data-testid="workspace-curated-values"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="workspace-save"]').text()).toContain('0')
+  })
+
+  it('keeps Stage New available when curation options are unavailable', async () => {
+    const wrapper = await mountWorkspace({ rows: previewRows(1) })
+
+    await wrapper.find('[data-testid="workspace-row-0"]').trigger('click')
+    await wrapper.get('[data-testid="workspace-stage-new"]').trigger('click')
+    const dialog = wrapper.findComponent(NewDecisionCurationDialog)
+
+    expect(dialog.props('available')).toBe(false)
+    dialog.vm.$emit('save', { curated_values: {}, notes: null })
+    await nextTick()
+    expect(wrapper.get('[data-testid="workspace-save"]').text()).toContain('1')
   })
 
   it('warns before replacing a changed decision and saves once only after confirmation', async () => {
