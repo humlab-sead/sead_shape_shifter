@@ -9,10 +9,10 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_serializer
 
 # ---------------------------------------------------------------------------
 # Enumerations
@@ -87,6 +87,19 @@ class ResolutionRequest(BaseModel):
         gt=0,
         description="SIMS-issued aggregate ID selected by the consumer for binding.",
     )
+    shares_identity_with: int | None = Field(
+        default=None,
+        ge=0,
+        description="Zero-based position of another request in this batch whose identity this request shares.",
+    )
+
+    @model_serializer(mode="wrap")
+    def serialize_without_empty_shared_identity_reference(self, handler: Any) -> Any:
+        """Omit the optional reference when sending requests to older SIMS versions."""
+        data = handler(self)
+        if self.shares_identity_with is None:
+            data.pop("shares_identity_with", None)
+        return data
 
 
 class ResolveRequest(BaseModel):
@@ -188,6 +201,7 @@ class CapabilitiesResponse(BaseModel):
 
     version: str
     entities: list[EntityCapabilityResponse]
+    shared_identity_requests: bool = False
 
 
 # ---------------------------------------------------------------------------
