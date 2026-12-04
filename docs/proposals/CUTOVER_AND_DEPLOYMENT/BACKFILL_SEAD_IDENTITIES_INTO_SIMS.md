@@ -6,7 +6,7 @@
 - Scope: one all-or-nothing backfill of existing SEAD identities into `sead_identity`, allocator initialization, a UUID write-back to SEAD, and coverage checks
 - Goal: every existing SEAD row of a SIMS-tracked entity can be linked through SIMS, and no new allocation reuses an existing ID
 
-Related: [SIMS-SEAD trust-contract adoption](SIMS_SEAD_TRUST_CONTRACT_ADOPTION_PROPOSAL.md) covers writer changes, cutover and deployment. [Allow new classifier rows](../../ALLOW_NEW_CLASSIFIER_ROWS.md) depends on this backfill.
+Related: [SIMS-SEAD trust-contract adoption](SIMS_SEAD_TRUST_CONTRACT_ADOPTION_PROPOSAL.md) covers writer changes, cutover and deployment. [Allow new classifier rows](../ALLOW_NEW_CLASSIFIER_ROWS.md) depends on this backfill.
 
 ## Summary
 
@@ -47,7 +47,7 @@ This proposal takes over the backfill and coverage decisions from the trust-cont
 
 ## Current Behavior
 
-Checked on 2026-12-04 against the standard target model, [docs/sead/columns.csv](../../../sead/columns.csv) and a SEAD snapshot dumped on 2026-11-19 into the disposable database:
+Checked on 2026-12-04 against the standard target model, [docs/sead/columns.csv](../../sead/columns.csv) and a SEAD snapshot dumped on 2026-11-19 into the disposable database:
 
 - 75 entities with effective `identity_tracking` of `tracked` or `reconciled` map to a table. Each has its own table and a single integer primary key equal to its `public_id`. `abundance_element_group` has no table.
 - Those 75 tables hold roughly 182,000 rows.

@@ -6,7 +6,7 @@
 - Scope: provider-schema registry, project bindings, Change Request identity scope, and project-bound Change Request dispatch.
 - Goal: make the provider-schema pair a curated, declared property of each project instead of deriving identity scope from an internal project name.
 - Validation: Phase 4 V-1 through V-5 and its UI/backend regression gates passed; earlier-phase validation is recorded in the phase task plans.
-- Remaining work: assign approved pairs to existing projects and cut over existing SIMS identities as described in the [project scope cutover](../../CHANGE_REQUEST_INGESTER/CUTOVER_AND_DEPLOYMENT/PROJECT_PROVIDER_SCOPE_CUTOVER.md).
+- Remaining work: assign approved pairs to existing projects and cut over existing SIMS identities as described in the [project scope cutover](../../CUTOVER_AND_DEPLOYMENT/PROJECT_PROVIDER_SCOPE_CUTOVER.md).
 
 ## Summary
 

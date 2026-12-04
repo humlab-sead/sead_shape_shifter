@@ -8,7 +8,7 @@
 
 ## Summary
 
-A reviewer can mark a `feature_type` row as New, but the SEAD change request cannot insert it. Five system requirements stand in the way. This proposal meets them for `feature_type` with a generated SIMS target model and two identity policy settings. The identity data comes from the [SEAD identity backfill](CHANGE_REQUEST_INGESTER/CUTOVER_AND_DEPLOYMENT/BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md).
+A reviewer can mark a `feature_type` row as New, but the SEAD change request cannot insert it. Five system requirements stand in the way. This proposal meets them for `feature_type` with a generated SIMS target model and two identity policy settings. The identity data comes from the [SEAD identity backfill](CUTOVER_AND_DEPLOYMENT/BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md).
 
 [Label grouping](RECONCILIATION_LABEL_GROUPING/RECONCILIATION_LABEL_GROUPING.md) depends on this for New groups: `PH6-AC-1` and `PH6-AC-2` in its [phase plan](RECONCILIATION_LABEL_GROUPING/RECONCILIATION_LABEL_GROUPING_PHASE_PLAN.md) cannot be met for classifiers without it.
 
@@ -76,7 +76,7 @@ Set `operations.allocate_new: true` for `feature_type`.
 
 ### 3. SIMS identity data
 
-Provided by [Backfill Existing SEAD Identities Into SIMS](CHANGE_REQUEST_INGESTER/CUTOVER_AND_DEPLOYMENT/BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), which covers `feature_type` together with the other tracked entities.
+Provided by [Backfill Existing SEAD Identities Into SIMS](CUTOVER_AND_DEPLOYMENT/BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), which covers `feature_type` together with the other tracked entities.
 
 ### 4. Binding set confirmation
 
