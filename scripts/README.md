@@ -788,7 +788,7 @@ whole working tree is one logical commit; it is mutually exclusive with `--path`
 Both modes refuse the literal blanket values such as `.`, reject a dirty index,
 and refuse `staging` and `main` as targets because those are promotion branches.
 The pull request body uses the four sections required by
-[.github/pull_request_template.md](../github/pull_request_template.md);
+[.github/pull_request_template.md](../.github/pull_request_template.md);
 `--release-note`, `--upgrade-notes`, and `--validation` supply the content that
 the author knows, and the template fallback text is used otherwise.
 
