@@ -20,6 +20,7 @@ from backend.app.services.project import ProjectServiceError
 from backend.app.services.yaml_service import YamlServiceError
 from backend.app.utils.exceptions import BaseAPIException
 from backend.app.utils.public_errors import public_error_detail
+from src.reconciliation.mapping_manager import UnsupportedMappingVersionError
 
 T = TypeVar("T")
 
@@ -33,7 +34,7 @@ def handle_endpoint_errors(func: Callable[..., T]) -> Callable[..., T]:
 
     Maps domain exceptions to appropriate HTTP status codes with structured responses:
     - 404: ResourceNotFoundError (and legacy exceptions)
-    - 400: DataIntegrityError, ValidationError (and legacy exceptions)
+    - 400: DataIntegrityError, ValidationError, UnsupportedMappingVersionError (and legacy exceptions)
     - 409: ResourceConflictError (and legacy exceptions)
     - 503: ReconciliationManifestError
     - 500: Other DependencyError instances and unexpected exceptions
@@ -75,6 +76,11 @@ def handle_endpoint_errors(func: Callable[..., T]) -> Callable[..., T]:
         except (DataIntegrityError, ValidationError) as e:
             logger.warning(f"Validation error in {func.__name__}: {e}")
             raise HTTPException(status_code=400, detail=e.to_dict()) from e
+
+        # Handle a mapping sidecar written in a format version this release cannot load
+        except UnsupportedMappingVersionError as e:
+            logger.warning(f"Unsupported mapping sidecar in {func.__name__}: {e}")
+            raise HTTPException(status_code=400, detail=ValidationError(str(e)).to_dict()) from e
 
         # Handle 409 Conflict errors
         except ResourceConflictError as e:

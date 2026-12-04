@@ -8,6 +8,7 @@ import type { ExportToMappingOutcome } from '@/types'
 import type { MappingEntityResponse } from '@/types/reconciliation'
 
 import ReconciliationView from '../ReconciliationView.vue'
+import SpecificationsList from '../SpecificationsList.vue'
 
 vi.mock('pinia', async () => {
   const actual = await vi.importActual<typeof import('pinia')>('pinia')
@@ -80,6 +81,11 @@ const reconciliationStore = reactive({
   loadEntityResolutionCatalog: vi.fn(async () => {}),
   loadSpecifications: vi.fn(async () => {}),
   loadPreviewData: vi.fn(async () => {}),
+  getCurationOptions: vi.fn(() => null),
+  loadCurationOptions: vi.fn(async () => ({ available: false, columns: [] })),
+  loadSelectionCapabilities: vi.fn(),
+  browseSelection: vi.fn(),
+  searchSelection: vi.fn(),
   loadMappingData: vi.fn(async () => {}),
   deleteReviewDecision: vi.fn(async () => {}),
   deleteMappingEntry: vi.fn(async () => ({ deleted_link: true, deleted_local_only_approval: false })),
@@ -133,7 +139,8 @@ async function mountView() {
             "<button data-testid=\"open-review\" @click=\"$emit('review', 'site', 'site_code')\">Review</button></div>",
         },
         ReconciliationWorkspace: {
-          props: ['previewRows', 'selectionDescriptor', 'serviceType'],
+          name: 'ReconciliationWorkspace',
+          props: ['previewRows', 'selectionDescriptor', 'serviceType', 'checkName'],
           template:
             '<div data-testid="workspace-stub">' +
             '<button data-testid="workspace-stub-fallback" @click="$emit(\'fallback\')">Fallback</button>' +
@@ -197,6 +204,11 @@ describe('ReconciliationView', () => {
     reconciliationStore.mappingLoading = {}
     reconciliationStore.loadMappingData = vi.fn(async () => {})
     reconciliationStore.loadPreviewData = vi.fn(async () => {})
+    reconciliationStore.getCurationOptions = vi.fn(() => null)
+    reconciliationStore.loadCurationOptions = vi.fn(async () => ({ available: false, columns: [] }))
+    reconciliationStore.loadSelectionCapabilities = vi.fn()
+    reconciliationStore.browseSelection = vi.fn()
+    reconciliationStore.searchSelection = vi.fn()
     reconciliationStore.loadEntityResolutionCatalog = vi.fn(async () => {})
     reconciliationStore.deleteReviewDecision = vi.fn(async () => {})
     reconciliationStore.deleteMappingEntry = vi.fn(async () => ({
@@ -261,6 +273,21 @@ describe('ReconciliationView', () => {
     } finally {
       reconciliationStore.checkServiceHealth = originalHealthCheck
     }
+  })
+
+  it('heads the review tab with the selected entity name', async () => {
+    const wrapper = await mountView()
+    const specifications = wrapper.get('[data-testid="open-reconcile"]')
+
+    await specifications.trigger('click')
+    await nextTick()
+    const heading = () => wrapper.get('[data-testid="reconcile-entity-heading"]').text()
+    expect(heading()).toBe('SITE')
+
+    const list = wrapper.findComponent(SpecificationsList)
+    list.vm.$emit('reconcile', 'sample_feature_type', 'name')
+    await nextTick()
+    expect(heading()).toBe('SAMPLE FEATURE TYPE')
   })
 
   it('opens the reconciliation help dialog from the review tab', async () => {
@@ -472,6 +499,47 @@ describe('ReconciliationView', () => {
     expect(reconciliationStore.deleteMappingEntry).not.toHaveBeenCalled()
     expect(reconciliationStore.loadPreviewData).toHaveBeenCalledWith('test_project', 'site', 'site_code')
     expect(wrapper.text()).toContain('Review decision cleared; sidecar mapping unchanged.')
+  })
+
+  it('reports no saved decision for a proposed row without notes that has a sidecar entry', async () => {
+    reconciliationStore.previewData = {
+      test_project: {
+        site: { site_code: [{ local_key_value: 'A', site_code: 'Same', status: 'proposed', notes: '' }] },
+      },
+    }
+    reconciliationStore.mappingData = {
+      test_project: {
+        site: {
+          entity_name: 'site',
+          local_key: 'site_code',
+          public_id: 'site_id',
+          entity_type: 'primary',
+          protection_target_field: 'site_code',
+          links: {
+            A: {
+              target_id: 101,
+              source: 'reconciliation',
+              created_at: '2026-10-30T00:00:00Z',
+              committed_at: '2026-10-30T00:00:00Z',
+              owner: { entity_name: 'site', target_field: 'site_code' },
+              created_by: 'reconciliation',
+              protected: false,
+            },
+          },
+          local_only_approvals: {},
+        },
+      },
+    }
+    const wrapper = await mountView()
+
+    await wrapper.get('[data-testid="open-reconcile"]').trigger('click')
+    await wrapper.get('[data-testid="open-remove-saved-entry"]').trigger('click')
+    await nextTick()
+
+    expect(wrapper.get('[data-testid="remove-decision-details"]').text()).toContain(
+      'No decision is saved for this key.'
+    )
+    expect(wrapper.get('[data-testid="clear-review-decision"]').attributes('disabled')).toBeDefined()
   })
 
   it('requires explicit confirmation before deleting a protected sidecar entry', async () => {
@@ -761,6 +829,69 @@ describe('ReconciliationView', () => {
     expect(wrapper.find('[data-testid="workspace-stub"]').exists()).toBe(true)
     expect(reconciliationStore.autoReconcile).not.toHaveBeenCalled()
     expect(wrapper.find('[data-testid="find-candidates-button"]').exists()).toBe(true)
+  })
+
+  it('uses complete Browse results for exact New-name checks', async () => {
+    reconciliationStore.previewData = {
+      test_project: {
+        site: { site_code: [{ local_key_value: 'A', site_code: 'Same', status: null, errors: [] }] },
+      },
+    }
+    reconciliationStore.loadSelectionCapabilities = vi.fn(async () => ({
+      type: { browse_supported: true, search_supported: true },
+    }))
+    reconciliationStore.browseSelection = vi.fn(async () => ({
+      items: [{ name: 'Existing name' }, { name: 'Other name' }],
+    }))
+    const wrapper = await mountView()
+
+    await wrapper.get('[data-testid="open-review"]').trigger('click')
+    await flushPromises()
+    const checkName = wrapper
+      .findComponent({ name: 'ReconciliationWorkspace' })
+      .props('checkName') as (name: string) => Promise<{ coverage: string; duplicate: boolean; message: string }>
+
+    await expect(checkName('Existing name')).resolves.toMatchObject({ coverage: 'complete', duplicate: true })
+    await expect(checkName('Missing name')).resolves.toMatchObject({ coverage: 'complete', duplicate: false })
+    expect(reconciliationStore.browseSelection).toHaveBeenCalledTimes(2)
+    expect(reconciliationStore.searchSelection).not.toHaveBeenCalled()
+  })
+
+  it('falls back to bounded Search and skips id syntax as a name query', async () => {
+    reconciliationStore.previewData = {
+      test_project: {
+        site: { site_code: [{ local_key_value: 'A', site_code: 'Same', status: null, errors: [] }] },
+      },
+    }
+    reconciliationStore.loadSelectionCapabilities = vi.fn(async () => ({
+      type: {
+        browse_supported: true,
+        search_supported: true,
+        interactive_search_max_results: 7,
+      },
+    }))
+    reconciliationStore.browseSelection = vi.fn().mockRejectedValue(new Error('complete list exceeds browse limits'))
+    reconciliationStore.searchSelection = vi.fn(async () => ({
+      mode: 'ranked',
+      items: [{ name: 'Existing name' }],
+    }))
+    const wrapper = await mountView()
+
+    await wrapper.get('[data-testid="open-review"]').trigger('click')
+    await flushPromises()
+    const checkName = wrapper
+      .findComponent({ name: 'ReconciliationWorkspace' })
+      .props('checkName') as (name: string) => Promise<{ coverage: string; duplicate: boolean; message: string }>
+
+    await expect(checkName('Existing name')).resolves.toMatchObject({ coverage: 'limited', duplicate: true })
+    await expect(checkName('id: 42')).resolves.toMatchObject({ coverage: 'unavailable', duplicate: false })
+    expect(reconciliationStore.searchSelection).toHaveBeenCalledTimes(1)
+    expect(reconciliationStore.searchSelection).toHaveBeenCalledWith(
+      'test_project',
+      'site',
+      'site_code',
+      { query: 'Existing name', limit: 7 }
+    )
   })
 
   it('returns to the review grid when the workspace falls back', async () => {

@@ -188,9 +188,12 @@ class TestFeatureTypeReconciliationWorkflow:
         assert all(query["type"] == ENTITY_NAME and query["query"] == "Trench" and "properties" not in query for query in queries.values())
         # Proposal alone must not create a committed reconciliation link.
         assert not _sidecar_path(tmp_path).exists()
-        assert _read_catalog_decisions(tmp_path) == {
-            "FT-001": ("proposed", None, "Trench"),
-            "FT-002": ("proposed", None, "Trench"),
+        assert _read_catalog_decisions(tmp_path) == {}
+        searched = await authorized_client.get(f"{PATH}/preview")
+        assert searched.status_code == 200, searched.text
+        assert {row["local_key_value"]: (row["status"], row["target_id"]) for row in searched.json()} == {
+            "FT-001": ("proposed", None),
+            "FT-002": ("proposed", None),
         }
 
         accepted = await authorized_client.post(

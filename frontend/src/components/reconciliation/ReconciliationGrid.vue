@@ -144,9 +144,10 @@
       {{ actionError }}
     </v-alert>
 
-    <div @click="handleGridClick">
+    <div ref="gridContainer" @click="handleGridClick">
       <ag-grid-vue
         class="ag-theme-material reconciliation-ag-grid"
+        :style="gridHeight === null ? undefined : { height: `${gridHeight}px` }"
         :columnDefs="columnDefs"
         :rowData="gridData"
         :defaultColDef="defaultColDef"
@@ -220,31 +221,42 @@
       @accept="handleAlternativeAccept"
     />
 
-    <v-dialog v-model="localOnlyDialog" max-width="600">
+    <NewDecisionCurationDialog
+      v-model="localOnlyDialog"
+      :available="Boolean(curationOptions?.available)"
+      :unavailable-message="curationOptionsError"
+      :columns="curationOptions?.columns ?? []"
+      :source-values="selectedRow?.curation_source_values ?? {}"
+      :initial-values="selectedRow?.curated_values"
+      :initial-notes="selectedRow?.notes"
+      :original-label="selectedRow ? getRowDisplayText(selectedRow) : ''"
+      :other-new-names="otherNewNames"
+      :check-name="checkName"
+      @save="saveLocalOnly"
+    />
+
+    <v-dialog v-model="discardCurationDialog" max-width="640" persistent data-testid="discard-curation-dialog">
       <v-card>
-        <v-card-title>Mark row as New</v-card-title>
-        <v-card-subtitle v-if="selectedRow">
-          {{ getRowDisplayText(selectedRow) }} · Key: {{ selectedRow.local_key_value }}
-        </v-card-subtitle>
+        <v-card-title>Discard New values?</v-card-title>
         <v-card-text>
-          <p class="mb-4">
-            This row has no mapping to an existing target. Mark it New so the ingester treats it as a new record; ID
-            allocation depends on the selected ingester mode.
-          </p>
-          <v-textarea v-model="localOnlyNotes" label="Reason (optional)" rows="3" variant="outlined" />
+          <p class="mb-2">This action replaces the New decision. These curated insert values will be removed:</p>
+          <ul>
+            <li v-for="(value, column) in pendingDiscard?.row.curated_values" :key="column">
+              {{ column }}: {{ formatCurationValue(value) }}
+            </li>
+          </ul>
         </v-card-text>
         <v-card-actions>
           <v-spacer />
-          <v-btn variant="text" @click="localOnlyDialog = false">Cancel</v-btn>
+          <v-btn data-testid="cancel-discard-curation" variant="text" @click="cancelDiscardCuration">Cancel</v-btn>
           <v-btn
-            data-testid="confirm-new"
+            data-testid="confirm-discard-curation"
+            color="error"
             variant="tonal"
-            color="warning"
-            :loading="selectedRow ? isBusy(selectedRow.local_key_value) : false"
-            :disabled="!selectedRow?.local_key_value"
-            @click="confirmLocalOnly"
+            :loading="pendingDiscard ? isBusy(pendingDiscard.row.local_key_value) : false"
+            @click="confirmDiscardCuration"
           >
-            Mark as New
+            Replace New decision
           </v-btn>
         </v-card-actions>
       </v-card>
@@ -269,10 +281,15 @@ import type {
   EntityResolutionSet,
   MappingLink,
   MappingEntityResponse,
+  CurationOptionsResponse,
+  CuratedValues,
   ReconciliationCandidate,
   ReconciliationPreviewRow,
 } from '@/types'
 import AlternativeSearchDialog from './AlternativeSearchDialog.vue'
+import NewDecisionCurationDialog from './NewDecisionCurationDialog.vue'
+import { useFillViewportHeight } from '@/composables/useFillViewportHeight'
+import { hasCatalogEntry } from '@/utils/reconciliationDecision'
 import {
   getReconciliationStatusPresentation,
   RECONCILIATION_ACTION_ICONS,
@@ -291,6 +308,9 @@ interface Props {
   entityName: string
   targetField: string
   submitDecision: (request: DecisionUpdateRequest) => Promise<void>
+  curationOptions?: CurationOptionsResponse | null
+  curationOptionsError?: string | null
+  checkName?: (name: string) => Promise<{ coverage: 'complete' | 'limited' | 'unavailable'; duplicate: boolean; message: string }>
 }
 
 interface CurrentIdSource {
@@ -301,13 +321,23 @@ interface CurrentIdSource {
   verificationColor?: 'success' | 'warning'
 }
 
-const props = withDefaults(defineProps<Props>(), { loading: false })
+const props = withDefaults(defineProps<Props>(), {
+  loading: false,
+  curationOptions: null,
+  curationOptionsError: null,
+  checkName: undefined,
+})
 
 const emit = defineEmits<{
   'manual-link': [row: ReconciliationPreviewRow]
   'remove-saved-entry': [row: ReconciliationPreviewRow]
 }>()
 
+/** Below this height the grid is too small to use, and the page scrolls instead. */
+const MIN_GRID_HEIGHT = 240
+
+const gridContainer = ref<HTMLElement | null>(null)
+const gridHeight = useFillViewportHeight(gridContainer, MIN_GRID_HEIGHT)
 const gridApi = ref<GridApi | null>(null)
 const statusFilter = ref<'all' | 'proposed' | 'accepted' | 'rejected' | 'local-only' | 'unresolved' | 'errors'>('all')
 const searchQuery = ref('')
@@ -320,7 +350,8 @@ const selectedCandidate = ref<ReconciliationCandidate | null>(null)
 const candidateDialog = ref(false)
 const alternativeSearchDialog = ref(false)
 const localOnlyDialog = ref(false)
-const localOnlyNotes = ref('')
+const discardCurationDialog = ref(false)
+const pendingDiscard = ref<{ row: ReconciliationPreviewRow; request: DecisionUpdateRequest } | null>(null)
 
 const defaultColDef: ColDef = {
   resizable: true,
@@ -540,12 +571,12 @@ const columnDefs = computed<(ColDef | ColGroupDef)[]>(() => {
           `<button type="button" class="reject-btn action-icon-btn" data-local-key="${encodedKey}" data-action="reject" aria-label="Reject this row" data-tooltip="Reject this row" ${disabled ? 'disabled' : ''}><span class="mdi ${RECONCILIATION_ACTION_ICONS.reject} row-action-icon" aria-hidden="true"></span></button>`
         )
         buttons.push(
-          `<button type="button" class="local-only-btn action-icon-btn" data-local-key="${encodedKey}" data-action="local-only" aria-label="Mark this row as New" data-tooltip="Mark this row as New" ${disabled ? 'disabled' : ''}><span class="mdi ${RECONCILIATION_ACTION_ICONS.new} row-action-icon" aria-hidden="true"></span></button>`
+          `<button type="button" class="local-only-btn action-icon-btn" data-local-key="${encodedKey}" data-action="local-only" aria-label="${row.status === 'local-only' ? 'Edit New decision' : 'Mark this row as New'}" data-tooltip="${row.status === 'local-only' ? 'Edit New decision' : 'Mark this row as New'}" ${disabled ? 'disabled' : ''}><span class="mdi ${RECONCILIATION_ACTION_ICONS.new} row-action-icon" aria-hidden="true"></span></button>`
         )
         buttons.push(
           `<button type="button" class="manual-link-btn action-icon-btn" data-local-key="${encodedKey}" data-action="manual-link" aria-label="Add a manual link for this row" data-tooltip="Add a manual link for this row" ${!key ? 'disabled' : ''}><span class="mdi ${RECONCILIATION_ACTION_ICONS.manualLink} row-action-icon" aria-hidden="true"></span></button>`
         )
-        const hasSavedDecision = row.status != null
+        const hasSavedDecision = hasCatalogEntry(row.status, row.notes)
         const hasSidecarEntry = Boolean(
           key && (props.mappingData?.links[key] || props.mappingData?.local_only_approvals?.[key])
         )
@@ -677,6 +708,20 @@ function getRowDisplayText(row: ReconciliationPreviewRow): string {
   return String(row[props.targetField] ?? '')
 }
 
+const otherNewNames = computed(() => {
+  const nameColumn = props.curationOptions?.columns.find((column) => column.is_name)
+  if (!nameColumn) return []
+  return props.previewData.flatMap((row) => {
+    if (row.status !== 'local-only' || row.local_key_value === selectedRow.value?.local_key_value) return []
+    const value = row.curated_values?.[nameColumn.name] ?? row.curation_source_values?.[nameColumn.name]
+    return typeof value === 'string' && value !== '' ? [value] : []
+  })
+})
+
+function formatCurationValue(value: unknown): string {
+  return value === null ? 'NULL' : String(value)
+}
+
 function isBusy(localKeyValue: string | null | undefined): boolean {
   return Boolean(localKeyValue && busyKeys.value.has(localKeyValue))
 }
@@ -705,7 +750,9 @@ async function persistDecision(
   status: DecisionUpdateRequest['status'],
   targetId?: number,
   candidateId?: string,
-  notes?: string
+  notes?: string | null,
+  curatedValues?: CuratedValues,
+  expectedCuratedValues?: CuratedValues
 ): Promise<boolean> {
   const key = row.local_key_value
   if (!key) {
@@ -713,16 +760,32 @@ async function persistDecision(
     return false
   }
 
+  const request: DecisionUpdateRequest = {
+    local_key_value: key,
+    status,
+    ...(targetId === undefined ? {} : { target_id: targetId }),
+    ...(candidateId === undefined ? {} : { candidate_id: candidateId }),
+    ...(notes === undefined ? {} : { notes }),
+    ...(curatedValues === undefined ? {} : { curated_values: curatedValues }),
+    ...(expectedCuratedValues !== undefined
+      ? { expected_curated_values: expectedCuratedValues }
+      : row.status === 'local-only'
+        ? { expected_curated_values: row.curated_values ?? {} }
+        : {}),
+  }
+  if (status !== 'local-only' && row.status === 'local-only' && Object.keys(row.curated_values ?? {}).length > 0) {
+    pendingDiscard.value = { row, request }
+    discardCurationDialog.value = true
+    return false
+  }
+  return persistDecisionRequest(request)
+}
+
+async function persistDecisionRequest(request: DecisionUpdateRequest): Promise<boolean> {
+  const key = request.local_key_value
   setBusy(key, true)
   actionError.value = null
   try {
-    const request: DecisionUpdateRequest = {
-      local_key_value: key,
-      status,
-      ...(targetId === undefined ? {} : { target_id: targetId }),
-      ...(candidateId === undefined ? {} : { candidate_id: candidateId }),
-      ...(notes === undefined ? {} : { notes }),
-    }
     await props.submitDecision(request)
     return true
   } catch (error) {
@@ -731,6 +794,17 @@ async function persistDecision(
   } finally {
     setBusy(key, false)
   }
+}
+
+function cancelDiscardCuration() {
+  discardCurationDialog.value = false
+  pendingDiscard.value = null
+}
+
+async function confirmDiscardCuration() {
+  const pending = pendingDiscard.value
+  if (!pending) return
+  if (await persistDecisionRequest(pending.request)) cancelDiscardCuration()
 }
 
 function showCandidates(row: ReconciliationPreviewRow) {
@@ -778,7 +852,6 @@ function handleGridClick(event: MouseEvent) {
       break
     case 'local-only':
       selectedRow.value = row
-      localOnlyNotes.value = ''
       localOnlyDialog.value = true
       break
     case 'manual-link':
@@ -801,14 +874,18 @@ async function handleAlternativeAccept(candidate: ReconciliationCandidate) {
   await persistDecision(row, 'accepted', targetId, candidate.id)
 }
 
-async function confirmLocalOnly() {
-  if (!selectedRow.value) return
+async function saveLocalOnly(value: { curated_values: CuratedValues; notes: string | null }) {
+  const row = selectedRow.value
+  if (!row) return
+  const existingValues = row.status === 'local-only' ? row.curated_values ?? {} : undefined
   const saved = await persistDecision(
-    selectedRow.value,
+    row,
     'local-only',
     undefined,
     undefined,
-    localOnlyNotes.value.trim() || undefined
+    value.notes,
+    value.curated_values,
+    existingValues
   )
   if (saved) localOnlyDialog.value = false
 }
@@ -821,10 +898,9 @@ async function confirmLocalOnly() {
 
 .reconciliation-ag-grid {
   width: 100%;
-  /* Fixed height keeps ag-Grid row virtualization enabled, so only the visible
-     rows are rendered. An auto height would render every row at once. */
+  /* A bounded height keeps ag-Grid row virtualization enabled, so only the visible
+     rows are rendered. This value applies until the height has been measured. */
   height: 68vh;
-  min-height: 400px;
 }
 
 :deep(.current-id-cell) {

@@ -124,6 +124,22 @@ class TestMappingApi:
             }
         }
 
+    async def test_get_entity_mapping_returns_400_for_newer_sidecar_version(self, tmp_path: Path, monkeypatch, authorized_client) -> None:
+        monkeypatch.setattr(settings, "PROJECTS_DIR", tmp_path)
+        await _create_project(authorized_client)
+        _write_mapping_sidecar(tmp_path)
+        sidecar_path = tmp_path / "test_project" / "shapeshifter.mapping.yml"
+        sidecar = yaml.safe_load(sidecar_path.read_text(encoding="utf-8"))
+        sidecar["version"] = "3.0"
+        sidecar_path.write_text(yaml.safe_dump(sidecar, sort_keys=False), encoding="utf-8")
+        original = sidecar_path.read_bytes()
+
+        response = await authorized_client.get("/api/v1/projects/test_project/mapping/site")
+
+        assert response.status_code == 400, response.text
+        assert "'3.0'" in response.json()["detail"]["message"]
+        assert sidecar_path.read_bytes() == original
+
     async def test_get_entity_mapping_reports_protection_for_target_field(self, tmp_path: Path, monkeypatch, authorized_client) -> None:
         monkeypatch.setattr(settings, "PROJECTS_DIR", tmp_path)
         await _create_project(authorized_client)

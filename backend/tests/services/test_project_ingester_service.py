@@ -18,9 +18,10 @@ from backend.app.models.ingester import ProjectIngesterRequest, ProjectSubmissio
 from backend.app.models.project import Project, ProjectMetadata
 from backend.app.services import project_ingester_service as project_ingester_module
 from backend.app.services.project_data_provider_service import ProjectDataProviderError
-from backend.app.services.project_ingester_service import ProjectIngesterService
+from backend.app.services.project_ingester_service import ProjectIngesterConfigurationError, ProjectIngesterService
 from ingesters.sead_change_request.contracts import TrustedProjectContext
 from ingesters.sead_change_request.ingester import SeadChangeRequestIngester
+from ingesters.sead_change_request.input_resolution import TRUSTED_PROJECT_CONTEXT_KEY
 from src.output_expectations import OutputExpectationEvaluation, OutputExpectationResult
 from src.reconciliation.mapping_model import EntityMapping, Link, LinkOwner, LinkSource, LocalOnlyApproval, MappingCatalog, Metadata
 from src.reconciliation.model import (
@@ -608,6 +609,59 @@ async def test_project_operations_reject_unverified_local_only_approval(
         error = result.error_details or ""
     assert expected_error in error
     assert not FakeTableIngester.instances
+
+
+def test_attach_local_only_approvals_rejects_stale_curated_values(monkeypatch, tmp_path) -> None:
+    approval = LocalOnlyApproval(
+        owner=LinkOwner(entity_name="site", target_field="site_name"),
+        committed_at=datetime(2026, 10, 31, tzinfo=UTC),
+        curated_values={"site_name": "Exported Name"},
+    )
+    mapping_catalog = MappingCatalog(
+        metadata=Metadata(project="pilot"),
+        entities={
+            "site": EntityMapping(
+                local_key="site_name",
+                public_id="site_id",
+                local_only_approvals={"Nordic Site": approval},
+            )
+        },
+    )
+    reconciliation_catalog = EntityResolutionCatalog(
+        version="3.0",
+        service_url="",
+        entities={
+            "site": {
+                "site_name": EntityResolutionSet(
+                    metadata=EntityResolutionMetadata(remote=ResolutionTarget()),
+                    links=[
+                        ResolvedEntityPair(
+                            local_key_value="Nordic Site",
+                            source_value="Nordic Site",
+                            status=DecisionStatus.LOCAL_ONLY,
+                            curated_values={"site_name": "Current Name"},
+                        )
+                    ],
+                )
+            }
+        },
+    )
+    service = project_ingester_service(FakeProjectService(), runtime_settings=settings(tmp_path))
+    monkeypatch.setattr(service.reconciliation_catalog_manager, "load_catalog", lambda _project_name: reconciliation_catalog)
+    config = SimpleNamespace(
+        extra={
+            TRUSTED_PROJECT_CONTEXT_KEY: TrustedProjectContext(
+                project_name="pilot",
+                provider_code="SEAD",
+                provider_schema="pilot",
+                scope_name="provider://pilot",
+                data_provider_id=51,
+            )
+        }
+    )
+
+    with pytest.raises(ProjectIngesterConfigurationError, match="re-export the reconciliation approval"):
+        service._attach_local_only_approvals("sead_change_request", "pilot", config, mapping_catalog)
 
 
 @pytest.mark.asyncio

@@ -224,9 +224,12 @@ class TestLocationReconciliationWorkflow:
         assert _query_property_values(queries) == {"Trench One", "Trench Two"}
         # A high-scoring candidate is proposed, not accepted, and no link exists yet.
         assert not _sidecar_path(tmp_path).exists()
-        assert _read_catalog_decisions(tmp_path) == {
-            "LOC-001": ("proposed", None, "Trench"),
-            "LOC-002": ("proposed", None, "Trench"),
+        assert _read_catalog_decisions(tmp_path) == {}
+        searched = await authorized_client.get(f"{PATH}/preview")
+        assert searched.status_code == 200, searched.text
+        assert {row["local_key_value"]: (row["status"], row["target_id"]) for row in searched.json()} == {
+            "LOC-001": ("proposed", None),
+            "LOC-002": ("proposed", None),
         }
 
         accepted = await authorized_client.post(

@@ -1,12 +1,21 @@
 """Tests for the SIMS client provider-scope contract registration."""
 
+import json
 from typing import Any
 
 import httpx
 import pytest
 
 from backend.app.clients.sims_client import SimsClient
-from backend.app.models.sims import EntityContractDeclaration, RegisterScopeContractsRequest
+from backend.app.models.sims import (
+    CapabilitiesResponse,
+    EntityContractDeclaration,
+    IdentitySignal,
+    IdentityType,
+    RegisterScopeContractsRequest,
+    ResolutionRequest,
+    ResolveRequest,
+)
 
 SCOPE_NAME = "provider://mal/test-pilot"
 
@@ -44,6 +53,38 @@ def _registration_request() -> RegisterScopeContractsRequest:
     )
 
 
+def _resolve_request(*, shares_identity_with: int | None = None) -> ResolveRequest:
+    return ResolveRequest(
+        scope_name=SCOPE_NAME,
+        run_id="run-001",
+        submission_name="test-batch",
+        requests=[
+            ResolutionRequest(
+                entity_type="site",
+                shares_identity_with=shares_identity_with,
+                primary_signal=IdentitySignal(
+                    identity_type=IdentityType.BUSINESS_KEY,
+                    identity_value="site_name=Nordic Site",
+                ),
+            )
+        ],
+    )
+
+
+def _resolve_response() -> dict[str, Any]:
+    return {
+        "submission_uuid": "11111111-1111-1111-1111-111111111111",
+        "scope_uuid": "22222222-2222-2222-2222-222222222222",
+        "binding_set": {
+            "binding_set_uuid": "33333333-3333-3333-3333-333333333333",
+            "lifecycle_state": "confirmed",
+            "binding_count": 1,
+            "created_at": "2026-01-01T00:00:00Z",
+        },
+        "outcomes": [],
+    }
+
+
 @pytest.mark.asyncio
 async def test_registers_contracts_with_caller_headers_and_ordered_keys():
     payload = {
@@ -70,6 +111,35 @@ async def test_registers_contracts_with_caller_headers_and_ordered_keys():
     assert registration.entities[0].business_keys == ["site_name", "country"]
 
     await client.close()
+
+
+@pytest.mark.asyncio
+async def test_resolve_request_without_shared_identity_omits_field():
+    client, requests = _recording_client(_resolve_response())
+
+    await client.resolve(_resolve_request())
+
+    body = json.loads(requests[0].content)
+    assert "shares_identity_with" not in body["requests"][0]
+    assert body["requests"][0]["entity_type"] == "site"
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_resolve_request_sends_shared_identity_reference():
+    client, requests = _recording_client(_resolve_response())
+
+    await client.resolve(_resolve_request(shares_identity_with=0))
+
+    body = json.loads(requests[0].content)
+    assert body["requests"][0]["shares_identity_with"] == 0
+    await client.close()
+
+
+def test_capabilities_default_shared_identity_requests_false():
+    response = CapabilitiesResponse.model_validate({"version": "1.0", "entities": []})
+
+    assert response.shared_identity_requests is False
 
 
 @pytest.mark.asyncio

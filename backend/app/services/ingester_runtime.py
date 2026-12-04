@@ -275,6 +275,7 @@ class SeadChangeRequestSimsAdapter:
         return {
             "outcomes": [
                 {
+                    "outcome": outcome.outcome,
                     "target_id": outcome.target_id,
                     "tracked_identity_uuid": (str(outcome.tracked_identity_uuid) if outcome.tracked_identity_uuid is not None else None),
                 }

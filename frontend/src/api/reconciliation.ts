@@ -10,6 +10,7 @@ import type {
   DeleteSpecificationResult,
   ExportToMappingResult,
   AutoReconcileResult,
+  CurationOptionsResponse,
   DecisionUpdateRequest,
   EntityResolutionCatalog as EntityResolutionCatalogResponse,
   MappingEntityResponse,
@@ -128,6 +129,20 @@ export const reconciliationServiceApi = {
   },
 
   /**
+   * Get editable target-model columns for New reconciliation decisions.
+   */
+  getCurationOptions: async (
+    projectName: string,
+    entityName: string,
+    targetField: string
+  ): Promise<CurationOptionsResponse> => {
+    return apiRequest<CurationOptionsResponse>({
+      method: 'GET',
+      url: `/projects/${projectName}/reconciliation/${entityName}/${targetField}/curation-options`,
+    })
+  },
+
+  /**
    * Run candidate search without accepting any candidates.
    */
   autoReconcile: async (
@@ -167,12 +182,14 @@ export const reconciliationServiceApi = {
     projectName: string,
     entityName: string,
     targetField: string,
-    localKeyValue: string
+    localKeyValue: string,
+    expectedCuratedValues?: Record<string, string | number | boolean | null>
   ): Promise<EntityResolutionCatalogResponse> => {
     return apiRequest<EntityResolutionCatalogResponse>({
       method: 'DELETE',
       url: `/projects/${projectName}/reconciliation/${entityName}/${targetField}/mapping`,
       params: { local_key_value: localKeyValue },
+      ...(expectedCuratedValues ? { data: { expected_curated_values: expectedCuratedValues } } : {}),
     })
   },
 

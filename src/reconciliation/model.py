@@ -4,6 +4,7 @@ These models represent the business domain and are independent of API/persistenc
 They mirror the Pydantic DTO models but use dataclasses for flexibility and independence.
 """
 
+import math
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
@@ -57,11 +58,11 @@ class ResolvedEntityPair:
     target_id: int | None = None
     confidence: float | None = None
     notes: str | None = None
-    candidates: list[ResolutionCandidate] = field(default_factory=list)
     created_at: str | None = None
     created_by: str | None = None
     last_modified: str | None = None
     candidate_id: str | None = None
+    curated_values: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         # Reads tolerate legacy version 3.0 entries, including accepted decisions
@@ -69,6 +70,30 @@ class ResolvedEntityPair:
         # the shared reference validator before saving a decision.
         if not self.local_key_value:
             raise ValueError("A reconciliation decision requires an encoded local_key_value")
+        if self.curated_values is not None:
+            if self.status != DecisionStatus.LOCAL_ONLY:
+                raise ValueError("Only New reconciliation decisions may contain curated values")
+            if not self.curated_values:
+                self.curated_values = None
+            else:
+                for column, value in self.curated_values.items():
+                    if not isinstance(column, str) or not column.strip():
+                        raise ValueError("Curated value columns must be non-empty strings")
+                    item = getattr(value, "item", None)
+                    if callable(item) and not isinstance(value, (str, bytes, bytearray)):
+                        try:
+                            value = item()
+                        except (TypeError, ValueError):
+                            pass
+                    if value is not None and type(value) not in {str, int, float, bool}:
+                        raise ValueError(f"Curated value for column '{column}' must be a scalar")
+                    if type(value) is float and not math.isfinite(value):
+                        raise ValueError(f"Curated value for column '{column}' must be finite")
+
+    @property
+    def is_empty_proposal(self) -> bool:
+        """True for a `proposed` entry without notes, which holds nothing the catalog needs to keep."""
+        return self.status == DecisionStatus.PROPOSED and not (self.notes or "").strip()
 
 
 @dataclass
@@ -134,6 +159,10 @@ class EntityResolutionSet:
         original_length: int = len(self.links)
         self.links = [m for m in self.links if m.local_key_value != local_key_value]
         return len(self.links) < original_length
+
+    def remove_empty_proposals(self) -> None:
+        """Removes `proposed` entries without notes."""
+        self.links = [m for m in self.links if not m.is_empty_proposal]
 
     def get(self, local_key_value: str) -> ResolvedEntityPair | None:
         """Get a decision by encoded business key."""

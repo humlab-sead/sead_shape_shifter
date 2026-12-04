@@ -22,6 +22,8 @@ import type {
   DecisionBatchIssue,
   DecisionDraftRequest,
   DecisionState,
+  CurationOptionsResponse,
+  CuratedValues,
   SelectionBrowseResult,
   SelectionCapabilities,
   SelectionSearchRequest,
@@ -31,6 +33,7 @@ import type {
 } from '@/types/reconciliation'
 import { apiClient } from '@/api/client'
 import { reconciliationSpecApi, reconciliationServiceApi } from '@/api/reconciliation'
+import { hasCatalogEntry } from '@/utils/reconciliationDecision'
 // import { load } from 'js-yaml'
 
 type PreviewDataByProject = Record<string, Record<string, Record<string, ReconciliationPreviewRow[]>>>
@@ -48,7 +51,21 @@ function getErrorMessage(error: unknown, fallback: string): string {
     if (typeof detail === 'string') return detail
     if (isRecord(detail) && typeof detail.message === 'string') return detail.message
   }
+
   return fallback
+}
+
+function isCuratedValues(value: unknown): value is CuratedValues {
+  return (
+    isRecord(value) &&
+    Object.values(value).every((item) => item === null || ['string', 'number', 'boolean'].includes(typeof item))
+  )
+}
+
+function sameCuratedValues(left: CuratedValues | null | undefined, right: CuratedValues | null | undefined): boolean {
+  const normalize = (value: CuratedValues | null | undefined) =>
+    Object.entries(value ?? {}).sort(([leftKey], [rightKey]) => leftKey.localeCompare(rightKey))
+  return JSON.stringify(normalize(left)) === JSON.stringify(normalize(right))
 }
 
 /** Read the row-level issues a rejected batch decision save reported. */
@@ -87,7 +104,9 @@ function workspaceScopeId(projectName: string, entityName: string, targetField: 
 
 function isStagedDecision(value: unknown): boolean {
   if (!isRecord(value)) return false
-  if (value.status === 'local-only') return true
+  if (value.status === 'local-only') {
+    return value.curated_values === undefined || isCuratedValues(value.curated_values)
+  }
   return (
     value.status === 'accepted' &&
     typeof value.id === 'string' &&
@@ -123,9 +142,40 @@ export const useReconciliationStore = defineStore('reconciliation', () => {
   const previewData = ref<PreviewDataByProject>({})
   const previewErrors = ref<PreviewErrorsByProject>({})
   const mappingData = ref<MappingDataByProject>({})
+  const curationOptionsBySpec = ref<Record<string, CurationOptionsResponse>>({})
   const mappingErrors = ref<Record<string, Record<string, string>>>({})
   const mappingLoading = ref<Record<string, Record<string, boolean>>>({})
   const previewRequestVersions = new Map<string, number>()
+
+  function curationOptionsKey(projectName: string, entityName: string, targetField: string): string {
+    return JSON.stringify([projectName, entityName, targetField])
+  }
+
+  function getCurationOptions(
+    projectName: string,
+    entityName: string,
+    targetField: string
+  ): CurationOptionsResponse | null {
+    return curationOptionsBySpec.value[curationOptionsKey(projectName, entityName, targetField)] ?? null
+  }
+
+  async function loadCurationOptions(
+    projectName: string,
+    entityName: string,
+    targetField: string
+  ): Promise<CurationOptionsResponse> {
+    const key = curationOptionsKey(projectName, entityName, targetField)
+    const cached = curationOptionsBySpec.value[key]
+    if (cached) return cached
+    try {
+      const options = await reconciliationServiceApi.getCurationOptions(projectName, entityName, targetField)
+      curationOptionsBySpec.value = { ...curationOptionsBySpec.value, [key]: options }
+      return options
+    } catch (e: unknown) {
+      error.value = getErrorMessage(e, 'Failed to load reconciliation curation options')
+      throw e
+    }
+  }
   const mappingRequestVersions = new Map<string, number>()
   const loading = ref(false)
   const error = ref<string | null>(null)
@@ -303,7 +353,13 @@ export const useReconciliationStore = defineStore('reconciliation', () => {
     }
   }
 
-  async function deleteMapping(projectName: string, entityName: string, targetField: string, localKeyValue: string) {
+  async function deleteMapping(
+    projectName: string,
+    entityName: string,
+    targetField: string,
+    localKeyValue: string,
+    expectedCuratedValues?: CuratedValues
+  ) {
     loading.value = true
     error.value = null
     try {
@@ -311,7 +367,8 @@ export const useReconciliationStore = defineStore('reconciliation', () => {
         projectName,
         entityName,
         targetField,
-        localKeyValue
+        localKeyValue,
+        expectedCuratedValues
       )
       await Promise.all([
         loadEntityResolutionCatalog(projectName),
@@ -330,10 +387,17 @@ export const useReconciliationStore = defineStore('reconciliation', () => {
     projectName: string,
     entityName: string,
     targetField: string,
-    localKeyValue: string
+    localKeyValue: string,
+    expectedCuratedValues?: CuratedValues
   ) {
     try {
-      return await reconciliationServiceApi.deleteDecision(projectName, entityName, targetField, localKeyValue)
+      return await reconciliationServiceApi.deleteDecision(
+        projectName,
+        entityName,
+        targetField,
+        localKeyValue,
+        expectedCuratedValues
+      )
     } catch (e: any) {
       error.value = getErrorMessage(e, 'Failed to clear review decision')
       throw e
@@ -601,6 +665,7 @@ export const useReconciliationStore = defineStore('reconciliation', () => {
         target_id: decision.target_id ?? null,
         candidate_id: decision.candidate_id ?? null,
         notes: decision.notes ?? null,
+        curated_values: decision.curated_values ?? null,
       }
     }
     return states
@@ -617,6 +682,7 @@ export const useReconciliationStore = defineStore('reconciliation', () => {
         target_id: row.target_id ?? null,
         candidate_id: row.candidate_id ?? null,
         notes: row.notes ?? null,
+        curated_values: row.curated_values ?? null,
       }
     }
     return states
@@ -628,16 +694,20 @@ export const useReconciliationStore = defineStore('reconciliation', () => {
     current: Record<string, DecisionState>,
     draftedKeys: string[]
   ): string[] {
+    // A state without a catalog entry counts as missing on either side.
+    const entry = (state: DecisionState | undefined) =>
+      state && hasCatalogEntry(state.status, state.notes) ? state : undefined
     return draftedKeys.filter((key) => {
-      const before = loaded[key]
-      const after = current[key]
+      const before = entry(loaded[key])
+      const after = entry(current[key])
       if (!before && !after) return false
       if (!before || !after) return true
       return (
         before.status !== after.status ||
         before.target_id !== after.target_id ||
         before.candidate_id !== after.candidate_id ||
-        before.notes !== after.notes
+        before.notes !== after.notes ||
+        !sameCuratedValues(before.curated_values, after.curated_values)
       )
     })
   }
@@ -685,6 +755,7 @@ export const useReconciliationStore = defineStore('reconciliation', () => {
         target_id: saved.target_id ?? null,
         candidate_id: saved.candidate_id ?? null,
         notes: saved.notes ?? '',
+        curated_values: saved.curated_values ?? null,
         // The saved decision was validated against the current source row, so
         // earlier reconciliation messages for this row are stale.
         errors: [],
@@ -964,6 +1035,8 @@ export const useReconciliationStore = defineStore('reconciliation', () => {
     loadSelectionCapabilities,
     searchSelection,
     browseSelection,
+    loadCurationOptions,
+    getCurationOptions,
     fetchSavedDecisionStates,
     decisionStatesFromCatalog,
     decisionStatesFromPreview,

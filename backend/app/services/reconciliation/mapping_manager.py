@@ -6,6 +6,7 @@ import asyncio
 import os
 import tempfile
 from pathlib import Path
+from typing import Any
 
 import yaml
 from loguru import logger
@@ -18,14 +19,54 @@ from backend.app.mappers.reconciliation_mapper import ReconciliationMapper
 from backend.app.models import reconciliation as dto
 from backend.app.models.project import Project
 from backend.app.services import ProjectService
+from backend.app.services.reconciliation.candidate_cache import CandidateCache
 from backend.app.services.reconciliation.catalog_cache import CatalogCache
 from src.model import ShapeShiftProject
 from src.reconciliation import model as core
 
 CATALOG_VERSION = "3.0"
+CURATED_CATALOG_VERSION = "3.1"
+SUPPORTED_CATALOG_VERSIONS = frozenset({CATALOG_VERSION, CURATED_CATALOG_VERSION})
+
+
+def has_catalog_curated_values(catalog: core.EntityResolutionCatalog | dict[str, Any]) -> bool:
+    """Return whether a catalog contains any nonempty curated-value map."""
+    if isinstance(catalog, dict):
+        entities = catalog.get("entities")
+        if not isinstance(entities, dict):
+            return False
+        for fields in entities.values():
+            if not isinstance(fields, dict):
+                continue
+            for spec in fields.values():
+                if not isinstance(spec, dict):
+                    continue
+                mapping = spec.get("mapping")
+                if isinstance(mapping, list) and any(
+                    isinstance(decision, dict) and bool(decision.get("curated_values")) for decision in mapping
+                ):
+                    return True
+        return False
+
+    return any(
+        bool(decision.curated_values)
+        for fields in catalog.entities.values()
+        for resolution_set in fields.values()
+        for decision in resolution_set.links
+    )
+
+
+def validate_catalog_version(version: object, contains_curated_values: bool) -> None:
+    """Validate a catalog version against the fields declared in its payload."""
+    if not isinstance(version, str) or version not in SUPPORTED_CATALOG_VERSIONS:
+        supported = ", ".join(repr(item) for item in sorted(SUPPORTED_CATALOG_VERSIONS))
+        raise ValueError(f"Unsupported reconciliation catalog version {version!r}; supported versions: {supported}")
+    if contains_curated_values and version != CURATED_CATALOG_VERSION:
+        raise ValueError(f"Reconciliation catalog version {version!r} cannot contain curated values; use {CURATED_CATALOG_VERSION!r}")
+
 
 # The C loader parses several times faster; it is missing only when PyYAML was built without libyaml.
-_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)  # pylint: disable=invalid-name
 
 # Module level, because a new manager is created for each request.
 _catalog_cache = CatalogCache()
@@ -44,6 +85,7 @@ class EntityMappingManager:
     """
 
     CATALOG_FILENAME = "shapeshifter.reconciliation.yml"
+    CANDIDATE_CACHE_DIR = Path(".cache") / "candidates"
 
     def __init__(self, project_service: ProjectService, config_dir: Path):
         """
@@ -63,6 +105,10 @@ class EntityMappingManager:
         inside the project directory.
         """
         return self.config_dir / project_name / self.CATALOG_FILENAME
+
+    def candidate_cache(self, project_name: str) -> CandidateCache:
+        """Returns the candidate cache stored next to the project's reconciliation catalog."""
+        return CandidateCache(self._get_default_catalog_filename(project_name).parent / self.CANDIDATE_CACHE_DIR)
 
     def load_catalog(self, project_name: str, filename: Path | None = None) -> core.EntityResolutionCatalog:
         """
@@ -108,11 +154,20 @@ class EntityMappingManager:
         if not isinstance(data, dict):
             raise ValidationError(f"Invalid reconciliation catalog for '{project_name}': expected a YAML mapping")
         version = data.get("version")
+        contains_curated_values = has_catalog_curated_values(data)
+        if contains_curated_values and version != CURATED_CATALOG_VERSION:
+            raise ValidationError(
+                f"Reconciliation catalog '{filename}' contains curated values but declares version {version!r}; "
+                f"use {CURATED_CATALOG_VERSION!r}"
+            )
         if version != CATALOG_VERSION:
             if version is None or version == "2.0":
                 logger.warning(f"Ignoring old-format reconciliation catalog in {filename}; recreate its specifications to reconcile rows")
                 return core.EntityResolutionCatalog(version=CATALOG_VERSION, service_url=settings.reconciliation_service_url)
-            raise ValidationError(f"Unsupported reconciliation catalog version {version!r} for '{project_name}'")
+            try:
+                validate_catalog_version(version, contains_curated_values)
+            except ValueError as exc:
+                raise ValidationError(f"Unsupported reconciliation catalog version {version!r} for '{project_name}'") from exc
 
         try:
             dto_catalog = dto.EntityResolutionCatalog(**data)
@@ -126,6 +181,9 @@ class EntityMappingManager:
 
         Maps from Domain → DTO → YAML at the persistence boundary.
 
+        Removes `proposed` entries without notes from the passed catalog before writing, so the
+        catalog the caller holds matches the file. Specifications without entries are kept.
+
         Args:
             project_name: Project name
             catalog: Entity resolution catalog domain model to save
@@ -133,11 +191,15 @@ class EntityMappingManager:
         """
         filename = filename or self._get_default_catalog_filename(project_name)
 
-        if catalog.version != CATALOG_VERSION:
-            raise ValueError(f"Cannot save reconciliation catalog version {catalog.version!r}; expected {CATALOG_VERSION}")
+        if catalog.version not in SUPPORTED_CATALOG_VERSIONS:
+            raise ValueError(f"Cannot save reconciliation catalog version {catalog.version!r}")
+        catalog.version = CURATED_CATALOG_VERSION if has_catalog_curated_values(catalog) else CATALOG_VERSION
 
         # Ensure parent directory exists
         filename.parent.mkdir(parents=True, exist_ok=True)
+
+        for _, _, resolution_set in catalog.list():
+            resolution_set.remove_empty_proposals()
 
         # Map: Domain → DTO → YAML dict
         dto_catalog: dto.EntityResolutionCatalog = ReconciliationMapper.registry_to_dto(catalog)

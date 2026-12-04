@@ -48,12 +48,16 @@ interface ReconciliationHelpContent {
 
 export const reconciliationHelp: ReconciliationHelpContent = {
   title: 'Reconcile & Review',
-  description: 'Find candidate target records for normalized rows, review the matches, and export selected results.',
+  description:
+    'Find target records for normalized rows in the candidate grid or Search/Browse workspace, review decisions, and export selected results.',
   quickTips: [
     'Find Candidates proposes matches; it does not accept a candidate for you.',
     'The search label finds candidates. The encoded business key identifies the row and stores your review choice.',
     'Accepting a candidate does not change the current ID until you use Export to Mapping. Manual links are saved directly and are not checked against SEAD.',
-    'New means the row has no mapping to an existing target. The ingester handles it as a new record; ID allocation depends on its mode.',
+    'New opens a form in either review path. Curated values affect only an approved change-request insert, not normalized rows or identity keys.',
+    'Use source is not an override; Set NULL is explicit. Without curation options, New still saves without overrides.',
+    'Name checks are advisory: Browse can check a complete list, while ranked Search checks only bounded results. A Search miss is not proof of uniqueness.',
+    'After changing exported New values, export again before submission. The ingester rejects approvals that no longer match the saved decision.',
   ],
   workflow: [
     {
@@ -64,12 +68,12 @@ export const reconciliationHelp: ReconciliationHelpContent = {
     {
       label: '2. Review and choose',
       description:
-        'Accept the correct candidate, search for another one, reject the suggestion, mark the row New, or add a manual link.',
+        'Accept the correct candidate, search for another one, reject the suggestion, mark the row New and review its insert values, or add a manual link.',
     },
     {
       label: '3. Export to Mapping',
       description:
-        'Export accepted candidates and New decisions. Accepted candidates are checked against SEAD during export.',
+        'Export accepted candidates and New decisions. Accepted candidates are checked against SEAD, and curated New values are saved with the committed approval.',
     },
   ],
   columns: [
@@ -127,7 +131,12 @@ export const reconciliationHelp: ReconciliationHelpContent = {
     {
       label: 'Export to Mapping',
       description:
-        'Check and export accepted candidates; export New approvals separately. Saving a decision does not export a link. A failed check leaves accepted links unexported. Manual and unowned links are protected.',
+        'Check and export accepted candidates; export New approvals separately. Re-export after changing New values. Saving a decision does not export a link. A failed check leaves accepted links unexported. Manual and unowned links are protected.',
+    },
+    {
+      label: 'New insert values',
+      description:
+        'Use the New form from either review path to override eligible target columns. The form excludes IDs, foreign keys, generated columns, and system_id. Unique-set checks during export and change-request generation block duplicates.',
     },
     {
       label: 'Preview',
@@ -159,7 +168,7 @@ export const reconciliationHelp: ReconciliationHelpContent = {
       label: 'New',
       icon: RECONCILIATION_ACTION_ICONS.new,
       description:
-        'Record that this row has no mapping to an existing target. The ingester treats it as a new record; an optional reason can be saved.',
+        'Open the New-value form and record that this row has no mapping to an existing target. Only explicit overrides are saved; the change-request ingester applies them to the approved insert, not the normalized row.',
     },
     {
       label: 'Manual link',
@@ -212,6 +221,8 @@ export const reconciliationWorkspaceHelp: ReconciliationWorkspaceHelpContent = {
     tips: [
       'Saving a decision stores the choice; it does not export a link.',
       'Export checks accepted candidates against SEAD and records New decisions separately.',
+      'New values are part of the approval. Edit them with the New filter and export again before submission.',
+      'A failed batch save keeps staged decisions and curated values so you can correct and retry them.',
       'A failed export check leaves accepted links unexported. Manual and unowned links are protected.',
       'After a workspace opens, valid New-only saves and exports still work if the service becomes unavailable.',
     ],

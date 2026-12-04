@@ -1336,3 +1336,97 @@ def test_manifest_records_the_effective_scope_and_run_id(deploy_strategy: str, t
     assert artifact.metadata["run_id"] == "run-abc-123"
     assert artifact.metadata_artifact["scope_name"] == "provider://mal/archeobotany/arbodat-pilot"
     assert artifact.metadata_artifact["run_id"] == "run-abc-123"
+
+
+def _column_presence_package(*, staging: bool = False) -> tuple[ChangeRequestPackage, TargetModel, SubmissionContext]:
+    frame = pd.DataFrame(
+        {
+            "system_id": [10, 11, 12],
+            "location_id": [601, 602, 603],
+            "site_id": [1, 2, 3],
+            "location_name": ["First", "Second", "Third"],
+            "optional_note": ["provided", None, None],
+        }
+    )
+    columns = frozenset(str(column) for column in frame.columns)
+    row_presence = {
+        0: columns,
+        1: columns,
+        2: columns - {"optional_note"},
+    }
+    package = ChangeRequestPackage(
+        tables={
+            "location": ChangeRequestTable(
+                name="location",
+                frame=frame,
+                row_states=pd.Series([ChangeRowState.NEWLY_ALLOCATED_ENTITY] * 3, index=frame.index),
+                row_column_presence=row_presence,
+            )
+        },
+        known_id_mappings=(
+            [
+                KnownIdMapping("site", 1, 701),
+                KnownIdMapping("site", 2, 702),
+                KnownIdMapping("site", 3, 703),
+            ]
+            if staging
+            else []
+        ),
+        target_schema="public" if staging else None,
+    )
+    model = minimal_target_model(
+        site={"role": "lookup", "public_id": "site_id", "target_table": "tbl_sites"},
+        location={
+            "role": "fact",
+            "public_id": "location_id",
+            "target_table": "tbl_locations",
+            "foreign_keys": [{"entity": "site", "required": True}],
+            "unique_sets": [["site_id", "location_name"]],
+        },
+    )
+    context = SubmissionContext(
+        submission_name="column-presence",
+        project_name="test-project",
+        timestamp=datetime(2026, 5, 23, 23, 0, 0),
+    )
+    return package, model, context
+
+
+def test_inline_insert_and_copy_preserve_omitted_columns_and_explicit_nulls():
+    package, model, context = _column_presence_package()
+
+    inline = build_deploy_artifact(package, model, context, strategy="inline_insert")
+    copy = build_deploy_artifact(package, model, context, strategy="copy_csv")
+
+    assert inline.statements == [
+        'INSERT INTO "tbl_locations" ("location_id", "site_id", "location_name", "optional_note") VALUES (601, 1, \'First\', \'provided\');',
+        'INSERT INTO "tbl_locations" ("location_id", "site_id", "location_name", "optional_note") VALUES (602, 2, \'Second\', NULL);',
+        'INSERT INTO "tbl_locations" ("location_id", "site_id", "location_name") VALUES (603, 3, \'Third\');',
+    ]
+    assert len(copy.bundle_files) == 2
+    assert set(copy.bundle_files.values()) == {
+        "601\t1\tFirst\tprovided\n602\t2\tSecond\t\n",
+        "603\t3\tThird\n",
+    }
+    assert len(copy.statements) == 2
+    assert any('"optional_note"' in statement for statement in copy.statements)
+    assert any('"optional_note"' not in statement for statement in copy.statements)
+    assert copy.metadata_artifact["row_counts"] == {"tbl_locations": 3}
+
+
+def test_inline_staging_groups_target_inserts_after_fk_and_unique_checks():
+    package, model, context = _column_presence_package(staging=True)
+
+    artifact = build_deploy_artifact(package, model, context, strategy="inline_staging")
+    statements = artifact.statements
+    insert_statements = [statement for statement in statements if statement.startswith("DO $shape_shifter_staging_inserts_location_")]
+    fk_resolution_index = next(index for index, statement in enumerate(statements) if 'SET "site_id" = mapped.target_id' in statement)
+    unique_check_index = next(
+        index for index, statement in enumerate(statements) if "shape_shifter_staging_unique_sets_location_0" in statement
+    )
+    first_insert_index = statements.index(insert_statements[0])
+
+    assert len(insert_statements) == 2
+    assert fk_resolution_index < unique_check_index < first_insert_index
+    assert any('"optional_note"' in statement and "IN (10, 11)" in statement for statement in insert_statements)
+    assert any('"optional_note"' not in statement and "IN (12)" in statement for statement in insert_statements)

@@ -48,6 +48,7 @@ from ingesters.sead_change_request.result_builders import (
 from ingesters.sead_change_request.sql_builder import build_deploy_artifact
 from ingesters.sead_change_request.submission_tables import DERIVED_SUBMISSION_TABLES, build_submission_source_bundle
 from src.business_keys import business_key_errors
+from src.reconciliation.curation import validate_curated_row
 from src.reconciliation.mapping_model import encode_local_key
 from src.target_model.effective_identity import resolve_effective_identity
 
@@ -238,6 +239,20 @@ class SeadChangeRequestIngester:
                 if has_public_id:
                     errors.append(f"Local-only approval for '{entity_name}' row '{row_index}' conflicts with its existing public ID")
 
+                if approval.curated_values:
+                    curation_issues = validate_curated_row(
+                        entity_name,
+                        entity_spec,
+                        inputs.target_model,
+                        frame.loc[row_index].to_dict(),
+                        approval.curated_values,
+                    )
+                    errors.extend(
+                        f"Local-only approval for '{entity_name}' key '{encoded_key}' has invalid curated value "
+                        f"'{issue.field}': {issue.message}"
+                        for issue in curation_issues
+                    )
+
         return errors
 
     async def _verify_provider_row(self, inputs: ResolvedInputs) -> None:
@@ -304,11 +319,18 @@ class SeadChangeRequestIngester:
                 preparation.planned.tables,
                 preparation.inputs.target_model,
                 str(preparation.inputs.staging_target_schema),
+                foreign_key_value_sources=preparation.inputs.foreign_key_value_sources,
+                local_key_columns_by_entity=preparation.inputs.local_key_columns_by_entity,
+                local_only_approvals=preparation.inputs.local_only_approvals,
             )
         return build_change_request_package(
             preparation.projection_result,
             preparation.resolution_result,
             preparation.planned.tables,
+            foreign_key_value_sources=preparation.inputs.foreign_key_value_sources,
+            target_model=preparation.inputs.target_model,
+            local_key_columns_by_entity=preparation.inputs.local_key_columns_by_entity,
+            local_only_approvals=preparation.inputs.local_only_approvals,
         )
 
     @staticmethod
@@ -410,24 +432,28 @@ class SeadChangeRequestIngester:
         if precondition_failure is not None:
             return precondition_failure
 
-        collision_checker = self._get_client("collision_checker")
-        if collision_checker is not None:
-            collision_result: CollisionCheckResult = await check_projected_collisions(
-                preparation.projection_result,
-                preparation.resolution_result,
-                preparation.inputs.target_model,
-                collision_checker,
-                pending=preparation.pending_deployment if preparation.inputs.is_staging else None,
-            )
-            if collision_result.has_conflicts:
-                return IngestionResult.create_failed_result(
-                    message="Target collision checks failed",
-                    details=failure_details(collision_result.diagnostics),
-                    scope_name=preparation.inputs.submission_context.scope_name,
-                    run_id=preparation.inputs.submission_context.run_id,
-                )
-
         change_package: ChangeRequestPackage = self._build_change_package(preparation)
+        collision_checker = self._get_client("collision_checker")
+        collision_result: CollisionCheckResult = await check_projected_collisions(
+            preparation.projection_result,
+            preparation.resolution_result,
+            preparation.inputs.target_model,
+            collision_checker,
+            pending=preparation.pending_deployment if preparation.inputs.is_staging else None,
+            change_package=change_package,
+            planned_tables=preparation.planned.tables,
+            local_key_columns_by_entity=preparation.inputs.local_key_columns_by_entity,
+            local_only_approvals=preparation.inputs.local_only_approvals,
+            known_target_id_results=preparation.orchestration_result.target_id_existence_results,
+        )
+        if collision_result.has_conflicts:
+            return IngestionResult.create_failed_result(
+                message="Target collision checks failed",
+                details=failure_details(collision_result.diagnostics),
+                scope_name=preparation.inputs.submission_context.scope_name,
+                run_id=preparation.inputs.submission_context.run_id,
+            )
+
         package_table_count: int = len(change_package.tables)
         insert_row_count: int = sum(len(table.frame.index) for table in change_package.tables.values())
 
@@ -444,6 +470,14 @@ class SeadChangeRequestIngester:
         except NotImplementedError as exc:
             logger.warning("SEAD change request ingest failed at deploy-rendering boundary: {}", exc)
             return IngestionResult.create_failed_result(message="Deploy strategy not implemented", details=str(exc))
+
+        referenced_existing_rows = preparation.orchestration_result.referenced_existing_rows
+        if referenced_existing_rows:
+            deploy_artifact.metadata["referenced_existing_rows"] = [
+                {"entity": entity_name, "row": str(row_index), "target_id": target_id}
+                for entity_name, entity_rows in sorted(referenced_existing_rows.items())
+                for row_index, target_id in sorted(entity_rows.items(), key=lambda item: str(item[0]))
+            ]
 
         sims_client: Any | None = self._get_client("sims_client")
         if (

@@ -4,7 +4,7 @@ This guide covers the full reconciliation workflow in Shape Shifter: configuring
 
 Shape Shifter provides two workflows for finding possible target entities through an OpenRefine-compatible reconciliation service. **Ranked candidate matching** (candidate matching) uses source-row values and a configured matching strategy to return scored candidates for the candidate grid. **Interactive Search/Browse** starts from text entered by the reviewer or a bounded list. Search may also return ranked results; the distinction is how the workflow starts, not the ranking algorithm or protocol.
 
-A reviewer accepts, rejects, or marks each row local-only. Accepted decisions are exported into the mapping sidecar, and normalization applies them.
+A reviewer accepts, rejects, or marks each row New (`local-only`). Accepted decisions are exported into the mapping sidecar, and normalization applies them.
 
 Candidate scores and thresholds help a reviewer prioritize rows. They never accept a candidate.
 
@@ -27,7 +27,7 @@ Source rows            Reconciliation service      Mapping sidecar        Export
 "Sweden"        →      candidate, score 1.00  →    "Sweden" → 205    →    205
 ```
 
-The `public_id` column is the only column reconciliation writes. A specification's search field selects what is searched; it is not where the result is stored. An entity without `public_id` cannot receive links at all, and a sidecar entry that names a different column is rejected.
+The `public_id` column is the only column reconciliation writes to normalized output. A specification's search field selects what is searched; it is not where the result is stored. An entity without `public_id` cannot receive links at all, and a sidecar entry that names a different column is rejected. Curated New values are separate insert overrides for change requests; they do not change normalized source values, business keys, or SIMS identity inputs.
 
 ## Prerequisites
 
@@ -194,16 +194,18 @@ Preview failures and matching failures are shown apart from an empty result, so 
 
 Select **Review** on a specification row to open the Interactive Search/Browse workspace. It does not run ranked candidate matching, so rows that were never matched can be reviewed. **Find Candidates** stays available for the candidate-grid workflow.
 
-The workspace keeps the row queue on the left and the target pane on the right.
+The workspace keeps the row queue on the left and the target pane on the right. Drag the divider between them, or focus it and use the arrow keys, to change the queue width; the browser remembers it. In a narrow window the two panes are stacked and there is no divider.
+
+The highlighted heading of the target pane shows the active row, its saved decision, and any decision staged for it. Search results and the complete Browse list are shown as tables; search results also show the score, or "exact match" for an ID lookup.
 
 | Part | Behavior |
 |------|----------|
-| Needs review queue | Rows with no saved decision, plus rows that cannot be reviewed. A row without a business key, or one with unresolved source errors, stays visible but cannot be reviewed. |
+| Needs review queue | One line per row with label, business key, and saved status; a marker shows an unsaved decision. It lists rows with no saved decision, plus rows that cannot be reviewed. A row without a business key, or one with unresolved source errors, stays visible but cannot be reviewed. |
 | Search | Searches text and optional context entered by the reviewer; results may be ranked. Enter searches immediately; typing waits about 300 ms. Results are limited suggestions, not proof that a record is absent. |
 | `id: <number>` | Exact lookup of one record by target ID. Invalid syntax is an input error and is never retried as text search. |
 | Browse | Downloads the complete target list when it fits the service's advertised row and byte limits, then filters and sorts it in the browser. `%`, `_`, and `*` are literal characters. A list that is too large is reported explicitly; no partial list is shown. |
 | Stage selected | Records an accepted decision for the selected target and moves to the next row. Staging is not saving. |
-| Stage New | Records a local-only decision and moves to the next row. This approves later new-record handling; it does not create a record. An empty search result never stages New on its own. |
+| Stage New | Opens the New-value form, records a local-only decision, and moves to the next row. This approves later new-record handling; it does not create a record. An empty search result never stages New on its own. |
 | Skip for now | Moves on without staging anything. A decision already staged for that row is kept. |
 | Clear staged | Removes the unsaved decision staged for the current row. It does not change anything already saved to the catalog. |
 | Save decisions | Saves every staged decision in one batch. |
@@ -211,6 +213,14 @@ The workspace keeps the row queue on the left and the target pane on the right.
 Notes are kept per row. Keyboard shortcuts are Alt+Enter (stage selected), Alt+Right and Alt+Left (move), and Alt+Down (skip). Typing, including composed characters, never triggers a decision shortcut.
 
 Unsaved decisions are stored in this browser for the same project, entity, and target field, so a reload keeps them. Another specification never inherits them, and neither a result list nor a selected target is restored.
+
+The candidate grid opens the same New-value form from **Mark this row as New**. Use its **New** filter to find saved New decisions and choose **Edit New decision** to change their values. In the workspace, choose **Edit New values** for a saved or staged New decision.
+
+The form offers **Use source**, **Set a value**, and, for nullable columns, **Set NULL**. It saves only explicit overrides. Its editable columns come from the resolved target model; public IDs, foreign keys, generated columns, and `system_id` are not editable. Requiredness, nullability, type, and allowed-value rules are checked before saving. Without curation options, the usual New action remains available and saves no overrides.
+
+The form's name warnings are advisory. It checks other New rows in the current specification, then uses a complete Authority Browse list when available or a bounded ranked Search otherwise. A Search miss has limited coverage; `id:` is not sent as a literal-name query. An exact match, an unavailable lookup, or limited coverage does not block a valid New decision. The target-model unique-set checks during export and change-request generation are the actual duplicate checks.
+
+Before replacing a curated New decision with an accepted or rejected decision, the grid shows the values that will be removed and asks for confirmation. Clearing a saved decision shows its curated values in the removal dialog. In the workspace, **Clear staged** also shows staged values and requires confirmation. Cancel keeps the decision and its values.
 
 **Save decisions is not Export.** Saving records decisions in the reconciliation catalog; it does not write the mapping sidecar or change normalized IDs. Export stays a separate action, described in section 4.
 
@@ -234,7 +244,7 @@ Rows without a decision or candidates are unresolved. Rows without a business ke
 
 1. Filter the grid by status to work through one group at a time.
 2. Open the candidate list for a row and check the returned records.
-3. Select a candidate, then select **Accept selected candidate**. Use **Reject** or **Local-only** when no candidate applies.
+3. Select a candidate, then select **Accept selected candidate**. Use **Reject** or **Mark this row as New** when no candidate applies. For New, review the target-row values and save any needed insert overrides.
 4. Add notes when the decision needs explanation.
 
 Decisions are saved by encoded business key. Running **Find Candidates** again preserves them. The Interactive Search/Browse workspace in section 3.0 stages decisions for several rows before saving them together.
@@ -301,6 +311,8 @@ Select **Export to Mapping** to copy accepted decisions into the mapping sidecar
 - Only links owned by that specification are updated; its stale owned links are removed. Manual links and unowned links are protected.
 - A key with a conflicting owner, or a sidecar whose metadata does not match, stops the export without changing the sidecar.
 - Local-only decisions are written as committed, owner-tagged approvals. They do not set `public_id`.
+- Curated New values are included in the committed approval. If you edit those values after export, export again before generating the change request; submission rejects an approval whose values no longer match the saved decision.
+- Export checks complete target-model unique sets for New rows against other New rows. A duplicate blocks the export and identifies the business keys. Missing or NULL components do not form a complete tuple and are not compared as partial unique sets.
 
 A row with no prior catalog entry receives a decision through a batch save. Accepted and New drafts for authorized, unchanged source rows are saved in one catalog write, so a changed, missing, or repeated row rejects the whole batch without saving any of it.
 
@@ -315,6 +327,14 @@ An accepted decision in the catalog does not change normalized IDs until it is e
 | `exported_local_only_approvals` | Local-only approvals written |
 | `skipped_manual` | Links skipped because a manual link already exists |
 | `outcomes` | Per-key result, with the reason for any key that was not exported |
+
+### 4.2 Curated New values in change requests
+
+The change-request ingester validates curated values against the resolved target model and applies them only to copies of approved New insert rows. It does not use them to match business keys, send SIMS identity inputs, or update normalized source rows.
+
+Before generating an artifact, the ingester compares complete unique-set tuples for approved New inserts with other inserts in the batch and with SEAD. The target database checker must be available for each complete tuple that can be checked at generation time. If a tuple already exists, or the checker is missing or fails, artifact generation stops and reports the affected key, table, and unique-set columns. It does not treat a partial composite tuple as a match. In staging, a tuple that includes a foreign key not resolved until deployment is checked by the existing staging SQL after foreign-key resolution.
+
+To fix a conflict, review every column named in the unique set. Change an eligible curated value when the new record is distinct, or map the row to the existing target instead of inserting a duplicate. For composite unique sets, check all components; foreign-key components are not editable in the curation form. Correct the New decision, export it again, and regenerate the change request.
 
 ---
 
@@ -424,6 +444,12 @@ A type or property was removed from the service, or the specification still name
 
 Each specification is stored under `entities.<entity_name>.<target_field>`. The entity name and search field are the key; the remaining fields configure matching.
 
+### File versions and rollback
+
+Catalogs without curated values use version `3.0`; a catalog with at least one nonempty `curated_values` map uses `3.1`. Mapping sidecars without curated approval values use version `2.0`; a sidecar with at least one nonempty curated map uses `2.1`. An explicit NULL entry is a curated value, while an empty map is omitted. Reading an older supported file does not rewrite it.
+
+An older application version may reject catalogs at `3.1` or sidecars at `2.1`. Before rolling the application back, restore matching backups of both files from before curated values were written. Do not edit the version field to bypass compatibility checks.
+
 | Field | Required | Description | Example |
 |-------|----------|-------------|---------|
 | `source` | No | Rows used for matching | `null`, `"taxon_enriched"`, or `{data_source: "...", type: "sql", query: "..."}` |
@@ -440,26 +466,30 @@ There is no `keys` field in a specification. The search value comes from the sea
 
 ### Decision Records
 
-Each entry in `mapping` records one review decision. The catalog holds decisions; the mapping sidecar holds the links that normalization applies.
+Each entry in `mapping` records one review decision or the notes on a row. A row without a decision or notes has no entry; if it has cached candidates, the review pages show it as `proposed`. The catalog holds decisions; the mapping sidecar holds the links that normalization applies. The candidates found by matching are not part of the catalog: they are cached per specification in `data/projects/<project>/.cache/candidates/`. If that folder is deleted, **Find Candidates** rebuilds candidates only for rows without a decision; accepted, rejected, and local-only rows stay without candidates until their decision is cleared and matching is run again.
 
 ```yaml
 mapping:
   - local_key_value: undecided        # encoded ordered business key
     source_value: "Slöinge Raä 114"   # search label, not row identity
     status: proposed                  # proposed | accepted | rejected | local-only
-    candidates:
-      - id: https://w3id.org/sead/id/site/1
-        name: Slöinge Raä 114
-        score: 100.0
-        match: true
+    notes: "Check the parish name"    # a proposed entry is kept only for its notes
 
-  - local_key_value: undecided
-    source_value: "Slöinge Raä 114"
+  - local_key_value: confirmed
+    source_value: "Slöinge Raä 115"
     status: accepted
     target_id: 1
     candidate_id: https://w3id.org/sead/id/site/1
     confidence: 1.0
     notes: "Confirmed against the excavation report"
+
+  - local_key_value: new-site
+    source_value: "Slöinge Raä 116"
+    status: local-only
+    curated_values:
+      site_name: "Slöinge Raä 116, expanded name"
+      description: null
+    notes: "Use the expanded name for the inserted row"
 ```
 
 An accepted decision requires `target_id`, and only an accepted decision may carry it. `candidate_id` is optional in the file, but export needs it to confirm the record exists in SEAD.
@@ -546,8 +576,8 @@ uv run python scripts/project/auto_reconcile.py my_project site
 uv run python scripts/project/auto_reconcile.py my_project site --target-field site_name --threshold 0.90
 ```
 
-The script writes proposed decisions to the project's reconciliation catalog, so
-review them in the web interface before exporting them to the mapping. Exit
+The script writes the candidates it finds to the candidate cache and accepts none
+of them, so review them in the web interface before exporting to the mapping. Exit
 status 4 means the entity or target field is not in the catalog, 5 means the
 entity has several target fields and none was named, and 6 means the
 reconciliation service is unreachable.
