@@ -37,7 +37,7 @@ The MVP Delivery output path is intentionally narrow. It emits deploy SQL as inl
 
 That was enough to close the MVP Delivery, and the deploy-artifact follow-up work on this branch is now complete.
 
-The metadata source-of-truth review is now complete. The MVP Delivery uses the SEAD v2 target model, and the accepted comparison with the older live-schema approach based on `SeadSchema` in [ingesters/sead/metadata.py](../../../../../../ingesters/sead/metadata.py) now lives in [docs/proposals/done/SEAD_V2_TARGET_MODEL_COMPLETENESS.md](../../../SEAD_V2_TARGET_MODEL_COMPLETENESS.md).
+The metadata source-of-truth review is now complete. The MVP Delivery uses the SEAD v2 target model, and the accepted comparison with the older live-schema approach based on `SeadSchema` in [ingesters/sead/metadata.py](https://github.com/humlab-sead/sead_shape_shifter/blob/af93abf17396092f8a5874a5cdc0d3f3f0d5f643/ingesters/sead/metadata.py) now lives in [docs/proposals/done/SEAD_V2_TARGET_MODEL_COMPLETENESS.md](../../../SEAD_V2_TARGET_MODEL_COMPLETENESS.md).
 
 The completed `copy_csv` hardening and Jinja2 deferral work remains in this CR as historical context and issue history, not as the current implementation scope.
 
@@ -70,7 +70,7 @@ That path works, but it couples two distinct concerns:
 
 The older SEAD path demonstrates a different rendering model. It uses temp tables, file-backed payloads, and `\copy`-based loading in a change-request script, as shown in [docs/proposals/done/CHANGE_REQUEST_INGESTER/example/20240119_DML_SUBMISSION_DENDROCHRONOLOGY_COMMIT.sql](../../example/20240119_DML_SUBMISSION_DENDROCHRONOLOGY_COMMIT.sql).
 
-Separately, the old `sead` ingester uses `SeadSchema` from [ingesters/sead/metadata.py](../../../../../../ingesters/sead/metadata.py) to fetch and work from the live SEAD SQL schema. The MVP Delivery instead relies on the target model and related metadata.
+Separately, the old `sead` ingester uses `SeadSchema` from [ingesters/sead/metadata.py](https://github.com/humlab-sead/sead_shape_shifter/blob/af93abf17396092f8a5874a5cdc0d3f3f0d5f643/ingesters/sead/metadata.py) to fetch and work from the live SEAD SQL schema. The MVP Delivery instead relies on the target model and related metadata.
 
 ## Intentional Differences From The Historical SCCS Example
 
@@ -132,7 +132,7 @@ The detailed home for the metadata review work is now [docs/proposals/done/SEAD_
 That proposal now carries both parts of the metadata review work:
 
 - completion of the SEAD v2 target-model completeness review
-- comparison of the current target-model-driven approach with the older `SeadSchema` live-schema approach in [ingesters/sead/metadata.py](../../../../../../ingesters/sead/metadata.py)
+- comparison of the current target-model-driven approach with the older `SeadSchema` live-schema approach in [ingesters/sead/metadata.py](https://github.com/humlab-sead/sead_shape_shifter/blob/af93abf17396092f8a5874a5cdc0d3f3f0d5f643/ingesters/sead/metadata.py)
 
 This follow-up CR should stay high level.
 
