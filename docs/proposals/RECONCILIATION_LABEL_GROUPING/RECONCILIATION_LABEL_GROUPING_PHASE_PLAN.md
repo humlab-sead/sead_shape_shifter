@@ -224,7 +224,7 @@ Ready for a task plan.
 
 **Status**
 
-Implemented and merged on 2026-12-04; see the [task plan execution record](RECONCILIATION_LABEL_GROUPING_PHASE_4_TASK_PLAN.md#execution-record). `PH4-AC-1` through `PH4-AC-4` have passing results, including the Authority Service database tests (37 passed, 1 skipped). Not yet closed: the capability check on the deployed Authority Service.
+Implemented, merged and deployed on 2026-12-04; see the [task plan execution record](RECONCILIATION_LABEL_GROUPING_PHASE_4_TASK_PLAN.md#execution-record). `PH4-AC-1` through `PH4-AC-4` have passing results, including the Authority Service database tests (37 passed, 1 skipped). The deployed Authority Service reports `shared_identity_requests: true`.
 
 Deviations: the task plan is kept beside this phase plan, not in the Authority Service repository. A follow-up change also handles requests that resolve to one source identity as one group, so a binding set can hold fewer bindings than the batch has requests.
 

@@ -244,9 +244,7 @@
 
 **Disposable database helper:** `scripts/verify_sims_identity_candidates.sh` waited for process 1 in the container to be `postgres`. That never happens when the container uses the host PID namespace, so `start` failed. The check now runs `pg_isready` over TCP (Authority Service pull request #89, merged into `dev` on 2026-12-04).
 
-**Remaining:**
-
-1. Call `GET /identity/capabilities` on the deployed Authority Service that Phase 6 will use. Expect capability version `"1.1"` and `shared_identity_requests: true`. Deployment has been reported, but this check has not been run.
+**Deployment check:** On 2026-12-04, `GET http://127.0.0.1:8024/identity/capabilities` on `humlabsead.srv.its.umu.se` returned version `1.1` and `shared_identity_requests: true`. The instance runs under the `authority-service.sead.se` account. Its `authority` schema is empty and not yet used in production, so it serves as the test environment for now. The `test-authority-service.sead.se` instance is not set up.
 
 ## Definition Of Done
 
@@ -254,7 +252,7 @@
 * [x] All tasks and deliverables are complete.
 * [x] `V-7` and `V-8` pass in both repositories.
 * [x] Batches without references replay stored runs from before the change (`T1.4`). Shown by the `T1.4` fingerprint test and the replay tests in `V-3`; no replay across the two service versions was run.
-* [ ] The Authority Service change is merged and deployed to a test environment that Phase 6 can use. Merged; the deployment still needs the capability check.
+* [x] The Authority Service change is merged and deployed to a test environment that Phase 6 can use. See the deployment check in the execution record.
 * [x] The phase plan's Phase 4 status is updated.
 * [x] If repository state conflicts with this plan, stop and report the evidence instead of changing the design. No conflict was found.
 
