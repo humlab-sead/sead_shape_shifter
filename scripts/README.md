@@ -380,7 +380,7 @@ that after changing `[project.scripts]` in `pyproject.toml`.
 `bootstrap_project_from_excel.py` creates a new project of `fixed` entities from a
 workbook with one sheet per table. It bootstraps a project that loads and normalizes.
 It does not certify the data or make it ready for ingestion. The rules are decided in the
-[proposal](../docs/proposals/BOOTSTRAP_PROJECT_FROM_EXCEL/BOOTSTRAP_PROJECT_FROM_EXCEL.md).
+[proposal](../docs/proposals/done/BOOTSTRAP_PROJECT_FROM_EXCEL/BOOTSTRAP_PROJECT_FROM_EXCEL.md).
 
 ```bash
 uv run python scripts/project/bootstrap_project_from_excel.py WORKBOOK OUTPUT_DIRECTORY \
@@ -491,7 +491,7 @@ or IDs invented without notice.
   entities. Review such rows by hand.
 - Before ingestion, business keys must be added and the remaining validation errors
   resolved. See
-  [Needed Before Ingestion](../docs/proposals/BOOTSTRAP_PROJECT_FROM_EXCEL/BOOTSTRAP_PROJECT_FROM_EXCEL.md#needed-before-ingestion),
+  [Needed Before Ingestion](../docs/proposals/done/BOOTSTRAP_PROJECT_FROM_EXCEL/BOOTSTRAP_PROJECT_FROM_EXCEL.md#needed-before-ingestion),
   [#829](https://github.com/humlab-sead/sead_shape_shifter/issues/829) (unlisted columns) and
   [#830](https://github.com/humlab-sead/sead_shape_shifter/issues/830) (`submission` and
   `data_provider`).
@@ -788,7 +788,7 @@ whole working tree is one logical commit; it is mutually exclusive with `--path`
 Both modes refuse the literal blanket values such as `.`, reject a dirty index,
 and refuse `staging` and `main` as targets because those are promotion branches.
 The pull request body uses the four sections required by
-[.github/pull_request_template.md](../github/pull_request_template.md);
+[.github/pull_request_template.md](../.github/pull_request_template.md);
 `--release-note`, `--upgrade-notes`, and `--validation` supply the content that
 the author knows, and the template fallback text is used otherwise.
 
