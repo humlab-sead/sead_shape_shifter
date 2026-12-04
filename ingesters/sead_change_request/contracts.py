@@ -527,7 +527,23 @@ def classify_submission_outcomes(
         )
     ]
 
-    if compared_reference_rows == 0:
+    referenced_allocate_rows = 0
+    for planned_table in planned_tables:
+        resolved_table = identity_result.tables.get(planned_table.entity_name)
+        if resolved_table is None:
+            continue
+        allocate_mask = planned_table.planned_actions == PlannedRowAction.ALLOCATE
+        existing_mask = resolved_table.row_states == ChangeRowState.EXISTING_ENTITY
+        referenced_allocate_rows += int((allocate_mask & existing_mask).sum())
+
+    if referenced_allocate_rows == 1:
+        diagnostics.append("1 New row references an existing SEAD row after a matched SIMS outcome; it will not be inserted")
+    elif referenced_allocate_rows > 1:
+        diagnostics.append(
+            f"{referenced_allocate_rows} New rows reference existing SEAD rows after matched SIMS outcomes; they will not be inserted"
+        )
+
+    if compared_reference_rows == 0 and referenced_allocate_rows == 0:
         diagnostics.append("No existing-row references detected; no-op comparison skipped")
     elif no_op_rows == 0:
         diagnostics.append("No no-op rows detected from mutable-field comparison")

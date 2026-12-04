@@ -2,7 +2,7 @@
 
 ## Phase Summary
 
-**Goal:** The change request decides from the SIMS outcome and the target database whether a New (local-only) row is inserted or references an existing SEAD row.
+**Goal:** The change request decides from the SIMS outcome and the target database whether a SIMS-managed New row is inserted or references an existing SEAD row.
 
 **Readiness:** Validated.
 
@@ -11,7 +11,7 @@
 **Constraints and dependencies:**
 
 - No implementation dependency. Phase 2 (curated values) is not implemented on `dev`. The rule that a referenced row gets no curated values holds without it, because a referenced row is left out of the change package. Per the phase plan, whichever of Phase 2 or Phase 3 lands second adds the test for it (`T3.2`).
-- The new decision applies only to rows planned as `ALLOCATE` in a reconciled entity, meaning rows with a committed local-only approval. Tracked entities (for example `sample`, `submission`) keep today's behavior.
+- The new decision applies to SIMS-managed rows planned as `ALLOCATE`, including tracked entities and reconciled entities with a committed local-only approval. Database-sequence rows keep their existing behavior.
 - Changes to an existing SEAD row stay out of scope.
 - `src/` must not import from `backend/`. All changes are in `ingesters/sead_change_request/` and `backend/app/services/ingester_runtime.py`.
 - If verified repository state conflicts with this plan, stop and report the evidence instead of changing the design.
@@ -46,7 +46,7 @@ The required result for each combination, from the proposal:
 | `ingesters/sead_change_request/identity_resolution.py::_resolve_table` | For `ALLOCATE` rows it copies `assignment.state` and `assignment.target_id`, and adds `assignment.note` to the diagnostics. | No change. The note becomes a validation warning when no row is blocked (`result_builders.py::build_validation_result`). |
 | `ingesters/sead_change_request/target_projection.py::_build_remote_id_mapping` | Maps `system_id` to the resolved target ID for every row with one, whatever its state. | Children of a referenced row get the existing ID as their foreign key without a projection change. |
 | `ingesters/sead_change_request/staging_eligibility.py::KNOWN_ROOT_STATES` | Includes `EXISTING_ENTITY`, so a reconciled root that is referenced can still own staged children. | No staging change. |
-| `ingesters/sead_change_request/planning.py::plan_table`, `_missing_action_for` | `ALLOCATE` is planned for every missing ID of a `tracked` entity, and for a `reconciled` entity only when its key has a committed local-only approval. | Limit the decision to entities whose effective `identity_tracking` is `reconciled` (`resolve_effective_identity`). |
+| `ingesters/sead_change_request/planning.py::plan_table`, `_missing_action_for` | `ALLOCATE` is planned for every missing ID of a `tracked` entity, and for a `reconciled` entity only when its key has a committed local-only approval. | Apply the insert-or-reference decision to SIMS outcomes for both identity types. |
 | `ingesters/sead_change_request/ingester.py::_ingest_resolved` | `IngestionResult` has no warnings list. The ingester already adds `deploy_artifact.metadata["change_request_associated"]` after rendering. | Report referenced rows in `deploy_artifact.metadata` on ingest, and through the assignment note on validation (`T3.1`). |
 | Authority Service `src/identity/service.py::IdentityService._reuse_confirmed_bindings` | A fresh resolve of a source identity with a confirmed binding returns `outcome="matched"` and the bound aggregate ID; no identity is minted. A source identity with a `proposed` binding rejects the batch. | Under a new run ID, a repeated submission arrives as `matched`. `PH3-AC-1`'s "mints no additional ID" is SIMS behavior; Shape Shifter's part is to insert the row once with the returned ID. |
 | Authority Service `IdentityService.resolve_batch` (replay branch) | A batch with an already used `(scope, run_id)` and the same payload returns the stored result, including the original `outcome="new"`. | See Risks: a replay after deployment is blocked by the collision check, as today. |
@@ -59,19 +59,19 @@ The required result for each combination, from the proposal:
 **In scope:**
 
 - Forwarding the SIMS `outcome` from the backend SIMS adapter to orchestration.
-- Choosing insert or reference for `matched` local-only rows, using a read-only target-ID lookup.
-- Reporting referenced rows in the validation warnings and the ingest artifact metadata.
+- Choosing insert or reference for SIMS-managed New rows with a `matched` outcome, using a read-only target-ID lookup.
+- Reporting referenced rows in validation warnings and the returned ingest result.
 - Tests for the four combinations, and a README paragraph.
 
 **Out of scope:**
 
-- Tracked entities and database-sequence entities; they keep today's behavior.
+- Database-sequence entities; they keep today's behavior.
 - Updating an existing SEAD row, or comparing its values with the source or curated values.
 - Curated values themselves (Phase 2) and groups (Phases 5 and 6).
 - Changing SIMS replay behavior, or how run IDs are chosen.
 - Frontend changes. The validation warning reaches the user through the existing validation result.
 
-**Affected components:** the change request ingester (`orchestration.py`, `preparation.py`, `ingester.py`), the backend SIMS adapter (`backend/app/services/ingester_runtime.py`), their tests, and the ingester README. No API contract, target model, or file format changes.
+**Affected components:** the change request ingester (`contracts.py`, `orchestration.py`, `collision_checks.py`, `preparation.py`, `ingester.py`), the backend SIMS adapter (`backend/app/services/ingester_runtime.py`), their tests, and the ingester README. No API contract, target model, or file format changes.
 
 ## Work Breakdown
 
@@ -98,7 +98,7 @@ The required result for each combination, from the proposal:
 
 ### Area 2: Choose Insert Or Reference In Orchestration
 
-**Objective:** A local-only row that SIMS matched to an earlier binding is assigned `EXISTING_ENTITY` when its ID exists in SEAD, and `NEWLY_ALLOCATED_ENTITY` otherwise. `new` outcomes are unchanged.
+**Objective:** A SIMS-managed New row that SIMS matched to an earlier binding is assigned `EXISTING_ENTITY` when its ID exists in SEAD, and `NEWLY_ALLOCATED_ENTITY` otherwise. `new` outcomes are unchanged.
 
 **Affected code:** `ingesters/sead_change_request/orchestration.py`, `ingesters/sead_change_request/preparation.py::prepare_change_request`, `backend/tests/ingesters/test_sead_change_request_orchestration.py`.
 
@@ -107,14 +107,15 @@ The required result for each combination, from the proposal:
 **Tasks:**
 
 * [x] `T2.1` **Change:** Add the decision to `orchestrate_identity_assignments`.
-  * **Target:** `ingesters/sead_change_request/orchestration.py`: new Protocol `TargetRowLookup` with `async def target_id_exists(self, table_name: str, public_id_column: str, target_id: int) -> bool`; new keyword parameter `target_row_lookup: TargetRowLookup | None = None`; new field `IdentityOrchestrationResult.referenced_existing_rows: dict[str, dict[object, int]]` (default empty).
+  * **Target:** `ingesters/sead_change_request/orchestration.py`: new Protocol `TargetRowLookup` with `async def target_id_exists(self, table_name: str, public_id_column: str, target_id: int) -> bool`; new keyword parameter `target_row_lookup: TargetRowLookup | None = None`; new fields `IdentityOrchestrationResult.referenced_existing_rows` and `target_id_existence_results` (both default empty).
   * **Current → required:** The `else` branch after `target_id is None` always assigns `NEWLY_ALLOCATED_ENTITY` → it applies the rules below first.
   * **Implementation:** For an item without `approved_aggregate_id` and with a non-null `target_id`:
     1. Read `outcome.get("outcome")`. Treat a missing or `None` value as `"new"`.
-    2. If the value is not `"matched"`, or `target_row_lookup` is `None`, or the entity spec from `target_model_entities` is missing, has no `public_id`, or its `resolve_effective_identity(entity_spec).identity_tracking` is not `"reconciled"`: assign `NEWLY_ALLOCATED_ENTITY` with note `Allocated <entity>`, as today.
-    3. Otherwise call `target_row_lookup.target_id_exists(entity_spec.target_table or entity_name, entity_spec.public_id, int(target_id))`.
+    2. If the value is not `"matched"`, or `target_row_lookup` is `None`, or the entity spec from `target_model_entities` is missing or has no `public_id`: assign `NEWLY_ALLOCATED_ENTITY` with note `Allocated <entity>`, as today.
+    3. Otherwise call `target_row_lookup.target_id_exists(entity_spec.target_table or entity_name, entity_spec.public_id, int(target_id))` for tracked and reconciled entities alike.
        * `False`: assign `NEWLY_ALLOCATED_ENTITY` with note `Allocated <entity>; SIMS matched an earlier binding to target ID <id> that is not yet in SEAD, so the row is inserted`.
        * `True`: assign `EXISTING_ENTITY` with `target_id` and note `SIMS matched an earlier binding to target ID <id>, which exists in '<table>.<public_id>'; the row is referenced and not inserted`. Record `referenced_existing_rows[entity][row_index] = target_id`.
+       * Record each successful lookup result so the later collision check can reuse it instead of opening a second target-database connection.
        * Exception: assign `BLOCKED_UNRESOLVED` with note `Could not check whether target ID <id> exists in '<table>.<public_id>': <error>`.
     4. Append the row to `sims_assigned_rows` in every case, so the existing Binding Set check still blocks it when the set is not `confirmed`. When the Binding Set check replaces an assignment with `BLOCKED_UNRESOLVED`, also remove the row from `referenced_existing_rows`.
   * **Constraints:** Do not change the `approved_aggregate_id` branch, the `target_id is None` branch, database-sequence reservation, or bridge handling. Import `resolve_effective_identity` from `src.target_model.effective_identity`.
@@ -130,7 +131,7 @@ The required result for each combination, from the proposal:
     * `test_new_outcome_with_existing_row_stays_allocated`: `outcome="new"`, lookup contains `("tbl_sites", "site_id", 501)` → `NEWLY_ALLOCATED_ENTITY` (the collision check blocks it later; see `T3.2`).
     * `test_matched_outcome_without_existing_row_is_inserted`: `outcome="matched"`, lookup empty → `NEWLY_ALLOCATED_ENTITY`, ID 501, note mentions the earlier binding, `referenced_existing_rows == {}`.
     * `test_matched_outcome_with_existing_row_is_referenced`: `outcome="matched"`, lookup contains the ID → `EXISTING_ENTITY`, ID 501, `referenced_existing_rows == {"site": {0: 501}}`, note names `tbl_sites.site_id`.
-    * `test_matched_outcome_for_tracked_entity_keeps_allocation`: a `sample` entity with `identity_tracking="tracked"`, `outcome="matched"`, lookup contains the ID → `NEWLY_ALLOCATED_ENTITY`, and the lookup is not called.
+    * `test_matched_outcome_for_tracked_entity_references_existing_row`: a `sample` entity with `identity_tracking="tracked"`, `outcome="matched"`, lookup contains the ID → `EXISTING_ENTITY` with the matched target ID.
     * `test_matched_outcome_lookup_error_blocks_row`: lookup raises `RuntimeError("db down")` → `BLOCKED_UNRESOLVED`, note contains `db down`.
     * `test_matched_reference_is_blocked_when_binding_set_is_proposed`: `binding_set_state="proposed"` → `BLOCKED_UNRESOLVED`, `referenced_existing_rows == {}`.
   * **Validation:** `V-2`.
@@ -139,7 +140,7 @@ The required result for each combination, from the proposal:
 
 ### Area 3: Report And Prove The Outcome Through The Ingester
 
-**Objective:** Validation and ingest results show which rows were referenced, and the four combinations produce the expected package or failure.
+**Objective:** Validation, the outcome summary, and ingest results show which rows were referenced, and the four combinations produce the expected package or failure.
 
 **Affected code:** `ingesters/sead_change_request/ingester.py::SeadChangeRequestIngester._ingest_resolved`, `backend/tests/ingesters/test_sead_change_request_ingester.py`.
 
@@ -160,14 +161,19 @@ The required result for each combination, from the proposal:
     * `test_matched_outcome_without_existing_row_inserts_row_once` (`PH3-AC-1`): `outcome="matched"`, no existing ID → success, `records_inserted == 1`, the package's taxon row has `taxon_id == 501`, and SIMS received one resolve batch with one item.
     * `test_matched_outcome_with_existing_row_references_it` (`PH3-AC-2`): `outcome="matched"`, ID exists → success, `records_inserted == 0`, the deploy SQL contains no insert into `tbl_taxa`, `metadata["referenced_existing_rows"] == [{"entity": "taxon", "row": "0", "target_id": 501}]`.
     * `test_matched_outcome_with_existing_row_is_reported_on_validation` (`PH3-AC-2`): same inputs through `validate_tables` → `is_valid is True`, and one warning contains `referenced and not inserted`.
+    * The matched-without-existing-row test also asserts that the collision checker receives one target-ID lookup, not a second lookup after orchestration.
   * **Constraints:** When Phase 2 is merged before this phase, add curated values to the approval in `test_matched_outcome_with_existing_row_references_it` and assert that none of them appear in the deploy SQL. If Phase 2 is merged later, its task plan adds that assertion.
   * **Validation:** `V-4`.
+* [x] `T3.3` **Change:** Report matched references in the outcome classification summary.
+  * **Target:** `ingesters/sead_change_request/contracts.py::classify_submission_outcomes`, `backend/tests/ingesters/test_sead_change_request_planning.py`.
+  * **Current → required:** A matched `ALLOCATE` row in `EXISTING_ENTITY` is omitted from both `new_data` and reference reporting → add an explicit summary line and do not report that no existing-row references were detected.
+  * **Validation:** `V-9`.
 
 **Completion evidence:** `V-4` passes.
 
 ### Area 4: Document The Rule
 
-**Objective:** The ingester README states how a local-only row with an earlier SIMS binding is handled.
+**Objective:** The ingester README states how a New row with an earlier SIMS binding is handled.
 
 **Affected code:** `ingesters/sead_change_request/README.md`, "Target Database Access" section.
 
@@ -175,7 +181,7 @@ The required result for each combination, from the proposal:
 
 **Tasks:**
 
-* [x] `T4.1` **Change:** After the paragraph that starts "Reconciled rows are allocated only when…", add: when SIMS returns `matched` for an approved local-only row, the ingester checks whether that target ID exists in the target table. If it exists, the row references it, is not inserted, and is listed in the validation warnings and in `referenced_existing_rows` in the deploy artifact metadata. If it does not exist, the row is inserted with the matched ID. A newly minted ID that already exists still fails the collision check.
+* [x] `T4.1` **Change:** After the paragraph that starts "Reconciled rows are allocated only when…", explain that when SIMS returns `matched` for a New row, the ingester checks whether that target ID exists in SEAD. If it exists, the row references it, is not inserted, and is listed in the validation warnings and `deploy_artifact.metadata["referenced_existing_rows"]` of the returned ingest result. If it does not exist, the row is inserted with the matched ID. A newly minted ID that already exists still fails the collision check.
   * **Target:** `ingesters/sead_change_request/README.md`.
   * **Validation:** `V-5`.
 
@@ -186,7 +192,7 @@ The required result for each combination, from the proposal:
 | Criterion | Task IDs | Validation IDs | Expected evidence |
 |---|---|---|---|
 | `PH3-AC-1` | `T1.1`, `T2.1`, `T2.2`, `T2.3`, `T3.2` | `V-1`, `V-2`, `V-4` | A `matched` outcome with no SEAD row gives one inserted row with the matched ID, from one SIMS batch |
-| `PH3-AC-2` | `T2.1`, `T2.3`, `T3.1`, `T3.2`, `T4.1` | `V-2`, `V-4`, `V-5` | A `matched` outcome with an existing SEAD row gives `EXISTING_ENTITY`, no insert row, a validation warning and `referenced_existing_rows` metadata |
+| `PH3-AC-2` | `T2.1`, `T2.3`, `T3.1`, `T3.2`, `T3.3`, `T4.1` | `V-2`, `V-4`, `V-5`, `V-9` | A `matched` outcome with an existing SEAD row gives `EXISTING_ENTITY`, no insert row, a validation warning and summary entry, and `referenced_existing_rows` metadata |
 | `PH3-AC-3` | `T2.1`, `T2.3`, `T3.2` | `V-2`, `V-4`, `V-6` | A `new` outcome with an existing SEAD row still fails with "Target collision checks failed"; existing collision tests pass |
 
 ## Validation And Testing
@@ -200,19 +206,20 @@ The repository's pytest `addopts` hide the summary line; add `-o addopts=""` to 
 | `V-3` | Identity resolution and preparation regression | `uv run pytest backend/tests/ingesters/test_sead_change_request_identity_resolution.py backend/tests/ingesters/test_sead_change_request_package_builder.py backend/tests/ingesters/test_sead_change_request_inline_staging.py` | Existing behavior | All pass | Pass: identity resolution 14 passed, package builder 7 passed; inline staging 13 skipped (needs a disposable PostgreSQL) |
 | `V-4` | Ingester tests | `uv run pytest backend/tests/ingesters/test_sead_change_request_ingester.py` | `PH3-AC-1` to `PH3-AC-3` | All pass, including 5 new tests | Pass: 107 passed |
 | `V-5` | Documentation link check | `make check-doc-links` | Documentation | Documentation links are valid | Pass: "Documentation links are valid." (includes this plan) |
-| `V-6` | Ingester regression, including collision checks | `uv run pytest backend/tests/ingesters` | `PH3-AC-3`, existing behavior | No regressions | Pass: 398 passed, 18 skipped |
-| `V-7` | Lint, formatting and layer imports | `make tidy`, then `make lint-changed` and `make check-layer-imports` | All areas | No new findings | Not run: no changes yet |
-| `V-8` | Broader regression | `uv run pytest backend/tests/services backend/tests/api tests/reconciliation` | Existing behavior | No regressions | Not run: run after implementation |
+| `V-6` | Ingester regression, including collision checks | `uv run pytest backend/tests/ingesters` | `PH3-AC-3`, existing behavior | No regressions | Pass: 423 passed, 18 skipped after review fixes |
+| `V-7` | Lint, formatting and layer imports | Targeted Black, isort and pylint checks; `make check-layer-imports`; `make check-doc-links` | All areas | No new findings | Pass: all seven changed Python files passed Black and isort; pylint rated them 10.00/10; layer-import and documentation-link checks passed. `make lint-changed` could not run because Black was unavailable in the new worktree environment. |
+| `V-8` | Broader regression | `uv run pytest backend/tests/services backend/tests/api tests/reconciliation --ignore=backend/tests/api/v1/test_link_troubleshooter.py` | Existing behavior | No regressions | Pass: 1,790 passed, 3 skipped, 1 existing `datetime.utcnow()` deprecation warning. The known baseline-failing `test_link_troubleshooter.py` was excluded. |
+| `V-9` | Matched-reference summary | `uv run pytest backend/tests/ingesters/test_sead_change_request_planning.py::TestSubmissionOutcomeClassification::test_classification_reports_matched_allocate_rows_referenced_in_sead` | `PH3-AC-2` | The summary reports the referenced row and does not claim that no existing-row references were detected | Pass in the review follow-up |
 
 ## Deliverables
 
 | Deliverable | Target | Task IDs | Completion evidence |
 |---|---|---|---|
 | Forwarded SIMS outcome | `backend/app/services/ingester_runtime.py::SeadChangeRequestSimsAdapter.resolve_batch` | `T1.1` | `V-1` passes |
-| Insert-or-reference decision | `ingesters/sead_change_request/orchestration.py::orchestrate_identity_assignments`, `TargetRowLookup` `NEW`, `IdentityOrchestrationResult.referenced_existing_rows` `NEW` | `T2.1` | `V-2` passes |
+| Insert-or-reference decision | `ingesters/sead_change_request/orchestration.py::orchestrate_identity_assignments`, `TargetRowLookup` `NEW`, `IdentityOrchestrationResult.referenced_existing_rows` and `target_id_existence_results` `NEW` | `T2.1` | `V-2` passes |
 | Lookup wiring | `ingesters/sead_change_request/preparation.py::prepare_change_request` | `T2.2` | `V-3`, `V-4` pass |
-| Ingest report | `ingesters/sead_change_request/ingester.py::SeadChangeRequestIngester._ingest_resolved` | `T3.1` | `V-4` passes |
-| Tests | `backend/tests/ingesters/test_sead_change_request_runtime.py`, `test_sead_change_request_orchestration.py`, `test_sead_change_request_ingester.py` | `T1.2`, `T2.3`, `T3.2` | `V-1`, `V-2`, `V-4` pass |
+| Ingest report and outcome summary | `ingesters/sead_change_request/ingester.py::SeadChangeRequestIngester._ingest_resolved`, `ingesters/sead_change_request/contracts.py::classify_submission_outcomes` | `T3.1`, `T3.3` | `V-4`, `V-9` pass |
+| Tests | `backend/tests/ingesters/test_sead_change_request_runtime.py`, `test_sead_change_request_orchestration.py`, `test_sead_change_request_planning.py`, `test_sead_change_request_ingester.py` | `T1.2`, `T2.3`, `T3.2`, `T3.3` | `V-1`, `V-2`, `V-4`, `V-9` pass |
 | README paragraph | `ingesters/sead_change_request/README.md` | `T4.1` | `V-5` passes |
 | Phase status | `docs/proposals/RECONCILIATION_LABEL_GROUPING/RECONCILIATION_LABEL_GROUPING_PHASE_PLAN.md`, Phase 3 **Status** | All | Status names the implementation date and links to this plan |
 
@@ -222,15 +229,16 @@ The repository's pytest `addopts` hide the summary line; add `-o addopts=""` to 
 |---|---|---|---|
 | Area 1 | Done | None | `V-1` passed. |
 | Area 2 | Done | None | `V-2` and `V-3` passed. |
-| Area 3 | Done | Area 2 | `V-4` passed, including the curated-value exclusion for referenced rows. |
+| Area 3 | Done | Area 2 | `V-4` passed, including the curated-value exclusion for referenced rows; `V-9` confirms the summary. |
 | Area 4 | Done | Areas 2, 3 | README updated; `V-5` passed. |
 
 ## Definition Of Done
 
 * [x] `PH3-AC-1`, `PH3-AC-2` and `PH3-AC-3` have passing evidence from `V-1`, `V-2` and `V-4`.
 * [x] All tasks and deliverables are complete.
-* [x] `V-6` to `V-8` pass with no implementation-caused findings. `V-7` used non-mutating scoped checks to preserve pre-existing worktree edits; see the execution record.
-* [x] Tracked entities, `new` outcomes, and runs without a collision checker behave as before (`T2.3`, `V-6`).
+* [x] `V-6` to `V-8` pass with no implementation-caused findings. Targeted non-mutating checks cover changed Python files; see the execution record.
+* [x] `new` outcomes and runs without a collision checker preserve their existing behavior; matched outcomes reference existing rows for tracked and reconciled entities (`T2.3`, `V-6`).
+* [x] Matched references appear in the outcome summary, and runtime metadata is not described as part of the emitted bundle manifest (`T3.3`, `T4.1`).
 * [x] The ingester README describes the rule.
 * [x] The phase plan's Phase 3 status is updated. Phase 2 curation changes are present in the worktree, and the referenced-row test confirms those values are not applied.
 * [x] If repository state conflicts with this plan, stop and report the evidence instead of changing the design.
@@ -239,7 +247,7 @@ The repository's pytest `addopts` hide the summary line; add `-o addopts=""` to 
 
 - **Replayed run ID after deployment:** SIMS replays a stored batch result for a reused `(scope, run_id)`, including its original `new` outcome. If an operator reruns a deployed submission with the same run ID after removing its run folder, the row is reported as `new` and blocked by the collision check, as today. This is the safe result. Normal resubmissions use a new run ID and receive `matched`.
 - **Proposed bindings from the earlier attempt:** if the earlier Binding Set is still `proposed`, SIMS rejects the new batch ("unresolved proposed binding") before any decision here. This is existing behavior and outside this phase.
-- **Tracked entities:** a `matched` outcome for a tracked entity whose row exists in SEAD still fails the collision check. Extending the rule to tracked entities would change resubmission of sites and samples and is not part of this proposal.
+- **Database-sequence entities:** these rows do not use SIMS allocation outcomes and retain their existing sequence-reservation behavior.
 
 ## Execution Record
 
@@ -252,8 +260,10 @@ Implemented on 2026-12-04 in the current worktree. Existing Phase 2 and other un
 | `V-3` | Pass: 22 passed, 13 skipped because the inline-staging tests require a disposable PostgreSQL database. |
 | `V-4` | Pass: 113 passed. |
 | `V-5` | Pass: documentation links are valid. |
-| `V-6` | Pass: 422 passed, 18 skipped. |
-| `V-7` | Pass for scoped checks: isort, pylint (10.00/10), layer-import checks, and Black checks on the six files without the pre-existing formatting difference. Pyright passes for the runtime adapter, orchestration and preparation; including `ingester.py` reports one pre-existing Phase 2 issue at `frame.loc[row_index]` because `row_index` is typed as `object`. Black reports one formatting hunk in the pre-existing Phase 2 `test_curated_new_value_changes_only_the_insert_copy` assertion; both findings were left unchanged. `make tidy` and `make lint-changed` were not run because they format all modified files in this dirty worktree. |
-| `V-8` | Pass: 1,824 passed, 3 skipped. One existing `datetime.utcnow()` deprecation warning came from `backend/app/services/execute_service.py`. |
+| `V-6` | Pass: 423 passed, 18 skipped after review fixes. |
+| `V-7` | Pass: Black and isort checks passed for all seven changed Python files; pylint rated them 10.00/10; layer-import and documentation-link checks passed. Pyright reports no errors in orchestration, collision checks or contracts; including `ingester.py` reports the existing `frame.loc[row_index]` type issue at line 247. `make lint-changed` could not run because Black was unavailable in the new worktree environment. |
+| `V-8` | Pass: 1,790 passed, 3 skipped, 1 existing `datetime.utcnow()` deprecation warning. The documented baseline-failing `backend/tests/api/v1/test_link_troubleshooter.py` was excluded. |
 
 `PH3-AC-1` is supported by `V-1`, `V-2`, `V-4`, `V-6`, and `V-8`. `PH3-AC-2` is supported by `V-2`, `V-4`, `V-5`, `V-6`, and `V-8`; the ingester test also confirms curated values are absent when the existing row is referenced. `PH3-AC-3` is supported by `V-2`, `V-4`, and `V-6`.
+
+Review follow-up on 2026-12-04: tracked SIMS-managed New rows now use the same insert-or-reference rule; matched-reference rows appear in the outcome summary; successful target-ID lookups are reused by the collision check; and README wording identifies the returned ingest result as the source of runtime metadata. The complete ingester suite passed (423 passed, 18 skipped), and broader backend/reconciliation tests passed (1,790 passed, 3 skipped) with the documented baseline-failing test file excluded.

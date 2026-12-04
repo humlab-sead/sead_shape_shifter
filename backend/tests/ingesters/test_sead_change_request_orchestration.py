@@ -716,7 +716,7 @@ class TestOrchestrateIdentityAssignments:
         assert "tbl_sites.site_id" in (assignment.note or "")
 
     @pytest.mark.asyncio
-    async def test_matched_outcome_for_tracked_entity_keeps_allocation(self):
+    async def test_matched_outcome_for_tracked_entity_references_existing_row(self):
         entity_spec = EntitySpec(
             role="fact",
             public_id="sample_id",
@@ -736,8 +736,11 @@ class TestOrchestrateIdentityAssignments:
             target_model_entities={"sample": entity_spec},
         )
 
-        assert result.assignments["sample"][0].state == ChangeRowState.NEWLY_ALLOCATED_ENTITY
-        assert not lookup.calls
+        assert result.assignments["sample"][0].state == ChangeRowState.EXISTING_ENTITY
+        assert result.assignments["sample"][0].target_id == 501
+        assert result.referenced_existing_rows == {"sample": {0: 501}}
+        assert lookup.calls == [("tbl_samples", "sample_id", 501)]
+        assert result.target_id_existence_results == {("tbl_samples", "sample_id", 501): True}
 
     @pytest.mark.asyncio
     async def test_matched_outcomes_use_each_entities_target_spec(self):
@@ -751,7 +754,7 @@ class TestOrchestrateIdentityAssignments:
         )
         sample_plan = plan_table("sample", pd.DataFrame({"sample_id": [None]}), sample_spec)
         sims_client = FakeSimsClient(outcome="matched")
-        lookup = FakeTargetRowLookup({("tbl_sites", "site_id", 501)})
+        lookup = FakeTargetRowLookup({("tbl_sites", "site_id", 501), ("tbl_samples", "sample_id", 501)})
 
         result = await orchestrate_identity_assignments(
             [site_plan, sample_plan],
@@ -762,8 +765,8 @@ class TestOrchestrateIdentityAssignments:
         )
 
         assert result.assignments["site"][0].state == ChangeRowState.EXISTING_ENTITY
-        assert result.assignments["sample"][0].state == ChangeRowState.NEWLY_ALLOCATED_ENTITY
-        assert lookup.calls == [("tbl_sites", "site_id", 501)]
+        assert result.assignments["sample"][0].state == ChangeRowState.EXISTING_ENTITY
+        assert lookup.calls == [("tbl_sites", "site_id", 501), ("tbl_samples", "sample_id", 501)]
 
     @pytest.mark.asyncio
     async def test_matched_outcome_lookup_error_blocks_row(self):

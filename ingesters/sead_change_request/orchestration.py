@@ -14,7 +14,6 @@ from ingesters.sead_change_request.contracts import (
     SimsResolveItem,
     SubmissionContext,
 )
-from src.target_model.effective_identity import resolve_effective_identity
 from src.target_model.models import EntitySpec
 
 SIMS_AGGREGATE_ID_CAPABILITY_NOTE = "SIMS allocation could not complete target projection because no SIMS aggregate ID was returned"
@@ -28,6 +27,7 @@ class IdentityOrchestrationResult:
     binding_set_uuid: str | None = None
     binding_set_state: str | None = None
     referenced_existing_rows: dict[str, dict[object, int]] = field(default_factory=dict)
+    target_id_existence_results: dict[tuple[str, str, int], bool] = field(default_factory=dict)
 
 
 class SimsClientPort(Protocol):
@@ -85,6 +85,7 @@ async def orchestrate_identity_assignments(
     sims_targets: list[tuple[str, object]] = []
     sims_assigned_rows: list[tuple[str, object]] = []
     referenced_existing_rows: dict[str, dict[object, int]] = {}
+    target_id_existence_results: dict[tuple[str, str, int], bool] = {}
     binding_set_uuid: str | None = submission_context.binding_set_uuid
     binding_set_state: str | None = None
     sequence_reservation_failed = False
@@ -300,21 +301,22 @@ async def orchestrate_identity_assignments(
                         and target_row_lookup is not None
                         and outcome_entity_spec is not None
                         and outcome_entity_spec.public_id
-                        and resolve_effective_identity(outcome_entity_spec).identity_tracking == "reconciled"
                     ):
                         table_name = outcome_entity_spec.target_table or entity_name
+                        public_id_column = outcome_entity_spec.public_id
                         try:
+                            normalized_target_id = int(target_id)
                             target_exists = await target_row_lookup.target_id_exists(
                                 table_name,
-                                outcome_entity_spec.public_id,
-                                int(target_id),
+                                public_id_column,
+                                normalized_target_id,
                             )
+                            target_id_existence_results[(table_name, public_id_column, normalized_target_id)] = target_exists
                         except Exception as exc:  # pylint: disable=broad-exception-caught
                             assignments.setdefault(entity_name, {})[row_index] = IdentityAssignment(
                                 state=ChangeRowState.BLOCKED_UNRESOLVED,
                                 note=(
-                                    f"Could not check whether target ID {target_id} exists in "
-                                    f"'{table_name}.{outcome_entity_spec.public_id}': {exc}"
+                                    f"Could not check whether target ID {target_id} exists in " f"'{table_name}.{public_id_column}': {exc}"
                                 ),
                             )
                         else:
@@ -365,4 +367,5 @@ async def orchestrate_identity_assignments(
         binding_set_uuid=binding_set_uuid,
         binding_set_state=binding_set_state,
         referenced_existing_rows=referenced_existing_rows,
+        target_id_existence_results=target_id_existence_results,
     )

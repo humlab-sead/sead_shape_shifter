@@ -3308,8 +3308,9 @@ class TestSubmissionAfterEarlierAttempt:
         outcome: str,
         target_ids: set[tuple[str, str, int]] | None = None,
         curated_values: dict[str, str | int | float | bool | None] | None = None,
-    ) -> tuple[SeadChangeRequestIngester, FakeSimsClient]:
+    ) -> tuple[SeadChangeRequestIngester, FakeSimsClient, FakeCollisionChecker]:
         sims_client = FakeSimsClient(outcome=outcome)
+        collision_checker = FakeCollisionChecker(target_ids=target_ids)
         ingester = SeadChangeRequestIngester(
             IngesterConfig(
                 host="localhost",
@@ -3341,15 +3342,15 @@ class TestSubmissionAfterEarlierAttempt:
                         curated_values=curated_values,
                     ),
                     "sims_client": sims_client,
-                    "collision_checker": FakeCollisionChecker(target_ids=target_ids),
+                    "collision_checker": collision_checker,
                 },
             )
         )
-        return ingester, sims_client
+        return ingester, sims_client, collision_checker
 
     @pytest.mark.asyncio
     async def test_new_outcome_without_existing_row_inserts_row(self, tmp_path: Path):
-        ingester, _ = self._ingester(tmp_path, outcome="new")
+        ingester, _, _ = self._ingester(tmp_path, outcome="new")
 
         result = await ingest_bundle(ingester)
 
@@ -3360,7 +3361,7 @@ class TestSubmissionAfterEarlierAttempt:
 
     @pytest.mark.asyncio
     async def test_new_outcome_with_existing_row_blocks_submission(self, tmp_path: Path):
-        ingester, _ = self._ingester(
+        ingester, _, _ = self._ingester(
             tmp_path,
             outcome="new",
             target_ids={("tbl_taxa", "taxon_id", 501)},
@@ -3374,7 +3375,7 @@ class TestSubmissionAfterEarlierAttempt:
 
     @pytest.mark.asyncio
     async def test_matched_outcome_without_existing_row_inserts_row_once(self, tmp_path: Path):
-        ingester, sims_client = self._ingester(tmp_path, outcome="matched")
+        ingester, sims_client, collision_checker = self._ingester(tmp_path, outcome="matched")
 
         result = await ingest_bundle(ingester)
 
@@ -3384,10 +3385,11 @@ class TestSubmissionAfterEarlierAttempt:
         assert 'INSERT INTO "tbl_taxa" ("taxon_id", "taxon_name") VALUES (501, \'Approved taxon\');' in result.deploy_artifact["deploy_sql"]
         assert len(sims_client.resolve_items) == 1
         assert len(sims_client.resolve_items[0]) == 1
+        assert collision_checker.checked_ids == [("tbl_taxa", "taxon_id", 501)]
 
     @pytest.mark.asyncio
     async def test_matched_outcome_with_existing_row_references_it(self, tmp_path: Path):
-        ingester, _ = self._ingester(
+        ingester, _, _ = self._ingester(
             tmp_path,
             outcome="matched",
             target_ids={("tbl_taxa", "taxon_id", 501)},
@@ -3405,7 +3407,7 @@ class TestSubmissionAfterEarlierAttempt:
 
     @pytest.mark.asyncio
     async def test_matched_outcome_with_existing_row_is_reported_on_validation(self, tmp_path: Path):
-        ingester, _ = self._ingester(
+        ingester, _, _ = self._ingester(
             tmp_path,
             outcome="matched",
             target_ids={("tbl_taxa", "taxon_id", 501)},

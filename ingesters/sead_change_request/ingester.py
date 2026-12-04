@@ -444,6 +444,7 @@ class SeadChangeRequestIngester:
             planned_tables=preparation.planned.tables,
             local_key_columns_by_entity=preparation.inputs.local_key_columns_by_entity,
             local_only_approvals=preparation.inputs.local_only_approvals,
+            known_target_id_results=preparation.orchestration_result.target_id_existence_results,
         )
         if collision_result.has_conflicts:
             return IngestionResult.create_failed_result(
