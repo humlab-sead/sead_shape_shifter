@@ -28,15 +28,15 @@ The loader's warning collection catches and discards this shape exception, expla
 
 | ID | Observation or test | Source | Result | Assessment |
 | --- | --- | --- | --- | --- |
-| E1 | Attachment compared with checked-in Arbodat fixture | Attachment and [`shapeshifter.yml`](../../tests/test_data/projects/arbodat/shapeshifter.yml) | Same bytes and parsed YAML; both declare 68 entities. | Verified |
-| E2 | `data_provider` row width and order | [`shapeshifter.yml`](../../tests/test_data/projects/arbodat/shapeshifter.yml#L500) | Three data columns; row has five values, matching the generated full columns (`system_id`, `data_provider_id`, then data columns). | Verified |
-| E3 | Structural fixed-entity validation accepts data-only or full identity rows | [`entity.py`](../../src/specifications/entity.py#L265) | Five values are accepted for the full five-column shape. CLI reported only the separate `relative_ages` warning. | Verified |
-| E4 | Load-warning collection hides shape exceptions | [`project_mapper.py`](../../backend/app/mappers/project_mapper.py#L96) | The collector catches `FixedEntityShapeValidationError` and skips it, yielding no load warning. | Verified |
-| E5 | API-to-Core coercion rejected this full row | [`entity_config_mapper.py`](../../backend/app/mappers/entity_config_mapper.py#L176), [`fixed_entity_types.py`](../../src/types/fixed_entity_types.py#L484) | Reproduced before the fix; the coercer now selects positional column names from the row width. | Verified |
-| E6 | Data validation and task status fail before producing results | [`validation_service.py`](../../backend/app/services/validation_service.py#L87), [`task_service.py`](../../backend/app/services/task_service.py#L86) | Both flows call `ProjectMapper.to_core()` before validation completes; task status maps the project before calling data validation. | Verified |
-| E7 | Error log omits the exception message and traceback | [`error_handlers.py`](../../backend/app/utils/error_handlers.py#L107) | The catch logs only the endpoint and exception class. | Verified |
-| E8 | Conformance also converts to Core | [`validation_service.py`](../../backend/app/services/validation_service.py#L349) | A successful conformance result on the same file and current code was not reproduced. | Unverified |
-| E9 | Mapper regression test covers the identity-inclusive Arbodat row | [`test_entity_config_mapper.py`](../../backend/tests/mappers/test_entity_config_mapper.py#L229) | The new test passes after the coercer change. | Verified |
+| E1 | Attachment compared with checked-in Arbodat fixture | Attachment and [`shapeshifter.yml`](../../../tests/test_data/projects/arbodat/shapeshifter.yml) | Same bytes and parsed YAML; both declare 68 entities. | Verified |
+| E2 | `data_provider` row width and order | [`shapeshifter.yml`](../../../tests/test_data/projects/arbodat/shapeshifter.yml#L500) | Three data columns; row has five values, matching the generated full columns (`system_id`, `data_provider_id`, then data columns). | Verified |
+| E3 | Structural fixed-entity validation accepts data-only or full identity rows | [`entity.py`](../../../src/specifications/entity.py#L265) | Five values are accepted for the full five-column shape. CLI reported only the separate `relative_ages` warning. | Verified |
+| E4 | Load-warning collection hides shape exceptions | [`project_mapper.py`](../../../backend/app/mappers/project_mapper.py#L96) | The collector catches `FixedEntityShapeValidationError` and skips it, yielding no load warning. | Verified |
+| E5 | API-to-Core coercion rejected this full row | [`entity_config_mapper.py`](../../../backend/app/mappers/entity_config_mapper.py#L176), [`fixed_entity_types.py`](../../../src/types/fixed_entity_types.py#L484) | Reproduced before the fix; the coercer now selects positional column names from the row width. | Verified |
+| E6 | Data validation and task status fail before producing results | [`validation_service.py`](../../../backend/app/services/validation_service.py#L87), [`task_service.py`](../../../backend/app/services/task_service.py#L86) | Both flows call `ProjectMapper.to_core()` before validation completes; task status maps the project before calling data validation. | Verified |
+| E7 | Error log omits the exception message and traceback | [`error_handlers.py`](../../../backend/app/utils/error_handlers.py#L107) | The catch logs only the endpoint and exception class. | Verified |
+| E8 | Conformance also converts to Core | [`validation_service.py`](../../../backend/app/services/validation_service.py#L349) | A successful conformance result on the same file and current code was not reproduced. | Unverified |
+| E9 | Mapper regression test covers the identity-inclusive Arbodat row | [`test_entity_config_mapper.py`](../../../backend/tests/mappers/test_entity_config_mapper.py#L229) | The new test passes after the coercer change. | Verified |
 
 ## Root-cause assessment
 
@@ -87,10 +87,10 @@ The log line is not enough to identify this on its own: `handle_endpoint_errors`
 
 ## References
 
-- [`fixed_entity_types.py`](../../src/types/fixed_entity_types.py#L484)
-- [`entity.py`](../../src/specifications/entity.py#L265)
-- [`entity_config_mapper.py`](../../backend/app/mappers/entity_config_mapper.py#L176)
-- [`project_mapper.py`](../../backend/app/mappers/project_mapper.py#L96)
-- [`validation_service.py`](../../backend/app/services/validation_service.py#L130)
-- [`task_service.py`](../../backend/app/services/task_service.py#L86)
-- [`error_handlers.py`](../../backend/app/utils/error_handlers.py#L107)
+- [`fixed_entity_types.py`](../../../src/types/fixed_entity_types.py#L484)
+- [`entity.py`](../../../src/specifications/entity.py#L265)
+- [`entity_config_mapper.py`](../../../backend/app/mappers/entity_config_mapper.py#L176)
+- [`project_mapper.py`](../../../backend/app/mappers/project_mapper.py#L96)
+- [`validation_service.py`](../../../backend/app/services/validation_service.py#L130)
+- [`task_service.py`](../../../backend/app/services/task_service.py#L86)
+- [`error_handlers.py`](../../../backend/app/utils/error_handlers.py#L107)

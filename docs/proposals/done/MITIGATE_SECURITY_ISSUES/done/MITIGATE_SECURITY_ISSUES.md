@@ -30,7 +30,7 @@ The current API allows an untrusted caller with network access to reach sensitiv
 - Raw YAML and `@include`/`@load` directives allow project configuration to influence filesystem reads and workflow behavior ([`projects.py`](../../../../../backend/app/api/v1/endpoints/projects.py)).
 - The container mounts `.pgpass` into the application filesystem (historically documented in the retired Docker Compose deployment).
 - Before Phase 1, CORS defaults allowed broad development-origin patterns while credentials were enabled ([`config.py`](../../../../../backend/app/core/config.py)).
-- Spreadsheet dispatch writes untrusted values as formulas, and the UCanAccess installer downloads an unpinned artifact without checksum verification ([`install-uncanccess.sh`](../../../../../scripts/install-uncanccess.sh)).
+- Spreadsheet dispatch writes untrusted values as formulas, and the UCanAccess installer downloads an unpinned artifact without checksum verification ([`install-uncanccess.sh`](../../../../../scripts/dev/install-uncanccess.sh)).
 
 The review also reports an unauthenticated data-source configuration leak, unsafe SQL identifier interpolation, public API documentation and project documentation, log injection, and several data-integrity and operational bugs. The ingester file-read and database-write paths were only partially tested because the current runtime initialization fails before those paths are reached.
 

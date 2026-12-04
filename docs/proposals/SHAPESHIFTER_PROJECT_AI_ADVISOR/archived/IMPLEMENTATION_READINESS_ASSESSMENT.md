@@ -2,7 +2,7 @@
 
 **Date:** 2026-07-04
 **Revised:** 2026-10-16
-**Assesses:** [SHAPESHIFTER_PROJECT_AI_ADVISOR.md](./SHAPESHIFTER_PROJECT_AI_ADVISOR.md) and [SHAPESHIFTER_PROJECT_AI_ADVISOR_PHASE_PLAN.md](./SHAPESHIFTER_PROJECT_AI_ADVISOR_PHASE_PLAN.md)
+**Assesses:** [SHAPESHIFTER_PROJECT_AI_ADVISOR.md](../SHAPESHIFTER_PROJECT_AI_ADVISOR.md) and [SHAPESHIFTER_PROJECT_AI_ADVISOR_PHASE_PLAN.md](./SHAPESHIFTER_PROJECT_AI_ADVISOR_PHASE_PLAN.md)
 
 The revision covers the investigation capability added to the proposal. Investigation inserted a phase before the frontend and a sandboxed-execution phase after it, so the phase numbering used here follows the revised plan.
 

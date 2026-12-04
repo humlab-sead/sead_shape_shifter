@@ -157,7 +157,7 @@ Why this fixture matters:
 
 ### Fixture C: Built-In SEAD Conservative-Rule Fixture
 
-Use the existing file [target_models/examples/sead_arbodat_core.yml](../../tests/test_data/examples/sead_arbodat_core.yml).
+This file was removed from the repository. Copy its last version, [sead_arbodat_core.yml](https://github.com/humlab-sead/sead_shape_shifter/blob/fff116eae8e471ef0ab817526e5235b8c8b5f5ce/tests/test_data/examples/sead_arbodat_core.yml), into a disposable project.
 
 Before testing, add this field to the `metadata` block:
 
@@ -474,7 +474,7 @@ This fixture is the main manual regression check for the proposal's core rule fa
 
 ### Steps
 
-1. Open Fixture C: [target_models/examples/sead_arbodat_core.yml](../../tests/test_data/examples/sead_arbodat_core.yml).
+1. Open your copy of Fixture C, [sead_arbodat_core.yml](https://github.com/humlab-sead/sead_shape_shifter/blob/fff116eae8e471ef0ab817526e5235b8c8b5f5ce/tests/test_data/examples/sead_arbodat_core.yml).
 2. Ensure the metadata block includes `target_model: "@include: resources/target_models/sead_standard_model.yml"`.
 3. Save the project under a disposable name if needed.
 4. Run **Check Conformance**.
