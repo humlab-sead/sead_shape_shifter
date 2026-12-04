@@ -154,7 +154,7 @@
     * `test_shared_identity_group_replays_same_run`.
   * **Validation:** `V-3`.
 
-**Completion evidence:** `V-1` passes, and all four `T2.5` integration tests pass against the helper database. The full `V-3` module remains incomplete because allocator setup for other entity types is missing.
+**Completion evidence:** `V-1` and `V-3` pass.
 
 ### Area 3: Capability, Client Models And Documentation
 
@@ -193,14 +193,14 @@
 
 | ID | Check and target | Command or method | Covers | Expected result | Baseline | Execution result |
 |---|---|---|---|---|---|---|
-| `V-1` | Identity unit tests (Authority Service) | `uv run pytest tests/identity/test_models.py tests/identity/test_service.py` | `PH4-AC-1` to `PH4-AC-4` | All pass, including the new tests | Pass, as part of `V-7` | Pass: included in the combined focused run (129 passed) and full `V-7` run |
-| `V-2` | Identity API tests (Authority Service) | `uv run pytest tests/identity/test_api.py` | `PH4-AC-4`, validation errors | All pass | Pass, as part of `V-7` | Pass: included in the combined focused run (129 passed) and full `V-7` run |
-| `V-3` | Identity database tests (Authority Service) | `SIMS_INTEGRATION_DB=1 uv run pytest -m identity -m integration tests/identity/test_service_integration.py`, against a database with `schema/sql/identity/*.sql` applied, as the file's docstring describes | `PH4-AC-1` to `PH4-AC-3` | All pass | Not run: `SIMS_INTEGRATION_DB` is not set in the planning environment | Partial: the four `T2.5` cases passed (4 passed, 33 deselected). The full module did not complete: sample, dataset, and analysis_entity tests failed because this site-only-bootstrapped database lacks their allocators. The helper `start` check also rejected host PID mode although `pg_isready` succeeded; no broader bootstrap was applied. |
-| `V-4` | Capability tests (Authority Service) | `uv run pytest tests/identity/test_capabilities.py` | Capability flag | All pass | Pass, as part of `V-7` | Pass: included in the combined focused run (129 passed) and full `V-7` run |
-| `V-5` | SIMS client tests (Shape Shifter) | `uv run pytest backend/tests/test_sims_client.py` | `PH4-AC-4` | All pass | Pass: 3 passed | Pass: 6 passed |
+| `V-1` | Identity unit tests (Authority Service) | `uv run pytest tests/identity/test_models.py tests/identity/test_service.py` | `PH4-AC-1` to `PH4-AC-4` | All pass, including the new tests | Pass, as part of `V-7` | Pass on 2026-12-04 at Authority Service `4486eff`: included in the `V-7` run |
+| `V-2` | Identity API tests (Authority Service) | `uv run pytest tests/identity/test_api.py` | `PH4-AC-4`, validation errors | All pass | Pass, as part of `V-7` | Pass on 2026-12-04 at `4486eff`: included in the `V-7` run |
+| `V-3` | Identity database tests (Authority Service) | `SIMS_INTEGRATION_DB=1 uv run pytest -m identity -m integration tests/identity/test_service_integration.py`, against a database with `schema/sql/identity/*.sql` applied, as the file's docstring describes | `PH4-AC-1` to `PH4-AC-3` | All pass | Not run: `SIMS_INTEGRATION_DB` is not set in the planning environment | Pass on 2026-12-04 at `4486eff`: 37 passed, 1 skipped. The skip is the `sample_group` test, because the helper cannot initialize that allocator. Run as `SIMS_INTEGRATION_DB=1 uv run pytest -o addopts='' -q -rs tests/identity/test_service_integration.py` after initializing the `sample`, `dataset` and `analysis_entity` allocators; `site` was already initialized |
+| `V-4` | Capability tests (Authority Service) | `uv run pytest tests/identity/test_capabilities.py` | Capability flag | All pass | Pass, as part of `V-7` | Pass on 2026-12-04 at `4486eff`: included in the `V-7` run |
+| `V-5` | SIMS client tests (Shape Shifter) | `uv run pytest backend/tests/test_sims_client.py` | `PH4-AC-4` | All pass | Pass: 3 passed | Pass on 2026-12-04: 6 passed |
 | `V-6` | README review | Read `src/identity/README.md` and compare it with `T2.2` and `T2.3` | Documentation | The field and all three binding cases are described | Not run: no change yet | Pass: reviewed; documents validation, all binding cases, child method/provenance, and capability |
-| `V-7` | Identity regression (Authority Service) | `uv run pytest tests/identity` | `PH4-AC-4` | No regressions | Pass: 247 passed, 45 skipped (database tests) | Pass: 267 passed, 49 skipped (database tests) |
-| `V-8` | Lint and format | Authority Service: `make tidy` and `make lint`. Shape Shifter: `make tidy` and `make lint-changed` | All areas | No new findings | Not run: no changes yet | Exact make targets not run because they can reformat unrelated pre-existing changes; targeted Black/isort/Pylint/Ruff checks passed for Authority Service files and isort/Black/Pylint passed for Shape Shifter files |
+| `V-7` | Identity regression (Authority Service) | `uv run pytest tests/identity` | `PH4-AC-4` | No regressions | Pass: 247 passed, 45 skipped (database tests) | Pass on 2026-12-04 at `4486eff`: 278 passed, 50 skipped (database tests) |
+| `V-8` | Lint and format | Authority Service: `make tidy` and `make lint`. Shape Shifter: `make tidy` and `make lint-changed` | All areas | No new findings | Not run: no changes yet | Pass on 2026-12-04, checked without the make targets, which rewrite files. Authority Service, on the branch of pull request #89: Black, isort, Ruff and Pylint pass. Shape Shifter: Black, isort and Pylint pass for the two Phase 4 files |
 
 ## Deliverables
 
@@ -220,31 +220,47 @@
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
 | Area 1 | Done | None | `T1.1`–`T1.5`; `V-1` and `V-2` passed |
-| Area 2 | In progress | Area 1 | `T2.1`–`T2.5` and the four new live database cases passed; the full `V-3` module remains incomplete because other entity allocators are not initialized |
+| Area 2 | Done | Area 1 | `T2.1`–`T2.5`; `V-1` and `V-3` passed |
 | Area 3 | Done | Areas 1, 2 | `T3.1`–`T3.3`; `V-4`–`V-6` passed |
 
 **Acceptance-criteria evidence**
 
 | Criterion | Implementation | Validation evidence | Current status |
 |---|---|---|---|
-| `PH4-AC-1` | Implemented | `V-1` and the live T2.5 mint test passed | Database minting and shared identity demonstrated; full `V-3` module remains incomplete |
-| `PH4-AC-2` | Implemented | `V-1` and the live T2.5 reuse test passed | Database reuse without allocator advancement demonstrated; full `V-3` module remains incomplete |
-| `PH4-AC-3` | Implemented | `V-1`, `V-2`, and the live T2.5 conflict/rollback test passed | Conflict keys and allocator rollback demonstrated; full `V-3` module remains incomplete |
-| `PH4-AC-4` | Implemented | `V-1`, `V-2`, `V-5`, and `V-7` passed, including the legacy fingerprint check | Unit and regression evidence supports unchanged batches; live replay remains unverified |
+| `PH4-AC-1` | Implemented | `V-1` and `V-3` passed | Met |
+| `PH4-AC-2` | Implemented | `V-1` and `V-3` passed | Met |
+| `PH4-AC-3` | Implemented | `V-1`, `V-2` and `V-3` passed | Met |
+| `PH4-AC-4` | Implemented | `V-1`, `V-2`, `V-3`, `V-5` and `V-7` passed | Met |
+
+## Execution Record
+
+**Merged:** Authority Service pull request #82 and Shape Shifter pull request #889. Both repositories have promoted the changes to `staging`.
+
+**Follow-up changes in the Authority Service, after #82:**
+
+- #85: requests without `shares_identity_with` that resolve to one source identity, including parents of different groups, are handled as one group. SIMS allocates at most one identity for them, and the binding set holds one binding per source identity. This goes beyond `T2.2` and `T2.3`. Phase 6 must not assume one binding per request.
+- #86: invalid-reference errors from `resolve_and_bind` name the source key.
+- #87: guards for typed test fixtures.
+
+**Disposable database helper:** `scripts/verify_sims_identity_candidates.sh` waited for process 1 in the container to be `postgres`. That never happens when the container uses the host PID namespace, so `start` failed. The check now runs `pg_isready` over TCP (Authority Service pull request #89, merged into `dev` on 2026-12-04).
+
+**Remaining:**
+
+1. Call `GET /identity/capabilities` on the deployed Authority Service that Phase 6 will use. Expect capability version `"1.1"` and `shared_identity_requests: true`. Deployment has been reported, but this check has not been run.
 
 ## Definition Of Done
 
-* [ ] `PH4-AC-1` to `PH4-AC-4` have passing evidence, including the database tests (`V-3`).
-* [ ] All tasks and deliverables are complete.
-* [ ] `V-7` and `V-8` pass in both repositories.
-* [ ] Batches without references replay stored runs from before the change (`T1.4`).
-* [ ] The Authority Service change is merged and deployed to a test environment that Phase 6 can use.
-* [ ] The phase plan's Phase 4 status is updated.
-* [ ] If repository state conflicts with this plan, stop and report the evidence instead of changing the design.
+* [x] `PH4-AC-1` to `PH4-AC-4` have passing evidence, including the database tests (`V-3`).
+* [x] All tasks and deliverables are complete.
+* [x] `V-7` and `V-8` pass in both repositories.
+* [x] Batches without references replay stored runs from before the change (`T1.4`). Shown by the `T1.4` fingerprint test and the replay tests in `V-3`; no replay across the two service versions was run.
+* [ ] The Authority Service change is merged and deployed to a test environment that Phase 6 can use. Merged; the deployment still needs the capability check.
+* [x] The phase plan's Phase 4 status is updated.
+* [x] If repository state conflicts with this plan, stop and report the evidence instead of changing the design. No conflict was found.
 
 ## Risks And Open Questions
 
 - **Older services reject the field.** `ResolutionRequest` forbids unknown fields, so a Shape Shifter build that sends `shares_identity_with` to an older service gets 422. Phase 6 must check `shared_identity_requests` in the capabilities before sending references, and the client must omit the field when it is `None` (`T3.2`).
 - **Stored replay records.** Fingerprints change for any batch whose dump gains a key, so `T1.4` is required. A run stored before the change must replay unchanged afterwards.
 - **Binding method.** Children are recorded as `manual`, because a reviewer grouped them. A separate method value would need a schema change and was not chosen.
-- **Changelog:** check whether the Authority Service expects a `CHANGELOG.md` entry for an API change. This does not change the design.
+- **Changelog:** resolved. `semantic-release` generates the Authority Service `CHANGELOG.md`, so no manual entry is needed.
