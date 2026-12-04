@@ -2,9 +2,11 @@
 
 ## Status
 
-- Accepted feature
+- **Implemented** (branch `bootstrap-project-from-excel`; merged in [PR #856](https://github.com/humlab-sead/sead_shape_shifter/pull/856)).
 - Scope: a command-line tool that creates a project from a workbook with one sheet per table
 - Goal: turn a curated, reconciled dataset into a project that loads and normalizes, without changing its identities
+- Validation: both phases are complete; see the [Phase 2 implementation results](BOOTSTRAP_PROJECT_FROM_EXCEL_PHASE_2_TASK_PLAN.md#implementation-results).
+- Remaining follow-up: the items under [Needed Before Ingestion](#needed-before-ingestion), including [#829](https://github.com/humlab-sead/sead_shape_shifter/issues/829) and [#830](https://github.com/humlab-sead/sead_shape_shifter/issues/830).
 
 ## Summary
 
@@ -42,7 +44,7 @@ Creating a new project from one workbook, including the workbook checks. A succe
 The following remain after this delivery. The list covers known blockers; no full change request was run.
 
 - **Provider and submission tables.** The ingester builds `submission` and `data_provider` itself and rejects input tables with those names. How projects with these entities reach it is unresolved; see [#830](https://github.com/humlab-sead/sead_shape_shifter/issues/830).
-- **Business keys.** The [User Guide](../../USER_GUIDE.md) states that a run rejects tracked entities without keys. Some new rows also need an approval matched on `keys`. Both must be added after the project is created.
+- **Business keys.** The [User Guide](../../../USER_GUIDE.md) states that a run rejects tracked entities without keys. Some new rows also need an approval matched on `keys`. Both must be added after the project is created.
 - **Existing rows.** Validation must stop requiring other values on rows that only map a `system_id` to a public ID.
 - **Unlisted columns.** The ingester writes them, so deployment is expected to fail if the database lacks one. [#829](https://github.com/humlab-sead/sead_shape_shifter/issues/829) covers whether it should skip them.
 - **Project data.** Remaining validation errors must be resolved, including missing required tables and links.
