@@ -23,7 +23,16 @@ from ingesters.sead_change_request.contracts import TrustedProjectContext
 from ingesters.sead_change_request.ingester import SeadChangeRequestIngester
 from ingesters.sead_change_request.input_resolution import TRUSTED_PROJECT_CONTEXT_KEY
 from src.output_expectations import OutputExpectationEvaluation, OutputExpectationResult
-from src.reconciliation.mapping_model import EntityMapping, Link, LinkOwner, LinkSource, LocalOnlyApproval, MappingCatalog, Metadata
+from src.reconciliation.mapping_model import (
+    Alias,
+    EntityMapping,
+    Link,
+    LinkOwner,
+    LinkSource,
+    LocalOnlyApproval,
+    MappingCatalog,
+    Metadata,
+)
 from src.reconciliation.model import (
     DecisionStatus,
     EntityResolutionCatalog,
@@ -1535,3 +1544,138 @@ async def test_ingestion_forces_validation_and_does_not_write_after_validation_f
     assert ingester.ingestion_call is not None
     assert ingester.ingestion_call[2] is True
     assert not list((tmp_path / "generated/change-requests").glob("**/*"))
+
+
+def _group_reconciliation_catalog(*, groups: dict[str, list[str]] | None = None, parent_accepted: bool = False) -> EntityResolutionCatalog:
+    """A feature_type specification with a New group P <- C and an accepted group A (target 42) <- D."""
+    parent = (
+        ResolvedEntityPair(local_key_value="P", source_value="P", status=DecisionStatus.ACCEPTED, target_id=41)
+        if parent_accepted
+        else ResolvedEntityPair(local_key_value="P", source_value="P", status=DecisionStatus.LOCAL_ONLY)
+    )
+    accepted = ResolvedEntityPair(local_key_value="A", source_value="A", status=DecisionStatus.ACCEPTED, target_id=42)
+    return EntityResolutionCatalog(
+        version="3.0",
+        service_url="",
+        entities={
+            "feature_type": {
+                "feature_type_name": EntityResolutionSet(
+                    metadata=EntityResolutionMetadata(remote=ResolutionTarget()),
+                    links=[parent, accepted],
+                    groups=groups if groups is not None else {"P": ["C"], "A": ["D"]},
+                )
+            }
+        },
+    )
+
+
+def _attach_group_context(
+    monkeypatch, tmp_path, reconciliation_catalog: EntityResolutionCatalog, *, child_link_target: int = 42
+) -> TrustedProjectContext:
+    """Run backend verification for a sidecar holding both groups and return the updated trusted context."""
+    owner = LinkOwner(entity_name="feature_type", target_field="feature_type_name")
+    committed_at = datetime(2026, 12, 1, tzinfo=UTC)
+
+    def link(target_id: int) -> Link:
+        return Link(
+            target_id=target_id,
+            source=LinkSource.RECONCILIATION,
+            owner=owner,
+            verified_at=committed_at,
+            committed_at=committed_at,
+            created_by="reviewer",
+        )
+
+    mapping_catalog = MappingCatalog(
+        metadata=Metadata(project="pilot"),
+        entities={
+            "feature_type": EntityMapping(
+                local_key="feature_type_name",
+                public_id="feature_type_id",
+                links={"A": link(42), "D": link(child_link_target)},
+                local_only_approvals={"P": LocalOnlyApproval(owner=owner, committed_at=committed_at)},
+                aliases={"C": Alias(parent_key="P", owner=owner, committed_at=committed_at)},
+            )
+        },
+    )
+    service = project_ingester_service(FakeProjectService(), runtime_settings=settings(tmp_path))
+    monkeypatch.setattr(service.reconciliation_catalog_manager, "load_catalog", lambda _project_name: reconciliation_catalog)
+    config = SimpleNamespace(
+        extra={
+            TRUSTED_PROJECT_CONTEXT_KEY: TrustedProjectContext(
+                project_name="pilot",
+                provider_code="SEAD",
+                provider_schema="pilot",
+                scope_name="provider://pilot",
+                data_provider_id=51,
+            )
+        }
+    )
+    updated = service._attach_local_only_approvals("sead_change_request", "pilot", config, mapping_catalog)
+    return updated.extra[TRUSTED_PROJECT_CONTEXT_KEY]
+
+
+def test_attach_local_only_approvals_verifies_group_aliases(monkeypatch, tmp_path) -> None:
+    context = _attach_group_context(monkeypatch, tmp_path, _group_reconciliation_catalog())
+
+    assert context.verified_local_only_aliases == {"feature_type": {"C": "P"}}
+
+
+def test_attach_local_only_approvals_verifies_child_links_of_accepted_parent(monkeypatch, tmp_path) -> None:
+    context = _attach_group_context(monkeypatch, tmp_path, _group_reconciliation_catalog())
+
+    assert context.verified_reconciliation_links == {"feature_type": {"A": 42, "D": 42}}
+
+
+def test_attach_local_only_approvals_rejects_alias_whose_group_changed(monkeypatch, tmp_path) -> None:
+    catalog = _group_reconciliation_catalog(groups={"A": ["D"]})
+
+    with pytest.raises(ProjectIngesterConfigurationError, match="key 'C' under parent 'P'.*re-export the reconciliation group"):
+        _attach_group_context(monkeypatch, tmp_path, catalog)
+
+
+def test_attach_local_only_approvals_rejects_alias_under_non_new_parent(monkeypatch, tmp_path) -> None:
+    # An accepted parent cannot also hold the New approval, so the alias check is isolated from the approval check.
+    catalog = _group_reconciliation_catalog(parent_accepted=True)
+    resolution_set = catalog.get("feature_type", "feature_type_name")
+    assert resolution_set is not None
+    owner = LinkOwner(entity_name="feature_type", target_field="feature_type_name")
+    committed_at = datetime(2026, 12, 1, tzinfo=UTC)
+    mapping_catalog = MappingCatalog(
+        metadata=Metadata(project="pilot"),
+        entities={
+            "feature_type": EntityMapping(
+                local_key="feature_type_name",
+                public_id="feature_type_id",
+                aliases={"C": Alias(parent_key="P", owner=owner, committed_at=committed_at)},
+            )
+        },
+    )
+    service = project_ingester_service(FakeProjectService(), runtime_settings=settings(tmp_path))
+    monkeypatch.setattr(service.reconciliation_catalog_manager, "load_catalog", lambda _project_name: catalog)
+    config = SimpleNamespace(
+        extra={
+            TRUSTED_PROJECT_CONTEXT_KEY: TrustedProjectContext(
+                project_name="pilot",
+                provider_code="SEAD",
+                provider_schema="pilot",
+                scope_name="provider://pilot",
+                data_provider_id=51,
+            )
+        }
+    )
+
+    with pytest.raises(ProjectIngesterConfigurationError, match="key 'C' under parent 'P' has a parent without a New decision"):
+        service._attach_local_only_approvals("sead_change_request", "pilot", config, mapping_catalog)
+
+
+def test_attach_local_only_approvals_rejects_child_link_with_different_target(monkeypatch, tmp_path) -> None:
+    with pytest.raises(ProjectIngesterConfigurationError, match="key 'D'.*re-export the reconciliation group"):
+        _attach_group_context(monkeypatch, tmp_path, _group_reconciliation_catalog(), child_link_target=43)
+
+
+def test_attach_local_only_approvals_rejects_child_link_when_group_changes(monkeypatch, tmp_path) -> None:
+    catalog = _group_reconciliation_catalog(groups={"P": ["C"]})
+
+    with pytest.raises(ProjectIngesterConfigurationError, match="key 'D'.*re-export the reconciliation group"):
+        _attach_group_context(monkeypatch, tmp_path, catalog)

@@ -68,3 +68,14 @@ class TestBuildIdentityWorkPlan:
         assert work_plan.total_inherit_rows == 1
         assert work_plan.total_allocation_rows == 0
         assert work_plan.inherit_rows["sample_dimension"]["sample_id"].tolist() == [10]
+
+    def test_group_children_have_their_own_queue(self):
+        """Grouped children must not replace their parent in the allocation queue."""
+        frame = pd.DataFrame({"feature_type_id": [None, None], "feature_type_name": ["P", "C"]})
+        actions = pd.Series([PlannedRowAction.ALLOCATE, PlannedRowAction.SHARE_PARENT_IDENTITY], index=frame.index)
+
+        work_plan = build_identity_work_plan([PlannedTable(entity_name="feature_type", frame=frame, planned_actions=actions)])
+
+        assert work_plan.allocation_rows["feature_type"]["feature_type_name"].tolist() == ["P"]
+        assert work_plan.group_child_rows["feature_type"]["feature_type_name"].tolist() == ["C"]
+        assert work_plan.total_group_child_rows == 1

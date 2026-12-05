@@ -219,6 +219,13 @@ Declared keys become one deterministic SIMS business key serialized as
 field-based identity value. Within the same provider-schema scope, matching declared keys resolve
 to the same SIMS identity across runs, even when the run ID changes.
 
+The context also carries committed reconciliation data from the mapping sidecar, after the backend
+has checked it against the saved reconciliation specification. For grouped labels,
+`verified_local_only_aliases` maps each entity's child keys to their parent key. An alias is
+verified only when the saved group still places the child under that parent and the parent's
+decision is New; otherwise the run stops and asks for a new export. A child of an accepted parent
+has an ordinary link, verified against the parent's accepted target ID.
+
 ### Target Database Access
 
 Validation and bundle generation use the target database only for read-only provider-row
@@ -237,6 +244,17 @@ Optional injected collaborators include:
 Reconciled rows are allocated only when the authorized project service supplies a committed local-only approval for the row's business key and the effective mode is `reconcile-exact` or `reconcile-fuzzy`. Other missing reconciled IDs are blocked without candidate selection.
 
 When SIMS returns `matched` for a New row, the ingester checks whether the target ID exists in SEAD. If it exists, the ingester references the row without inserting it and lists it in the validation warnings and the returned ingest result's `deploy_artifact.metadata["referenced_existing_rows"]`. If it does not exist, the ingester inserts the row with the matched ID. A `new` outcome whose ID already exists still fails the collision check.
+
+Grouped labels are submitted as follows:
+
+- A child of a New parent is planned as `share_parent_identity`. It is sent in the same SIMS batch as
+  its parent with `shares_identity_with`, resolves to the parent's target ID, and is not inserted.
+  Only the parent row is inserted, with its curated values.
+- The parent follows the insert-or-reference rule above, and its children follow the parent.
+- A child of an accepted parent is bound to the parent's target ID with `approved_aggregate_id`.
+- A child whose parent is absent or has no New approval blocks the run, and the error names the keys.
+- SIMS capabilities must report `shared_identity_requests: true`, and `allocate_new` for the entity
+  type, before a child of a New parent is sent.
 
 ## Artifact Output
 

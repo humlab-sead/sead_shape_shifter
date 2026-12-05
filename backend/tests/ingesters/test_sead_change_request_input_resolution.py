@@ -13,9 +13,11 @@ from ingesters.sead_change_request.contracts import (
     CHANGE_REQUEST_FILE_INPUT_RETIRED_MESSAGE,
     SourceTableBundle,
     SubmissionContext,
+    TrustedProjectContext,
 )
 from ingesters.sead_change_request.input_resolution import (
     DeployStrategyError,
+    ReconciliationApprovalError,
     SourceBundleError,
     TargetModelError,
     _build_source_bundle,
@@ -25,6 +27,7 @@ from ingesters.sead_change_request.input_resolution import (
     _resolve_source_bundle,
     _resolve_staging_target_schema,
     _resolve_submission_context,
+    _resolve_trusted_project_context,
     resolve_inputs,
 )
 from ingesters.sead_change_request.sql_builder import (
@@ -438,3 +441,77 @@ class TestBuildSourceBundle:
     def test_non_string_table_names_are_rejected(self):
         with pytest.raises(SourceBundleError, match="must be non-empty strings"):
             _build_source_bundle({1: pd.DataFrame({"sample_id": [1]})})  # type: ignore[dict-item]
+
+
+def _alias_context_values(**overrides: object) -> dict:
+    values: dict[str, object] = {
+        "project_name": "pilot",
+        "provider_code": "SEAD",
+        "provider_schema": "pilot",
+        "scope_name": "provider://pilot",
+        "data_provider_id": 51,
+        "mapping_project_name": "pilot",
+        "local_key_columns_by_entity": {"feature_type": ("feature_type_name",)},
+        "verified_local_only_aliases": {"feature_type": {"C": "P"}, "method": {}},
+    }
+    values.update(overrides)
+    return values
+
+
+@pytest.mark.parametrize("typed", [True, False])
+def test_trusted_context_keeps_verified_aliases(typed: bool):
+    values = _alias_context_values()
+    raw = TrustedProjectContext(**values) if typed else values
+
+    context = _resolve_trusted_project_context(
+        IngesterConfig(host="h", port=1, dbname="d", user="u", extra={"trusted_project_context": raw})
+    )
+
+    assert context is not None
+    assert context.verified_local_only_aliases == {"feature_type": {"C": "P"}}
+
+
+@pytest.mark.parametrize("typed", [True, False])
+@pytest.mark.parametrize(
+    ("overrides", "expected_error"),
+    [
+        ({"verified_local_only_aliases": ["C"]}, "must map entities"),
+        ({"verified_local_only_aliases": {" ": {"C": "P"}}}, "non-empty entity names"),
+        ({"verified_local_only_aliases": {"feature_type": ["C"]}}, "'feature_type' must map child keys"),
+        ({"verified_local_only_aliases": {"feature_type": {" ": "P"}}}, "'feature_type' require non-empty child keys"),
+        ({"verified_local_only_aliases": {"feature_type": {"C": 7}}}, "'feature_type' key 'C' requires a non-empty parent key"),
+        ({"verified_local_only_aliases": {"feature_type": {"C": "C"}}}, "'feature_type' key 'C' cannot be its own parent"),
+        ({"local_key_columns_by_entity": {}}, "local-only aliases for 'feature_type' require saved local-key columns"),
+        ({"mapping_project_name": None}, "aliases require mapping sidecar metadata"),
+    ],
+)
+def test_trusted_context_rejects_invalid_aliases(typed: bool, overrides: dict, expected_error: str):
+    values = _alias_context_values(**overrides)
+    raw = TrustedProjectContext(**values) if typed else values
+
+    with pytest.raises(ReconciliationApprovalError, match=expected_error):
+        _resolve_trusted_project_context(IngesterConfig(host="h", port=1, dbname="d", user="u", extra={"trusted_project_context": raw}))
+
+
+def test_resolve_inputs_copies_verified_aliases():
+    config = IngesterConfig(
+        host="h",
+        port=1,
+        dbname="d",
+        user="u",
+        extra={
+            "target_model": {"model": {"name": "SEAD Test Model", "version": "2.0.0"}, "entities": {}, "constraints": []},
+            "submission_context": {
+                "submission_name": "run",
+                "project_name": "pilot",
+                "timestamp": "2026-12-05T10:00:00",
+                "datatype": "mal",
+                "identifier": "RUN",
+            },
+            "trusted_project_context": _alias_context_values(),
+        },
+    )
+
+    inputs = resolve_inputs(config, {"feature_type": pd.DataFrame({"feature_type_id": [None]})})
+
+    assert inputs.local_only_aliases == {"feature_type": {"C": "P"}}
