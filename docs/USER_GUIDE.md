@@ -850,7 +850,7 @@ The grid shows each normalized row, its review status, any selected target ID, a
 
 | Column | Meaning |
 |---|---|
-| Review status | Proposed, Accepted, Rejected, or New, or the staged decision with an unsaved marker. New means the row has no mapping to an existing target. Unresolved, Needs attention, and Unreviewable identify rows that need review or cannot be reviewed. |
+| Review status | The narrow first column. Its title is hidden; point at the header to see it. Shows an icon for Proposed, Accepted, Rejected, or New, or the staged decision with an unsaved marker. New means the row has no mapping to an existing target. Unresolved, Needs attention, and Unreviewable identify rows that need review or cannot be reviewed. |
 | Search label | The configured field value used to find candidates. It is not the row identity. |
 | Business key | The encoded key built from the entity keys. Your review choice is saved against this key. |
 | Other mapped columns | Additional normalized values used by the reconciliation specification. |

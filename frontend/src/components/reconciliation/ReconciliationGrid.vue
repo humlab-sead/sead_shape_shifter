@@ -544,8 +544,12 @@ const columnDefs = computed<(ColDef | ColGroupDef)[]>(() => {
   const columns: (ColDef | ColGroupDef)[] = [
     {
       colId: 'status_display',
+      // Wide enough for the icon and the unsaved mark. The title is hidden but still names the column.
       headerName: 'Review status',
-      width: 140,
+      headerTooltip: 'Review status',
+      headerClass: 'review-status-header',
+      cellClass: 'review-status-cell',
+      width: 56,
       pinned: 'left',
       filter: false,
       valueGetter: (params) => (params.data ? shownStatus(params.data) : ''),
@@ -942,6 +946,22 @@ function handleGridClick(event: MouseEvent) {
 :deep(.current-id-source-verification-icon) {
   font-size: 14px;
   line-height: 1;
+}
+
+:deep(.reconciliation-ag-grid .review-status-header),
+:deep(.reconciliation-ag-grid .review-status-cell) {
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+/* Hidden from view only, so that screen readers still announce the column name. */
+:deep(.review-status-header .ag-header-cell-text) {
+  clip-path: inset(50%);
+  height: 1px;
+  overflow: hidden;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
 }
 
 :deep(.reconciliation-status-icon) {

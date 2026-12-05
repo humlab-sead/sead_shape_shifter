@@ -240,6 +240,17 @@ describe('ReconciliationGrid', () => {
     expect(columnDefs[0]?.pinned).toBe('left')
   })
 
+  it('keeps the status column narrow and hides its title without removing its name', () => {
+    const { wrapper } = mountGrid()
+    const gridProps = wrapper.findComponent({ name: 'AgGridVue' }).props() as Record<string, unknown>
+    const status = (gridProps.columnDefs as ColDef[])[0]
+
+    expect(status?.width).toBe(56)
+    expect(status?.headerClass).toBe('review-status-header')
+    expect(status?.cellClass).toBe('review-status-cell')
+    expect(status?.headerTooltip).toBe('Review status')
+  })
+
   it('places the search label next to mapped property columns', () => {
     const { wrapper } = mountGrid(undefined, undefined, {
       site_name: 'site_name',
