@@ -5,7 +5,7 @@ import ReconciliationHelpDialog from '../ReconciliationHelpDialog.vue'
 const slotStub = { template: '<div><slot /></div>' }
 
 describe('ReconciliationHelpDialog', () => {
-  it('explains the workflow, grid columns, controls, and row actions', () => {
+  it('explains the workflow, grid columns, view controls, shortcuts and the row action', () => {
     const wrapper = mount(ReconciliationHelpDialog, {
       props: { modelValue: true },
       global: {
@@ -41,7 +41,12 @@ describe('ReconciliationHelpDialog', () => {
     expect(text).not.toContain('Saved row ID')
     expect(text).not.toContain('Effective ID')
     expect(text).toContain('Score')
-    expect(text).toContain('Review (n)')
+    expect(text).not.toContain('Review (n)')
+    expect(text).toContain('Hide reviewed')
+    expect(text).toContain('Candidates, Search and Browse')
+    expect(text).toContain('Save and Discard')
+    expect(text).toContain('highest score among the cached candidates')
+    expect(text).toContain('Clear')
     expect(text).toContain('New')
     expect(text).not.toContain('Local-only')
     expect(text).toContain('Manual link')

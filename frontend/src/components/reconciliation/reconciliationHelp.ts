@@ -4,13 +4,6 @@ export interface ReconciliationHelpItem {
   icon?: string
 }
 
-export const RECONCILIATION_ACTION_ICONS = {
-  search: 'mdi-magnify',
-  reject: 'mdi-close-circle-outline',
-  new: 'mdi-plus-circle-outline',
-  manualLink: 'mdi-link-variant',
-} as const
-
 export const RECONCILIATION_STATUS_PRESENTATION = {
   proposed: { icon: 'mdi-lightbulb-outline', color: 'blue', backgroundClass: 'bg-blue-lighten-5' },
   accepted: { icon: 'mdi-check-circle-outline', color: 'green', backgroundClass: 'bg-green-lighten-5' },
@@ -49,12 +42,15 @@ interface ReconciliationHelpContent {
 export const reconciliationHelp: ReconciliationHelpContent = {
   title: 'Reconcile & Review',
   description:
-    'Find target records for normalized rows in the candidate grid or Search/Browse workspace, review decisions, and export selected results.',
+    'Review normalized rows in one view: choose a row in the grid, decide it in the decision pane, save the staged decisions together, and export selected results.',
   quickTips: [
     'Find Candidates proposes matches; it does not accept a candidate for you.',
     'The search label finds candidates. The encoded business key identifies the row and stores your review choice.',
+    'Hide reviewed is on when the view opens. It hides rows saved as accepted or rejected that have nothing staged.',
+    'Accept, New and Reject stage a decision. Nothing is written to the catalog until you select Save.',
     'Accepting a candidate does not change the current ID until you use Export to Mapping. Manual links are saved directly and are not checked against SEAD.',
-    'New opens a form in either review path. Curated values affect only an approved change-request insert, not normalized rows or identity keys.',
+    'Shortcuts: Alt+Right and Alt+Left move between rows, Alt+Down skips, Alt+Enter accepts the selected record, and Alt+Backspace opens New. Typing never triggers a decision.',
+    'New curated values affect only an approved change-request insert, not normalized rows or identity keys.',
     'Use source is not an override; Set NULL is explicit. Without curation options, New still saves without overrides.',
     'Name checks are advisory: Browse can check a complete list, while ranked Search checks only bounded results. A Search miss is not proof of uniqueness.',
     'After changing exported New values, export again before submission. The ingester rejects approvals that no longer match the saved decision.',
@@ -63,15 +59,20 @@ export const reconciliationHelp: ReconciliationHelpContent = {
     {
       label: '1. Find Candidates',
       description:
-        'Search normalized rows for possible target records. Results are proposals until you choose an action.',
+        'Search normalized rows for possible target records. This step is optional: you can also search or browse for a record in the decision pane.',
     },
     {
-      label: '2. Review and choose',
+      label: '2. Review and stage',
       description:
-        'Accept the correct candidate, search for another one, reject the suggestion, mark the row New and review its insert values, or add a manual link.',
+        'Select a row. Accept a record from the Candidates, Search or Browse tab, mark the row New and review its insert values, reject it, or add a manual link.',
     },
     {
-      label: '3. Export to Mapping',
+      label: '3. Save',
+      description:
+        'Save writes every staged decision in one batch. Discard removes the staged decisions without changing the catalog.',
+    },
+    {
+      label: '4. Export to Mapping',
       description:
         'Export accepted candidates and New decisions. Accepted candidates are checked against SEAD, and curated New values are saved with the committed approval.',
     },
@@ -91,17 +92,18 @@ export const reconciliationHelp: ReconciliationHelpContent = {
     },
     {
       label: 'Selected target ID',
-      description: 'The ID of the candidate selected for this row. It does not become the current ID until exported.',
+      description:
+        'The target ID of the staged accepted record, otherwise of the saved decision. It does not become the current ID until exported.',
     },
     {
       label: 'Score',
       description:
-        'The candidate score as a percentage, or Unknown when no score is available. It does not approve a match.',
+        'The highest score among the cached candidates of the row, as a percentage. Blank when no cached candidate has a score. It does not approve a match.',
     },
     {
       label: 'Review status',
       description:
-        'Proposed, Accepted, Rejected, or New. New means the row has no mapping to an existing target. Unresolved, Needs attention, and Unreviewable indicate missing candidates or review choices, row errors, or a missing business key.',
+        'Proposed, Accepted, Rejected, or New, or the staged decision with an unsaved marker. New means the row has no mapping to an existing target. Unresolved, Needs attention, and Unreviewable indicate missing candidates or review choices, row errors, or a missing business key.',
     },
     {
       label: 'Current ID',
@@ -110,21 +112,50 @@ export const reconciliationHelp: ReconciliationHelpContent = {
     },
     {
       label: 'Row errors',
-      description: 'Problems reported for this row. Resolve them before accepting a candidate or exporting a mapping.',
+      description:
+        'Problems reported for this row. A decision can still be staged, but the save refuses a batch that includes a row with a source error.',
     },
     {
       label: 'Actions',
-      description: 'Row-specific review buttons. Review appears only when candidates are available.',
+      description: 'The Clear button, shown for rows that have a saved decision, saved notes or a sidecar mapping.',
     },
   ],
   controls: [
     {
       label: 'Find Candidates',
       description:
-        'Search all normalized rows and create or refresh proposed candidates. Existing review choices are preserved.',
+        'Search all normalized rows and create or refresh proposed candidates. Existing review choices are preserved. With staged decisions you are first asked to save or discard them.',
     },
     {
-      label: 'Add Manual Link',
+      label: 'Hide reviewed',
+      description: 'Hide rows saved as accepted or rejected that have nothing staged. Turn it off to see every row.',
+    },
+    {
+      label: 'Status filters and row search',
+      description: 'Filter by review status or errors, or search the grid to find specific rows.',
+    },
+    {
+      label: 'Candidates, Search and Browse',
+      description:
+        'The decision pane tabs. Candidates lists the cached matches. Search finds records by text or id: 42. Browse lists the complete target list. When record search is unavailable, Search shows suggestions with the reason and Browse is disabled.',
+    },
+    {
+      label: 'Accept, Reject, Skip and Clear staged',
+      description:
+        'Accept stages the selected record and Reject stages a rejection; both move to the next row. Skip moves on without staging. Clear staged removes the unsaved decision of the row.',
+    },
+    {
+      label: 'New insert values',
+      description:
+        'New… (or Edit New values) opens the form that overrides eligible target columns. The form excludes IDs, foreign keys, generated columns, and system_id. Unique-set checks during export and change-request generation block duplicates.',
+    },
+    {
+      label: 'Save and Discard',
+      description:
+        'Save writes all staged decisions in one batch; a refused batch keeps them all staged. Discard removes them. Staged decisions are kept in this browser, so a reload restores them.',
+    },
+    {
+      label: 'Manual link and Add Manual Link',
       description:
         'Enter an encoded business key and positive target ID. This saves a trusted manual link directly, without checking the ID against SEAD.',
     },
@@ -134,47 +165,17 @@ export const reconciliationHelp: ReconciliationHelpContent = {
         'Check and export accepted candidates; export New approvals separately. Re-export after changing New values. Saving a decision does not export a link. A failed check leaves accepted links unexported. Manual and unowned links are protected.',
     },
     {
-      label: 'New insert values',
-      description:
-        'Use the New form from either review path to override eligible target columns. The form excludes IDs, foreign keys, generated columns, and system_id. Unique-set checks during export and change-request generation block duplicates.',
-    },
-    {
       label: 'Preview',
       description:
         'Temporarily unavailable while the preview is updated to show the source values used to find candidates.',
     },
-    {
-      label: 'Status filters and row search',
-      description: 'Filter by review status or errors, or search the grid to find specific rows.',
-    },
   ],
   rowActions: [
     {
-      label: 'Review (n)',
+      label: 'Clear',
+      icon: 'mdi-delete-outline',
       description:
-        'Open the n suggested candidates. Select one and choose Accept selected candidate to save it as accepted.',
-    },
-    {
-      label: 'Search',
-      icon: RECONCILIATION_ACTION_ICONS.search,
-      description: 'Search for an alternative using at least two characters. Select a result and choose Accept Match.',
-    },
-    {
-      label: 'Reject',
-      icon: RECONCILIATION_ACTION_ICONS.reject,
-      description: 'Save a rejection for this row.',
-    },
-    {
-      label: 'New',
-      icon: RECONCILIATION_ACTION_ICONS.new,
-      description:
-        'Open the New-value form and record that this row has no mapping to an existing target. Only explicit overrides are saved; the change-request ingester applies them to the approved insert, not the normalized row.',
-    },
-    {
-      label: 'Manual link',
-      icon: RECONCILIATION_ACTION_ICONS.manualLink,
-      description:
-        'Open the manual-link form with this row’s key filled in. The saved ID is trusted and is not checked against SEAD.',
+        'Open the Remove saved row data dialog to clear the saved decision, delete the sidecar mapping, or both. The change is written immediately; it is not staged.',
     },
   ],
 }

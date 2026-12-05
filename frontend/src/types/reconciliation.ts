@@ -318,6 +318,7 @@ export type SelectionMode = 'search' | 'browse'
 export type StagedDecision =
   | { status: 'accepted'; id: string; target_id: number; name: string; expected_curated_values?: CuratedValues }
   | { status: 'local-only'; curated_values?: CuratedValues; expected_curated_values?: CuratedValues }
+  | { status: 'rejected'; expected_curated_values?: CuratedValues }
 
 export interface DecisionDraftRequest {
   local_key_value: string

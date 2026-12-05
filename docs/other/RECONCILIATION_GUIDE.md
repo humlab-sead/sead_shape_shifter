@@ -2,7 +2,7 @@
 
 This guide covers the full reconciliation workflow in Shape Shifter: configuring a specification, finding candidates, reviewing decisions, and exporting accepted links so that normalized output carries SEAD IDs.
 
-Shape Shifter provides two workflows for finding possible target entities through an OpenRefine-compatible reconciliation service. **Ranked candidate matching** (candidate matching) uses source-row values and a configured matching strategy to return scored candidates for the candidate grid. **Interactive Search/Browse** starts from text entered by the reviewer or a bounded list. Search may also return ranked results; the distinction is how the workflow starts, not the ranking algorithm or protocol.
+Shape Shifter provides two ways to find possible target entities through an OpenRefine-compatible reconciliation service. **Ranked candidate matching** (candidate matching) uses source-row values and a configured matching strategy to return scored candidates for each row. **Interactive Search/Browse** starts from text entered by the reviewer or a bounded list. Search may also return ranked results; the distinction is how the lookup starts, not the ranking algorithm or protocol.
 
 A reviewer accepts, rejects, or marks each row New (`local-only`). Accepted decisions are exported into the mapping sidecar, and normalization applies them.
 
@@ -45,7 +45,7 @@ Configure specification
         ↓
 Ranked candidate matching  (optional for keyed rows)
         ↓
-Review decisions  (candidate grid, or Interactive Search/Browse)
+Review and save decisions  (review view, or Review workspace)
         ↓
 Export to mapping
         ↓
@@ -169,8 +169,8 @@ A red alert names the affected entity, field, or column. Fix the specification, 
 ## 2. Ranked Candidate Matching
 
 1. Confirm the service chip shows **Online**.
-2. Select **Find Candidates** on the specification row.
-3. Wait for the progress dialog to finish, then open **Reconcile & Review**.
+2. Select the **Reconcile** button on the specification row. It opens the review view on the **Reconcile & Review** tab. The button is enabled when the entity has business keys and the specification has a remote service type.
+3. Select **Find Candidates** and wait for the search to finish. When candidate matching is not available for the specification, the button is disabled and the review view can still be used with Search and Browse.
 
 The search reads the source named in the specification and queries the service once per encoded business key.
 
@@ -192,7 +192,35 @@ Preview failures and matching failures are shown apart from an empty result, so 
 
 ### 3.0 Interactive Search/Browse
 
-Select **Review** on a specification row to open the Interactive Search/Browse workspace. It does not run ranked candidate matching, so rows that were never matched can be reviewed. **Find Candidates** stays available for the candidate-grid workflow.
+Rows can be reviewed in two places. Both use the same staged decisions and the same batch save.
+
+- **Reconcile** on a specification row opens the review view: a grid of all rows with a decision pane beside it.
+- **Review** on a specification row opens the Review workspace: a queue of rows without a saved decision, with a target pane. It does not need ranked candidate matching.
+
+#### The review view
+
+**Hide reviewed** is on when the view opens. It hides rows saved as accepted or rejected that have nothing staged. Turn it off to see every row. The **Score** column shows the highest score among the cached candidates of a row and is blank when no cached candidate has a score.
+
+Select a row to show it in the decision pane. Drag the divider, or focus it and use the arrow keys, to change the pane width. **Hide decision pane** collapses it. In a narrow window the grid and the pane are stacked.
+
+| Part | Behavior |
+|------|----------|
+| Candidates tab | The cached candidates of the row. Without candidates it offers **Find Candidates** and a search for the row label. |
+| Search tab | Searches text and optional context entered by the reviewer. `id: <number>` is an exact lookup by target ID. |
+| Browse tab | Filters and sorts the complete target list when it fits the service's advertised limits. |
+| Accept | Stages the selected record and moves to the next row. |
+| New… / Edit New values | Opens the New-value form, stages a New decision and moves to the next row. |
+| Reject | Stages a rejection and moves to the next row. |
+| Skip | Moves to the next row without staging anything. |
+| Clear staged | Removes the unsaved decision of the row. It does not change anything already saved. |
+| Manual link | Opens **Add Manual Link** with the row's key filled in. |
+| Notes | Kept per row and saved with the row's decision. |
+
+When record search is not available for the specification, the pane states the reason, the **Search** tab shows up to ten suggestions for at least two typed characters, and **Browse** is disabled. A suggestion miss does not mean the row is new.
+
+A row without a business key cannot be decided. A decision can be staged for a row with a source error, but the save refuses it.
+
+#### The Review workspace
 
 The workspace keeps the row queue on the left and the target pane on the right. Drag the divider between them, or focus it and use the arrow keys, to change the queue width; the browser remembers it. In a narrow window the two panes are stacked and there is no divider.
 
@@ -210,24 +238,38 @@ The highlighted heading of the target pane shows the active row, its saved decis
 | Clear staged | Removes the unsaved decision staged for the current row. It does not change anything already saved to the catalog. |
 | Save decisions | Saves every staged decision in one batch. |
 
-Notes are kept per row. Keyboard shortcuts are Alt+Enter (stage selected), Alt+Right and Alt+Left (move), and Alt+Down (skip). Typing, including composed characters, never triggers a decision shortcut.
+Notes are kept per row.
 
-Unsaved decisions are stored in this browser for the same project, entity, and target field, so a reload keeps them. Another specification never inherits them, and neither a result list nor a selected target is restored.
+#### Keyboard shortcuts
 
-The candidate grid opens the same New-value form from **Mark this row as New**. Use its **New** filter to find saved New decisions and choose **Edit New decision** to change their values. In the workspace, choose **Edit New values** for a saved or staged New decision.
+| Keys | Review view | Review workspace |
+|------|-------------|------------------|
+| Alt+Right / Alt+Left | Next or previous row | Next or previous row |
+| Alt+Down | Skip to the next row | Skip the current row |
+| Alt+Enter | Accept the selected record | Stage the selected record |
+| Alt+Backspace | Open New | Stage New |
 
-The form offers **Use source**, **Set a value**, and, for nullable columns, **Set NULL**. It saves only explicit overrides. Its editable columns come from the resolved target model; public IDs, foreign keys, generated columns, and `system_id` are not editable. Requiredness, nullability, type, and allowed-value rules are checked before saving. Without curation options, the usual New action remains available and saves no overrides.
+Typing, including composed characters, never triggers a decision shortcut. In the review view, Alt+Enter and Alt+Backspace do nothing while the decision pane is hidden.
+
+#### Staged decisions and saving
+
+Unsaved decisions are stored in this browser for the same project, entity, and target field, so a reload keeps them, and both places show them. Another specification never inherits them, and neither a result list nor a selected target is restored.
+
+In the review view, **Save** writes all staged decisions in one batch and **Discard** removes them after confirmation. **Find Candidates** and **Export to Mapping** first ask you to **Save and continue**, **Discard and continue**, or **Cancel** when decisions are staged. **Add Manual Link** and **Clear** write immediately and are not staged.
+
+The New-value form offers **Use source**, **Set a value**, and, for nullable columns, **Set NULL**. It saves only explicit overrides. Its editable columns come from the resolved target model; public IDs, foreign keys, generated columns, and `system_id` are not editable. Requiredness, nullability, type, and allowed-value rules are checked before saving. Without curation options, the usual New action remains available and saves no overrides. Choose **Edit New values** to change a saved or staged New decision; turn off **Hide reviewed** or use the **New** filter to find saved ones.
 
 The form's name warnings are advisory. It checks other New rows in the current specification, then uses a complete Authority Browse list when available or a bounded ranked Search otherwise. A Search miss has limited coverage; `id:` is not sent as a literal-name query. An exact match, an unavailable lookup, or limited coverage does not block a valid New decision. The target-model unique-set checks during export and change-request generation are the actual duplicate checks.
 
-Before replacing a curated New decision with an accepted or rejected decision, the grid shows the values that will be removed and asks for confirmation. Clearing a saved decision shows its curated values in the removal dialog. In the workspace, **Clear staged** also shows staged values and requires confirmation. Cancel keeps the decision and its values.
+Before replacing a curated New decision with an accepted or rejected decision, Shape Shifter shows the values that will be removed and asks for confirmation. Clearing a saved decision shows its curated values in the removal dialog. **Clear staged** also shows staged values and requires confirmation. Cancel keeps the decision and its values.
 
-**Save decisions is not Export.** Saving records decisions in the reconciliation catalog; it does not write the mapping sidecar or change normalized IDs. Export stays a separate action, described in section 4.
+**Save is not Export.** Saving records decisions in the reconciliation catalog; it does not write the mapping sidecar or change normalized IDs. Export stays a separate action, described in section 4.
 
-- A failed save leaves the catalog unchanged and keeps every staged decision. The reported rows can be corrected and saved again; a save is never retried automatically.
-- If a saved decision changed after the workspace loaded it, for a row you staged, the workspace lists the loaded and current values and asks before replacing them. Your staged decisions stay as they are unless you confirm. That comparison is advisory: a change made between the comparison and the save is still replaced.
+- The save checks only the rows that have a staged decision. When one of them is missing, repeated, changed in the source, or reports a source error, the whole batch is refused and the row is named. Use **Clear staged** on that row, or correct the source data, and save again.
+- A failed save leaves the catalog unchanged and keeps every staged decision. A save is never retried automatically.
+- If a saved decision changed after the view loaded it, for a row you staged, the loaded and current values are listed and you are asked before they are replaced. Your staged decisions stay as they are unless you confirm. That comparison is advisory: a change made between the comparison and the save is still replaced.
 - Accepted exports require a successful candidate check. A failed check blocks the export, so an accepted link is never exported unverified.
-- After a workspace has opened, a valid New-only save or export still works if the service later becomes unavailable. Opening a new workspace requires a service response.
+- After the workspace has opened, a valid New-only save or export still works if the service later becomes unavailable. Opening a new workspace requires a service response.
 
 ### 3.1 Row Statuses
 
@@ -242,16 +284,21 @@ Rows without a decision or candidates are unresolved. Rows without a business ke
 
 ### 3.2 Decide a Row
 
-1. Filter the grid by status to work through one group at a time.
-2. Open the candidate list for a row and check the returned records.
-3. Select a candidate, then select **Accept selected candidate**. Use **Reject** or **Mark this row as New** when no candidate applies. For New, review the target-row values and save any needed insert overrides.
+1. Select a row in the grid. Filter by status to work through one group at a time.
+2. Check the records on the **Candidates** tab of the decision pane, or find one on **Search** or **Browse**.
+3. Select a record, then select **Accept**. Use **Reject** or **New…** when no record applies. For New, review the target-row values and set any needed insert overrides.
 4. Add notes when the decision needs explanation.
+5. Select **Save** to write the staged decisions.
 
-Decisions are saved by encoded business key. Running **Find Candidates** again preserves them. The Interactive Search/Browse workspace in section 3.0 stages decisions for several rows before saving them together.
+Decisions are saved by encoded business key. Running **Find Candidates** again preserves saved decisions.
 
 ### 3.3 Re-accept Older Decisions
 
-An accepted row that carries only a numeric target ID and no candidate URI shows `Accepted · re-accept candidate`. Select the candidate again before exporting: export needs the URI to confirm the record exists in SEAD.
+An accepted row that carries only a numeric target ID and no candidate URI has an invalid saved reference: the row reports an error and shows **Needs attention**. Export needs the URI to confirm the record exists in SEAD. To accept it again:
+
+1. Select the **Needs attention** row.
+2. Choose the target record on the **Candidates**, **Search**, or **Browse** tab.
+3. Select **Accept**, then **Save**.
 
 ### 3.4 Add a Manual Link
 
@@ -293,8 +340,8 @@ A row with no candidate, or only low-scoring candidates, needs a reviewer decisi
 1. Check the source value for spelling and formatting. Correct it in the entity, save, then search again; existing decisions are preserved.
 2. Add property mappings to give the service more to compare.
 3. Confirm `service_type` appears in `reconciliation.supportedTypes`.
-4. Search again with broader terms from the review grid when the stored value carries more detail than the SEAD record.
-5. Mark the row local-only when it should not map to SEAD, or reject it.
+4. Search with broader terms on the **Search** tab of the decision pane when the stored value carries more detail than the SEAD record.
+5. Mark the row New (`local-only`) when it should not map to SEAD, or reject it.
 6. Coordinate with SEAD administrators when the record belongs in SEAD but does not exist yet.
 
 ---
@@ -589,7 +636,7 @@ reconciliation service is unreachable.
 - [ ] Specification status is not a red alert
 - [ ] Service shown as online
 - [ ] Candidate search completed
-- [ ] Every needed row has a decision
+- [ ] Every needed row has a decision, and no staged decision is left unsaved
 - [ ] Accepted rows carry a candidate URI, not only a numeric ID
 - [ ] Export to Mapping completed
 - [ ] Export result reviewed for skipped or invalid keys

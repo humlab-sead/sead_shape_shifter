@@ -148,7 +148,7 @@
                   prepend-icon="mdi-auto-fix"
                   :loading="loading"
                   :disabled="!matchEligibility.canMatch"
-                  @click="handleAutoReconcile"
+                  @click="withoutStagedDrafts(handleAutoReconcile)"
                 >
                   Find Candidates
                 </v-btn>
@@ -173,7 +173,7 @@
                     prepend-icon="mdi-export"
                     :loading="loading"
                     :disabled="loading || !selectedEntityHasBusinessKeys"
-                    @click="handleExportToMapping"
+                    @click="withoutStagedDrafts(handleExportToMapping)"
                   >
                     Export to Mapping
                   </v-btn>
@@ -276,8 +276,8 @@
                 @help="reconciliationHelpDialog = true"
               />
 
-              <!-- Reconciliation Grid -->
-              <reconciliation-grid
+              <!-- Reconciliation grid and decision pane -->
+              <reconciliation-review
                 v-else-if="
                   selectedEntity &&
                   selectedTarget &&
@@ -285,19 +285,23 @@
                   selectedEntityHasBusinessKeys &&
                   entityPreviewData.length
                 "
-                :entity-spec="entitySpec"
-                :preview-data="entityPreviewData"
-                :mapping-data="entityMappingData"
-                :loading="loading || mappingIsLoading"
+                ref="review"
+                :key="workspaceKey"
                 :project-name="projectName"
                 :entity-name="selectedEntity"
                 :target-field="selectedTarget"
-                :submit-decision="handleUpdateMapping"
+                :entity-spec="entitySpec"
+                :preview-rows="entityPreviewData"
+                :mapping-data="entityMappingData"
+                :loading="loading || mappingIsLoading"
+                :selection-descriptor="manifestResult?.status === 'valid' ? manifestResult.manifest.selection : null"
+                :match-eligibility="matchEligibility"
                 :curation-options="curationOptions"
                 :curation-options-error="curationOptionsError"
                 :check-name="checkCurationName"
                 @manual-link="openManualLinkDialog"
                 @remove-saved-entry="openRemoveSavedEntryDialog"
+                @find-candidates="withoutStagedDrafts(handleAutoReconcile)"
               />
 
               <!-- Loading State - Preview Requested -->
@@ -487,6 +491,46 @@
       </v-card>
     </v-dialog>
 
+    <v-dialog :model-value="pendingAction !== null" max-width="520" persistent>
+      <v-card data-testid="staged-drafts-dialog">
+        <v-card-title>Unsaved decisions</v-card-title>
+        <v-card-text>
+          {{ stagedCount }} staged {{ stagedCount === 1 ? 'decision is' : 'decisions are' }} not saved. Save or discard
+          {{ stagedCount === 1 ? 'it' : 'them' }} before continuing.
+        </v-card-text>
+        <v-card-actions class="flex-wrap">
+          <v-btn
+            data-testid="staged-drafts-cancel"
+            variant="text"
+            :disabled="savingDrafts"
+            @click="pendingAction = null"
+          >
+            Cancel
+          </v-btn>
+          <v-spacer />
+          <v-btn
+            data-testid="staged-drafts-discard"
+            variant="tonal"
+            color="error"
+            :disabled="savingDrafts"
+            @click="discardAndContinue"
+          >
+            Discard and continue
+          </v-btn>
+          <v-btn
+            data-testid="staged-drafts-save"
+            variant="tonal"
+            color="primary"
+            :loading="savingDrafts"
+            :disabled="savingDrafts"
+            @click="saveAndContinue"
+          >
+            Save and continue
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
     <!-- Result Snackbar -->
     <v-snackbar v-model="showResultSnackbar" :color="resultColor" timeout="5000">
       {{ resultMessage }}
@@ -498,17 +542,16 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, nextTick } from 'vue'
 import { useReconciliationStore } from '@/stores/reconciliation'
 import { storeToRefs } from 'pinia'
-import ReconciliationGrid from './ReconciliationGrid.vue'
 import ReconciliationHelpDialog from './ReconciliationHelpDialog.vue'
+import ReconciliationReview from './ReconciliationReview.vue'
 import ReconciliationWorkspace from './ReconciliationWorkspace.vue'
 import SpecificationsList from './SpecificationsList.vue'
 import YamlEditor from '@/components/common/YamlEditor.vue'
 import type {
   AutoReconcileResult,
-  DecisionUpdateRequest,
   CurationOptionsResponse,
   MappingEntityResponse,
   MappingLink,
@@ -574,8 +617,8 @@ const removeSavedEntryDialog = ref(false)
 const removeSavedEntryRow = ref<ReconciliationPreviewRow | null>(null)
 const confirmProtectedSidecarDeletion = ref(false)
 const removingSavedEntry = ref(false)
-// The review workspace replaces the grid for the current specification until the
-// reviewer falls back to the legacy grid.
+// The review workspace replaces the single view for the current specification until the
+// reviewer falls back to it.
 const reviewMode = ref(false)
 
 // YAML Editor state
@@ -830,11 +873,39 @@ async function handleExportToMapping() {
   showResultSnackbar.value = true
 }
 
-async function handleUpdateMapping(request: DecisionUpdateRequest): Promise<void> {
-  if (!selectedEntity.value || !selectedTarget.value) {
-    throw new Error('Select an entity and target before saving a decision.')
+const review = ref<InstanceType<typeof ReconciliationReview> | null>(null)
+/** An action waiting for the reviewer to save or discard the staged decisions. */
+const pendingAction = ref<(() => Promise<void>) | null>(null)
+const savingDrafts = ref(false)
+const stagedCount = computed(() => review.value?.unsavedCount ?? 0)
+
+/** Run `action` now, or ask first when decisions are staged: it would work from the saved decisions only. */
+function withoutStagedDrafts(action: () => Promise<void>) {
+  if (stagedCount.value > 0) pendingAction.value = action
+  else void action()
+}
+
+async function saveAndContinue() {
+  const action = pendingAction.value
+  if (!action || savingDrafts.value) return
+  savingDrafts.value = true
+  let saved = false
+  try {
+    saved = Boolean(await review.value?.save())
+  } finally {
+    savingDrafts.value = false
+    // A failed save or a conflict is reported by the view behind this dialog.
+    pendingAction.value = null
   }
-  await reconciliationStore.updateMapping(props.projectName, selectedEntity.value, selectedTarget.value, request)
+  if (saved) await action()
+}
+
+async function discardAndContinue() {
+  const action = pendingAction.value
+  if (!action) return
+  pendingAction.value = null
+  review.value?.discardAll()
+  await action()
 }
 
 /** Open the review workspace without running candidate matching. */
@@ -924,6 +995,12 @@ async function removeSavedEntry(action: SavedEntryRemoval) {
       if (results.some((result) => result.status === 'rejected')) {
         failures.push('Saved changes were made, but the row could not be fully refreshed.')
       }
+    }
+
+    if (decisionDeleted) {
+      // The view compares staged decisions with the saved ones, which just changed.
+      await nextTick()
+      review.value?.decisionCleared(key)
     }
 
     const decisionResult = removeDecision ? (decisionDeleted ? 'cleared' : 'remains') : 'unchanged'

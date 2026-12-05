@@ -1088,6 +1088,40 @@ describe('ReconciliationWorkspace', () => {
     expect(wrapper.find('[data-testid="workspace-selection"]').text()).toContain('Staged New')
   })
 
+  it('shows a restored Reject as Reject and saves it as rejected', async () => {
+    reconciliationStore.loadWorkspaceDraft.mockImplementation(() => ({
+      status: 'restored' as const,
+      draft: {
+        focusedKey: 'K1',
+        mode: 'search' as const,
+        searchQuery: '',
+        browseText: '',
+        browseFieldFilters: {},
+        sortField: 'name',
+        sortDirection: 'asc' as const,
+        rows: { K1: { query: '', notes: '', decision: { status: 'rejected' as const }, displayedValues: {} } },
+      },
+    }))
+    reconciliationStore.saveDecisionBatch.mockImplementation(async () => batchResult(['K1']))
+    const wrapper = await mountWorkspace({ rows: previewRows(2) })
+
+    expect(wrapper.get('[data-testid="workspace-selection"]').text()).toBe('Staged Reject')
+    await wrapper.get('[data-testid="workspace-save"]').trigger('click')
+    await flushPromises()
+
+    expect(reconciliationStore.saveDecisionBatch.mock.calls[0]![3]).toEqual([
+      {
+        local_key_value: 'K1',
+        displayed_values: {},
+        status: 'rejected',
+        target_id: null,
+        candidate_id: null,
+        notes: null,
+      },
+    ])
+    expect(wrapper.get('[data-testid="workspace-save-summary"]').text()).toContain('0 rejected')
+  })
+
   it('restores focus to an unstaged row while preserving drafts on other rows', async () => {
     const restored: WorkspaceDraft = {
       focusedKey: 'K3',
