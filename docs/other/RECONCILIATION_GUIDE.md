@@ -213,6 +213,7 @@ Select a row to show it in the decision pane. Drag the divider, or focus it and 
 | Clear staged | Removes the unsaved decision of the row. It does not change anything already saved. |
 | Manual link | Opens **Add Manual Link** with the row's key filled in. |
 | Notes | Kept per row and saved with the row's decision. |
+| Group under… / Ungroup | Groups selected rows under one parent row, or takes a row out of its group. See [3.6 Group Rows](#36-group-rows). |
 
 When record search is not available for the specification, the pane states the reason, the **Search** tab shows up to ten suggestions for at least two typed characters, and **Browse** is disabled. A suggestion miss does not mean the row is new.
 
@@ -227,7 +228,9 @@ A row without a business key cannot be decided. A decision can be staged for a r
 | Alt+Enter | Accept the selected record |
 | Alt+Backspace | Open New |
 
-Typing, including composed characters, never triggers a decision shortcut. Alt+Enter and Alt+Backspace do nothing while the decision pane is hidden.
+Typing, including composed characters, never triggers a decision shortcut. Alt+Enter and Alt+Backspace do nothing while the decision pane is hidden, or when the row is grouped under another row. Moving between rows skips grouped rows.
+
+In the grid, **Enter** reviews the focused row. **Space** selects it when grouping is offered, and reviews it otherwise.
 
 #### Staged decisions and saving
 
@@ -311,6 +314,61 @@ No suitable match
   Action:     mark local-only when the value should not map to SEAD
 ```
 
+### 3.6 Group Rows
+
+Several source rows can name the same record in different ways, for example spelling variants of one feature type. Group them under one of the rows, the *parent*. The grouped rows, its *children*, take the parent's decision, so only the parent needs one.
+
+#### When grouping is offered
+
+Grouping is offered when the project has a target model and the model gives the entity the role `classifier`. Otherwise the grid has no checkboxes, and the reason is shown above it.
+
+#### Group rows
+
+1. Select rows with their checkboxes. The header checkbox selects the rows that the current filters show. A row without a unique business key, a row with errors, a grouped row and a parent cannot be selected.
+2. Select **Group under…**.
+3. Choose the parent: type part of its label or business key, use the arrow keys, and press **Enter**, or click it. Selected rows, grouped rows, rejected rows and rows that cannot be reviewed are not offered.
+4. When asked, check what will happen and select **Group**.
+   - Selected rows that have a decision or notes are listed. Saving removes them, and the notes are not kept. Curated New values that will be discarded are listed.
+   - A warning names other matching properties (`property_mappings` columns) in which the rows differ. It does not stop you.
+5. Select **Save**. Group changes are staged and saved with the other decisions.
+
+**Foreign-key rule.** All rows in a group must have the same value in each foreign-key column of the entity. Rows that differ cannot be grouped, and the column is named. The check runs again at save and at export.
+
+**Two levels only.** A row is a parent or a child, never both, and has at most one parent.
+
+#### How groups look
+
+A grouped row follows its parent, also after sorting, with an indented label and the text **Grouped under** and the parent's label. It shows the parent's status, and the status filters and counts treat it as having that status. The parent shows how many rows are grouped under it. **Hide reviewed** hides or shows a group as a whole; it stays visible while one of its rows has a staged change or a row error. The row search matches single rows, so it can show a grouped row without its parent.
+
+#### Decide, ungroup and clear
+
+- A grouped row has no decision or notes of its own. **Accept**, **New…**, **Reject** and notes are off for it.
+- A parent cannot be rejected, and its saved decision cannot be cleared, while rows are grouped under it. Ungroup them and save first.
+- To ungroup, select **Ungroup** on the grouped row, or beside its key in the parent's pane, then **Save**. The row is then undecided. **Clear staged** on the row removes a group or ungroup change that is not saved yet.
+- The parent's pane marks a grouped row that is no longer in the source rows. Ungroup it: it blocks the export of the group.
+- **Find Candidates** does not search for grouped rows.
+
+#### What export writes for a group
+
+| Parent decision | Written for the grouped rows |
+|-----------------|------------------------------|
+| Accepted | One owned link for each row, to the parent's target ID. The parent's candidate is checked against SEAD. |
+| New | One alias for each row in the mapping sidecar, naming the parent. The parent's approval is written as for any New row. |
+| None | Nothing. Links and aliases that an earlier export wrote for these rows are removed. |
+
+Export stops without changing the sidecar when:
+
+- a grouped row or the parent is missing from, or repeated in, the current rows;
+- the rows no longer share the same foreign-key values;
+- a row of an accepted group has a manual link to a different target ID (a manual link to the same target is kept);
+- a row of a New group has any manual link.
+
+For a manual-link conflict, delete the link or ungroup the row. A link saved later for a row that has an alias replaces the alias; the next export then reports the conflict.
+
+**Change requests do not bind grouped labels yet.** A change request made now uses the exported link of a grouped row under an accepted parent as an ordinary existing target ID. The row's business key is not bound to that ID in SIMS. Submissions made before Phase 6 of label grouping therefore do not bind grouped labels.
+
+**New groups cannot be submitted in a change request yet.** The change request does not read aliases, so grouped rows under a New parent have no approval and block submission, like other unapproved New rows. Support is planned as Phase 6 of [label grouping](../proposals/RECONCILIATION_LABEL_GROUPING/RECONCILIATION_LABEL_GROUPING.md).
+
 ## Handling Unmatched Rows
 
 A row with no candidate, or only low-scoring candidates, needs a reviewer decision:
@@ -336,6 +394,7 @@ Select **Export to Mapping** to copy accepted decisions into the mapping sidecar
 - Only links owned by that specification are updated; its stale owned links are removed. Manual links and unowned links are protected.
 - A key with a conflicting owner, or a sidecar whose metadata does not match, stops the export without changing the sidecar.
 - Local-only decisions are written as committed, owner-tagged approvals. They do not set `public_id`.
+- Grouped rows are exported through their parent's decision. See [What export writes for a group](#what-export-writes-for-a-group).
 - Curated New values are included in the committed approval. If you edit those values after export, export again before generating the change request; submission rejects an approval whose values no longer match the saved decision.
 - Export checks complete target-model unique sets for New rows against other New rows. A duplicate blocks the export and identifies the business keys. Missing or NULL components do not form a complete tuple and are not compared as partial unique sets.
 
@@ -351,6 +410,8 @@ An accepted decision in the catalog does not change normalized IDs until it is e
 | `removed` | Stale owned links removed |
 | `exported_local_only_approvals` | Local-only approvals written |
 | `skipped_manual` | Links skipped because a manual link already exists |
+| `exported_child_links` | Links written for rows grouped under an accepted parent |
+| `exported_aliases` / `removed_aliases` | Aliases written for rows grouped under a New parent, and stale aliases removed |
 | `outcomes` | Per-key result, with the reason for any key that was not exported |
 
 ### 4.2 Curated New values in change requests
@@ -453,6 +514,10 @@ The candidate URI was not found in SEAD. Search again for that row and select a 
 
 A key is already owned by another specification, or the sidecar metadata does not match. Review the reported key and its current link, then export again.
 
+### Export Reports a Group Problem
+
+The message names the rows. Ungroup a row that is missing or has a different foreign-key value, or delete the conflicting manual link, save, and export again. See [What export writes for a group](#what-export-writes-for-a-group).
+
 ### Decisions Do Not Persist
 
 1. Check the browser console and the network tab for failed requests.
@@ -473,7 +538,9 @@ Each specification is stored under `entities.<entity_name>.<target_field>`. The 
 
 Catalogs without curated values use version `3.0`; a catalog with at least one nonempty `curated_values` map uses `3.1`. Mapping sidecars without curated approval values use version `2.0`; a sidecar with at least one nonempty curated map uses `2.1`. An explicit NULL entry is a curated value, while an empty map is omitted. Reading an older supported file does not rewrite it.
 
-An older application version may reject catalogs at `3.1` or sidecars at `2.1`. Before rolling the application back, restore matching backups of both files from before curated values were written. Do not edit the version field to bypass compatibility checks.
+A catalog with at least one group uses version `3.2`, and a sidecar with at least one alias uses `2.2`. Both also allow curated values. A file without groups or aliases keeps the version described above.
+
+An older application version may reject catalogs at `3.1` or `3.2`, and sidecars at `2.1` or `2.2`. Before rolling the application back, restore matching backups of both files from before curated values or groups were written. Do not edit the version field to bypass compatibility checks.
 
 | Field | Required | Description | Example |
 |-------|----------|-------------|---------|
@@ -484,6 +551,7 @@ An older application version may reject catalogs at `3.1` or sidecars at `2.1`. 
 | `auto_accept_threshold` | No | Retained for compatibility; displayed but never accepts a candidate | `0.95` |
 | `review_threshold` | No | Flags low-scoring rows for attention | `0.70` |
 | `mapping` | No | Review decisions for this specification | `[]` |
+| `groups` | No | Parent business key to the keys of the rows grouped under it | `{"Posthole": ["Post hole"]}` |
 
 `service_url` is required at the top of the catalog. Each catalog holds one value, so a project matches against one service; use a separate project to match against a different service.
 
@@ -516,6 +584,16 @@ mapping:
       description: null
     notes: "Use the expanded name for the inserted row"
 ```
+
+Groups are listed beside the decisions. A grouped row has no entry in `mapping`:
+
+```yaml
+groups:
+  confirmed:            # parent business key
+    - confirmed-variant # child business keys
+```
+
+Group changes are made with **Group under…** and **Ungroup**. Replacing the catalog as raw YAML or editing a specification cannot change them.
 
 An accepted decision requires `target_id`, and only an accepted decision may carry it. `candidate_id` is optional in the file, but export needs it to confirm the record exists in SEAD.
 

@@ -21,6 +21,7 @@ from loguru import logger
 
 from src.reconciliation.mapping_model import (
     CURATED_MAPPING_SIDECAR_VERSION,
+    GROUPED_MAPPING_SIDECAR_VERSION,
     MAPPING_SIDECAR_VERSION,
     SUPPORTED_MAPPING_SIDECAR_VERSIONS,
     EntityMapping,
@@ -64,6 +65,14 @@ def _raw_sidecar_has_curated_values(data: dict) -> bool:
             if isinstance(approval, dict) and approval.get("curated_values"):
                 return True
     return False
+
+
+def _raw_sidecar_has_aliases(data: dict) -> bool:
+    """Return whether raw sidecar data contains an alias."""
+    entities = data.get("entities")
+    if not isinstance(entities, dict):
+        return False
+    return any(isinstance(entity, dict) and bool(entity.get("aliases")) for entity in entities.values())
 
 
 if TYPE_CHECKING:
@@ -161,10 +170,15 @@ class MappingManager:
                     f"Unsupported mapping sidecar version {version!r} in '{sidecar}'; supported versions: {supported}"
                 )
             has_curated_values = _raw_sidecar_has_curated_values(data)
-            if has_curated_values and version != CURATED_MAPPING_SIDECAR_VERSION:
+            if has_curated_values and version not in {CURATED_MAPPING_SIDECAR_VERSION, GROUPED_MAPPING_SIDECAR_VERSION}:
                 raise UnsupportedMappingVersionError(
                     f"Mapping sidecar '{sidecar}' contains curated values but declares version {version!r}; "
                     f"use {CURATED_MAPPING_SIDECAR_VERSION!r}"
+                )
+            if _raw_sidecar_has_aliases(data) and version != GROUPED_MAPPING_SIDECAR_VERSION:
+                raise UnsupportedMappingVersionError(
+                    f"Mapping sidecar '{sidecar}' contains aliases but declares version {version!r}; "
+                    f"use {GROUPED_MAPPING_SIDECAR_VERSION!r}"
                 )
         return MappingCatalog.model_validate(data)
 
@@ -230,12 +244,21 @@ class MappingManager:
 
         updated_at = datetime.now(timezone.utc)
         catalog_to_save = catalog.model_copy(deep=True)
+        replaced_aliases = catalog_to_save.remove_aliases_replaced_by_links()
         if catalog_to_save.version not in SUPPORTED_MAPPING_SIDECAR_VERSIONS:
             raise ValueError(f"Cannot save mapping sidecar version {catalog_to_save.version!r}")
-        catalog_to_save.version = CURATED_MAPPING_SIDECAR_VERSION if catalog_to_save.has_curated_values() else MAPPING_SIDECAR_VERSION
+        if catalog_to_save.has_aliases():
+            catalog_to_save.version = GROUPED_MAPPING_SIDECAR_VERSION
+        elif catalog_to_save.has_curated_values():
+            catalog_to_save.version = CURATED_MAPPING_SIDECAR_VERSION
+        else:
+            catalog_to_save.version = MAPPING_SIDECAR_VERSION
         catalog_to_save.metadata.updated_at = updated_at
         serialized_catalog = catalog_to_save.model_dump(mode="json", exclude_none=True)
         for entity_name, entity_mapping in catalog_to_save.entities.items():
+            # Entities without aliases keep the fields of the earlier format versions.
+            if not entity_mapping.aliases:
+                del serialized_catalog["entities"][entity_name]["aliases"]
             for local_key_value, link in entity_mapping.links.items():
                 if link.owner is not None:
                     serialized_catalog["entities"][entity_name]["links"][local_key_value].setdefault("verified_at", None)
@@ -281,6 +304,9 @@ class MappingManager:
 
         catalog.metadata.updated_at = updated_at
         catalog.version = catalog_to_save.version
+        catalog.remove_aliases_replaced_by_links()
+        for entity_name, local_key_value in replaced_aliases:
+            logger.info(f"Removed the alias of {entity_name} key {local_key_value!r}, which now has a mapping link")
         self._cache[cache_key] = catalog
         self._cache_versions[cache_key] = written_version
         logger.info(f"Saved mapping sidecar to {sidecar}")

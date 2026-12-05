@@ -24,6 +24,8 @@ const STATUS_FIELDS = new Set([
   'errors',
   'curated_values',
   'curation_source_values',
+  'parent_key',
+  'group_child_keys',
 ])
 
 /** A row draft with nothing typed or staged. */
@@ -149,7 +151,10 @@ export function buildDecisionDrafts(rows: Record<string, WorkspaceRowDraft>): De
       Object.entries(draft.displayedValues).filter(([column]) => !STATUS_FIELDS.has(column))
     )
     const base = { local_key_value: key, displayed_values: displayed }
-    if (decision.status === 'accepted') {
+    if (decision.status === 'grouped' || decision.status === 'ungrouped') {
+      // A grouped row has no decision entry, so notes are not sent.
+      requests.push({ ...base, status: decision.status, parent_key: decision.parent_key, ...expected })
+    } else if (decision.status === 'accepted') {
       requests.push({
         ...base,
         status: 'accepted',
@@ -178,9 +183,13 @@ export function buildDecisionDrafts(rows: Record<string, WorkspaceRowDraft>): De
 /** The message shown after a batch save. */
 export function saveSummaryText(result: DecisionBatchResult): string {
   const { saved, accepted, local_only: added, rejected = 0, specification } = result.counts
+  const { grouped = 0, ungrouped = 0 } = result.counts
+  const groupText = grouped || ungrouped ? ` Rows grouped: ${grouped}; rows ungrouped: ${ungrouped}.` : ''
+  const dropped = result.saved.filter((decision) => decision.dropped_notes).map((decision) => decision.local_key_value)
+  const droppedText = dropped.length ? ` Notes were removed from: ${dropped.join(', ')}.` : ''
   return (
     `Saved ${saved} ${saved === 1 ? 'decision' : 'decisions'}: ` +
-    `${accepted} accepted, ${added} New and ${rejected} rejected. ` +
+    `${accepted} accepted, ${added} New and ${rejected} rejected.${groupText}${droppedText} ` +
     `${specification.total} decisions are stored for this specification.`
   )
 }

@@ -3,7 +3,7 @@
 ## Status
 
 - Proposed feature — draft for review
-- Scope: reconciliation decisions, review workspace, mapping sidecar, SIMS identity binding, and SEAD change request ID allocation
+- Scope: reconciliation decisions, review view, mapping sidecar, SIMS identity binding, and SEAD change request ID allocation
 - Goal: create one curated SEAD row for one new entity, even when the source records it under several labels
 
 ## Summary
@@ -80,21 +80,21 @@ Verified on `dev` in the Shape Shifter and Authority Service code:
 
 The change request inserts only the parent row of a New group, so any value that differs between members is lost. Grouping is therefore limited to rows that can share one inserted row:
 
-- All members of a group must have equal values in every foreign-key column of the target entity. For `colour`, two labels with different `method_id` values cannot be grouped. The workspace blocks such a group and names the differing column.
+- All members of a group must have equal values in every foreign-key column of the target entity. For `colour`, two labels with different `method_id` values cannot be grouped. The review view blocks such a group and names the differing column.
 - Grouping is offered only for entities whose target model role is `classifier`.
-- The workspace warns, without blocking, when other mapped matching properties differ between members. Equal or similar labels do not by themselves establish identity.
+- The review view warns, without blocking, when other mapped matching properties differ between members. Equal or similar labels do not by themselves establish identity.
 
 ### Curating a new entity
 
-When the reviewer marks a row or group as New, the workspace opens a form for the values of the new SEAD row. The reviewer is deciding that the entity is new at that moment, and has the source label, its group, and the search results for existing records in view, so this is the most efficient place to curate it.
+When the reviewer marks a row or group as New, the review view opens a form for the values of the new SEAD row. The reviewer is deciding that the entity is new at that moment, and has the source label, its group, and the search results for existing records in view, so this is the most efficient place to curate it.
 
 - The form shows the target model columns of the entity, except the public ID, foreign keys, and `generated` columns. For `feature_type` these are `feature_type_name` and `feature_type_description`.
 - Values are prefilled from the parent's source row. The reviewer can keep or edit them.
 - Values are checked with the existing target model rules: required columns, nullability, type, and `allowed_values`.
-- The workspace warns when the curated name equals the name of an existing SEAD record, or of another New row in the same specification. Both usually mean the row should be accepted or grouped instead. These warnings are early guidance; the uniqueness check below is the rule.
+- The review view warns when the curated name equals the name of an existing SEAD record, or of another New row in the same specification. Both usually mean the row should be accepted or grouped instead. These warnings are early guidance; the uniqueness check below is the rule.
 - Rows with status New can be listed with their curated values in the existing grid, using its New status filter, for a final consistency check before export.
 
-Curated values are stored on the parent's New decision. When that decision is replaced, for example because the parent is ungrouped or moved under another row, or the group is no longer New, the curated values are discarded. The workspace asks for confirmation first and shows the values that will be discarded, so the reviewer can copy them. A reviewer who wants a different parent should therefore choose it before curating.
+Curated values are stored on the parent's New decision. When that decision is replaced, for example because the parent is ungrouped or moved under another row, or the group is no longer New, the curated values are discarded. The review view asks for confirmation first and shows the values that will be discarded, so the reviewer can copy them. A reviewer who wants a different parent should therefore choose it before curating.
 
 ### Uniqueness of inserted rows
 
@@ -179,9 +179,9 @@ This applies to every New row, grouped or not. Changes to an existing SEAD row a
 
 Normalized tables keep one row per label, so reconciliation and previews still show every recorded label.
 
-### Review workspace
+### Review view
 
-The first delivery shows groups as parent rows with their child rows indented below them. The reviewer groups rows by selecting one or more and choosing **Group under…**, which offers a search over possible parents, including rows that already have a decision. Each child has an **Ungroup** action. Changes are staged and saved with the existing batch save.
+The first delivery shows groups as parent rows with their child rows indented below them. The reviewer groups rows by selecting one or more and choosing **Group under…**, which offers a search over possible parents, including rows that already have a decision. Each child has an **Ungroup** action. Changes are staged and written by the view's **Save**, with other decisions.
 
 **Group under…** works from the keyboard and handles hundreds of rows at once, which dragging does not.
 
@@ -231,7 +231,7 @@ Suggestions follow the same grouping rules as manual groups, and no suggestion i
 - Change request output for a New group: one inserted row with the curated values, and all dependent foreign keys carry its ID.
 - SIMS: one binding set for a new group; each row of the existing-binding table; a retried batch.
 - Each row of the table in [Submission after an earlier attempt](#submission-after-an-earlier-attempt), for a grouped and an ungrouped New row.
-- Review workspace with about 1,000 rows, using **Group under…** on many rows at once.
+- Review view with about 1,000 rows, using **Group under…** on many rows at once.
 
 ## Acceptance Criteria
 

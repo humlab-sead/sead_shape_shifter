@@ -78,6 +78,19 @@ def _to_entity_response(
             )
             for key, approval in entity_mapping.local_only_approvals.items()
         },
+        aliases={
+            key: api.MappingAliasResponse(
+                parent_key=alias.parent_key,
+                owner=api.MappingLinkOwner(entity_name=alias.owner.entity_name, target_field=alias.owner.target_field),
+                committed_at=alias.committed_at,
+                protected=(
+                    bool(MappingService.protected_entry_reasons(entity_name, target_field, alias=alias))
+                    if target_field is not None
+                    else None
+                ),
+            )
+            for key, alias in entity_mapping.aliases.items()
+        },
         protection_target_field=target_field,
     )
 
@@ -188,7 +201,7 @@ async def delete_mapping_entry(
     service: MappingService = Depends(get_mapping_service),
 ) -> api.MappingEntryDeleteResponse:
     """Delete mapping links and local-only approvals for one encoded key."""
-    deleted_link, deleted_approval = service.delete_entry(
+    deleted_link, deleted_approval, deleted_alias = service.delete_entry(
         authorized_project.resource.locator,
         entity_name,
         local_key_value,
@@ -200,6 +213,7 @@ async def delete_mapping_entry(
         local_key_value=local_key_value,
         deleted_link=deleted_link,
         deleted_local_only_approval=deleted_approval,
+        deleted_alias=deleted_alias,
     )
 
 

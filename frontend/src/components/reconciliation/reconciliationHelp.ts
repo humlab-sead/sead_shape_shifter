@@ -46,10 +46,12 @@ export const reconciliationHelp: ReconciliationHelpContent = {
   quickTips: [
     'Find Candidates proposes matches; it does not accept a candidate for you.',
     'The search label finds candidates. The encoded business key identifies the row and stores your review choice.',
-    'Hide reviewed is on when the view opens. It hides rows saved as accepted or rejected that have nothing staged.',
+    'Hide reviewed is on when the view opens. It hides rows saved as accepted or rejected that have nothing staged. A group is hidden or shown as a whole.',
     'Accept, New and Reject stage a decision. Nothing is written to the catalog until you select Save.',
     'Accepting a candidate does not change the current ID until you use Export to Mapping. Manual links are saved directly and are not checked against SEAD.',
     'Shortcuts: Alt+Right and Alt+Left move between rows, Alt+Down skips, Alt+Enter accepts the selected record, and Alt+Backspace opens New. Typing never triggers a decision.',
+    'For classifier entities, rows that mean the same record can be selected and grouped under one parent row. They take its decision.',
+    'New groups cannot be submitted in a change request yet: the grouped rows have no approval of their own.',
     'New curated values affect only an approved change-request insert, not normalized rows or identity keys.',
     'Use source is not an override; Set NULL is explicit. Without curation options, New still saves without overrides.',
     'Name checks are advisory: Browse can check a complete list, while ranked Search checks only bounded results. A Search miss is not proof of uniqueness.',
@@ -64,7 +66,7 @@ export const reconciliationHelp: ReconciliationHelpContent = {
     {
       label: '2. Review and stage',
       description:
-        'Select a row. Accept a record from the Candidates, Search or Browse tab, mark the row New and review its insert values, reject it, or add a manual link.',
+        'Select a row. Accept a record from the Candidates, Search or Browse tab, mark the row New and review its insert values, reject it, or add a manual link. Rows can also be grouped under another row.',
     },
     {
       label: '3. Save',
@@ -128,7 +130,8 @@ export const reconciliationHelp: ReconciliationHelpContent = {
     },
     {
       label: 'Hide reviewed',
-      description: 'Hide rows saved as accepted or rejected that have nothing staged. Turn it off to see every row.',
+      description:
+        'Hide rows saved as accepted or rejected that have nothing staged. A group stays visible while one of its rows has a staged change or an error. Turn it off to see every row.',
     },
     {
       label: 'Status filters and row search',
@@ -155,6 +158,16 @@ export const reconciliationHelp: ReconciliationHelpContent = {
         'Save writes all staged decisions in one batch; a refused batch keeps them all staged. Discard removes them. Staged decisions are kept in this browser, so a reload restores them. Saving and exporting New decisions alone does not need the Authority Service.',
     },
     {
+      label: 'Select rows and Group under…',
+      description:
+        'Offered when the target model marks the entity as a classifier; otherwise the reason is shown. Select rows with their checkboxes or Space, then choose one parent row. Enter reviews the focused row. Rows without a unique key, rows with errors, grouped rows and parents cannot be selected. A group has two levels, and its rows must share the same foreign-key values. Decisions and notes of the selected rows are removed after you confirm. Save writes the change.',
+    },
+    {
+      label: 'Grouped rows and Ungroup',
+      description:
+        'A grouped row follows its parent, shows its status and is skipped by movement. Ungroup, on the row or in the parent pane, takes it out of the group when saved; it is then undecided. A parent cannot be rejected, and its decision cannot be cleared, while rows are grouped under it.',
+    },
+    {
       label: 'Manual link and Add Manual Link',
       description:
         'Enter an encoded business key and positive target ID. This saves a trusted manual link directly, without checking the ID against SEAD.',
@@ -162,7 +175,7 @@ export const reconciliationHelp: ReconciliationHelpContent = {
     {
       label: 'Export to Mapping',
       description:
-        'Check and export accepted candidates; export New approvals separately. Re-export after changing New values. Saving a decision does not export a link. A failed check leaves accepted links unexported. Manual and unowned links are protected.',
+        'Check and export accepted candidates; export New approvals separately. Re-export after changing New values. Saving a decision does not export a link. A failed check leaves accepted links unexported. Manual and unowned links are protected. Rows grouped under an accepted parent get links to its target; rows under a New parent get aliases; rows under an undecided parent get nothing. A manual link to another target, or any manual link in a New group, stops the export. A manual link saved over an alias replaces it.',
     },
     {
       label: 'Preview',

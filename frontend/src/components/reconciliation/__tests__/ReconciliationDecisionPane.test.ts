@@ -116,7 +116,11 @@ const rows = [withCandidates, plain, keyless, invalidReference, curated]
 let drafts: ReviewDrafts
 let pane: VueWrapper<any>
 
-async function mountPane(index: number | null, options: { descriptor?: boolean; canMatch?: boolean } = {}) {
+async function mountPane(
+  index: number | null,
+  options: { descriptor?: boolean; canMatch?: boolean; rows?: ReconciliationPreviewRow[] } = {}
+) {
+  const list = options.rows ?? rows
   const Host = defineComponent({
     props: { index: { type: Number, default: null } },
     setup(hostProps) {
@@ -124,16 +128,16 @@ async function mountPane(index: number | null, options: { descriptor?: boolean; 
         projectName: 'p',
         entityName: 'site',
         targetField: 'site_name',
-        previewRows: () => rows,
+        previewRows: () => list,
       })
       return () =>
         h(ReconciliationDecisionPane, {
           projectName: 'p',
           entityName: 'site',
           targetField: 'site_name',
-          row: hostProps.index === null ? null : rows[hostProps.index]!,
+          row: hostProps.index === null ? null : list[hostProps.index]!,
           rowIndex: hostProps.index,
-          previewRows: rows,
+          previewRows: list,
           entitySpec: {
             source: null,
             property_mappings: {},
@@ -754,5 +758,83 @@ describe('ReconciliationDecisionPane', () => {
       // The grid follows the local sort, so the row it renders is the record it was given.
       expect(gridProps.rowData.map((item) => item.target_id)).toEqual([7])
     })
+  })
+})
+
+describe('ReconciliationDecisionPane groups', () => {
+  const grouped: ReconciliationPreviewRow[] = [
+    { local_key_value: 'P', site_name: 'Parent', status: 'accepted', target_id: 4, group_child_keys: ['C', 'gone'] },
+    {
+      local_key_value: 'C',
+      site_name: 'Child',
+      status: null,
+      parent_key: 'P',
+      candidates: [{ id: 'https://w3id.org/sead/id/site/102', name: 'Strong', score: 97 }],
+    },
+    { local_key_value: 'F', site_name: 'Free', status: null },
+  ]
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    document.querySelectorAll('.v-overlay-container').forEach((element) => element.remove())
+    store.loadSelectionCapabilities.mockImplementation(async () => capabilities())
+    store.searchSelection.mockImplementation(async () => ({ mode: 'ranked', items: [record] }))
+  })
+
+  it('turns decisions off for a child and stages its ungroup', async () => {
+    await mountPane(1, { rows: grouped })
+    expect(byId('pane-grouped').text()).toContain('Grouped under Parent')
+    expect(byId('pane-grouped').text()).toContain('Accepted')
+
+    await pane.findAll('[data-testid="pane-candidate"]')[0]!.trigger('click')
+    for (const id of ['pane-accept', 'pane-new', 'pane-reject']) expect(disabled(id)).toBe(true)
+    expect(byId('pane-notes').find('textarea').attributes('disabled')).toBeDefined()
+
+    // The keyboard shortcuts call these, and they do nothing on a child.
+    pane.vm.accept()
+    pane.vm.openNew()
+    await flushPromises()
+    expect(drafts.unsavedCount.value).toBe(0)
+    expect(pane.findComponent(NewDecisionCurationDialog).props('modelValue')).toBe(false)
+
+    await click('pane-ungroup')
+    expect(drafts.decisions.value.C).toEqual({ status: 'ungrouped', parent_key: 'P' })
+    expect(byId('pane-ungroup-staged').text()).toContain('Save before deciding this row')
+
+    await click('pane-clear-staged')
+    expect(drafts.unsavedCount.value).toBe(0)
+  })
+
+  it('clears a staged group of a row', async () => {
+    await mountPane(2, { rows: grouped })
+    drafts.stageGrouped(['F'], 'P')
+    await flushPromises()
+
+    expect(byId('pane-staged').text()).toContain('Staged group under Parent')
+    expect(byId('pane-ungroup').exists()).toBe(false)
+    expect(disabled('pane-new')).toBe(true)
+
+    await click('pane-clear-staged')
+    expect(byId('pane-grouped').exists()).toBe(false)
+    expect(disabled('pane-new')).toBe(false)
+  })
+
+  it('lists the children of a parent, including a missing one, and keeps Reject off', async () => {
+    await mountPane(0, { rows: grouped })
+    const children = pane.findAll('[data-testid="pane-child"]')
+
+    expect(children.map((child) => child.text())).toEqual([
+      expect.stringContaining('C · Child'),
+      expect.stringContaining('gone · not in the source rows'),
+    ])
+    expect(disabled('pane-reject')).toBe(true)
+    expect(disabled('pane-new')).toBe(false)
+
+    await children[1]!.find('[data-testid="pane-ungroup-child"]').trigger('click')
+    await flushPromises()
+
+    expect(drafts.decisions.value.gone).toEqual({ status: 'ungrouped', parent_key: 'P' })
+    expect(pane.findAll('[data-testid="pane-ungroup-child"]')).toHaveLength(1)
+    expect(disabled('pane-reject')).toBe(true)
   })
 })

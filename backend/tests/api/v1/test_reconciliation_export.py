@@ -11,9 +11,11 @@ from backend.app.clients.reconciliation_client import CandidateVerificationUnava
 from backend.app.core.config import settings
 from backend.app.models.reconciliation import CandidateVerificationResult
 from backend.app.services import project_service, validation_service, yaml_service
+from backend.app.services.reconciliation.service import ReconciliationService
 from src.normalizer import ShapeShifter
 from src.reconciliation.mapping_manager import MappingManager, MappingVersionConflictError
 from src.reconciliation.mapping_model import encode_local_key
+from src.target_model.models import TargetModel
 
 # Fixed entities used by the tests. Projects are created through the API so the
 # backend registers them as authorization resources (see authorized_client).
@@ -264,6 +266,9 @@ class TestReconciliationExportApi:
             "exported_local_only_approvals": 1,
             "removed_local_only_approvals": 0,
             "skipped_manual": 1,
+            "exported_child_links": 0,
+            "exported_aliases": 0,
+            "removed_aliases": 0,
             "entity": "site",
             "field": "site_code",
             "outcomes": [{"local_key_value": "B", "outcome": "verified", "reason": None}],
@@ -798,3 +803,252 @@ class TestReconciliationExportApi:
             ({"A": 111, "B": 202, "C": 30, "D": 444, "E": None}, [2]),
             ({"A": 111, "B": 202, "C": 30, "D": 444, "E": None}, [2]),
         ]
+
+
+_COLOUR_EXPORT = "/api/v1/projects/test_project/reconciliation/colour/colour_name/export-to-mapping"
+_COLOUR_OWNER = {"entity_name": "colour", "target_field": "colour_name"}
+
+
+def _colour_model(role: str = "classifier") -> TargetModel:
+    return TargetModel.model_validate(
+        {
+            "model": {"name": "test", "version": "1.0"},
+            "entities": {
+                "method": {"public_id": "method_id", "columns": {"method_id": {"type": "integer"}}},
+                "colour": {
+                    "role": role,
+                    "public_id": "colour_id",
+                    "columns": {"colour_name": {"type": "string"}, "method_id": {"type": "integer"}},
+                    "foreign_keys": [{"entity": "method"}],
+                },
+            },
+        }
+    )
+
+
+async def _create_colour_project(client, tmp_path: Path, monkeypatch) -> None:
+    """Creates a project whose colour rows A-C use method 1 and row D uses method 2."""
+    monkeypatch.setattr(settings, "PROJECTS_DIR", tmp_path)
+    await _create_project(
+        client,
+        "colour",
+        {
+            "type": "fixed",
+            "public_id": "colour_id",
+            "keys": ["colour_code"],
+            "columns": ["system_id", "colour_id", "colour_code", "colour_name", "method_id"],
+            "values": [[1, None, "A", "Red", 1], [2, None, "B", "Reddish", 1], [3, None, "C", "Rd", 1], [4, None, "D", "Red", 2]],
+        },
+    )
+
+
+def _accepted(key: str, target_id: int = 101) -> dict:
+    return {
+        "local_key_value": key,
+        "source_value": key,
+        "status": "accepted",
+        "target_id": target_id,
+        "candidate_id": f"https://w3id.org/sead/id/colour/{target_id}",
+        "confidence": 0.9,
+        "notes": "Parent note",
+    }
+
+
+def _new(key: str, **extra) -> dict:
+    return {"local_key_value": key, "source_value": key, "status": "local-only", **extra}
+
+
+def _write_colour_catalog(tmp_path: Path, mapping: list[dict], groups: dict[str, list[str]]) -> None:
+    spec: dict = {"remote": {"service_type": "colour"}, "mapping": mapping}
+    if groups:
+        spec["groups"] = groups
+    version = "3.2" if groups else "3.1"
+    _write_reconciliation_catalog_data(
+        tmp_path, {"version": version, "service_url": "http://localhost:8000", "entities": {"colour": {"colour_name": spec}}}
+    )
+
+
+def _colour_sidecar_path(tmp_path: Path) -> Path:
+    return tmp_path / "test_project" / "shapeshifter.mapping.yml"
+
+
+def _write_colour_sidecar(tmp_path: Path, **sections: dict) -> None:
+    sidecar = {
+        "version": "2.0",
+        "metadata": {"project": "test_project", "created_at": "2026-06-15T00:00:00Z", "updated_at": "2026-06-15T00:00:00Z"},
+        "entities": {"colour": {"local_key": "colour_code", "public_id": "colour_id", **sections}},
+    }
+    _colour_sidecar_path(tmp_path).write_text(yaml.safe_dump(sidecar, sort_keys=False), encoding="utf-8")
+
+
+def _manual_link(target_id: int) -> dict:
+    return {"target_id": target_id, "source": "manual", "committed_at": "2026-06-15T00:00:00Z", "created_by": "user"}
+
+
+def _read_colour_sidecar(tmp_path: Path) -> dict:
+    return yaml.safe_load(_colour_sidecar_path(tmp_path).read_text(encoding="utf-8"))
+
+
+class TestReconciliationGroupExport:
+    """Export of grouped rows to the mapping sidecar."""
+
+    @pytest.fixture(autouse=True)
+    def colour_target_model(self):
+        _reset_singletons()
+        with patch.object(ReconciliationService, "_resolve_curation_target_model", return_value=_colour_model()):
+            yield
+        _reset_singletons()
+
+    async def test_accepted_parent_links_every_child_and_is_verified_once(self, tmp_path: Path, monkeypatch, authorized_client) -> None:
+        await _create_colour_project(authorized_client, tmp_path, monkeypatch)
+        _write_colour_catalog(tmp_path, [_accepted("A")], {"A": ["B", "C"]})
+
+        response = await authorized_client.post(_COLOUR_EXPORT)
+
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert (body["exported"], body["exported_child_links"], body["exported_aliases"]) == (1, 2, 0)
+        assert [item["local_key_value"] for item in body["outcomes"]] == ["A"]
+        sidecar = _read_colour_sidecar(tmp_path)
+        assert sidecar["version"] == "2.0"
+        links = sidecar["entities"]["colour"]["links"]
+        for key in ("B", "C"):
+            assert links[key]["target_id"] == 101
+            assert links[key]["owner"] == _COLOUR_OWNER
+            assert links[key]["source"] == "reconciliation"
+            assert links[key]["verified_at"] and links[key]["committed_at"]
+            assert "notes" not in links[key] and "confidence" not in links[key]
+        original = _colour_sidecar_path(tmp_path).read_bytes()
+
+        again = await authorized_client.post(_COLOUR_EXPORT)
+
+        assert again.status_code == 200, again.text
+        assert (again.json()["exported"], again.json()["exported_child_links"], again.json()["removed"]) == (0, 0, 0)
+        assert _colour_sidecar_path(tmp_path).read_bytes() == original
+
+    async def test_parent_kept_on_an_agreeing_manual_link_still_links_its_children(
+        self, tmp_path: Path, monkeypatch, authorized_client
+    ) -> None:
+        await _create_colour_project(authorized_client, tmp_path, monkeypatch)
+        _write_colour_catalog(tmp_path, [_accepted("A")], {"A": ["B", "C"]})
+        _write_colour_sidecar(tmp_path, links={"A": _manual_link(101), "C": _manual_link(101)})
+
+        response = await authorized_client.post(_COLOUR_EXPORT)
+
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert (body["skipped_manual"], body["exported"], body["exported_child_links"]) == (2, 0, 1)
+        links = _read_colour_sidecar(tmp_path)["entities"]["colour"]["links"]
+        assert links["B"]["target_id"] == 101
+        assert links["A"]["source"] == links["C"]["source"] == "manual"
+
+    async def test_new_parent_writes_aliases_and_follows_later_changes(self, tmp_path: Path, monkeypatch, authorized_client) -> None:
+        await _create_colour_project(authorized_client, tmp_path, monkeypatch)
+        curated = {"colour_name": "Crimson"}
+        _write_colour_catalog(tmp_path, [_accepted("A")], {"A": ["B", "C"]})
+        assert (await authorized_client.post(_COLOUR_EXPORT)).status_code == 200
+
+        _write_colour_catalog(tmp_path, [_new("A", curated_values=curated)], {"A": ["B", "C"]})
+        response = await authorized_client.post(_COLOUR_EXPORT)
+
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert (body["exported_aliases"], body["removed"], body["exported_local_only_approvals"]) == (2, 3, 1)
+        sidecar = _read_colour_sidecar(tmp_path)
+        assert sidecar["version"] == "2.2"
+        entity = sidecar["entities"]["colour"]
+        assert entity["links"] == {}
+        assert entity["local_only_approvals"]["A"]["curated_values"] == curated
+        assert {key: (alias["parent_key"], alias["owner"]) for key, alias in entity["aliases"].items()} == {
+            "B": ("A", _COLOUR_OWNER),
+            "C": ("A", _COLOUR_OWNER),
+        }
+        original = _colour_sidecar_path(tmp_path).read_bytes()
+        unchanged = await authorized_client.post(_COLOUR_EXPORT)
+        assert unchanged.json()["exported_aliases"] == 0
+        assert _colour_sidecar_path(tmp_path).read_bytes() == original
+
+        # Ungroup C and export again.
+        _write_colour_catalog(tmp_path, [_new("A", curated_values=curated)], {"A": ["B"]})
+        ungrouped = await authorized_client.post(_COLOUR_EXPORT)
+
+        assert ungrouped.status_code == 200, ungrouped.text
+        assert ungrouped.json()["removed_aliases"] == 1
+        assert list(_read_colour_sidecar(tmp_path)["entities"]["colour"]["aliases"]) == ["B"]
+
+        _write_colour_catalog(tmp_path, [_accepted("A")], {"A": ["B"]})
+        accepted = await authorized_client.post(_COLOUR_EXPORT)
+
+        assert accepted.status_code == 200, accepted.text
+        assert (accepted.json()["removed_aliases"], accepted.json()["exported_child_links"]) == (1, 1)
+        sidecar = _read_colour_sidecar(tmp_path)
+        assert sidecar["version"] == "2.0"
+        assert sorted(sidecar["entities"]["colour"]["links"]) == ["A", "B"]
+
+    async def test_undecided_parent_writes_nothing_and_removes_earlier_child_links(
+        self, tmp_path: Path, monkeypatch, authorized_client
+    ) -> None:
+        await _create_colour_project(authorized_client, tmp_path, monkeypatch)
+        _write_colour_catalog(tmp_path, [_accepted("A")], {"A": ["B"]})
+        assert (await authorized_client.post(_COLOUR_EXPORT)).status_code == 200
+
+        _write_colour_catalog(tmp_path, [], {"A": ["B"]})
+        response = await authorized_client.post(_COLOUR_EXPORT)
+
+        assert response.status_code == 200, response.text
+        assert (response.json()["removed"], response.json()["exported_child_links"]) == (2, 0)
+        entity = _read_colour_sidecar(tmp_path)["entities"]["colour"]
+        assert entity["links"] == {} and "aliases" not in entity
+
+    @pytest.mark.parametrize(
+        "mapping, groups, links, code, key, text",
+        [
+            ([_accepted("gone")], {"gone": ["B"]}, {}, "missing_group_parent", "gone", "'B'"),
+            ([], {"A": ["gone"]}, {}, "missing_group_child", "gone", "'A'"),
+            ([_accepted("A")], {"A": ["B"]}, {"B": _manual_link(555)}, "manual_link_conflict", "B", "555"),
+            ([_accepted("A")], {"A": ["B"]}, {"A": _manual_link(555)}, "manual_link_conflict", "A", "555"),
+            ([_new("A")], {"A": ["B"]}, {"B": _manual_link(101)}, "manual_link_conflict", "B", "101"),
+            ([_new("A")], {"A": ["B"]}, {"A": _manual_link(101)}, "manual_link_conflict", "A", "101"),
+            ([_accepted("A")], {"A": ["D"]}, {}, "foreign_key_mismatch", "A", "method_id"),
+        ],
+    )
+    async def test_broken_or_conflicting_groups_change_nothing(
+        self, tmp_path: Path, monkeypatch, authorized_client, mapping, groups, links, code, key, text
+    ) -> None:
+        await _create_colour_project(authorized_client, tmp_path, monkeypatch)
+        _write_colour_catalog(tmp_path, mapping, groups)
+        _write_colour_sidecar(tmp_path, links=links)
+        original = _colour_sidecar_path(tmp_path).read_bytes()
+
+        response = await authorized_client.post(_COLOUR_EXPORT)
+
+        assert response.status_code == 400, response.text
+        issue = next(item for item in response.json()["detail"]["issues"] if item["code"] == code)
+        assert issue["local_key_value"] == key
+        assert text in issue["message"]
+        assert _colour_sidecar_path(tmp_path).read_bytes() == original
+
+    async def test_groups_of_an_entity_that_is_no_longer_a_classifier_are_rejected(
+        self, tmp_path: Path, monkeypatch, authorized_client
+    ) -> None:
+        await _create_colour_project(authorized_client, tmp_path, monkeypatch)
+        _write_colour_catalog(tmp_path, [_accepted("A")], {"A": ["B"]})
+
+        with patch.object(ReconciliationService, "_resolve_curation_target_model", return_value=_colour_model("fact")):
+            response = await authorized_client.post(_COLOUR_EXPORT)
+
+        assert response.status_code == 400, response.text
+        assert response.json()["detail"]["issues"][0]["code"] == "grouping_unavailable"
+        assert not _colour_sidecar_path(tmp_path).exists()
+
+    async def test_a_child_owned_by_another_specification_is_a_conflict(self, tmp_path: Path, monkeypatch, authorized_client) -> None:
+        await _create_colour_project(authorized_client, tmp_path, monkeypatch)
+        _write_colour_catalog(tmp_path, [_new("A")], {"A": ["B"]})
+        other = {"entity_name": "colour", "target_field": "colour_code"}
+        _write_colour_sidecar(tmp_path, local_only_approvals={"B": {"owner": other}})
+        original = _colour_sidecar_path(tmp_path).read_bytes()
+
+        response = await authorized_client.post(_COLOUR_EXPORT)
+
+        assert response.status_code == 409, response.text
+        assert _colour_sidecar_path(tmp_path).read_bytes() == original

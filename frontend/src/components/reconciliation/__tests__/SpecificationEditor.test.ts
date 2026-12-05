@@ -167,6 +167,7 @@ function createSpecification(
     auto_accept_threshold: 0.95,
     review_threshold: 0.7,
     mapping_count: 0,
+    grouped_row_count: 0,
     property_mapping_count: Object.keys(propertyMappings).length,
   }
 }

@@ -109,6 +109,7 @@ class ReconciliationMapper:
                 review_threshold=dto.review_threshold,
             ),
             links=[ReconciliationMapper.mapping_item_to_domain(item) for item in dto.mapping],
+            groups={parent: list(children) for parent, children in dto.groups.items()},
         )
 
     @staticmethod
@@ -130,6 +131,7 @@ class ReconciliationMapper:
             auto_accept_threshold=metadata.auto_accept_threshold,
             review_threshold=metadata.review_threshold,
             mapping=[ReconciliationMapper.mapping_item_to_dto(item) for item in domain.links],
+            groups={parent: list(children) for parent, children in domain.groups.items()},
         )
 
     @staticmethod

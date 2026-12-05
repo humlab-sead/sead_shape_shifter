@@ -10,13 +10,13 @@
 
 **Constraints:** Two levels only, and no swap action. Grouping requires a resolved target model and an entity whose target-model `role` is `classifier`. Aliases use the same owner and commit fields as links and approvals, and the same ownership and sidecar version checks. Projects without groups keep their current file formats and behavior (`P-AC-11`).
 
-1. [ ] `PH5-AC-1` (`P-AC-1`): A reviewer can group rows under a parent that is undecided, accepted or New, and ungroup them. An ungrouped child is undecided. Groups persist after reload.
-2. [ ] `PH5-AC-2` (`P-AC-2`): A group whose members differ in a foreign-key column of the target entity cannot be saved, and the message names the column. Grouping is not offered for entities whose role is not `classifier`.
-3. [ ] `PH5-AC-3` (`P-AC-3`): Children of an accepted parent export as links to the parent's target ID.
-4. [ ] `PH5-AC-4` (`P-AC-5`): After a group is ungrouped and exported, its aliases are gone.
-5. [ ] `PH5-AC-5` (`P-AC-10`): Export rejects a group whose child's parent key is missing from the source rows, and names the keys.
-6. [ ] `PH5-AC-6` (`P-AC-12`): Export rejects a group when a member has a manual link to a different target, or any manual link when the parent is New, and names the key.
-7. [ ] `PH5-AC-7` (`P-AC-13`): Moving a New parent under another row, or ungrouping it, discards its curated values only after confirmation.
+1. [x] `PH5-AC-1` (`P-AC-1`): A reviewer can group rows under a parent that is undecided, accepted or New, and ungroup them. An ungrouped child is undecided. Groups persist after reload.
+2. [x] `PH5-AC-2` (`P-AC-2`): A group whose members differ in a foreign-key column of the target entity cannot be saved, and the message names the column. Grouping is not offered for entities whose role is not `classifier`.
+3. [x] `PH5-AC-3` (`P-AC-3`): Children of an accepted parent export as links to the parent's target ID.
+4. [x] `PH5-AC-4` (`P-AC-5`): After a group is ungrouped and exported, its aliases are gone.
+5. [x] `PH5-AC-5` (`P-AC-10`): Export rejects a group whose child's parent key is missing from the source rows, and names the keys.
+6. [x] `PH5-AC-6` (`P-AC-12`): Export rejects a group when a member has a manual link to a different target, or any manual link when the parent is New, and names the key.
+7. [x] `PH5-AC-7` (`P-AC-13`): Moving a New parent under another row, or ungrouping it, discards its curated values only after confirmation.
 
 ## Repository Findings
 
@@ -68,7 +68,7 @@
 
 **Dependencies:** None.
 
-- [ ] `T1.1` **Change:** Add a `groups` section to specifications and catalog version `3.2`.
+- [x] `T1.1` **Change:** Add a `groups` section to specifications and catalog version `3.2`.
   - **Target:** `src/reconciliation/model.py::EntityResolutionSet` (`groups`, plus `parent_of`, `group` and `ungroup`, all `NEW`); `backend/app/models/reconciliation.py::EntityResolutionSet.groups`; `backend/app/mappers/reconciliation_mapper.py::ReconciliationMapper::{entity_mapping_to_domain,entity_mapping_to_dto}`; `backend/app/services/reconciliation/mapping_manager.py::{GROUPED_CATALOG_VERSION (NEW),SUPPORTED_CATALOG_VERSIONS,has_catalog_groups (NEW),validate_catalog_version,EntityMappingManager._parse_catalog,save_catalog}`.
   - **Current → required:** A specification holds only its decisions in `mapping`. Add `groups: dict[str, list[str]]`, parent key → ordered child keys, empty by default and omitted from the file when empty. `EntityResolutionSet.__post_init__` and the DTO validator reject:
     - a blank key or an empty child list;
@@ -83,14 +83,14 @@
   - **Constraints:** Keep the Phase 1 rejection of unsupported versions, the old-format (`2.0`/missing) handling, atomic writes and the catalog cache. Decision fields do not change.
   - **Validation:** `V-1`: round trip of a `3.2` catalog with a group whose parent has no decision entry; a catalog without groups stays `3.0` or `3.1`; `groups` under `3.1` is rejected; each invalid group shape above is rejected; `remove_empty_proposals` leaves `groups` unchanged; `add` raises for a child key and for rejecting a parent.
 
-- [ ] `T1.2` **Change:** Add an `aliases` section and sidecar version `2.2`.
+- [x] `T1.2` **Change:** Add an `aliases` section and sidecar version `2.2`.
   - **Target:** `src/reconciliation/mapping_model.py::{GROUPED_MAPPING_SIDECAR_VERSION (NEW),SUPPORTED_MAPPING_SIDECAR_VERSIONS,Alias (NEW),EntityMapping.aliases,MappingCatalog.has_aliases (NEW)}`; `src/reconciliation/mapping_manager.py::{_raw_sidecar_has_aliases (NEW),MappingManager._parse_catalog,save}`.
   - **Current → required:** The sidecar has `links` and `local_only_approvals`. Add `aliases: dict[str, Alias]`, keyed by the child's encoded key, with `Alias(parent_key: str, owner: LinkOwner, committed_at: datetime | None)`. A key must not appear in both `aliases` and `links` or `local_only_approvals` of one entity, and `parent_key` must not equal the alias key; validate both in an `EntityMapping` model validator.
   - **Implementation:** Supported versions become `2.0`, `2.1` and `2.2`. On save, choose `2.2` when any alias exists, `2.1` when curated values exist, otherwise `2.0`. On load, reject aliases declared under a version below `2.2`. Add `MappingCatalog.committed_aliases_by_entity` (`NEW`) next to `committed_local_only_approvals_by_entity` for Phase 6.
   - **Constraints:** Keep the optimistic-locking content hash and the unsupported-version rejection.
   - **Validation:** `V-1`: alias round trip; files without aliases keep `2.0`/`2.1`; aliases under `2.1` rejected; duplicate key across sections rejected; a `2.2` sidecar loads in `MappingManager.load` for normalization unchanged.
 
-- [ ] `T1.3` **Change:** Add Core group helpers shared by save and export.
+- [x] `T1.3` **Change:** Add Core group helpers shared by save and export.
   - **Target:** `src/reconciliation/grouping.py` (`NEW`): `grouping_foreign_key_columns(entity_spec, target_model) -> list[str]`, `foreign_key_differences(rows_by_key, columns) -> list[str]`.
   - **Current → required:** No pure helper exists. `grouping_foreign_key_columns` returns the parent `public_id` columns of direct foreign keys (no `via`), the same columns `src/reconciliation/curation.py::editable_columns` excludes. `foreign_key_differences` compares those columns across member rows, treating missing and null as equal to each other and different from any value, and returns the differing column names in declared order.
   - **Constraints:** No I/O and no `backend` import (`make check-layer-imports`).
@@ -104,13 +104,13 @@
 
 **Dependencies:** Area 1.
 
-- [ ] `T2.1` **Change:** Report grouping availability with the curation options.
+- [x] `T2.1` **Change:** Report grouping availability with the curation options.
   - **Target:** `backend/app/models/reconciliation.py::CurationOptionsResponse`; `backend/app/services/reconciliation/service.py::get_curation_options`; `frontend/src/types/reconciliation.ts::CurationOptionsResponse`.
   - **Current → required:** The response says only whether curation is available. Add `grouping_available: bool`, `grouping_unavailable_reason: str | None` and `group_foreign_key_columns: list[str]`. Grouping is available only when the target model resolves, the entity exists in it, and its `role` is `classifier`. The reason names which condition failed (for example "Grouping is available only for classifier entities; 'site' has role 'fact'").
   - **Constraints:** Same route (`GET .../curation-options`, `project:read`); no new route, so the route inventory does not change. An invalid configured model still returns the existing error.
   - **Validation:** `V-2`: classifier, non-classifier, no model.
 
-- [ ] `T2.2` **Change:** Add `grouped` and `ungrouped` drafts to the batch save.
+- [x] `T2.2` **Change:** Add `grouped` and `ungrouped` drafts to the batch save.
   - **Target:** `backend/app/models/reconciliation.py::{DecisionDraft,SavedDecision,DecisionBatchCounts,SpecificationDecisionCounts}`; `backend/app/services/reconciliation/service.py::save_decision_batch`; `frontend/src/types/reconciliation.ts` (matching request and result types).
   - **Current → required:** `DecisionDraft.status` is `accepted`, `local-only` or `rejected`. Add `grouped` and `ungrouped`, both requiring `parent_key` and accepting no target, candidate, notes or curated values. `ungrouped` requires the key to be a current child of that parent. `SavedDecision` accepts both statuses, echoes `parent_key`, and reports `dropped_notes` (`NEW`, the notes removed with the row's entry, or `null`). `DecisionBatchCounts` gains `grouped` and `ungrouped`. `SpecificationDecisionCounts` gains `grouped`, the number of child keys; children have no entries, so the other counts do not include them.
   - **Implementation:** Before the lock, apply the batch's existing per-key source checks and `displayed_values` comparison to every `grouped` key and its `parent_key`. An `ungrouped` draft skips them, so a child or parent that left the source rows can still be ungrouped. For a batch containing `grouped` drafts, resolve the target model once and reject with `grouping_unavailable` when T2.1's conditions fail. Under the lock, apply all drafts to the latest catalog with `EntityResolutionSet.group`, `ungroup` and `add`, and check the result:
@@ -122,7 +122,7 @@
   - **Constraints:** One draft per key and all-or-nothing, as today. Problems in rows outside the submitted keys and their changed groups are still ignored. Keep the protected-link check for `local-only` drafts. Do not change accepted reference validation.
   - **Validation:** `V-2`: group under undecided, accepted and New parents, including a parent with no decision entry; ungroup to undecided with no entry left; ungroup a child that is no longer in the source rows; reload; notes removed and returned in `dropped_notes`; `colour` rows with different `method_id` rejected with the column named and the catalog bytes unchanged; non-classifier rejected; two-level violations; a parent rejected in the same batch; `ungrouped` with the wrong `parent_key`; curated child without confirmation rejected and with confirmation accepted; stale confirmation rejected.
 
-- [ ] `T2.3` **Change:** Stop other writes from breaking or erasing groups.
+- [x] `T2.3` **Change:** Stop other writes from breaking or erasing groups.
   - **Target:** `ReconciliationService::{update_mapping,delete_decision,mark_as_unmatched,auto_reconcile_entity,replace_catalog,create_specification,_remove_owned_mapping_links_locked}`; `save_decision_batch` for `accepted`/`local-only`/`rejected` drafts.
   - **Current → required:**
     - `update_mapping` and `accepted`/`local-only`/`rejected` batch drafts reject a current child key ("ungroup this row first") and reject `rejected` for a key with children.
@@ -132,7 +132,7 @@
     - `_remove_owned_mapping_links_locked` also removes owned aliases and returns their count; the `DomainException` messages and context in `replace_catalog` and `delete_specification` report it.
   - **Validation:** `V-2`: each rejection leaves catalog bytes unchanged; auto-reconcile keeps a child with and without notes; deleting a specification removes its aliases.
 
-- [ ] `T2.4` **Change:** Return groups with the preview rows.
+- [x] `T2.4` **Change:** Return groups with the preview rows.
   - **Target:** `backend/app/services/reconciliation/service.py::get_reconciliation_preview`; `frontend/src/types/reconciliation.ts::ReconciliationPreviewRow`.
   - **Current → required:** Add `parent_key` (the row's parent, or `null`) and `group_child_keys` (the row's children in saved order, empty for others) from the specification's `groups`. A child row has `status`, `target_id` and `candidate_id` set to `null`, even when the candidate cache holds candidates for it. Its candidates and errors are still returned. `group_child_keys` lists a child that is no longer in the source rows too.
   - **Validation:** `V-2`: parent and child fields; a child with cached candidates has no status; a missing child is still listed on its parent.
@@ -145,7 +145,7 @@
 
 **Dependencies:** Areas 1 and 2.
 
-- [ ] `T3.1` **Change:** Collect groups in export preflight and check them.
+- [x] `T3.1` **Change:** Collect groups in export preflight and check them.
   - **Target:** `backend/app/services/reconciliation/service.py::{ReconciliationExportPreflight,_prepare_export_to_mapping_locked,_validate_local_only_export_rows}`; `_validate_group_export_rows` (`NEW`) on `ReconciliationService`.
   - **Current → required:** Preflight records `accepted`, `local_only` and `exportable`. Add `groups: dict[str, list[str]]` (a copy of `resolution_set.groups`), `child_links: dict[str, int]` (child key → parent target ID, for accepted parents) and `aliases: dict[str, str]` (child key → parent key, for New parents).
   - **Implementation:**
@@ -157,7 +157,7 @@
   - **Constraints:** No awaits under the lock. Keep the existing re-check of catalog, project and sidecar bytes before saving.
   - **Validation:** `V-3`.
 
-- [ ] `T3.2` **Change:** Write child links and aliases, and remove obsolete ones.
+- [x] `T3.2` **Change:** Write child links and aliases, and remove obsolete ones.
   - **Target:** `ReconciliationService::_export_to_mapping_locked`; `backend/app/models/reconciliation.py::ExportToMappingResult`.
   - **Current → required:**
     - Owned links are kept for `accepted` keys and for keys in `child_links`; others are removed, as today.
@@ -168,7 +168,7 @@
   - **Constraints:** Ownership, the expected sidecar hash, and a re-export with no changes that writes nothing.
   - **Validation:** `V-3`.
 
-- [ ] `T3.3` **Change:** Treat aliases like approvals in the mapping API.
+- [x] `T3.3` **Change:** Treat aliases like approvals in the mapping API.
   - **Target:** `backend/app/services/mapping_service.py` (key deletion and `protected_entry_reasons`); `backend/app/models/mapping.py::{MappingAliasResponse (NEW),MappingEntityResponse.aliases}`; `backend/app/api/v1/endpoints/mapping.py::_to_entity_response`; `frontend/src/types/reconciliation.ts` (mapping entity type).
   - **Current → required:** Deleting a key removes its link and approval only. Also remove its alias, and report an owned alias as protected the same way as an owned approval. The entity response lists aliases with `parent_key`, owner, `committed_at` and `protected`.
   - **Validation:** `V-4`.
@@ -181,7 +181,7 @@
 
 **Dependencies:** Areas 2 and 3 (API shapes).
 
-- [ ] `T4.1` **Change:** Stage, store and save group changes with the other decisions.
+- [x] `T4.1` **Change:** Stage, store and save group changes with the other decisions.
   - **Target:** `frontend/src/utils/reconciliationGroups.ts` (`NEW`); `frontend/src/composables/useReviewDrafts.ts` (`stageGrouped`, `stageUngrouped`, both `NEW`); `frontend/src/utils/reconciliationDrafts.ts::{buildDecisionDrafts,saveSummaryText}`; `frontend/src/types/reconciliation.ts::{StagedDecision,DecisionDraftRequest,SavedDecision}`; `frontend/src/stores/reconciliation.ts::{isStagedDecision,patchSavedDecisions}`.
   - **Current → required:** `StagedDecision` covers accepted, New and rejected. Add `{ status: 'grouped', parent_key, expected_curated_values? }` and `{ status: 'ungrouped', parent_key }`.
   - **Implementation:**
@@ -192,13 +192,13 @@
   - **Constraints:** Stored drafts without group entries still restore. A rejected batch keeps every staged entry. The pre-save comparison of saved decisions stays as it is; the server checks group membership.
   - **Validation:** `V-5`.
 
-- [ ] `T4.2` **Change:** Show groups in two levels in the grid.
+- [x] `T4.2` **Change:** Show groups in two levels in the grid.
   - **Target:** `ReconciliationGrid.vue::{baseRows,gridRows,gridData,columnDefs,rowClassRules,stats,shownStatus,renderActions}`; `frontend/src/utils/reconciliationReview.ts::isHiddenWhenReviewed` or its caller.
   - **Current → required:** Rows follow preview order. Each child, saved or staged, directly follows its parent, and stays there after column sorting through `postSortRows`. A child has an indented label, a `row-group-child` class, the text "Grouped under <parent label>", and the parent's saved or staged status. A parent shows its child count. A staged group or ungroup has the unsaved mark; a row with a staged ungroup stays under its parent until saved. The status filter and the chip counts use the parent's status for its children. **Hide reviewed** hides a group only when the parent would be hidden and no member has a staged change or row error. The quick filter still matches single rows. The Clear button also appears for a row with a sidecar alias.
   - **Constraints:** Keep row virtualization and update only the grid rows that change when something is staged.
   - **Validation:** `V-5`.
 
-- [ ] `T4.3` **Change:** Select many rows and add **Group under…**.
+- [x] `T4.3` **Change:** Select many rows and add **Group under…**.
   - **Target:** `frontend/src/components/reconciliation/GroupUnderDialog.vue` (`NEW`); `ReconciliationGrid.vue::{rowSelection,showActiveRow,defaultColDef,onRowClicked,onCellKeyDown}`; `ReconciliationReview.vue`.
   - **Current → required:**
     - The active row is marked with its own `row-active` class instead of the grid selection.
@@ -210,7 +210,7 @@
   - **Constraints:** Alt shortcuts keep working. Keep the existing tests of selection, movement and keyboard behavior passing, changing only assertions that read the grid selection as the active row.
   - **Validation:** `V-5`, `V-7`.
 
-- [ ] `T4.4` **Change:** Apply group rules in the decision pane, movement and the Clear dialog.
+- [x] `T4.4` **Change:** Apply group rules in the decision pane, movement and the Clear dialog.
   - **Target:** `ReconciliationDecisionPane.vue`; `ReconciliationReview.vue::{hasKey,nextIndex,previousIndex}`; `ReconciliationView.vue::{removeDecisionExists,removeSidecarExists,removeSidecarProtected}` and the Remove saved row data dialog.
   - **Current → required:**
     - A child row's pane shows "Grouped under <parent label>" with the parent's status. Accept, New, Reject, notes and their shortcuts are off. A saved child offers **Ungroup**; **Clear staged** removes a staged group or ungroup. A staged ungroup says to save before deciding the row.
@@ -226,7 +226,7 @@
 
 **Dependencies:** Areas 1–4.
 
-- [ ] `T5.1` **Change:** Update [the reconciliation guide](../../other/RECONCILIATION_GUIDE.md) and [in-app help](../../../frontend/src/components/reconciliation/reconciliationHelp.ts). Explain when grouping is offered, selecting rows, **Group under…**, **Ungroup**, saving group changes, which rows movement skips, the two-level rule, the foreign-key rule, what export writes for each parent decision, manual-link conflicts, catalog `3.2` and sidecar `2.2`, and that a New group cannot be submitted in a change request until Phase 6 ships. Record Phase 5 progress and results in this plan and the phase plan only after implementation.
+- [x] `T5.1` **Change:** Update [the reconciliation guide](../../other/RECONCILIATION_GUIDE.md) and [in-app help](../../../frontend/src/components/reconciliation/reconciliationHelp.ts). Explain when grouping is offered, selecting rows, **Group under…**, **Ungroup**, saving group changes, which rows movement skips, the two-level rule, the foreign-key rule, what export writes for each parent decision, manual-link conflicts, catalog `3.2` and sidecar `2.2`, and that a New group cannot be submitted in a change request until Phase 6 ships. Record Phase 5 progress and results in this plan and the phase plan only after implementation.
   - **Validation:** `V-6`; check the wording against the shipped controls and messages.
 
 **Completion evidence:** The guide and help describe the shipped behavior, and `make check-doc-links` passes.
@@ -274,20 +274,72 @@ Baselines were run on 2026-12-05 from the repository root, with the single revie
 
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
-| Area 1 | Not started | None | |
-| Area 2 | Not started | Area 1 | |
-| Area 3 | Not started | Areas 1, 2 | |
-| Area 4 | Not started | Areas 2, 3; single review view Phase 3 in `dev` | |
-| Area 5 | Not started | Areas 1–4 | |
+| Area 1 | Done | None | `V-1` and `V-6` schema checks pass. |
+| Area 2 | Done | Area 1 | `V-2` passes. |
+| Area 3 | Done | Areas 1, 2 | `V-3` and `V-4` pass. |
+| Area 4 | Done | Areas 2, 3; single review view Phase 3 in `dev` | `V-5` and `V-7` pass. |
+| Area 5 | Done | Areas 1–4 | Guide and in-app help updated; `make check-doc-links` passes. |
 
 ## Definition Of Done
 
-- [ ] Each of `PH5-AC-1` to `PH5-AC-7` has passing results for the validation IDs listed in the coverage table.
-- [ ] `V-7` is recorded with row count, selection size and observed behavior.
-- [ ] Catalogs and sidecars without groups or aliases load and save unchanged (`P-AC-11`).
-- [ ] Accepted and New decisions outside groups, manual links, Phase 2 curation and export behave as before.
-- [ ] The generated schema, mapping API types, guide, in-app help and both plans match the implemented behavior.
-- [ ] Deviations are recorded in an execution record in this plan.
+- [x] Each of `PH5-AC-1` to `PH5-AC-7` has passing results for the validation IDs listed in the coverage table.
+- [x] `V-7` is recorded with row count, selection size and observed behavior.
+- [x] Catalogs and sidecars without groups or aliases load and save unchanged (`P-AC-11`).
+- [x] Accepted and New decisions outside groups, manual links, Phase 2 curation and export behave as before.
+- [x] The generated schema, mapping API types, guide, in-app help and both plans match the implemented behavior.
+- [x] Deviations are recorded in an execution record in this plan.
+
+## Execution Record
+
+Implemented on 2026-12-05 on `dev` at `19863816`, in the worktree, not committed.
+
+### Validation results
+
+| ID | Result |
+|---|---|
+| `V-1` | Pass: 110 tests. |
+| `V-2` | Pass: 213 tests. |
+| `V-3` | Pass: 34 tests. |
+| `V-4` | Pass: 31 tests. |
+| `V-5` | Pass: 286 tests in 16 files. |
+| `V-6` | Pass: schemas in sync with a new assertion for `groups`; 151 schema and route tests; layer imports; `vue-tsc`; 1365 frontend tests in 93 files; doc links; `git diff --check`. Frontend lint, run without `--fix` for the final count: 0 errors, 7 warnings, all in files this phase does not change. |
+| `V-7` | Pass: see below. |
+
+Beyond the planned checks, the full Python suite (`tests` and `backend/tests`) gave 6153 passed, 37 skipped and 2 failed. Both failures are in `backend/tests/mappers/test_project_mapper_file_path_integration.py`, which writes a mapping sidecar with version `1`. They fail the same way on an unchanged checkout of `19863816`.
+
+`make lint` stops at `ruff` on a line-length error in `backend/tests/ingesters/test_sead_change_request_sql_builder.py`. `make pylint` reports four `unidiomatic-typecheck` messages and one `use-implicit-booleaness-not-comparison` message on lines from commit `307e27f4`. The other `make lint` steps pass.
+
+### `V-7` manual check
+
+Run in headless Chromium against a separate backend, frontend and project folder. The project had a `fixed` `feature_type` entity with 1000 generated rows (not a CSV source) and the SEAD standard target model. The Authority Service was unreachable, which grouping does not need.
+
+| Step | Observed |
+|---|---|
+| Open the review view | 0.9 s |
+| Quick filter, then select all filtered rows | 272 rows; under 0.1 s |
+| Open **Group under…** | 0.1 s; 728 possible parents, first 100 listed |
+| Type the parent label | 0.05 s for 17 characters |
+| Choose the parent with **Enter** | 0.2 s until staged |
+| **Save** | 0.8 s; one request with 273 drafts (272 grouped, one New parent) |
+| Reload | Children directly under the parent |
+| **New** status filter, then sort by label | 273 rows, group kept together under both |
+
+The check found that AG Grid placed the checkbox column after the pinned columns. The column is now pinned first, and a grid test covers it.
+
+Remaining observation: in a 1700 px window the label column truncates the "Grouped under …" text. The full text is in the cell tooltip and the decision pane, and the column can be widened.
+
+### Deviations and additions
+
+- Groups are stored in a `groups` section of each specification, as planned above; the proposal and phase plan describe child decisions that name the parent.
+- Decided during implementation: a link written for a key that has an alias (manual link, fixed-entity save or materialization) removes the alias. Without this rule the sidecar could not be loaded again. The next export rejects the group and names the manual link.
+- `backend/app/api/v1/endpoints/reconciliation.py` changed although no task names it: both catalog PUT routes pass whether the catalog has groups to the version check.
+- The mapping entry delete response gained `deleted_alias`.
+- Export row validation was reorganized so that group checks and New-row checks load the target rows once.
+- The checkbox column is pinned left (`selectionColumnDef`), and the label column is wider (260 px).
+- The grouped row's label is indented, not its business key.
+- Tests changed outside the files listed in `V-1` to `V-5`: `tests/scripts/test_generate_schemas.py` (the `groups` assertion) and `backend/tests/integration/test_feature_type_reconciliation_workflow.py` (its exact count assertion includes the new `grouped` field).
+- One existing review view test now reads the `row-active` class instead of the grid selection.
+- `frontend/src/components.d.ts` was regenerated and lists `GroupUnderDialog`.
 
 ## Risks And Open Questions
 

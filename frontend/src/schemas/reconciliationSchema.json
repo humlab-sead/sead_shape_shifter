@@ -65,6 +65,17 @@
           },
           "title": "Mapping",
           "type": "array"
+        },
+        "groups": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": "Parent business key -> ordered child keys that follow the parent's decision",
+          "title": "Groups",
+          "type": "object"
         }
       },
       "required": [

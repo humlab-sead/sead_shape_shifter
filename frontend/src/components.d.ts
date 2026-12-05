@@ -35,6 +35,7 @@ declare module 'vue' {
     GraphDisplayOptionsDropdown: typeof import('./components/dependencies/GraphDisplayOptionsDropdown.vue')['default']
     GraphLayoutDropdown: typeof import('./components/dependencies/GraphLayoutDropdown.vue')['default']
     GraphNodeContextMenu: typeof import('./components/dependencies/GraphNodeContextMenu.vue')['default']
+    GroupUnderDialog: typeof import('./components/reconciliation/GroupUnderDialog.vue')['default']
     IngesterForm: typeof import('./components/ingester/IngesterForm.vue')['default']
     IngesterList: typeof import('./components/ingester/IngesterList.vue')['default']
     IntegrityTroubleshooterBody: typeof import('./components/validation/IntegrityTroubleshooterBody.vue')['default']

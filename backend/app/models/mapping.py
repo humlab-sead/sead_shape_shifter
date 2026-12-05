@@ -44,6 +44,15 @@ class MappingLocalOnlyApprovalResponse(BaseModel):
     protected: bool | None = None
 
 
+class MappingAliasResponse(BaseModel):
+    """API representation of a group child that shares the new target ID of its parent key."""
+
+    parent_key: str
+    owner: MappingLinkOwner
+    committed_at: datetime | None = None
+    protected: bool | None = None
+
+
 class MappingEntityResponse(BaseModel):
     """API response for all mapping links and metadata for one entity."""
 
@@ -54,6 +63,7 @@ class MappingEntityResponse(BaseModel):
     description: str | None = None
     links: dict[str, MappingLinkResponse] = Field(default_factory=dict)
     local_only_approvals: dict[str, MappingLocalOnlyApprovalResponse] = Field(default_factory=dict)
+    aliases: dict[str, MappingAliasResponse] = Field(default_factory=dict)
     protection_target_field: str | None = None
 
 
@@ -82,3 +92,4 @@ class MappingEntryDeleteResponse(BaseModel):
     local_key_value: str
     deleted_link: bool
     deleted_local_only_approval: bool
+    deleted_alias: bool = False

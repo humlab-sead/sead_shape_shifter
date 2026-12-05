@@ -379,6 +379,17 @@
               <span v-if="removeSavedEntryRow.candidate_id"> · {{ removeSavedEntryRow.candidate_id }}</span>
             </div>
             <div v-else>No decision is saved for this key.</div>
+            <v-alert
+              v-if="removeDecisionExists && removeGroupChildCount"
+              type="info"
+              variant="tonal"
+              density="compact"
+              class="mt-2"
+              data-testid="remove-decision-grouped"
+            >
+              {{ removeGroupChildCount }} {{ removeGroupChildCount === 1 ? 'row is' : 'rows are' }} grouped under this
+              row. Ungroup them and save before clearing this decision.
+            </v-alert>
             <div v-if="removeSavedEntryRow.curated_values && Object.keys(removeSavedEntryRow.curated_values).length">
               <strong>New insert values that clearing this decision will remove</strong>
               <ul>
@@ -405,6 +416,12 @@
               <span v-if="removeLocalOnlyApproval.committed_at">
                 · committed {{ removeLocalOnlyApproval.committed_at }}</span
               >
+            </div>
+            <div v-if="removeAlias">
+              Alias: grouped under New row {{ removeAlias.parent_key }}, owned by {{ removeAlias.owner.entity_name }}.{{
+                removeAlias.owner.target_field
+              }}
+              <span v-if="removeAlias.committed_at"> · committed {{ removeAlias.committed_at }}</span>
             </div>
             <div v-if="!removeSidecarExists">No sidecar entry is saved for this key.</div>
           </div>
@@ -436,7 +453,7 @@
           <v-btn
             data-testid="clear-review-decision"
             variant="tonal"
-            :disabled="removingSavedEntry || !removeDecisionExists"
+            :disabled="removingSavedEntry || !removeDecisionClearable"
             :loading="removingSavedEntry"
             @click="removeSavedEntry('decision')"
           >
@@ -460,7 +477,7 @@
             color="error"
             :disabled="
               removingSavedEntry ||
-              !removeDecisionExists ||
+              !removeDecisionClearable ||
               !removeSidecarExists ||
               (removeSidecarProtected && !confirmProtectedSidecarDeletion)
             "
@@ -532,9 +549,11 @@ import ReconciliationReview from './ReconciliationReview.vue'
 import SpecificationsList from './SpecificationsList.vue'
 import YamlEditor from '@/components/common/YamlEditor.vue'
 import type {
+  ExportToMappingResult,
   AutoReconcileResult,
   CurationOptionsResponse,
   MappingEntityResponse,
+  MappingAlias,
   MappingLink,
   MappingLocalOnlyApproval,
   ReconciliationManifestResult,
@@ -701,6 +720,11 @@ const removeDecisionExists = computed(() =>
   hasCatalogEntry(removeSavedEntryRow.value?.status, removeSavedEntryRow.value?.notes)
 )
 
+const removeGroupChildCount = computed(() => removeSavedEntryRow.value?.group_child_keys?.length ?? 0)
+
+/** The decision of a row with grouped rows cannot be cleared until they are ungrouped. */
+const removeDecisionClearable = computed(() => removeDecisionExists.value && removeGroupChildCount.value === 0)
+
 const removeSidecarLink = computed<MappingLink | undefined>(() => {
   const key = removeSavedEntryRow.value?.local_key_value
   return key ? entityMappingData.value?.links[key] : undefined
@@ -711,7 +735,14 @@ const removeLocalOnlyApproval = computed<MappingLocalOnlyApproval | undefined>((
   return key ? entityMappingData.value?.local_only_approvals?.[key] : undefined
 })
 
-const removeSidecarExists = computed(() => Boolean(removeSidecarLink.value || removeLocalOnlyApproval.value))
+const removeAlias = computed<MappingAlias | undefined>(() => {
+  const key = removeSavedEntryRow.value?.local_key_value
+  return key ? entityMappingData.value?.aliases?.[key] : undefined
+})
+
+const removeSidecarExists = computed(() =>
+  Boolean(removeSidecarLink.value || removeLocalOnlyApproval.value || removeAlias.value)
+)
 
 const removeSidecarProtectionStatusKnown = computed(() =>
   Boolean(selectedTarget.value && entityMappingData.value?.protection_target_field === selectedTarget.value)
@@ -720,7 +751,9 @@ const removeSidecarProtectionStatusKnown = computed(() =>
 const removeSidecarProtected = computed(() => {
   if (!removeSidecarExists.value) return false
   if (!removeSidecarProtectionStatusKnown.value) return true
-  return Boolean(removeSidecarLink.value?.protected || removeLocalOnlyApproval.value?.protected)
+  return Boolean(
+    removeSidecarLink.value?.protected || removeLocalOnlyApproval.value?.protected || removeAlias.value?.protected
+  )
 })
 
 // Methods
@@ -789,6 +822,13 @@ async function handleAutoReconcile() {
   }
 }
 
+/** What an export wrote for grouped rows, or nothing when it wrote nothing for them. */
+function groupExportSummary(result: ExportToMappingResult): string {
+  const { exported_child_links: links = 0, exported_aliases: aliases = 0, removed_aliases: removed = 0 } = result
+  if (!links && !aliases && !removed) return ''
+  return ` Grouped rows: ${links} link(s) exported; ${aliases} alias(es) recorded; ${removed} stale alias(es) removed.`
+}
+
 async function handleExportToMapping() {
   if (!selectedEntity.value || !selectedTarget.value || !selectedEntityHasBusinessKeys.value) return
 
@@ -802,7 +842,8 @@ async function handleExportToMapping() {
       `${result.exported} link(s) exported; ${result.removed} stale link(s) removed; ` +
       `${newApprovalCount} New-row approval${newApprovalCount === 1 ? '' : 's'} recorded; ` +
       `${removedNewApprovalCount} stale New-row approval${removedNewApprovalCount === 1 ? '' : 's'} removed; ` +
-      `${result.skipped_manual} protected link(s) skipped.`
+      `${result.skipped_manual} protected link(s) skipped.` +
+      groupExportSummary(result)
 
     try {
       await reconciliationStore.loadMappingData(props.projectName, entityName, targetField)
@@ -895,7 +936,7 @@ async function removeSavedEntry(action: SavedEntryRemoval) {
 
   const removeDecision = action === 'decision' || action === 'both'
   const removeSidecar = action === 'sidecar' || action === 'both'
-  if (removeDecision && !removeDecisionExists.value) return
+  if (removeDecision && !removeDecisionClearable.value) return
   if (removeSidecar && !removeSidecarExists.value) return
   if (removeSidecar && removeSidecarProtected.value && !confirmProtectedSidecarDeletion.value) return
 
@@ -931,7 +972,7 @@ async function removeSavedEntry(action: SavedEntryRemoval) {
           targetField,
           confirmProtectedSidecarDeletion.value
         )
-        sidecarDeleted = result.deleted_link || result.deleted_local_only_approval
+        sidecarDeleted = result.deleted_link || result.deleted_local_only_approval || Boolean(result.deleted_alias)
         if (!sidecarDeleted) failures.push('Sidecar mapping remains: no entry was deleted.')
       } catch (error) {
         failures.push(`Sidecar mapping remains: ${getApiErrorMessage(error, 'the entry could not be deleted')}`)
@@ -1233,9 +1274,16 @@ async function checkCurationName(
     }
     const limit = Math.min(capabilities.type.interactive_search_max_results ?? 20, 50)
     if (limit < 1) {
-      return { coverage: 'unavailable', duplicate: false, message: 'The Authority Service advertises no search results.' }
+      return {
+        coverage: 'unavailable',
+        duplicate: false,
+        message: 'The Authority Service advertises no search results.',
+      }
     }
-    const search = await reconciliationStore.searchSelection(props.projectName, entityName, targetField, { query: name, limit })
+    const search = await reconciliationStore.searchSelection(props.projectName, entityName, targetField, {
+      query: name,
+      limit,
+    })
     const duplicate = search.items.some((record: SelectionRecord) => record.name === name)
     return {
       coverage: 'limited',
@@ -1264,7 +1312,11 @@ async function ensurePreviewLoaded() {
 
   previewInFlightKey = key
   previewLoadingKey.value = key
-  curationOptions.value = reconciliationStore.getCurationOptions(props.projectName, selectedEntity.value, selectedTarget.value)
+  curationOptions.value = reconciliationStore.getCurationOptions(
+    props.projectName,
+    selectedEntity.value,
+    selectedTarget.value
+  )
   curationOptionsError.value = null
   try {
     await Promise.all([

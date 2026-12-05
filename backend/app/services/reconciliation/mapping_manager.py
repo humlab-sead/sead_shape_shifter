@@ -26,7 +26,10 @@ from src.reconciliation import model as core
 
 CATALOG_VERSION = "3.0"
 CURATED_CATALOG_VERSION = "3.1"
-SUPPORTED_CATALOG_VERSIONS = frozenset({CATALOG_VERSION, CURATED_CATALOG_VERSION})
+GROUPED_CATALOG_VERSION = "3.2"
+SUPPORTED_CATALOG_VERSIONS = frozenset({CATALOG_VERSION, CURATED_CATALOG_VERSION, GROUPED_CATALOG_VERSION})
+# Versions whose files may hold curated values.
+_CURATION_CATALOG_VERSIONS = frozenset({CURATED_CATALOG_VERSION, GROUPED_CATALOG_VERSION})
 
 
 def has_catalog_curated_values(catalog: core.EntityResolutionCatalog | dict[str, Any]) -> bool:
@@ -56,13 +59,31 @@ def has_catalog_curated_values(catalog: core.EntityResolutionCatalog | dict[str,
     )
 
 
-def validate_catalog_version(version: object, contains_curated_values: bool) -> None:
+def has_catalog_groups(catalog: core.EntityResolutionCatalog | dict[str, Any]) -> bool:
+    """Return whether any specification in a catalog has groups."""
+    if isinstance(catalog, dict):
+        entities = catalog.get("entities")
+        if not isinstance(entities, dict):
+            return False
+        return any(
+            isinstance(spec, dict) and bool(spec.get("groups"))
+            for fields in entities.values()
+            if isinstance(fields, dict)
+            for spec in fields.values()
+        )
+
+    return any(bool(resolution_set.groups) for fields in catalog.entities.values() for resolution_set in fields.values())
+
+
+def validate_catalog_version(version: object, contains_curated_values: bool, contains_groups: bool) -> None:
     """Validate a catalog version against the fields declared in its payload."""
     if not isinstance(version, str) or version not in SUPPORTED_CATALOG_VERSIONS:
         supported = ", ".join(repr(item) for item in sorted(SUPPORTED_CATALOG_VERSIONS))
         raise ValueError(f"Unsupported reconciliation catalog version {version!r}; supported versions: {supported}")
-    if contains_curated_values and version != CURATED_CATALOG_VERSION:
+    if contains_curated_values and version not in _CURATION_CATALOG_VERSIONS:
         raise ValueError(f"Reconciliation catalog version {version!r} cannot contain curated values; use {CURATED_CATALOG_VERSION!r}")
+    if contains_groups and version != GROUPED_CATALOG_VERSION:
+        raise ValueError(f"Reconciliation catalog version {version!r} cannot contain groups; use {GROUPED_CATALOG_VERSION!r}")
 
 
 # The C loader parses several times faster; it is missing only when PyYAML was built without libyaml.
@@ -155,17 +176,22 @@ class EntityMappingManager:
             raise ValidationError(f"Invalid reconciliation catalog for '{project_name}': expected a YAML mapping")
         version = data.get("version")
         contains_curated_values = has_catalog_curated_values(data)
-        if contains_curated_values and version != CURATED_CATALOG_VERSION:
+        if contains_curated_values and version not in _CURATION_CATALOG_VERSIONS:
             raise ValidationError(
                 f"Reconciliation catalog '{filename}' contains curated values but declares version {version!r}; "
                 f"use {CURATED_CATALOG_VERSION!r}"
+            )
+        contains_groups = has_catalog_groups(data)
+        if contains_groups and version != GROUPED_CATALOG_VERSION:
+            raise ValidationError(
+                f"Reconciliation catalog '{filename}' contains groups but declares version {version!r}; use {GROUPED_CATALOG_VERSION!r}"
             )
         if version != CATALOG_VERSION:
             if version is None or version == "2.0":
                 logger.warning(f"Ignoring old-format reconciliation catalog in {filename}; recreate its specifications to reconcile rows")
                 return core.EntityResolutionCatalog(version=CATALOG_VERSION, service_url=settings.reconciliation_service_url)
             try:
-                validate_catalog_version(version, contains_curated_values)
+                validate_catalog_version(version, contains_curated_values, contains_groups)
             except ValueError as exc:
                 raise ValidationError(f"Unsupported reconciliation catalog version {version!r} for '{project_name}'") from exc
 
@@ -193,7 +219,12 @@ class EntityMappingManager:
 
         if catalog.version not in SUPPORTED_CATALOG_VERSIONS:
             raise ValueError(f"Cannot save reconciliation catalog version {catalog.version!r}")
-        catalog.version = CURATED_CATALOG_VERSION if has_catalog_curated_values(catalog) else CATALOG_VERSION
+        if has_catalog_groups(catalog):
+            catalog.version = GROUPED_CATALOG_VERSION
+        elif has_catalog_curated_values(catalog):
+            catalog.version = CURATED_CATALOG_VERSION
+        else:
+            catalog.version = CATALOG_VERSION
 
         # Ensure parent directory exists
         filename.parent.mkdir(parents=True, exist_ok=True)
@@ -203,6 +234,13 @@ class EntityMappingManager:
 
         # Map: Domain → DTO → YAML dict
         dto_catalog: dto.EntityResolutionCatalog = ReconciliationMapper.registry_to_dto(catalog)
+
+        payload = dto_catalog.model_dump(exclude_none=True)
+        # Specifications without groups keep the fields of the earlier format versions.
+        for fields in payload["entities"].values():
+            for spec in fields.values():
+                if not spec["groups"]:
+                    del spec["groups"]
 
         logger.info(f"Saving reconciliation config to {filename}")
         temporary_path: Path | None = None
@@ -217,7 +255,7 @@ class EntityMappingManager:
             ) as output:
                 temporary_path = Path(output.name)
                 yaml.dump(
-                    dto_catalog.model_dump(exclude_none=True),
+                    payload,
                     output,
                     default_flow_style=False,
                     sort_keys=False,
@@ -267,6 +305,7 @@ class EntityMappingManager:
                         auto_accept_threshold=mapping_dto.auto_accept_threshold,
                         review_threshold=mapping_dto.review_threshold,
                         mapping_count=len(mapping_dto.mapping),
+                        grouped_row_count=sum(len(child_keys) for child_keys in mapping_domain.groups.values()),
                         property_mapping_count=len(mapping_dto.property_mappings),
                     )
                 )

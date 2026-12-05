@@ -5,6 +5,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from src.reconciliation.model import index_groups
+
 CuratedScalar = str | int | float | bool | None
 
 
@@ -18,7 +20,7 @@ def _validate_curated_values(value: Any) -> Any:
             raise ValueError("Curated value columns must be non-empty strings")
         if item is not None and type(item) not in {str, int, float, bool}:
             raise ValueError(f"Curated value for column '{column}' must be a scalar")
-        if type(item) is float and not math.isfinite(item):
+        if isinstance(item, float) and not math.isfinite(item):
             raise ValueError(f"Curated value for column '{column}' must be finite")
     return value
 
@@ -101,12 +103,16 @@ class EntityResolutionSet(BaseModel):
         description="Score threshold for flagging review needed (default 70%)",
     )
     mapping: list[ResolvedEntityPair] = Field(default_factory=list, description="Manual and auto-generated mappings")
+    groups: dict[str, list[str]] = Field(
+        default_factory=dict, description="Parent business key -> ordered child keys that follow the parent's decision"
+    )
 
     @model_validator(mode="after")
     def validate_unique_keys(self) -> "EntityResolutionSet":
         keys = [decision.local_key_value for decision in self.mapping]
         if len(keys) != len(set(keys)):
             raise ValueError("Duplicate reconciliation decision local_key_value")
+        index_groups(self.groups, {decision.local_key_value: decision.status for decision in self.mapping})
         return self
 
 
@@ -125,6 +131,7 @@ class EntityResolutionCatalogDeleteResult(EntityResolutionCatalog):
 
     removed_owned_links: int = Field(..., ge=0, description="Count of owned mapping links removed with the specification.")
     removed_owned_approvals: int = Field(0, ge=0, description="Count of owned local-only approvals removed with the specification.")
+    removed_owned_aliases: int = Field(0, ge=0, description="Count of owned aliases removed with the specification.")
 
 
 class EntityResolutionListItem(BaseModel):
@@ -139,6 +146,7 @@ class EntityResolutionListItem(BaseModel):
     auto_accept_threshold: float = Field(..., description="Auto-accept threshold")
     review_threshold: float = Field(..., description="Review threshold")
     mapping_count: int = Field(..., description="Number of mappings")
+    grouped_row_count: int = Field(0, ge=0, description="Number of rows grouped under a parent row")
     property_mapping_count: int = Field(..., description="Number of property mappings")
 
 
@@ -276,6 +284,9 @@ class ExportToMappingResult(BaseModel):
     exported_local_only_approvals: int = Field(0, description="Count of local-only approvals written to the mapping sidecar.")
     removed_local_only_approvals: int = Field(0, description="Count of stale owned local-only approvals removed from the mapping sidecar.")
     skipped_manual: int = Field(..., description="Count of reconciliation links skipped because a manual mapping already exists.")
+    exported_child_links: int = Field(0, description="Count of links written for children of accepted group parents.")
+    exported_aliases: int = Field(0, description="Count of aliases written for children of New group parents.")
+    removed_aliases: int = Field(0, description="Count of stale owned aliases removed from the mapping sidecar.")
     entity: str = Field(..., description="Entity name whose links were exported.")
     field: str = Field(..., description="Reconciliation field used as the source key during export.")
     outcomes: list[ExportToMappingOutcome] = Field(default_factory=list, description="Verification outcome for each checked business key.")
@@ -301,7 +312,10 @@ class DecisionDraft(BaseModel):
         default_factory=dict,
         description="Columns the operator saw; used only for change detection and never written as source data",
     )
-    status: Literal["accepted", "local-only", "rejected"] = Field(..., description="Decision to store for this row")
+    status: Literal["accepted", "local-only", "rejected", "grouped", "ungrouped"] = Field(
+        ..., description="Decision to store for this row, or the group change to make"
+    )
+    parent_key: str | None = Field(default=None, description="Parent business key of a grouped or ungrouped row")
     target_id: int | None = Field(default=None, description="Selected target ID for an accepted decision")
     candidate_id: str | None = Field(default=None, description="Exact selected candidate URI for an accepted decision")
     notes: str | None = Field(default=None, description="Operator notes")
@@ -324,10 +338,12 @@ class DecisionBatchRequest(BaseModel):
 
 
 class SavedDecision(BaseModel):
-    """One decision stored by a batch save, echoed in request order."""
+    """One decision or group change stored by a batch save, echoed in request order."""
 
     local_key_value: str = Field(..., min_length=1)
-    status: Literal["accepted", "local-only", "rejected"]
+    status: Literal["accepted", "local-only", "rejected", "grouped", "ungrouped"]
+    parent_key: str | None = None
+    dropped_notes: str | None = Field(default=None, description="Notes removed with the decision entry of a grouped row")
     target_id: int | None = None
     candidate_id: str | None = None
     notes: str | None = None
@@ -351,6 +367,9 @@ class CurationOptionsResponse(BaseModel):
 
     available: bool
     columns: list[CurationColumnOption] = Field(default_factory=list)
+    grouping_available: bool = Field(False, description="Whether rows of this entity can be grouped")
+    grouping_unavailable_reason: str | None = Field(None, description="Why grouping is not available")
+    group_foreign_key_columns: list[str] = Field(default_factory=list, description="Columns whose values all members of a group must share")
 
 
 class DecisionDiscardRequest(BaseModel):
@@ -372,6 +391,7 @@ class SpecificationDecisionCounts(BaseModel):
     proposed: int = Field(..., ge=0)
     rejected: int = Field(..., ge=0)
     total: int = Field(..., ge=0)
+    grouped: int = Field(0, ge=0, description="Group child keys; children have no decision entry and are in no other count")
 
 
 class DecisionBatchCounts(BaseModel):
@@ -381,6 +401,8 @@ class DecisionBatchCounts(BaseModel):
     accepted: int = Field(..., ge=0)
     local_only: int = Field(..., ge=0)
     rejected: int = Field(..., ge=0)
+    grouped: int = Field(0, ge=0)
+    ungrouped: int = Field(0, ge=0)
     specification: SpecificationDecisionCounts
 
 

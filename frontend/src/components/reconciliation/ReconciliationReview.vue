@@ -93,6 +93,9 @@
           :loading="loading"
           :staged-decisions="decisions"
           :active-index="activeIndex"
+          :grouping-available="curationOptions?.grouping_available ?? false"
+          :grouping-unavailable-reason="curationOptions?.grouping_unavailable_reason ?? null"
+          @group-under="groupKeys = $event"
           @select="activate"
           @order-changed="order = $event"
           @remove-saved-entry="emit('remove-saved-entry', $event)"
@@ -134,6 +137,19 @@
         @find-candidates="emit('find-candidates')"
       />
     </div>
+
+    <GroupUnderDialog
+      v-if="groupKeys"
+      :selected-keys="groupKeys"
+      :preview-rows="previewRows"
+      :row-drafts="drafts.rowDrafts.value"
+      :decisions="decisions"
+      :target-field="targetField"
+      :property-mappings="entitySpec.property_mappings"
+      :foreign-key-columns="curationOptions?.group_foreign_key_columns ?? []"
+      @confirm="groupSelected"
+      @cancel="groupKeys = null"
+    />
 
     <v-dialog v-model="discardDialog" max-width="480">
       <v-card data-testid="review-discard-dialog">
@@ -195,6 +211,7 @@
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { useFillViewportHeight } from '@/composables/useFillViewportHeight'
 import { useReviewDrafts } from '@/composables/useReviewDrafts'
+import { buildGroupIndex } from '@/utils/reconciliationGroups'
 import { rowKey } from '@/utils/reconciliationReview'
 import type {
   CurationOptionsResponse,
@@ -205,6 +222,7 @@ import type {
   ReconciliationPreviewRow,
   ReconciliationSelectionDescriptor,
 } from '@/types/reconciliation'
+import GroupUnderDialog from './GroupUnderDialog.vue'
 import PaneDivider from './PaneDivider.vue'
 import ReconciliationDecisionPane from './ReconciliationDecisionPane.vue'
 import ReconciliationGrid from './ReconciliationGrid.vue'
@@ -313,9 +331,13 @@ if (drafts.focusedKey.value) {
 /** Preview positions in the order the grid last reported. */
 const order = shallowRef<number[]>([])
 
+const groups = computed(() => buildGroupIndex(props.previewRows, decisions.value))
+
+/** True for a row that movement stops at: it has a key and is not grouped under another row. */
 function hasKey(index: number): boolean {
   const row = props.previewRows[index]
-  return Boolean(row && rowKey(row))
+  const key = row ? rowKey(row) : null
+  return Boolean(key && !groups.value.parentOf(key))
 }
 
 const activePosition = computed(() => (activeIndex.value === null ? -1 : order.value.indexOf(activeIndex.value)))
@@ -348,11 +370,24 @@ async function leaveHiddenRow() {
   const shown = grid.value?.displayedIndexes()
   if (!shown || activeIndex.value === null || shown.includes(activeIndex.value)) return
   order.value = shown
-  const first = shown[0]
+  const first = shown.find(hasKey) ?? shown[0]
   if (first === undefined) {
     active.value = null
     drafts.setFocusedKey(null)
   } else activate(first)
+}
+
+// ---------- Grouping ----------
+
+/** The keys of the selected rows while the Group under dialog is open. */
+const groupKeys = shallowRef<string[] | null>(null)
+
+function groupSelected(parentKey: string) {
+  const keys = groupKeys.value
+  groupKeys.value = null
+  if (!keys) return
+  drafts.stageGrouped(keys, parentKey)
+  grid.value?.clearSelection()
 }
 
 // ---------- Keyboard ----------

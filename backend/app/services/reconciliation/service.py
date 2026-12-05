@@ -4,6 +4,8 @@ import asyncio
 import json
 import math
 import re
+from collections import Counter
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -66,6 +68,7 @@ from backend.app.services.mapping_service import MappingService
 from backend.app.services.reconciliation.mapping_manager import (
     EntityMappingManager,
     has_catalog_curated_values,
+    has_catalog_groups,
     validate_catalog_version,
 )
 from backend.app.services.reconciliation.reference_validation import (
@@ -84,8 +87,10 @@ from src.reconciliation.curation import (
     effective_values,
     validate_curated_row,
 )
+from src.reconciliation.grouping import foreign_key_differences, grouping_foreign_key_columns
 from src.reconciliation.mapping_manager import MappingManager, MappingSnapshot, MappingVersionConflictError
 from src.reconciliation.mapping_model import (
+    Alias,
     EntityMapping,
     EntityType,
     Link,
@@ -191,6 +196,10 @@ class ReconciliationExportPreflight:
     exportable: dict[str, core.ResolvedEntityPair]
     verification_items: dict[str, CandidateVerificationRequestItem]
     skipped_manual: int
+    groups: dict[str, list[str]] = field(default_factory=dict)
+    child_links: dict[str, int] = field(default_factory=dict)
+    aliases: dict[str, str] = field(default_factory=dict)
+    group_issues: list[ReconciliationIssue] = field(default_factory=list)
 
 
 class ReconciliationQueryService:
@@ -262,7 +271,8 @@ class ReconciliationQueryService:
         blocked = {error.row_index for error in source_data.errors}
 
         for idx, row in enumerate(source_data.rows):
-            if idx not in row_keys or idx in blocked:
+            # A group child follows its parent, so it is not searched.
+            if idx not in row_keys or idx in blocked or entity_mapping.parent_of(row_keys[idx]) is not None:
                 continue
             existing = entity_mapping.get(row_keys[idx])
             if existing is not None and existing.status != core.DecisionStatus.PROPOSED:
@@ -438,8 +448,9 @@ class ReconciliationService:
             mapping = entity_mapping.get(key) if key else None
             row_errors = list(errors.get(index, []))
             candidates = cached.get(key, []) if key else []
-            # A row with cached candidates and no catalog entry is waiting for review.
-            status = mapping.status if mapping else (core.DecisionStatus.PROPOSED if candidates else None)
+            parent_key = entity_mapping.parent_of(key) if key else None
+            # A row with cached candidates and no catalog entry is waiting for review, unless it follows a parent.
+            status = mapping.status if mapping else (core.DecisionStatus.PROPOSED if candidates and parent_key is None else None)
             if mapping is not None and mapping.status == core.DecisionStatus.ACCEPTED:
                 reference_error = accepted_reference_error(mapping.candidate_id, mapping.target_id, service_type)
                 if reference_error is not None:
@@ -449,6 +460,8 @@ class ReconciliationService:
             enriched_row = {
                 **row,
                 "local_key_value": key,
+                "parent_key": parent_key,
+                "group_child_keys": list(entity_mapping.groups.get(key, [])) if key else [],
                 "status": status.value if status else None,
                 "target_id": mapping.target_id if mapping else None,
                 "candidate_id": mapping.candidate_id if mapping else None,
@@ -471,18 +484,25 @@ class ReconciliationService:
             raise NotFoundError(f"No reconciliation spec for entity '{entity_name}' with target field '{target_field}'")
 
         target_model = self._resolve_curation_target_model(project_name)
-        if target_model is None:
-            return CurationOptionsResponse(available=False)
-        entity_spec = target_model.entities.get(entity_name)
-        if entity_spec is None:
-            return CurationOptionsResponse(available=False)
+        reason = self._grouping_unavailable_reason(entity_name, target_model)
+        entity_spec = target_model.entities.get(entity_name) if target_model is not None else None
+        grouping: dict[str, Any] = {
+            "grouping_available": reason is None,
+            "grouping_unavailable_reason": reason,
+            "group_foreign_key_columns": (
+                grouping_foreign_key_columns(entity_spec, target_model) if reason is None and entity_spec and target_model else []
+            ),
+        }
+        if target_model is None or entity_spec is None:
+            return CurationOptionsResponse(available=False, **grouping)
 
         columns = editable_columns(entity_spec, target_model)
         if not columns:
-            return CurationOptionsResponse(available=False)
+            return CurationOptionsResponse(available=False, **grouping)
         name_column = f"{entity_name}_name"
         return CurationOptionsResponse(
             available=True,
+            **grouping,
             columns=[
                 CurationColumnOption(
                     name=name,
@@ -495,6 +515,19 @@ class ReconciliationService:
                 for name, column in columns.items()
             ],
         )
+
+    @staticmethod
+    def _grouping_unavailable_reason(entity_name: str, target_model: TargetModel | None) -> str | None:
+        """Returns why rows of an entity cannot be grouped, or None when they can."""
+        if target_model is None:
+            return "Grouping requires a target model, and the project has none configured."
+        entity_spec = target_model.entities.get(entity_name)
+        if entity_spec is None:
+            return f"Grouping requires '{entity_name}' to be an entity in the target model."
+        if entity_spec.role != "classifier":
+            role = f"role '{entity_spec.role}'" if entity_spec.role else "no role"
+            return f"Grouping is available only for classifier entities; '{entity_name}' has {role}."
+        return None
 
     def _resolve_curation_target_model(self, project_name: str) -> TargetModel | None:
         """Resolve the configured target model, or return None when none is configured."""
@@ -729,10 +762,26 @@ class ReconciliationService:
         }
         exportable: dict[str, core.ResolvedEntityPair] = {}
         skipped_manual = 0
+        groups = {parent_key: list(child_keys) for parent_key, child_keys in resolution_set.groups.items()}
+        # Children of an accepted or New parent claim their keys in the sidecar, like decisions do.
+        claimed_children = [
+            child_key
+            for parent_key, child_keys in groups.items()
+            if parent_key in accepted or parent_key in local_only
+            for child_key in child_keys
+        ]
 
-        for local_key_value in dict.fromkeys((*accepted, *local_only)):
+        for local_key_value in dict.fromkeys((*accepted, *local_only, *claimed_children)):
             existing_link = existing_entity_mapping.links.get(local_key_value) if existing_entity_mapping else None
             existing_approval = existing_entity_mapping.local_only_approvals.get(local_key_value) if existing_entity_mapping else None
+            existing_alias = existing_entity_mapping.aliases.get(local_key_value) if existing_entity_mapping else None
+            if existing_alias is not None and existing_alias.owner != owner:
+                raise ResourceConflictError(
+                    f"Mapping key {local_key_value!r} has an alias owned by "
+                    f"{existing_alias.owner.entity_name}.{existing_alias.owner.target_field}",
+                    resource_type="mapping-alias",
+                    resource_id=f"{entity_name}:{local_key_value}",
+                )
             if existing_link is not None and existing_link.owner is not None and existing_link.owner != owner:
                 raise ResourceConflictError(
                     f"Mapping key {local_key_value!r} is owned by {existing_link.owner.entity_name}.{existing_link.owner.target_field}",
@@ -750,6 +799,8 @@ class ReconciliationService:
                 local_key_value in local_only
                 and existing_link is not None
                 and (existing_link.source != LinkSource.RECONCILIATION or existing_link.owner is None)
+                # A manual link on a group parent is reported with the other group conflicts.
+                and not (local_key_value in groups and existing_link.owner is None)
             ):
                 raise ResourceConflictError(
                     f"Mapping key {local_key_value!r} has a protected link and cannot receive a local-only approval",
@@ -762,8 +813,10 @@ class ReconciliationService:
                 for other_field, other_spec in target_mappings.items():
                     if (other_entity, other_field) == (entity_name, target_field):
                         continue
+                    parent_key = other_spec.parent_of(local_key_value)
+                    claiming_key = parent_key if parent_key is not None else local_key_value
                     if any(
-                        decision.local_key_value == local_key_value
+                        decision.local_key_value == claiming_key
                         and decision.status in {core.DecisionStatus.ACCEPTED, core.DecisionStatus.LOCAL_ONLY}
                         for decision in other_spec.links
                     ):
@@ -778,20 +831,25 @@ class ReconciliationService:
             elif local_key_value in accepted:
                 exportable[local_key_value] = accepted[local_key_value]
 
+        child_links, aliases, manual_children, group_issues = self._plan_group_export(
+            resolution_set, accepted, local_only, existing_entity_mapping
+        )
+        skipped_manual += manual_children
+        # A parent with children is verified even when its own manual link already agrees.
+        verified = {**exportable, **{key: accepted[key] for key in groups if key in accepted}}
+
         service_type = resolution_set.metadata.remote.service_type
-        if exportable and not service_type:
+        if verified and not service_type:
             raise ConfigurationError(f"Entity '{entity_name}' has no reconciliation service type configured")
 
-        missing_candidate_keys = [key for key, decision in exportable.items() if not decision.candidate_id]
+        missing_candidate_keys = [key for key, decision in verified.items() if not decision.candidate_id]
         if missing_candidate_keys:
             keys = ", ".join(repr(key) for key in missing_candidate_keys)
             raise ValidationError(
                 f"Accepted decisions need to be re-accepted with their selected candidate before export. Business key(s): {keys}"
             )
 
-        reference_issues = [
-            issue for decision in exportable.values() if (issue := self._reference_issue(decision, service_type)) is not None
-        ]
+        reference_issues = [issue for decision in verified.values() if (issue := self._reference_issue(decision, service_type)) is not None]
         if reference_issues:
             raise ValidationError(
                 "Accepted decisions contain invalid target references. No mapping links were changed.",
@@ -800,7 +858,7 @@ class ReconciliationService:
 
         verification_items = {
             key: CandidateVerificationRequestItem(type=service_type.lower(), id=decision.candidate_id)
-            for key, decision in exportable.items()
+            for key, decision in verified.items()
             if decision.candidate_id is not None and service_type is not None
         }
 
@@ -825,19 +883,189 @@ class ReconciliationService:
             exportable=exportable,
             verification_items=verification_items,
             skipped_manual=skipped_manual,
+            groups=groups,
+            child_links=child_links,
+            aliases=aliases,
+            group_issues=group_issues,
         )
 
-    async def _validate_local_only_export_rows(self, preflight: ReconciliationExportPreflight) -> None:
-        """Validate New values and unique sets before exporting approvals."""
+    @staticmethod
+    def _plan_group_export(
+        resolution_set: core.EntityResolutionSet,
+        accepted: dict[str, core.ResolvedEntityPair],
+        local_only: dict[str, core.ResolvedEntityPair],
+        entity_mapping: EntityMapping | None,
+    ) -> tuple[dict[str, int], dict[str, str], int, list[ReconciliationIssue]]:
+        """Works out what each group writes to the mapping sidecar.
+
+        Returns the target ID of each child of an accepted parent, the parent key of each child of
+        a New parent, the number of children kept on an agreeing manual link, and one issue for
+        every rejected parent and conflicting manual link.
+        """
+        child_links: dict[str, int] = {}
+        aliases: dict[str, str] = {}
+        manual_children = 0
+        issues: list[ReconciliationIssue] = []
+
+        def manual_link(key: str) -> Link | None:
+            link = entity_mapping.links.get(key) if entity_mapping else None
+            return link if link is not None and link.owner is None else None
+
+        for parent_key, child_keys in resolution_set.groups.items():
+            parent = resolution_set.get(parent_key)
+            if parent is not None and parent.status == core.DecisionStatus.REJECTED:
+                issues.append(
+                    ReconciliationIssue(
+                        local_key_value=parent_key,
+                        code="rejected_group_parent",
+                        message=f"Group parent {parent_key!r} is rejected; ungroup its rows or change its decision.",
+                    )
+                )
+                continue
+            if parent_key in accepted:
+                target_id = accepted[parent_key].target_id
+                for key in (parent_key, *child_keys):
+                    link = manual_link(key)
+                    if link is None:
+                        if key != parent_key and target_id is not None:
+                            child_links[key] = target_id
+                    elif link.target_id != target_id:
+                        issues.append(
+                            ReconciliationIssue(
+                                local_key_value=key,
+                                code="manual_link_conflict",
+                                message=(
+                                    f"Business key {key!r} has a manual link to target ID {link.target_id}, but its group "
+                                    f"under {parent_key!r} resolves to {target_id}. Remove the link or ungroup the row."
+                                ),
+                            )
+                        )
+                    elif key != parent_key:
+                        manual_children += 1
+            elif parent_key in local_only:
+                for key in (parent_key, *child_keys):
+                    link = manual_link(key)
+                    if link is not None:
+                        issues.append(
+                            ReconciliationIssue(
+                                local_key_value=key,
+                                code="manual_link_conflict",
+                                message=(
+                                    f"Business key {key!r} has a manual link to target ID {link.target_id}, but its group "
+                                    f"under {parent_key!r} is New. Remove the link or ungroup the row."
+                                ),
+                            )
+                        )
+                    elif key != parent_key:
+                        aliases[key] = parent_key
+        return child_links, aliases, manual_children, issues
+
+    async def _validate_export_rows(self, preflight: ReconciliationExportPreflight) -> None:
+        """Checks groups and New decisions against current target rows and raises one error for all problems.
+
+        The unmerged target rows are loaded at most once, and only when a check needs them.
+        """
+        loaded: list[tuple[ShapeShiftProject, list[dict[str, Any]]]] = []
+
+        async def load_rows() -> tuple[ShapeShiftProject, list[dict[str, Any]]]:
+            if not loaded:
+                api_project = self.project_service.load_project(preflight.project_name)
+                project: ShapeShiftProject = ProjectMapper.to_core(api_project)
+                rows = await self._resolve_target_entity_rows(
+                    preflight.project_name, preflight.entity_name, preflight.resolution_set, project, fresh=True
+                )
+                loaded.append((project, rows))
+            return loaded[0]
+
+        group_issues = [*preflight.group_issues, *await self._validate_group_export_rows(preflight, load_rows)]
+        new_issues = await self._validate_local_only_export_rows(preflight, load_rows)
+        if group_issues:
+            raise ValidationError(
+                "Reconciliation groups could not be exported; no mapping links were changed.",
+                issues=[issue.model_dump() for issue in (*group_issues, *new_issues)],
+            )
+        if new_issues:
+            raise ValidationError(
+                "New reconciliation decisions could not be exported; correct the reported target-row or uniqueness issues first.",
+                issues=[issue.model_dump() for issue in new_issues],
+            )
+
+    async def _validate_group_export_rows(
+        self,
+        preflight: ReconciliationExportPreflight,
+        load_rows: Callable[[], Awaitable[tuple[ShapeShiftProject, list[dict[str, Any]]]]],
+    ) -> list[ReconciliationIssue]:
+        """Returns the problems of groups whose members cannot share one target row."""
+        if not preflight.groups:
+            return []
+
+        target_model = self._resolve_curation_target_model(preflight.project_name)
+        reason = self._grouping_unavailable_reason(preflight.entity_name, target_model)
+        if reason is not None:
+            return [ReconciliationIssue(code="grouping_unavailable", message=reason)]
+        assert target_model is not None
+        columns = grouping_foreign_key_columns(target_model.entities[preflight.entity_name], target_model)
+
+        _, rows = await load_rows()
+        row_keys, key_errors = self.query_builder.index_rows(rows, preflight.expected_local_key)
+        key_to_index = {key: index for index, key in row_keys.items()}
+        repeated = {error.local_key_value for error in key_errors if error.local_key_value is not None}
+        issues: list[ReconciliationIssue] = []
+        for parent_key, child_keys in preflight.groups.items():
+            members: dict[str, dict[str, Any]] = {}
+            if parent_key in key_to_index:
+                members[parent_key] = rows[key_to_index[parent_key]]
+            else:
+                children = ", ".join(repr(key) for key in child_keys)
+                issues.append(
+                    ReconciliationIssue(
+                        local_key_value=parent_key,
+                        code="missing_group_parent",
+                        message=(
+                            f"Parent {parent_key!r} of grouped row(s) {children} does not identify exactly one current "
+                            "target row. Ungroup the rows."
+                        ),
+                    )
+                )
+            for child_key in child_keys:
+                if child_key in key_to_index:
+                    members[child_key] = rows[key_to_index[child_key]]
+                    continue
+                code = "ambiguous_group_child" if child_key in repeated else "missing_group_child"
+                issues.append(
+                    ReconciliationIssue(
+                        local_key_value=child_key,
+                        code=code,
+                        message=f"Row {child_key!r} grouped under {parent_key!r} does not identify exactly one current target row.",
+                    )
+                )
+            for column in foreign_key_differences(members, columns):
+                keys = ", ".join(repr(key) for key in members)
+                issues.append(
+                    ReconciliationIssue(
+                        local_key_value=parent_key,
+                        field=column,
+                        code="foreign_key_mismatch",
+                        message=f"Rows in a group must have the same value in column '{column}'. Business keys: {keys}.",
+                    )
+                )
+        return issues
+
+    async def _validate_local_only_export_rows(
+        self,
+        preflight: ReconciliationExportPreflight,
+        load_rows: Callable[[], Awaitable[tuple[ShapeShiftProject, list[dict[str, Any]]]]],
+    ) -> list[ReconciliationIssue]:
+        """Returns the problems of New values and unique sets that block exporting approvals."""
         if not preflight.local_only:
-            return
+            return []
 
         target_model = self._resolve_curation_target_model(preflight.project_name)
         has_saved_curations = any(decision.curated_values for decision in preflight.local_only.values())
         if target_model is None:
             if has_saved_curations:
                 raise ValidationError("Curated New values require the target model used to validate them; no approvals were exported.")
-            return
+            return []
 
         entity_spec = target_model.entities.get(preflight.entity_name)
         if entity_spec is None:
@@ -845,17 +1073,9 @@ class ReconciliationService:
                 raise ValidationError(
                     f"Target model has no entity '{preflight.entity_name}' for its saved curated New values; no approvals were exported."
                 )
-            return
+            return []
 
-        api_project = self.project_service.load_project(preflight.project_name)
-        project: ShapeShiftProject = ProjectMapper.to_core(api_project)
-        rows = await self._resolve_target_entity_rows(
-            preflight.project_name,
-            preflight.entity_name,
-            preflight.resolution_set,
-            project,
-            fresh=True,
-        )
+        project, rows = await load_rows()
         row_keys, key_errors = self.query_builder.index_rows(rows, preflight.expected_local_key)
         issues: list[ReconciliationIssue] = []
         rows_by_key: dict[str, dict[str, Any]] = {}
@@ -933,11 +1153,7 @@ class ReconciliationService:
                 else:
                     seen_unique_values[identity] = key
 
-        if issues:
-            raise ValidationError(
-                "New reconciliation decisions could not be exported; correct the reported target-row or uniqueness issues first.",
-                issues=[issue.model_dump() for issue in issues],
-            )
+        return issues
 
     def _export_inputs_unchanged(self, preflight: ReconciliationExportPreflight) -> bool:
         return (
@@ -993,7 +1209,7 @@ class ReconciliationService:
                     f"The Authority Service could not verify candidate {result.id!r} for business key "
                     f"{local_key_value!r}; no mapping links were changed."
                 )
-            if result.aggregate_id != preflight.exportable[local_key_value].target_id:
+            if result.aggregate_id != preflight.accepted[local_key_value].target_id:
                 raise CandidateVerificationProtocolError(
                     f"The Authority Service resolved a different target ID for business key {local_key_value!r}"
                 )
@@ -1003,7 +1219,7 @@ class ReconciliationService:
         with self.project_service._get_lock(project_name):
             preflight = self._prepare_export_to_mapping_locked(project_name, entity_name, target_field)
 
-        await self._validate_local_only_export_rows(preflight)
+        await self._validate_export_rows(preflight)
         if not preflight.verification_items:
             with self.project_service._get_lock(project_name):
                 current = self._refresh_export_preflight_locked(preflight)
@@ -1045,7 +1261,7 @@ class ReconciliationService:
         )
         removed = 0
         for local_key_value, link in list(entity_mapping.links.items()):
-            if link.owner == preflight.owner and local_key_value not in preflight.accepted:
+            if link.owner == preflight.owner and local_key_value not in preflight.accepted and local_key_value not in preflight.child_links:
                 del entity_mapping.links[local_key_value]
                 removed += 1
 
@@ -1054,6 +1270,12 @@ class ReconciliationService:
             if approval.owner == preflight.owner and local_key_value not in preflight.local_only:
                 del entity_mapping.local_only_approvals[local_key_value]
                 removed_local_only_approvals += 1
+
+        removed_aliases = 0
+        for local_key_value, alias in list(entity_mapping.aliases.items()):
+            if alias.owner == preflight.owner and local_key_value not in preflight.aliases:
+                del entity_mapping.aliases[local_key_value]
+                removed_aliases += 1
 
         exported = 0
         exported_local_only_approvals = 0
@@ -1108,7 +1330,42 @@ class ReconciliationService:
             )
             exported_local_only_approvals += 1
 
-        if exported or removed or exported_local_only_approvals or removed_local_only_approvals:
+        exported_child_links = 0
+        for local_key_value, target_id in preflight.child_links.items():
+            existing_link = entity_mapping.links.get(local_key_value)
+            if existing_link is not None and existing_link.committed_at is not None and existing_link.verified_at is not None:
+                stored = (existing_link.source, existing_link.owner, existing_link.target_id, existing_link.confidence, existing_link.notes)
+                if stored == (LinkSource.RECONCILIATION, preflight.owner, target_id, None, None):
+                    continue
+            # The parent's candidate was verified, and the child resolves to the same target.
+            entity_mapping.links[local_key_value] = Link(
+                target_id=target_id,
+                source=LinkSource.RECONCILIATION,
+                committed_at=committed_at,
+                owner=preflight.owner,
+                verified_at=committed_at,
+                created_by="reconciliation",
+            )
+            exported_child_links += 1
+
+        exported_aliases = 0
+        for local_key_value, parent_key in preflight.aliases.items():
+            existing_alias = entity_mapping.aliases.get(local_key_value)
+            if existing_alias is not None and existing_alias.parent_key == parent_key and existing_alias.committed_at is not None:
+                continue
+            entity_mapping.aliases[local_key_value] = Alias(parent_key=parent_key, owner=preflight.owner, committed_at=committed_at)
+            exported_aliases += 1
+
+        changes = (
+            exported,
+            removed,
+            exported_local_only_approvals,
+            removed_local_only_approvals,
+            exported_child_links,
+            exported_aliases,
+            removed_aliases,
+        )
+        if any(changes):
             sidecar.entities[preflight.entity_name] = entity_mapping
             try:
                 self.mapping_service.manager.save(
@@ -1129,6 +1386,9 @@ class ReconciliationService:
             exported_local_only_approvals=exported_local_only_approvals,
             removed_local_only_approvals=removed_local_only_approvals,
             skipped_manual=preflight.skipped_manual,
+            exported_child_links=exported_child_links,
+            exported_aliases=exported_aliases,
+            removed_aliases=removed_aliases,
             entity=preflight.entity_name,
             field=preflight.target_field,
             outcomes=list(outcomes.values()),
@@ -1140,6 +1400,8 @@ class ReconciliationService:
         """Create a specification with its catalog read-modify-write under the project lock."""
         if any(decision.curated_values for decision in entity_mapping.links):
             raise ValidationError("Create New decisions without curated values, then edit them in the reconciliation row editor.")
+        if entity_mapping.groups:
+            raise ValidationError("Create specifications without groups, then group rows in the review view.")
         with self.project_service._get_lock(project_name):
             return self.catalog_manager.create_entity_mapping(project_name, entity_name, target_field, entity_mapping)
 
@@ -1170,7 +1432,7 @@ class ReconciliationService:
     def replace_catalog(self, project_name: str, catalog: core.EntityResolutionCatalog) -> core.EntityResolutionCatalog:
         """Save a whole catalog and remove links owned by specifications it removes."""
         with self.project_service._get_lock(project_name):
-            validate_catalog_version(catalog.version, has_catalog_curated_values(catalog))
+            validate_catalog_version(catalog.version, has_catalog_curated_values(catalog), has_catalog_groups(catalog))
             self.catalog_manager.validate_catalog_business_keys(project_name, catalog)
             issues = self._catalog_reference_issues(catalog)
             if issues:
@@ -1198,24 +1460,31 @@ class ReconciliationService:
                     "Whole-catalog updates cannot add, change, or remove curated New decisions. "
                     "Use the row editor so each change can be checked against its current source row."
                 )
+            if self._groups_by_specification(previous) != self._groups_by_specification(catalog):
+                raise ValidationError(
+                    "Whole-catalog updates cannot add, change, or remove groups. "
+                    "Use the review view so each change can be checked against its current source rows."
+                )
             removed_owners = {
                 (entity_name, target_field)
                 for entity_name, target_mappings in previous.entities.items()
                 for target_field in target_mappings
                 if not catalog.exists(entity_name, target_field)
             }
-            removed_links, removed_approvals = self._remove_owned_mapping_links_locked(project_name, removed_owners)
+            removed_links, removed_approvals, removed_aliases = self._remove_owned_mapping_links_locked(project_name, removed_owners)
             try:
                 self.catalog_manager.save_catalog(project_name, catalog)
             except OSError as exc:
-                if removed_links or removed_approvals:
+                if removed_links or removed_approvals or removed_aliases:
+                    aliases = f" {removed_aliases} alias(es) were also removed." if removed_aliases else ""
                     raise DomainException(
                         "The reconciliation catalog was not saved. The removed specifications are still present, but "
                         f"{removed_links} owned mapping link(s) and {removed_approvals} local-only approval(s) were already "
-                        "removed. Retry saving the catalog.",
+                        f"removed.{aliases} Retry saving the catalog.",
                         context={
                             "removed_owned_links": removed_links,
                             "removed_owned_approvals": removed_approvals,
+                            "removed_owned_aliases": removed_aliases,
                         },
                     ) from exc
                 raise
@@ -1230,8 +1499,11 @@ class ReconciliationService:
         entity_name: str,
         target_field: str,
         force: bool = False,
-    ) -> tuple[core.EntityResolutionCatalog, int, int]:
-        """Delete a specification after removing only its owned sidecar entries."""
+    ) -> tuple[core.EntityResolutionCatalog, int, int, int]:
+        """Deletes a specification and the sidecar entries it owns.
+
+        Returns the updated catalog and the number of removed links, approvals and aliases.
+        """
         with self.project_service._get_lock(project_name):
             catalog = self.catalog_manager.load_catalog(project_name)
             resolution_set = catalog.get(entity_name, target_field)
@@ -1241,29 +1513,46 @@ class ReconciliationService:
                     "Delete or clear them in the row editor before deleting the specification."
                 )
             self.catalog_manager.remove_specification(catalog, entity_name, target_field, force)
-            removed_links, removed_approvals = self._remove_owned_mapping_links_locked(project_name, {(entity_name, target_field)})
+            removed_links, removed_approvals, removed_aliases = self._remove_owned_mapping_links_locked(
+                project_name, {(entity_name, target_field)}
+            )
             try:
                 self.catalog_manager.save_catalog(project_name, catalog)
             except OSError as exc:
-                if removed_links or removed_approvals:
+                if removed_links or removed_approvals or removed_aliases:
+                    aliases = f" {removed_aliases} alias(es) were also removed." if removed_aliases else ""
                     raise DomainException(
                         f"Specification '{entity_name}.{target_field}' is still present, but {removed_links} owned "
-                        f"mapping link(s) and {removed_approvals} local-only approval(s) were already removed. Retry the deletion.",
+                        f"mapping link(s) and {removed_approvals} local-only approval(s) were already removed.{aliases} "
+                        "Retry the deletion.",
                         context={
                             "entity_name": entity_name,
                             "target_field": target_field,
                             "removed_owned_links": removed_links,
                             "removed_owned_approvals": removed_approvals,
+                            "removed_owned_aliases": removed_aliases,
                         },
                     ) from exc
                 raise
             self.catalog_manager.candidate_cache(project_name).delete(entity_name, target_field)
-            return catalog, removed_links, removed_approvals
+            return catalog, removed_links, removed_approvals, removed_aliases
 
-    def _remove_owned_mapping_links_locked(self, project_name: str, owners: set[tuple[str, str]]) -> tuple[int, int]:
-        """Remove specified owners' links and approvals from a fresh sidecar snapshot under the project lock."""
+    @staticmethod
+    def _groups_by_specification(catalog: core.EntityResolutionCatalog) -> dict[tuple[str, str], dict[str, list[str]]]:
+        """Returns the groups of every specification that has any."""
+        return {
+            (entity_name, target_field): resolution_set.groups
+            for entity_name, target_field, resolution_set in catalog.list()
+            if resolution_set.groups
+        }
+
+    def _remove_owned_mapping_links_locked(self, project_name: str, owners: set[tuple[str, str]]) -> tuple[int, int, int]:
+        """Remove specified owners' links, approvals and aliases from a fresh sidecar snapshot under the project lock.
+
+        Returns the number of removed links, approvals and aliases.
+        """
         if not owners:
-            return 0, 0
+            return 0, 0, 0
 
         project = self.project_service.load_project(project_name)
         project_path = MappingService._project_path(project, project_name)
@@ -1271,6 +1560,7 @@ class ReconciliationService:
         snapshot = mapping_manager.load_snapshot(project_path)
         removed = 0
         removed_approvals = 0
+        removed_aliases = 0
         for entity_mapping in snapshot.catalog.entities.values():  # pylint: disable=no-member
             stale_keys = [
                 local_key_value
@@ -1288,8 +1578,16 @@ class ReconciliationService:
             for local_key_value in stale_approval_keys:
                 del entity_mapping.local_only_approvals[local_key_value]
                 removed_approvals += 1
+            stale_alias_keys = [
+                local_key_value
+                for local_key_value, alias in entity_mapping.aliases.items()
+                if (alias.owner.entity_name, alias.owner.target_field) in owners
+            ]
+            for local_key_value in stale_alias_keys:
+                del entity_mapping.aliases[local_key_value]
+                removed_aliases += 1
 
-        if removed or removed_approvals:
+        if removed or removed_approvals or removed_aliases:
             try:
                 mapping_manager.save(snapshot.catalog, project_path, expected_version=snapshot.content_version)
             except MappingVersionConflictError as exc:
@@ -1298,7 +1596,7 @@ class ReconciliationService:
                     resource_type="mapping-sidecar",
                     resource_id=project_name,
                 ) from exc
-        return removed, removed_approvals
+        return removed, removed_approvals, removed_aliases
 
     async def auto_reconcile_entity(
         self,
@@ -1431,7 +1729,7 @@ class ReconciliationService:
         candidate_map: dict[str, list[ReconciliationCandidate]] = {}
         searched: dict[str, list[core.ResolutionCandidate]] = {}
         for index, key in query_data.row_keys.items():
-            if index in blocked:
+            if index in blocked or entity_mapping.parent_of(key) is not None:
                 continue
             existing = entity_mapping.get(key)
             if existing is not None and existing.status != core.DecisionStatus.PROPOSED:
@@ -1465,6 +1763,8 @@ class ReconciliationService:
                     entity_mapping.metadata.auto_accept_threshold, entity_mapping.metadata.review_threshold
                 )
                 for decision in entity_mapping.links:
+                    if latest_mapping.parent_of(decision.local_key_value) is not None:
+                        continue
                     saved = latest_mapping.get(decision.local_key_value)
                     if saved is None or saved.status == core.DecisionStatus.PROPOSED:
                         latest_mapping.add(decision)
@@ -1477,6 +1777,10 @@ class ReconciliationService:
                     key = entry.local_key_value
                     candidate_map[key] = [ReconciliationMapper.candidate_to_dto(candidate) for candidate in cached.get(key, [])]
                     searched.pop(key, None)
+            # Rows grouped during the search are children now; they are neither updated nor counted.
+            for key in [key for key in candidate_map if latest_mapping.parent_of(key) is not None]:
+                del candidate_map[key]
+                searched.pop(key, None)
             cache.replace(entity_name, target_field, searched)
 
             proposed_keys = {
@@ -1537,6 +1841,16 @@ class ReconciliationService:
         if len(matches) != 1 or matching_errors:
             raise BadRequestError(f"Business key {local_key_value!r} does not identify exactly one current target row")
         return source_data.target_rows[matches[0]]
+
+    @staticmethod
+    def _group_write_error(resolution_set: core.EntityResolutionSet, local_key_value: str, status: core.DecisionStatus) -> str | None:
+        """Returns why a decision would break a group, or None when it can be saved."""
+        parent_key = resolution_set.parent_of(local_key_value)
+        if parent_key is not None:
+            return f"Business key {local_key_value!r} is grouped under {parent_key!r}; ungroup this row first."
+        if status == core.DecisionStatus.REJECTED and local_key_value in resolution_set.groups:
+            return f"Business key {local_key_value!r} has grouped rows; ungroup them before rejecting it."
+        return None
 
     @staticmethod
     def _validate_curated_values(
@@ -1611,6 +1925,9 @@ class ReconciliationService:
             entity_mapping: core.EntityResolutionSet | None = recon_config.get(entity_name, target_field)
             if entity_mapping is None:
                 raise NotFoundError(missing_spec)
+            group_error = self._group_write_error(entity_mapping, local_key_value, status)
+            if group_error is not None:
+                raise ValidationError(group_error)
             previous = entity_mapping.get(local_key_value)
             if previous is None and had_entry:
                 raise BadRequestError(f"The decision for business key {local_key_value!r} was removed during this save; try again")
@@ -1662,6 +1979,45 @@ class ReconciliationService:
             self.catalog_manager.save_catalog(project_name, recon_config)
             return recon_config
 
+    @staticmethod
+    def _group_draft_error(draft: DecisionDraft) -> str | None:
+        """Returns why a grouped or ungrouped draft is malformed, or None when it is well formed."""
+        if not draft.parent_key or not draft.parent_key.strip():
+            return f"A {draft.status} draft requires the parent business key."
+        if draft.target_id is not None or draft.candidate_id is not None or draft.notes is not None or draft.curated_values is not None:
+            return f"A {draft.status} draft must not include a target, candidate, notes or curated values."
+        return None
+
+    @staticmethod
+    def _unusable_row(
+        local_key_value: str, key_to_index: dict[str, int], repeated_keys: set[str], row_errors_by_index: dict[int, list[str]]
+    ) -> tuple[str, str] | None:
+        """Returns an issue code and message when a key lacks exactly one current source row without errors."""
+        if local_key_value in repeated_keys:
+            return "duplicate_source_key", "The business key identifies more than one current source row."
+        row_index = key_to_index.get(local_key_value)
+        if row_index is None:
+            return "row_not_found", "The business key is not present in the resolved source rows."
+        if row_index in row_errors_by_index:
+            return "source_row_error", "; ".join(row_errors_by_index[row_index])
+        return None
+
+    @staticmethod
+    def _confirmation_issue(
+        draft: DecisionDraft, row_index: int, previous_values: dict[str, Any] | None, discards_values: bool
+    ) -> ReconciliationIssue | None:
+        """Returns an issue when saved curated values changed, or would be discarded without confirmation."""
+        expected_values = _normalized_curated_map(draft.expected_curated_values)
+        if expected_values != previous_values and draft.expected_curated_values is not None:
+            code, message = "stale_confirmation", "Saved New values changed. Reload the decision before saving."
+        elif discards_values and expected_values != previous_values:
+            code, message = "confirmation_required", "Confirm the displayed New values before replacing or clearing this decision."
+        else:
+            return None
+        return ReconciliationIssue(
+            row_index=row_index, local_key_value=draft.local_key_value, field="expected_curated_values", code=code, message=message
+        )
+
     async def save_decision_batch(
         self,
         project_name: str,
@@ -1669,12 +2025,13 @@ class ReconciliationService:
         target_field: str,
         drafts: list[DecisionDraft],
     ) -> DecisionBatchResult:
-        """Saves accepted, local-only and rejected decisions in one catalog write.
+        """Saves decisions and group changes in one catalog write.
 
         Source rows are resolved once, before the project lock is taken. Only the submitted
-        keys are checked against them: a submitted row that is changed, missing, repeated or
-        has a source error rejects the whole batch without touching the catalog. Problems in
-        other rows are ignored.
+        keys, the parents of grouped keys and the members of groups that gain a child are
+        checked against them: a submitted row that is changed, missing, repeated or has a
+        source error rejects the whole batch without touching the catalog. Ungrouping needs
+        no current source row. Problems in other rows are ignored.
         """
         catalog = await self.catalog_manager.load_catalog_async(project_name)
         resolution_set = catalog.get(entity_name, target_field)
@@ -1686,9 +2043,20 @@ class ReconciliationService:
             )
 
         needs_curation_validation = any(draft.status == "local-only" and draft.curated_values for draft in drafts)
-        target_model = self._resolve_curation_target_model(project_name) if needs_curation_validation else None
+        needs_grouping = any(draft.status == "grouped" for draft in drafts)
+        target_model = self._resolve_curation_target_model(project_name) if needs_curation_validation or needs_grouping else None
         if needs_curation_validation and target_model is None:
             raise BadRequestError("Curated values require a configured target model")
+        group_columns: list[str] = []
+        if needs_grouping:
+            reason = self._grouping_unavailable_reason(entity_name, target_model)
+            if reason is not None:
+                raise ValidationError(
+                    "The decision batch was rejected; no catalog change was saved.",
+                    issues=[ReconciliationIssue(code="grouping_unavailable", message=reason).model_dump()],
+                )
+            assert target_model is not None
+            group_columns = grouping_foreign_key_columns(target_model.entities[entity_name], target_model)
 
         # Steps 1-2: resolve current source rows once, before the project lock.
         try:
@@ -1710,6 +2078,7 @@ class ReconciliationService:
         service_type = resolution_set.metadata.remote.service_type
         issues: list[ReconciliationIssue] = []
         valid: list[tuple[DecisionDraft, int]] = []
+        ungroups: list[DecisionDraft] = []
 
         # Step 3: reject malformed, repeated, or absent drafts.
         if not drafts:
@@ -1729,6 +2098,25 @@ class ReconciliationService:
                 )
                 continue
             seen_keys.add(draft.local_key_value)
+            if draft.status in {"grouped", "ungrouped"}:
+                error = self._group_draft_error(draft)
+                if error is not None:
+                    issues.append(ReconciliationIssue(local_key_value=draft.local_key_value, code="invalid_draft", message=error))
+                    continue
+            elif draft.parent_key is not None:
+                issues.append(
+                    ReconciliationIssue(
+                        local_key_value=draft.local_key_value,
+                        field="parent_key",
+                        code="invalid_draft",
+                        message="Only grouped and ungrouped drafts may name a parent key.",
+                    )
+                )
+                continue
+            # A child or parent that left the source rows must still be removable from its group.
+            if draft.status == "ungrouped":
+                ungroups.append(draft)
+                continue
             if draft.local_key_value in repeated_keys:
                 issues.append(
                     ReconciliationIssue(
@@ -1760,6 +2148,16 @@ class ReconciliationService:
                 continue
             valid.append((draft, row_index))
 
+        # The parent of a grouped row needs exactly one current source row without errors.
+        parent_keys = dict.fromkeys(draft.parent_key for draft, _ in valid if draft.status == "grouped" and draft.parent_key)
+        for parent_key in parent_keys:
+            if parent_key in seen_keys and any(draft.local_key_value == parent_key for draft, _ in valid):
+                continue
+            problem = self._unusable_row(parent_key, key_to_index, repeated_keys, row_errors_by_index)
+            if problem is not None:
+                code, message = problem
+                issues.append(ReconciliationIssue(local_key_value=parent_key, code=code, message=f"Group parent {parent_key!r}: {message}"))
+
         # Step 4: compare every displayed column with the resolved row.
         for draft, row_index in valid:
             resolved_row = source_data.rows[row_index]
@@ -1788,6 +2186,8 @@ class ReconciliationService:
 
         # Step 5: validate the accepted references introduced by this batch.
         for draft, row_index in valid:
+            if draft.status == "grouped":
+                continue
             if draft.status == "accepted":
                 if draft.curated_values:
                     issues.append(
@@ -1880,11 +2280,29 @@ class ReconciliationService:
                     resource_id=f"{entity_name}.{target_field}",
                 )
 
+            # Ungroup first, so the rest of the batch is checked against the groups that remain.
+            for draft in ungroups:
+                assert draft.parent_key is not None
+                try:
+                    latest_set.ungroup(draft.parent_key, draft.local_key_value)
+                except ValueError as exc:
+                    issues.append(ReconciliationIssue(local_key_value=draft.local_key_value, code="not_grouped", message=str(exc)))
+
+            decision_drafts = [(draft, row_index) for draft, row_index in valid if draft.status != "grouped"]
+            group_drafts = [(draft, row_index) for draft, row_index in valid if draft.status == "grouped"]
             curation_updates: dict[str, dict[str, Any] | None] = {}
-            for draft, row_index in valid:
+            blocked_keys: set[str] = set()
+            for draft, row_index in decision_drafts:
+                group_error = self._group_write_error(latest_set, draft.local_key_value, core.DecisionStatus(draft.status))
+                if group_error is not None:
+                    blocked_keys.add(draft.local_key_value)
+                    issues.append(
+                        ReconciliationIssue(
+                            row_index=row_index, local_key_value=draft.local_key_value, code="group_conflict", message=group_error
+                        )
+                    )
                 previous = latest_set.get(draft.local_key_value)
                 previous_values = _normalized_curated_map(previous.curated_values if previous else None)
-                expected_values = _normalized_curated_map(draft.expected_curated_values)
                 has_curated_update = "curated_values" in draft.model_fields_set and draft.curated_values is not None
                 if draft.status == "accepted":
                     next_values = None
@@ -1893,37 +2311,15 @@ class ReconciliationService:
                 else:
                     next_values = previous_values
                 discards_values = previous_values is not None and (draft.status != "local-only" or next_values != previous_values)
-                if expected_values != previous_values and draft.expected_curated_values is not None:
-                    issues.append(
-                        ReconciliationIssue(
-                            row_index=row_index,
-                            local_key_value=draft.local_key_value,
-                            field="expected_curated_values",
-                            code="stale_confirmation",
-                            message="Saved New values changed. Reload the decision before saving.",
-                        )
-                    )
-                elif discards_values and expected_values != previous_values:
-                    issues.append(
-                        ReconciliationIssue(
-                            row_index=row_index,
-                            local_key_value=draft.local_key_value,
-                            field="expected_curated_values",
-                            code="confirmation_required",
-                            message="Confirm the displayed New values before replacing or clearing this decision.",
-                        )
-                    )
+                confirmation_issue = self._confirmation_issue(draft, row_index, previous_values, discards_values)
+                if confirmation_issue is not None:
+                    issues.append(confirmation_issue)
                 curation_updates[draft.local_key_value] = next_values
-            if issues:
-                raise ValidationError(
-                    "The decision batch was rejected; no catalog or sidecar change was saved.",
-                    issues=[issue.model_dump() for issue in issues],
-                )
 
             owner = LinkOwner(entity_name=entity_name, target_field=target_field)
-            if any(draft.status == "local-only" for draft, _ in valid):
+            if any(draft.status == "local-only" for draft, _ in decision_drafts):
                 sidecar_entity = self.mapping_service.get_entity_mapping(project_name, entity_name)
-                for draft, row_index in valid:
+                for draft, row_index in decision_drafts:
                     if draft.status != "local-only":
                         continue
                     existing_link = sidecar_entity.links.get(draft.local_key_value)
@@ -1938,19 +2334,13 @@ class ReconciliationService:
                                 message="A manual or other-owner mapping link already claims this business key.",
                             )
                         )
-                if issues:
-                    raise ValidationError(
-                        "The decision batch was rejected; no catalog change was saved.",
-                        issues=[issue.model_dump() for issue in issues],
-                    )
 
             last_modified = datetime.now(timezone.utc).isoformat()
             cached = self.catalog_manager.candidate_cache(project_name).read(entity_name, target_field)
-            saved: list[SavedDecision] = []
-            batch_accepted = 0
-            batch_local_only = 0
-            batch_rejected = 0
-            for draft, row_index in valid:
+            stored: dict[str, SavedDecision] = {}
+            for draft, row_index in decision_drafts:
+                if draft.local_key_value in blocked_keys:
+                    continue
                 previous = latest_set.get(draft.local_key_value)
                 source_value = source_data.rows[row_index].get(target_field)
                 status = core.DecisionStatus(draft.status)
@@ -1971,23 +2361,81 @@ class ReconciliationService:
                     curated_values=None if status == core.DecisionStatus.REJECTED else curation_updates[draft.local_key_value],
                 )
                 latest_set.add(decision)
-                if status == core.DecisionStatus.ACCEPTED:
-                    batch_accepted += 1
-                elif status == core.DecisionStatus.LOCAL_ONLY:
-                    batch_local_only += 1
-                else:
-                    batch_rejected += 1
-                saved.append(
-                    SavedDecision(
-                        local_key_value=draft.local_key_value,
-                        status=draft.status,
-                        target_id=draft.target_id,
-                        candidate_id=draft.candidate_id,
-                        notes=decision.notes,
-                        last_modified=last_modified,
-                        curated_values=decision.curated_values,
-                    )
+                stored[draft.local_key_value] = SavedDecision(
+                    local_key_value=draft.local_key_value,
+                    status=draft.status,
+                    target_id=draft.target_id,
+                    candidate_id=draft.candidate_id,
+                    notes=decision.notes,
+                    last_modified=last_modified,
+                    curated_values=decision.curated_values,
                 )
+
+            # Group after the decisions, so a parent rejected by this batch is refused.
+            changed_parents: dict[str, None] = {}
+            for draft, row_index in group_drafts:
+                assert draft.parent_key is not None
+                previous = latest_set.get(draft.local_key_value)
+                previous_values = _normalized_curated_map(previous.curated_values if previous else None)
+                confirmation_issue = self._confirmation_issue(draft, row_index, previous_values, previous_values is not None)
+                if confirmation_issue is not None:
+                    issues.append(confirmation_issue)
+                try:
+                    removed = latest_set.group(draft.parent_key, draft.local_key_value)
+                except ValueError as exc:
+                    issues.append(
+                        ReconciliationIssue(
+                            row_index=row_index, local_key_value=draft.local_key_value, code="group_conflict", message=str(exc)
+                        )
+                    )
+                    continue
+                changed_parents[draft.parent_key] = None
+                notes = removed.notes if removed is not None and (removed.notes or "").strip() else None
+                stored[draft.local_key_value] = SavedDecision(
+                    local_key_value=draft.local_key_value,
+                    status=draft.status,
+                    parent_key=draft.parent_key,
+                    dropped_notes=notes,
+                    last_modified=last_modified,
+                )
+            for draft in ungroups:
+                stored[draft.local_key_value] = SavedDecision(
+                    local_key_value=draft.local_key_value, status=draft.status, parent_key=draft.parent_key, last_modified=last_modified
+                )
+
+            for parent_key in changed_parents:
+                member_keys = [parent_key, *latest_set.groups.get(parent_key, [])]
+                members: dict[str, dict[str, Any]] = {}
+                for key in member_keys:
+                    problem = self._unusable_row(key, key_to_index, repeated_keys, row_errors_by_index)
+                    if problem is not None:
+                        issues.append(
+                            ReconciliationIssue(
+                                local_key_value=key,
+                                code="group_member_unavailable",
+                                message=f"Member {key!r} of the group under {parent_key!r} cannot be compared: {problem[1]}",
+                            )
+                        )
+                        continue
+                    members[key] = source_data.target_rows[key_to_index[key]]
+                for column in foreign_key_differences(members, group_columns):
+                    keys = ", ".join(repr(key) for key in members)
+                    issues.append(
+                        ReconciliationIssue(
+                            local_key_value=parent_key,
+                            field=column,
+                            code="foreign_key_mismatch",
+                            message=f"Rows in a group must have the same value in column '{column}'. Business keys: {keys}.",
+                        )
+                    )
+
+            if issues:
+                raise ValidationError(
+                    "The decision batch was rejected; no catalog or sidecar change was saved.",
+                    issues=[issue.model_dump() for issue in issues],
+                )
+
+            saved = [stored[draft.local_key_value] for draft in drafts]
 
             # save_catalog writes through a temporary file and os.replace, so a failed
             # write leaves the previous catalog intact and every draft unsaved.
@@ -2004,16 +2452,20 @@ class ReconciliationService:
                 elif link.status == core.DecisionStatus.REJECTED:
                     specification_counts["rejected"] += 1
             specification_total = len(latest_set.links)
+            specification_grouped = sum(len(children) for children in latest_set.groups.values())
 
         logger.info(f"Saved {len(saved)} reconciliation decision(s) for {entity_name}.{target_field}")
+        batch_counts = Counter(item.status for item in saved)
         return DecisionBatchResult(
             saved=saved,
             counts=DecisionBatchCounts(
                 saved=len(saved),
-                accepted=batch_accepted,
-                local_only=batch_local_only,
-                rejected=batch_rejected,
-                specification=SpecificationDecisionCounts(total=specification_total, **specification_counts),
+                accepted=batch_counts["accepted"],
+                local_only=batch_counts["local-only"],
+                rejected=batch_counts["rejected"],
+                grouped=batch_counts["grouped"],
+                ungrouped=batch_counts["ungrouped"],
+                specification=SpecificationDecisionCounts(total=specification_total, grouped=specification_grouped, **specification_counts),
             ),
         )
 
@@ -2034,6 +2486,8 @@ class ReconciliationService:
             decision = resolution_set.get(local_key_value)
             if decision is None:
                 raise NotFoundError(f"No reconciliation decision for business key {local_key_value!r}")
+            if local_key_value in resolution_set.groups:
+                raise ResourceConflictError(f"Business key {local_key_value!r} has grouped rows; ungroup them before deleting its decision")
             current_values = _normalized_curated_map(decision.curated_values)
             expected_values = _normalized_curated_map(expected_curated_values)
             if current_values is not None and expected_values != current_values:

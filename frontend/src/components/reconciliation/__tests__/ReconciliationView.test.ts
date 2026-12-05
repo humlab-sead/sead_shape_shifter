@@ -452,6 +452,69 @@ describe('ReconciliationView', () => {
     expect(wrapper.text()).toContain('Manual link saved')
   })
 
+  it('cannot clear the decision of a row with grouped rows', async () => {
+    reconciliationStore.previewData = {
+      test_project: {
+        site: {
+          site_code: [{ local_key_value: 'A', site_code: 'Same', status: 'rejected', group_child_keys: ['B'] }],
+        },
+      },
+    }
+    const wrapper = await mountView()
+
+    await wrapper.get('[data-testid="open-reconcile"]').trigger('click')
+    await wrapper.get('[data-testid="open-remove-saved-entry"]').trigger('click')
+    await nextTick()
+
+    expect(wrapper.get('[data-testid="remove-decision-grouped"]').text()).toContain('Ungroup them and save')
+    expect(wrapper.get('[data-testid="clear-review-decision"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="clear-both-entries"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('shows a sidecar alias and asks for confirmation before deleting a protected one', async () => {
+    reconciliationStore.previewData = {
+      test_project: {
+        site: { site_code: [{ local_key_value: 'A', site_code: 'Same', status: null, parent_key: 'P' }] },
+      },
+    }
+    reconciliationStore.mappingData = {
+      test_project: {
+        site: {
+          entity_name: 'site',
+          local_key: 'site_code',
+          public_id: 'site_id',
+          entity_type: 'primary',
+          protection_target_field: 'site_code',
+          links: {},
+          local_only_approvals: {},
+          aliases: {
+            A: { parent_key: 'P', owner: { entity_name: 'site', target_field: 'site_code' }, protected: true },
+          },
+        },
+      },
+    }
+    reconciliationStore.deleteMappingEntry.mockResolvedValueOnce({
+      deleted_link: false,
+      deleted_local_only_approval: false,
+      deleted_alias: true,
+    } as any)
+    const wrapper = await mountView()
+
+    await wrapper.get('[data-testid="open-reconcile"]').trigger('click')
+    await wrapper.get('[data-testid="open-remove-saved-entry"]').trigger('click')
+    await nextTick()
+
+    expect(wrapper.get('[data-testid="remove-sidecar-details"]').text()).toContain('grouped under New row P')
+    expect(wrapper.get('[data-testid="delete-sidecar-entry"]').attributes('disabled')).toBeDefined()
+
+    await wrapper.get('[data-testid="confirm-protected-sidecar"] input').setValue(true)
+    await wrapper.get('[data-testid="delete-sidecar-entry"]').trigger('click')
+    await flushPromises()
+
+    expect(reconciliationStore.deleteMappingEntry).toHaveBeenCalledWith('test_project', 'site', 'A', 'site_code', true)
+    expect(wrapper.text()).toContain('sidecar mapping deleted')
+  })
+
   it('shows the saved records and clears only the selected review decision', async () => {
     reconciliationStore.previewData = {
       test_project: {

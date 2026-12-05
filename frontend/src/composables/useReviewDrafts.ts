@@ -167,6 +167,37 @@ export function useReviewDrafts(options: ReviewDraftOptions) {
     stage(key, (expected) => ({ status: 'rejected', ...expected }))
   }
 
+  /** Stage the rows to be grouped under one parent. The browser draft is written once for all of them. */
+  function stageGrouped(keys: string[], parentKey: string) {
+    const rows = new Map(options.previewRows().map((row) => [rowKey(row), row]))
+    const next = { ...rowDrafts.value }
+    for (const key of keys) {
+      const row = rows.get(key)
+      if (!row) continue
+      const expected = expectedCuratedValuesFor(next[key], row)
+      next[key] = {
+        ...(next[key] ?? emptyRowDraft()),
+        decision: {
+          status: 'grouped',
+          parent_key: parentKey,
+          ...(expected === undefined ? {} : { expected_curated_values: expected }),
+        },
+        displayedValues: displayedValuesFor(row),
+      }
+    }
+    setRows(next)
+    persist()
+  }
+
+  /** Stage a saved child to leave its group. The child need not be in the source rows any more. */
+  function stageUngrouped(key: string, parentKey: string) {
+    const row = findRow(key)
+    update(key, {
+      decision: { status: 'ungrouped', parent_key: parentKey },
+      displayedValues: row ? displayedValuesFor(row) : {},
+    })
+  }
+
   function setNotes(key: string, notes: string) {
     update(key, { notes })
   }
@@ -262,7 +293,14 @@ export function useReviewDrafts(options: ReviewDraftOptions) {
       const key = saved.local_key_value
       const draft = next[key]
       // A decision staged while the batch was being saved stays staged.
-      if (draft && draft.decision === submitted[key]) next[key] = { ...draft, decision: null }
+      if (draft && draft.decision === submitted[key]) {
+        next[key] = { ...draft, decision: null, ...(saved.status === 'grouped' ? { notes: '' } : {}) }
+      }
+      // A grouped or ungrouped row has no saved decision of its own.
+      if (saved.status === 'grouped' || saved.status === 'ungrouped') {
+        delete baseline[key]
+        continue
+      }
       baseline[key] = {
         status: saved.status,
         target_id: saved.target_id ?? null,
@@ -298,7 +336,10 @@ export function useReviewDrafts(options: ReviewDraftOptions) {
     const { focusedKey: storedKey, rows, ...selection } = draft
     selectionState.value = selection
     const presentKeys = new Set(options.previewRows().map(rowKey))
-    const restored = Object.fromEntries(Object.entries(rows).filter(([key]) => presentKeys.has(key)))
+    // A staged ungroup can belong to a child that is no longer in the source rows.
+    const restored = Object.fromEntries(
+      Object.entries(rows).filter(([key, row]) => presentKeys.has(key) || row.decision?.status === 'ungrouped')
+    )
     setRows(restored)
     focusedKey.value = storedKey && presentKeys.has(storedKey) ? storedKey : null
 
@@ -333,6 +374,8 @@ export function useReviewDrafts(options: ReviewDraftOptions) {
     stageAccepted,
     stageNew,
     stageRejected,
+    stageGrouped,
+    stageUngrouped,
     setNotes,
     clearStaged,
     discardAll,

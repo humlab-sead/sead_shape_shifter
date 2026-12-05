@@ -40,6 +40,50 @@
         <v-alert v-if="!key" type="warning" variant="tonal" class="mb-3" data-testid="pane-keyless">
           {{ NO_KEY_REASON }} Correct the source data to review it.
         </v-alert>
+        <v-alert v-if="parentKey" type="info" variant="tonal" class="mb-3" data-testid="pane-grouped">
+          <div>
+            Grouped under <strong>{{ keyLabel(parentKey) }}</strong> · {{ parentStatus }}
+          </div>
+          <div class="text-caption">This row takes the decision of its parent and has none of its own.</div>
+          <div v-if="draft.decision?.status === 'ungrouped'" class="text-caption" data-testid="pane-ungroup-staged">
+            It leaves the group when you save. Save before deciding this row.
+          </div>
+          <v-btn
+            v-else-if="savedParentKey"
+            data-testid="pane-ungroup"
+            variant="tonal"
+            size="small"
+            class="mt-1"
+            @click="key && drafts.stageUngrouped(key, savedParentKey)"
+          >
+            Ungroup
+          </v-btn>
+        </v-alert>
+        <div v-if="children.length" class="mb-3" data-testid="pane-children">
+          <div class="text-caption font-weight-medium">Rows grouped under this row ({{ children.length }})</div>
+          <div class="pane-child-list">
+            <div v-for="child in children" :key="child.key" class="d-flex align-center" data-testid="pane-child">
+              <span class="text-caption">
+                {{ child.key }}<template v-if="!child.missing"> · {{ child.label }}</template>
+                <template v-if="child.missing"> · not in the source rows</template>
+                <template v-if="child.staged"> · {{ child.staged }}</template>
+              </span>
+              <v-spacer />
+              <v-btn
+                v-if="child.canUngroup"
+                data-testid="pane-ungroup-child"
+                variant="text"
+                size="x-small"
+                :aria-label="`Ungroup ${child.key}`"
+                @click="key && drafts.stageUngrouped(child.key, key)"
+              >
+                Ungroup
+              </v-btn>
+            </div>
+          </div>
+          <div class="text-caption">Ungroup the rows before rejecting this row.</div>
+        </div>
+
         <div v-if="errors.length" class="mb-3" data-testid="pane-row-errors">
           <div v-for="(message, index) in errors" :key="index" class="text-caption text-error">{{ message }}</div>
           <div v-if="key" class="text-caption">
@@ -192,7 +236,7 @@
           variant="outlined"
           class="mt-3"
           hide-details
-          :disabled="!key"
+          :disabled="!decidable"
           @update:model-value="onNotes"
         />
         <div v-if="Object.keys(curationValues).length" class="mt-3" data-testid="pane-curated-values">
@@ -208,15 +252,23 @@
           data-testid="pane-accept"
           variant="elevated"
           color="primary"
-          :disabled="!key || !selected"
+          :disabled="!decidable || !selected"
           @click="accept"
         >
           Accept
         </v-btn>
-        <v-btn data-testid="pane-new" variant="tonal" color="primary" :disabled="!key" @click="openNew">
+        <v-btn data-testid="pane-new" variant="tonal" color="primary" :disabled="!decidable" @click="openNew">
           {{ isNew ? 'Edit New values' : 'New…' }}
         </v-btn>
-        <v-btn data-testid="pane-reject" variant="tonal" color="error" :disabled="!key" @click="reject">Reject</v-btn>
+        <v-btn
+          data-testid="pane-reject"
+          variant="tonal"
+          color="error"
+          :disabled="!decidable || children.length > 0"
+          @click="reject"
+        >
+          Reject
+        </v-btn>
         <v-btn data-testid="pane-skip" variant="text" :disabled="!canGoNext" @click="emit('next')">Skip</v-btn>
         <v-btn data-testid="pane-clear-staged" variant="text" :disabled="!draft.decision" @click="clearStaged">
           Clear staged
@@ -285,6 +337,7 @@ import {
   reconciliationErrorMessage,
   shownCurationValues,
 } from '@/utils/reconciliationDrafts'
+import { buildGroupIndex, rowLabel } from '@/utils/reconciliationGroups'
 import { rowErrors, rowKey, targetIdFromCandidateId } from '@/utils/reconciliationReview'
 import type {
   CuratedValues,
@@ -362,9 +415,53 @@ const errors = computed(() => (props.row ? rowErrors(props.row) : []))
 const savedStatus = computed(() => (props.row?.status === 'local-only' ? 'New' : (props.row?.status ?? null)))
 const candidates = computed(() => props.row?.candidates ?? [])
 const draft = computed(() => (key.value ? props.drafts.rowDrafts.value[key.value] : undefined) ?? emptyRowDraft())
+
+// ---------- Groups ----------
+
+const groups = computed(() => buildGroupIndex(props.previewRows, props.drafts.decisions.value))
+const parentKey = computed(() => (key.value ? groups.value.parentOf(key.value) : null))
+const savedParentKey = computed(() => (key.value ? groups.value.savedParent(key.value) : null))
+/** A row without a key, or grouped under another row, cannot be decided. */
+const decidable = computed(() => Boolean(key.value) && parentKey.value === null)
+
+function keyLabel(other: string): string {
+  return rowLabel(groups.value.row(other), props.targetField, other)
+}
+
+const STATUS_NAMES: Record<string, string> = { accepted: 'Accepted', 'local-only': 'New', rejected: 'Rejected' }
+
+/** The parent's staged status, else its saved one. */
+const parentStatus = computed(() => {
+  const parent = parentKey.value
+  if (!parent) return ''
+  const row = groups.value.row(parent)
+  if (!row) return 'the parent is not in the source rows'
+  const staged = props.drafts.decisions.value[parent]?.status
+  if (staged && STATUS_NAMES[staged]) return `${STATUS_NAMES[staged]} (unsaved)`
+  return (row.status && STATUS_NAMES[row.status]) || 'Undecided'
+})
+
+const children = computed(() => {
+  const parent = key.value
+  if (!parent) return []
+  const saved = new Set(groups.value.savedChildren(parent))
+  return groups.value.children(parent).map((child) => {
+    const staged = props.drafts.decisions.value[child]?.status
+    return {
+      key: child,
+      label: keyLabel(child),
+      missing: !groups.value.row(child),
+      staged: staged === 'grouped' ? 'unsaved' : staged === 'ungrouped' ? 'leaves the group when saved' : null,
+      canUngroup: saved.has(child) && staged !== 'ungrouped',
+    }
+  })
+})
+
 const stagedText = computed(() => {
   const decision = draft.value.decision
   if (!decision) return ''
+  if (decision.status === 'grouped') return `Staged group under ${keyLabel(decision.parent_key)}`
+  if (decision.status === 'ungrouped') return `Staged ungroup from ${keyLabel(decision.parent_key)}`
   if (decision.status === 'accepted') return `Staged Accept: ${decision.name} (${decision.target_id})`
   return decision.status === 'rejected' ? 'Staged Reject' : 'Staged New'
 })
@@ -607,7 +704,7 @@ function confirmDiscard() {
 
 function replacingDecision(apply: (rowKey: string) => void) {
   const current = key.value
-  if (!current) return
+  if (!current || !decidable.value) return
   confirmingDiscard(curationValuesToDiscard(draft.value, props.row ?? undefined), () =>
     emit('decide', () => apply(current))
   )
@@ -615,7 +712,7 @@ function replacingDecision(apply: (rowKey: string) => void) {
 
 function accept() {
   const choice = selected.value
-  if (!key.value || !choice) return
+  if (!decidable.value || !choice) return
   const record = 'record' in choice ? choice.record : suggestionRecord(choice.candidate)
   if (record.target_id === null) {
     actionError.value = `Candidate ID is not a numeric target ID: ${record.id}`
@@ -626,11 +723,12 @@ function accept() {
 }
 
 function reject() {
+  if (children.value.length) return
   replacingDecision((current) => props.drafts.stageRejected(current))
 }
 
 function openNew() {
-  if (key.value) curationDialog.value = true
+  if (decidable.value) curationDialog.value = true
 }
 
 function saveNew(value: { curated_values: CuratedValues; notes: string | null }) {
@@ -711,6 +809,11 @@ defineExpose({ accept, openNew })
 
 .decision-pane-actions {
   gap: 4px;
+}
+
+.pane-child-list {
+  max-height: 160px;
+  overflow-y: auto;
 }
 
 @media (max-width: 960px) {

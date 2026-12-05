@@ -294,3 +294,84 @@ describe('useReviewDrafts', () => {
     expect(submitted()[0]).not.toHaveProperty('expected_curated_values')
   })
 })
+
+describe('useReviewDrafts groups', () => {
+  function groupRows(): ReconciliationPreviewRow[] {
+    return [
+      { local_key_value: 'P', site_name: 'P', status: 'rejected', errors: [], group_child_keys: ['C', 'gone'] },
+      { local_key_value: 'C', site_name: 'C', status: null, errors: [], parent_key: 'P' },
+      { local_key_value: 'A', site_name: 'A', status: 'accepted', target_id: 5, notes: 'why', errors: [] },
+      {
+        local_key_value: 'B',
+        site_name: 'B',
+        status: 'local-only',
+        curated_values: { site_name: 'New B' },
+        errors: [],
+      },
+    ]
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    storage.clear()
+    storageFails = false
+    setActivePinia(createPinia())
+    catalog({
+      P: { status: 'rejected' },
+      A: { status: 'accepted', target_id: 5, notes: 'why' },
+      B: { status: 'local-only', curated_values: { site_name: 'New B' } },
+    })
+    batchSucceeds()
+  })
+
+  it('stages grouped and ungrouped rows, restores them and sends them without notes', async () => {
+    const { drafts } = create(groupRows())
+    drafts.setNotes('A', 'kept in the browser only')
+    drafts.stageGrouped(['A', 'B'], 'P')
+    drafts.stageUngrouped('gone', 'P')
+
+    const restored = create(groupRows()).drafts
+    expect(restored.decisions.value).toEqual({
+      A: { status: 'grouped', parent_key: 'P' },
+      B: { status: 'grouped', parent_key: 'P', expected_curated_values: { site_name: 'New B' } },
+      gone: { status: 'ungrouped', parent_key: 'P' },
+    })
+
+    await expect(restored.save()).resolves.toBe(true)
+
+    expect(submitted()).toEqual([
+      { local_key_value: 'A', status: 'grouped', parent_key: 'P', displayed_values: { site_name: 'A' } },
+      {
+        local_key_value: 'B',
+        status: 'grouped',
+        parent_key: 'P',
+        displayed_values: { site_name: 'B' },
+        expected_curated_values: { site_name: 'New B' },
+      },
+      { local_key_value: 'gone', status: 'ungrouped', parent_key: 'P', displayed_values: {} },
+    ])
+    expect(restored.unsavedCount.value).toBe(0)
+    expect(restored.rowDrafts.value.A!.notes).toBe('')
+  })
+
+  it('keeps every staged group change when the batch is rejected', async () => {
+    mocks.saveDecisionBatch.mockRejectedValue(new Error('rejected'))
+    const { drafts } = create(groupRows())
+    drafts.stageGrouped(['A', 'B'], 'P')
+    drafts.stageUngrouped('C', 'P')
+
+    await expect(drafts.save()).resolves.toBe(false)
+
+    expect(drafts.unsavedCount.value).toBe(3)
+  })
+
+  it('replaces a staged decision when the row is grouped, and clears it again', () => {
+    const { drafts } = create(groupRows())
+    drafts.stageRejected('A')
+    drafts.stageGrouped(['A'], 'P')
+    expect(drafts.decisions.value.A).toEqual({ status: 'grouped', parent_key: 'P' })
+
+    drafts.clearStaged('A')
+    expect(drafts.unsavedCount.value).toBe(0)
+  })
+})

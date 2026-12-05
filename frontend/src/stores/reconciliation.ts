@@ -22,6 +22,7 @@ import type {
   DecisionBatchIssue,
   DecisionDraftRequest,
   DecisionState,
+  SavedDecision,
   CurationOptionsResponse,
   CuratedValues,
   SelectionBrowseResult,
@@ -108,6 +109,9 @@ function isStagedDecision(value: unknown): boolean {
     return value.curated_values === undefined || isCuratedValues(value.curated_values)
   }
   if (value.status === 'rejected') return true
+  if (value.status === 'grouped' || value.status === 'ungrouped') {
+    return typeof value.parent_key === 'string' && value.parent_key.length > 0
+  }
   return (
     value.status === 'accepted' &&
     typeof value.id === 'string' &&
@@ -749,16 +753,31 @@ export const useReconciliationStore = defineStore('reconciliation', () => {
     const savedByKey = new Map(result.saved.map((saved) => [saved.local_key_value, saved]))
     const patched = rows.map((row) => {
       const saved = row.local_key_value ? savedByKey.get(row.local_key_value) : undefined
-      if (!saved) return row
+      const current = withSavedChildren(row, result.saved)
+      if (!saved) return current
+      // The saved change was validated against the current source row, so earlier
+      // reconciliation messages for this row are stale.
+      if (saved.status === 'grouped' || saved.status === 'ungrouped') {
+        const grouped = saved.status === 'grouped'
+        return {
+          ...current,
+          parent_key: grouped ? (saved.parent_key ?? null) : null,
+          status: !grouped && current.candidates?.length ? 'proposed' : null,
+          target_id: null,
+          candidate_id: null,
+          confidence: null,
+          notes: '',
+          curated_values: null,
+          errors: [],
+        } as ReconciliationPreviewRow
+      }
       return {
-        ...row,
+        ...current,
         status: saved.status,
         target_id: saved.target_id ?? null,
         candidate_id: saved.candidate_id ?? null,
         notes: saved.notes ?? '',
         curated_values: saved.curated_values ?? null,
-        // The saved decision was validated against the current source row, so
-        // earlier reconciliation messages for this row are stale.
         errors: [],
       } as ReconciliationPreviewRow
     })
@@ -770,6 +789,20 @@ export const useReconciliationStore = defineStore('reconciliation', () => {
         [entityName]: { ...(previewData.value[projectName]?.[entityName] ?? {}), [targetField]: patched },
       },
     }
+  }
+
+  /** The row with the children that a batch added to or removed from it. Other rows are returned as they are. */
+  function withSavedChildren(row: ReconciliationPreviewRow, saved: SavedDecision[]): ReconciliationPreviewRow {
+    const changes = saved.filter(
+      (item) => item.parent_key === row.local_key_value && (item.status === 'grouped' || item.status === 'ungrouped')
+    )
+    if (!row.local_key_value || changes.length === 0) return row
+    const children = new Set(row.group_child_keys ?? [])
+    for (const item of changes) {
+      if (item.status === 'grouped') children.add(item.local_key_value)
+      else children.delete(item.local_key_value)
+    }
+    return { ...row, group_child_keys: [...children] }
   }
 
   /**
@@ -941,7 +974,7 @@ export const useReconciliationStore = defineStore('reconciliation', () => {
     entityName: string,
     targetField: string,
     force: boolean = false
-  ): Promise<{ removedOwnedLinks: number; removedOwnedApprovals: number }> {
+  ): Promise<{ removedOwnedLinks: number; removedOwnedApprovals: number; removedOwnedAliases: number }> {
     loadingSpecs.value = true
     specsError.value = null
     try {
@@ -954,6 +987,7 @@ export const useReconciliationStore = defineStore('reconciliation', () => {
       const {
         removed_owned_links: removedOwnedLinks,
         removed_owned_approvals: removedOwnedApprovals,
+        removed_owned_aliases: removedOwnedAliases,
         ...updatedConfig
       } = result
       reconciliationConfig.value = updatedConfig
@@ -963,7 +997,7 @@ export const useReconciliationStore = defineStore('reconciliation', () => {
       if (selectedSpec.value?.entity_name === entityName && selectedSpec.value?.target_field === targetField) {
         selectedSpec.value = null
       }
-      return { removedOwnedLinks, removedOwnedApprovals }
+      return { removedOwnedLinks, removedOwnedApprovals, removedOwnedAliases }
     } catch (e: any) {
       specsError.value = e.response?.data?.detail || 'Failed to delete specification'
       console.error('Failed to delete specification:', e)

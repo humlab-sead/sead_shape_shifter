@@ -109,3 +109,12 @@ def test_reconciliation_schema_covers_optional_curated_scalar_maps() -> None:
         "active": False,
         "description": None,
     }
+
+
+def test_reconciliation_schema_covers_specification_groups() -> None:
+    groups_schema = RECONCILIATION_SCHEMA["$defs"]["EntityResolutionSet"]["properties"]["groups"]
+
+    assert groups_schema["type"] == "object"
+    assert groups_schema["additionalProperties"] == {"type": "array", "items": {"type": "string"}}
+    specification = EntityResolutionSet.model_validate({"remote": {"service_type": "site"}, "groups": {"Parent": ["Child"]}})
+    assert specification.groups == {"Parent": ["Child"]}

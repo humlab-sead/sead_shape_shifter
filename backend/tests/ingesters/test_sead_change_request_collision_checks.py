@@ -476,7 +476,7 @@ class TestApprovedNewUniqueSetCollisions:
         )
 
         assert result.has_conflicts is False
-        assert checker.row_calls == []
+        assert not checker.row_calls
 
     @pytest.mark.asyncio
     async def test_does_not_require_checker_without_a_local_only_approval(self):
