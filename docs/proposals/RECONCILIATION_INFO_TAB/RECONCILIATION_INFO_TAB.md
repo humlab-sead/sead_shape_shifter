@@ -2,7 +2,7 @@
 
 ## Status
 
-- Proposed feature; draft for review. Not implemented.
+- Proposed feature; approved 2026-12-05. Not implemented.
 - Scope: the reconciliation decision pane, one new Shape Shifter backend endpoint, and one added key in a SEAD Authority Service response.
 - Goal: a reviewer can compare the source row with the matched SEAD record, and read the row's saved and unsaved state, without leaving the pane.
 
