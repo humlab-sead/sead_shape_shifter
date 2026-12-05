@@ -7,7 +7,6 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
-    AlternativeSearchDialog: typeof import('./components/reconciliation/AlternativeSearchDialog.vue')['default']
     AppendEditor: typeof import('./components/entities/AppendEditor.vue')['default']
     BranchEditor: typeof import('./components/entities/BranchEditor.vue')['default']
     CircularDependencyAlert: typeof import('./components/dependencies/CircularDependencyAlert.vue')['default']
@@ -64,11 +63,9 @@ declare module 'vue' {
     ReconciliationReview: typeof import('./components/reconciliation/ReconciliationReview.vue')['default']
     ReconciliationStatsCard: typeof import('./components/reconciliation/ReconciliationStatsCard.vue')['default']
     ReconciliationView: typeof import('./components/reconciliation/ReconciliationView.vue')['default']
-    ReconciliationWorkspace: typeof import('./components/reconciliation/ReconciliationWorkspace.vue')['default']
     RecordBrowsePanel: typeof import('./components/reconciliation/RecordBrowsePanel.vue')['default']
     RecordSearchPanel: typeof import('./components/reconciliation/RecordSearchPanel.vue')['default']
     ReplacementsEditor: typeof import('./components/entities/ReplacementsEditor.vue')['default']
-    ReviewQueueGrid: typeof import('./components/reconciliation/ReviewQueueGrid.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
     SchemaTreeView: typeof import('./components/SchemaTreeView.vue')['default']

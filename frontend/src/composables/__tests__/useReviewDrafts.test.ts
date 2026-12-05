@@ -78,12 +78,12 @@ function batchSucceeds() {
   }))
 }
 
-function create(initial = previewRows()) {
+function create(initial = previewRows(), projectName = 'project') {
   const rows = ref(initial)
   const onSaved = vi.fn()
   const drafts = effectScope().run(() =>
     useReviewDrafts({
-      projectName: 'project',
+      projectName,
       entityName: 'site',
       targetField: 'site_name',
       previewRows: () => rows.value,
@@ -212,6 +212,29 @@ describe('useReviewDrafts', () => {
     expect(Object.keys(drafts.decisions.value)).toEqual(['A'])
     expect(drafts.focusedKey.value).toBe('A')
     expect(drafts.restoreNotice.value).toContain('Restored 1 unsaved decision')
+  })
+
+  it('never lets one project restore another project draft or focused row', () => {
+    const alpha = create(previewRows(), 'alpha').drafts
+    alpha.stageAccepted('A', record)
+    alpha.setFocusedKey('A')
+
+    // Same entity, target field and keys under another project.
+    const beta = create(previewRows(), 'beta').drafts
+    expect(beta.unsavedCount.value).toBe(0)
+    expect(beta.focusedKey.value).toBeNull()
+    expect(beta.restoreNotice.value).toBeNull()
+
+    beta.stageRejected('C')
+    beta.setFocusedKey('C')
+
+    const alphaAgain = create(previewRows(), 'alpha').drafts
+    expect(Object.keys(alphaAgain.decisions.value)).toEqual(['A'])
+    expect(alphaAgain.focusedKey.value).toBe('A')
+    expect(alphaAgain.restoreNotice.value).toContain('Restored 1 unsaved decision')
+    const betaAgain = create(previewRows(), 'beta').drafts
+    expect(Object.keys(betaAgain.decisions.value)).toEqual(['C'])
+    expect(betaAgain.focusedKey.value).toBe('C')
   })
 
   it('reports an unreadable stored draft', () => {

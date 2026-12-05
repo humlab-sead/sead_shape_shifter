@@ -533,8 +533,8 @@ watch(
     if (!props.row) return
     const next = defaultTab()
     if (next === 'candidates') tab.value = next
+    // Opening a tab also loads Browse, or sends a pending search again for this row.
     else showTab(next)
-    if (next === 'search') selection.restartPendingSearch()
   },
   { immediate: true }
 )

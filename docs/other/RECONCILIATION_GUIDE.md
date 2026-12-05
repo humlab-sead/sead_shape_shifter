@@ -45,7 +45,7 @@ Configure specification
         ↓
 Ranked candidate matching  (optional for keyed rows)
         ↓
-Review and save decisions  (review view, or Review workspace)
+Review and save decisions
         ↓
 Export to mapping
         ↓
@@ -169,7 +169,7 @@ A red alert names the affected entity, field, or column. Fix the specification, 
 ## 2. Ranked Candidate Matching
 
 1. Confirm the service chip shows **Online**.
-2. Select the **Reconcile** button on the specification row. It opens the review view on the **Reconcile & Review** tab. The button is enabled when the entity has business keys and the specification has a remote service type.
+2. Select the **Reconcile & Review** button on the specification row. It opens the review view on the **Reconcile & Review** tab. The button is enabled when the entity has business keys and the specification has a remote service type.
 3. Select **Find Candidates** and wait for the search to finish. When candidate matching is not available for the specification, the button is disabled and the review view can still be used with Search and Browse.
 
 The search reads the source named in the specification and queries the service once per encoded business key.
@@ -192,26 +192,24 @@ Preview failures and matching failures are shown apart from an empty result, so 
 
 ### 3.0 Interactive Search/Browse
 
-Rows can be reviewed in two places. Both use the same staged decisions and the same batch save.
-
-- **Reconcile** on a specification row opens the review view: a grid of all rows with a decision pane beside it.
-- **Review** on a specification row opens the Review workspace: a queue of rows without a saved decision, with a target pane. It does not need ranked candidate matching.
+**Reconcile & Review** on a specification row opens the review view: a grid of all rows with a decision pane beside it. The view can be used without ranked candidate matching.
 
 #### The review view
 
 **Hide reviewed** is on when the view opens. It hides rows saved as accepted or rejected that have nothing staged. Turn it off to see every row. The **Score** column shows the highest score among the cached candidates of a row and is blank when no cached candidate has a score.
 
-Select a row to show it in the decision pane. Drag the divider, or focus it and use the arrow keys, to change the pane width. **Hide decision pane** collapses it. In a narrow window the grid and the pane are stacked.
+Select a row to show it in the decision pane. Drag the divider, or focus it and use the arrow keys, to change the pane width; the browser remembers it. **Hide decision pane** collapses it. In a narrow window the grid and the pane are stacked.
 
 | Part | Behavior |
 |------|----------|
 | Candidates tab | The cached candidates of the row. Without candidates it offers **Find Candidates** and a search for the row label. |
-| Search tab | Searches text and optional context entered by the reviewer. `id: <number>` is an exact lookup by target ID. |
-| Browse tab | Filters and sorts the complete target list when it fits the service's advertised limits. |
-| Accept | Stages the selected record and moves to the next row. |
-| New… / Edit New values | Opens the New-value form, stages a New decision and moves to the next row. |
+| Search tab | Searches text and optional context entered by the reviewer. Enter searches immediately; typing waits about 300 ms. Results may be ranked. They are limited suggestions, not proof that a record is absent. |
+| `id: <number>` | On the Search tab, an exact lookup of one record by target ID. Invalid syntax is an input error and is never retried as text search. |
+| Browse tab | Downloads the complete target list when it fits the service's advertised row and byte limits, then filters and sorts it in the browser. `%`, `_`, and `*` are literal characters. A list that is too large is reported; no partial list is shown. |
+| Accept | Stages the selected record and moves to the next row. Staging is not saving. |
+| New… / Edit New values | Opens the New-value form, stages a New decision and moves to the next row. This approves later new-record handling; it does not create a record. An empty search result never stages New on its own. |
 | Reject | Stages a rejection and moves to the next row. |
-| Skip | Moves to the next row without staging anything. |
+| Skip | Moves to the next row without staging anything. A decision already staged for the row is kept. |
 | Clear staged | Removes the unsaved decision of the row. It does not change anything already saved. |
 | Manual link | Opens **Add Manual Link** with the row's key filled in. |
 | Notes | Kept per row and saved with the row's decision. |
@@ -220,42 +218,22 @@ When record search is not available for the specification, the pane states the r
 
 A row without a business key cannot be decided. A decision can be staged for a row with a source error, but the save refuses it.
 
-#### The Review workspace
-
-The workspace keeps the row queue on the left and the target pane on the right. Drag the divider between them, or focus it and use the arrow keys, to change the queue width; the browser remembers it. In a narrow window the two panes are stacked and there is no divider.
-
-The highlighted heading of the target pane shows the active row, its saved decision, and any decision staged for it. Search results and the complete Browse list are shown as tables; search results also show the score, or "exact match" for an ID lookup.
-
-| Part | Behavior |
-|------|----------|
-| Needs review queue | One line per row with label, business key, and saved status; a marker shows an unsaved decision. It lists rows with no saved decision, plus rows that cannot be reviewed. A row without a business key, or one with unresolved source errors, stays visible but cannot be reviewed. |
-| Search | Searches text and optional context entered by the reviewer; results may be ranked. Enter searches immediately; typing waits about 300 ms. Results are limited suggestions, not proof that a record is absent. |
-| `id: <number>` | Exact lookup of one record by target ID. Invalid syntax is an input error and is never retried as text search. |
-| Browse | Downloads the complete target list when it fits the service's advertised row and byte limits, then filters and sorts it in the browser. `%`, `_`, and `*` are literal characters. A list that is too large is reported explicitly; no partial list is shown. |
-| Stage selected | Records an accepted decision for the selected target and moves to the next row. Staging is not saving. |
-| Stage New | Opens the New-value form, records a local-only decision, and moves to the next row. This approves later new-record handling; it does not create a record. An empty search result never stages New on its own. |
-| Skip for now | Moves on without staging anything. A decision already staged for that row is kept. |
-| Clear staged | Removes the unsaved decision staged for the current row. It does not change anything already saved to the catalog. |
-| Save decisions | Saves every staged decision in one batch. |
-
-Notes are kept per row.
-
 #### Keyboard shortcuts
 
-| Keys | Review view | Review workspace |
-|------|-------------|------------------|
-| Alt+Right / Alt+Left | Next or previous row | Next or previous row |
-| Alt+Down | Skip to the next row | Skip the current row |
-| Alt+Enter | Accept the selected record | Stage the selected record |
-| Alt+Backspace | Open New | Stage New |
+| Keys | Action |
+|------|--------|
+| Alt+Right / Alt+Left | Move to the next or previous row |
+| Alt+Down | Skip to the next row |
+| Alt+Enter | Accept the selected record |
+| Alt+Backspace | Open New |
 
-Typing, including composed characters, never triggers a decision shortcut. In the review view, Alt+Enter and Alt+Backspace do nothing while the decision pane is hidden.
+Typing, including composed characters, never triggers a decision shortcut. Alt+Enter and Alt+Backspace do nothing while the decision pane is hidden.
 
 #### Staged decisions and saving
 
-Unsaved decisions are stored in this browser for the same project, entity, and target field, so a reload keeps them, and both places show them. Another specification never inherits them, and neither a result list nor a selected target is restored.
+Unsaved decisions are stored in this browser for the same project, entity, and target field, so a reload keeps them. Another specification never inherits them, and neither a result list nor a selected target is restored.
 
-In the review view, **Save** writes all staged decisions in one batch and **Discard** removes them after confirmation. **Find Candidates** and **Export to Mapping** first ask you to **Save and continue**, **Discard and continue**, or **Cancel** when decisions are staged. **Add Manual Link** and **Clear** write immediately and are not staged.
+**Save** writes all staged decisions in one batch and **Discard** removes them after confirmation. **Find Candidates** and **Export to Mapping** first ask you to **Save and continue**, **Discard and continue**, or **Cancel** when decisions are staged. **Add Manual Link** and **Clear** write immediately and are not staged.
 
 The New-value form offers **Use source**, **Set a value**, and, for nullable columns, **Set NULL**. It saves only explicit overrides. Its editable columns come from the resolved target model; public IDs, foreign keys, generated columns, and `system_id` are not editable. Requiredness, nullability, type, and allowed-value rules are checked before saving. Without curation options, the usual New action remains available and saves no overrides. Choose **Edit New values** to change a saved or staged New decision; turn off **Hide reviewed** or use the **New** filter to find saved ones.
 
@@ -269,7 +247,7 @@ Before replacing a curated New decision with an accepted or rejected decision, S
 - A failed save leaves the catalog unchanged and keeps every staged decision. A save is never retried automatically.
 - If a saved decision changed after the view loaded it, for a row you staged, the loaded and current values are listed and you are asked before they are replaced. Your staged decisions stay as they are unless you confirm. That comparison is advisory: a change made between the comparison and the save is still replaced.
 - Accepted exports require a successful candidate check. A failed check blocks the export, so an accepted link is never exported unverified.
-- After the workspace has opened, a valid New-only save or export still works if the service later becomes unavailable. Opening a new workspace requires a service response.
+- Saving or exporting only New decisions needs no candidate check, so both work while the Authority Service is unavailable.
 
 ### 3.1 Row Statuses
 

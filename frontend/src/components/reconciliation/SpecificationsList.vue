@@ -137,22 +137,6 @@
                 </template>
               </v-tooltip>
 
-              <v-tooltip :text="reviewTooltip(item)" location="top">
-                <template #activator="{ props }">
-                  <span v-bind="props">
-                    <v-btn
-                      data-testid="review-specification-button"
-                      icon="mdi-clipboard-search-outline"
-                      size="small"
-                      variant="text"
-                      color="secondary"
-                      :disabled="!canReview(item)"
-                      @click.stop="reviewSpec(item)"
-                    />
-                  </span>
-                </template>
-              </v-tooltip>
-
               <v-tooltip text="Edit specification" location="top">
                 <template #activator="{ props }">
                   <v-btn
@@ -258,7 +242,6 @@ const props = defineProps<Props>()
 
 const emit = defineEmits<{
   reconcile: [entityName: string, targetField: string]
-  review: [entityName: string, targetField: string]
 }>()
 
 const reconciliationStore = useReconciliationStore()
@@ -316,31 +299,25 @@ function reconcileSpec(item: EntityResolutionListItem) {
 }
 
 /**
- * Reconcile and Review need a business key and a configured target type, but not candidate matching.
- * Compatibility with Find Candidates never gates these actions.
+ * Reconcile & Review needs a business key and a configured target type, but not candidate matching.
+ * Compatibility with Find Candidates never disables the action.
  */
 function canReview(item: EntityResolutionListItem): boolean {
   return item.has_business_keys !== false && Boolean(item.remote?.service_type)
 }
 
-function reviewTooltip(item: EntityResolutionListItem): string {
+/** Why a specification that `canReview` rejects cannot be reviewed. */
+function reviewBlockedReason(item: EntityResolutionListItem): string {
   if (item.has_business_keys === false) {
     return 'Add business keys to the entity before reviewing rows'
   }
-  if (!item.remote?.service_type) {
-    return 'Configure a remote service type before reviewing rows'
-  }
-  return 'Review rows without running Find Candidates'
+  return 'Configure a remote service type before reviewing rows'
 }
 
 function reconcileTooltip(item: EntityResolutionListItem): string {
-  if (!canReview(item)) return reviewTooltip(item)
+  if (!canReview(item)) return reviewBlockedReason(item)
   const { canMatch, message } = getCompatibility(item)
-  return canMatch ? 'Reconcile this specification' : `${message} Candidate search is unavailable.`
-}
-
-function reviewSpec(item: EntityResolutionListItem) {
-  emit('review', item.entity_name, item.target_field)
+  return canMatch ? 'Reconcile & Review this specification' : `${message} Candidate search is unavailable.`
 }
 
 function confirmDelete(item: EntityResolutionListItem) {

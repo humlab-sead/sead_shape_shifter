@@ -138,7 +138,7 @@ async function mountView() {
       stubs: {
         ReconciliationReview: {
           name: 'ReconciliationReview',
-          props: ['previewRows', 'selectionDescriptor', 'matchEligibility'],
+          props: ['previewRows', 'selectionDescriptor', 'matchEligibility', 'checkName'],
           emits: ['remove-saved-entry', 'manual-link', 'find-candidates'],
           setup(_props: unknown, { expose }: { expose: (value: Record<string, unknown>) => void }) {
             expose({ unsavedCount: computed(() => stagedCount.value), ...reviewMocks })
@@ -152,17 +152,7 @@ async function mountView() {
         },
         SpecificationsList: {
           template:
-            "<div><button data-testid=\"open-reconcile\" @click=\"$emit('reconcile', 'site', 'site_code')\">Open</button>" +
-            "<button data-testid=\"open-review\" @click=\"$emit('review', 'site', 'site_code')\">Review</button></div>",
-        },
-        ReconciliationWorkspace: {
-          name: 'ReconciliationWorkspace',
-          props: ['previewRows', 'selectionDescriptor', 'serviceType', 'checkName'],
-          template:
-            '<div data-testid="workspace-stub">' +
-            '<button data-testid="workspace-stub-fallback" @click="$emit(\'fallback\')">Fallback</button>' +
-            '<button data-testid="workspace-stub-help" @click="$emit(\'help\')">Help</button>' +
-            '</div>',
+            "<div><button data-testid=\"open-reconcile\" @click=\"$emit('reconcile', 'site', 'site_code')\">Open</button></div>",
         },
         YamlEditor: {
           props: ['mode'],
@@ -837,22 +827,6 @@ describe('ReconciliationView', () => {
     expect(wrapper.text()).toContain('No Preview Rows')
   })
 
-  it('opens the review workspace without running Find Candidates', async () => {
-    reconciliationStore.previewData = {
-      test_project: {
-        site: { site_code: [{ local_key_value: 'A', site_code: 'Same', status: null, errors: [] }] },
-      },
-    }
-    const wrapper = await mountView()
-
-    await wrapper.get('[data-testid="open-review"]').trigger('click')
-    await nextTick()
-
-    expect(wrapper.find('[data-testid="workspace-stub"]').exists()).toBe(true)
-    expect(reconciliationStore.autoReconcile).not.toHaveBeenCalled()
-    expect(wrapper.find('[data-testid="find-candidates-button"]').exists()).toBe(true)
-  })
-
   it('uses complete Browse results for exact New-name checks', async () => {
     reconciliationStore.previewData = {
       test_project: {
@@ -867,9 +841,9 @@ describe('ReconciliationView', () => {
     }))
     const wrapper = await mountView()
 
-    await wrapper.get('[data-testid="open-review"]').trigger('click')
+    await wrapper.get('[data-testid="open-reconcile"]').trigger('click')
     await flushPromises()
-    const checkName = wrapper.findComponent({ name: 'ReconciliationWorkspace' }).props('checkName') as (
+    const checkName = wrapper.findComponent({ name: 'ReconciliationReview' }).props('checkName') as (
       name: string
     ) => Promise<{ coverage: string; duplicate: boolean; message: string }>
 
@@ -899,9 +873,9 @@ describe('ReconciliationView', () => {
     }))
     const wrapper = await mountView()
 
-    await wrapper.get('[data-testid="open-review"]').trigger('click')
+    await wrapper.get('[data-testid="open-reconcile"]').trigger('click')
     await flushPromises()
-    const checkName = wrapper.findComponent({ name: 'ReconciliationWorkspace' }).props('checkName') as (
+    const checkName = wrapper.findComponent({ name: 'ReconciliationReview' }).props('checkName') as (
       name: string
     ) => Promise<{ coverage: string; duplicate: boolean; message: string }>
 
@@ -912,44 +886,6 @@ describe('ReconciliationView', () => {
       query: 'Existing name',
       limit: 7,
     })
-  })
-
-  it('returns to the single view when the workspace falls back', async () => {
-    reconciliationStore.previewData = {
-      test_project: {
-        site: { site_code: [{ local_key_value: 'A', site_code: 'Same', status: null, errors: [] }] },
-      },
-    }
-    const wrapper = await mountView()
-
-    await wrapper.get('[data-testid="open-review"]').trigger('click')
-    await nextTick()
-    expect(wrapper.find('[data-testid="workspace-stub"]').exists()).toBe(true)
-
-    await wrapper.get('[data-testid="workspace-stub-fallback"]').trigger('click')
-    await nextTick()
-
-    expect(wrapper.find('[data-testid="workspace-stub"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="open-remove-saved-entry"]').exists()).toBe(true)
-  })
-
-  it('opens the full help dialog with workspace guidance from the workspace', async () => {
-    reconciliationStore.previewData = {
-      test_project: {
-        site: { site_code: [{ local_key_value: 'A', site_code: 'Same', status: null, errors: [] }] },
-      },
-    }
-    const wrapper = await mountView()
-
-    await wrapper.get('[data-testid="open-review"]').trigger('click')
-    await nextTick()
-
-    await wrapper.get('[data-testid="workspace-stub-help"]').trigger('click')
-    await nextTick()
-
-    const workspaceHelp = wrapper.get('[data-testid="reconciliation-help-workspace"]')
-    expect(workspaceHelp.text()).toContain('Review workspace')
-    expect(workspaceHelp.text()).toContain('Saving and export')
   })
 
   it('offers export guidance next to the export button without a persistent alert', async () => {
@@ -981,7 +917,6 @@ describe('ReconciliationView', () => {
       const wrapper = await openReconcile()
 
       expect(wrapper.find('[data-testid="review-stub"]').exists()).toBe(true)
-      expect(wrapper.find('[data-testid="workspace-stub"]').exists()).toBe(false)
     })
 
     it('opens the manual link dialog for the row that asked for it', async () => {
