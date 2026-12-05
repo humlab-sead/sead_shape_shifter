@@ -126,6 +126,15 @@ async function clickRow(key: string) {
   await settle()
 }
 
+function filterSelect(wrapper: VueWrapper<any>) {
+  return wrapper.findComponent(ReconciliationGrid).findComponent({ name: 'VSelect' })
+}
+
+async function chooseFilter(wrapper: VueWrapper<any>, value: string) {
+  filterSelect(wrapper).vm.$emit('update:modelValue', value)
+  await settle()
+}
+
 function pane(wrapper: VueWrapper<any>) {
   return wrapper.findComponent(ReconciliationDecisionPane)
 }
@@ -329,6 +338,25 @@ describe('ReconciliationReview', () => {
     expect(activeLabel(wrapper)).toBe('Alpha')
   })
 
+  it('chooses a status filter from the dropdown, and the shortcuts still work from it', async () => {
+    const wrapper = await mountReview()
+    wrapper
+      .get('[data-testid="status-filter"] .v-field')
+      .element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    await settle()
+
+    expect(inDialog('status-filter-accepted')!.textContent).toContain('Accepted (0)')
+    expect(inDialog('status-filter-accepted')!.classList).toContain('status-filter-empty')
+    expect(inDialog('status-filter-all')!.classList).not.toContain('status-filter-empty')
+
+    inDialog('status-filter-all')!.click()
+    await settle()
+    expect(wrapper.get('[data-testid="status-filter"]').text()).toContain('All (4)')
+
+    await press('ArrowRight', wrapper.get('[data-testid="status-filter"] input').element)
+    expect(activeLabel(wrapper)).toBe('Alpha')
+  })
+
   it('moves to the row that was next before staging re-sorts the grid', async () => {
     const wrapper = await mountReview()
     const header = document.body.querySelector<HTMLElement>('.ag-header-cell[col-id="status_display"]')!
@@ -480,7 +508,7 @@ describe('ReconciliationReview groups', () => {
   }
 
   async function showReviewed(wrapper: VueWrapper<any>) {
-    await click(wrapper, 'status-filter-all')
+    await chooseFilter(wrapper, 'all')
   }
 
   async function sortByLabel() {
@@ -516,9 +544,10 @@ describe('ReconciliationReview groups', () => {
     const wrapper = await mountReview(groupedRows(), grouping)
     expect(shownIds()).toEqual(['key:A'])
 
-    await click(wrapper, 'status-filter-accepted')
+    await chooseFilter(wrapper, 'accepted')
     expect(shownIds()).toEqual(['key:P', 'key:C1', 'key:C2'])
-    expect(wrapper.get('[data-testid="status-filter-accepted"]').text()).toContain('(3)')
+    const items = filterSelect(wrapper).props('items') as Array<{ value: string; title: string }>
+    expect(items.find((item) => item.value === 'accepted')?.title).toBe('Accepted (3)')
   })
 
   it('skips child rows when moving', async () => {

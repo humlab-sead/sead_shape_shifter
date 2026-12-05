@@ -409,6 +409,8 @@ function groupSelected(parentKey: string) {
 
 function isTextEntry(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
+  // The status filter keeps the focus after a choice, and nothing is typed in it.
+  if (target.closest('.status-filter-select')) return false
   return target.isContentEditable || Boolean(target.closest('input, textarea, [contenteditable="true"]'))
 }
 

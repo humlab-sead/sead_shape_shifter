@@ -48,7 +48,6 @@ const listItemStub = defineComponent({
 
 const stubs = {
   VToolbar: passthrough('div'),
-  VChipGroup: passthrough('div'),
   VChip: passthrough('span'),
   VSpacer: passthrough('span'),
   VTextField: passthrough('input'),
@@ -128,9 +127,19 @@ function shownKeys(wrapper: Wrapper) {
   return gridData(wrapper).map((row) => row.local_key_value ?? null)
 }
 
+type FilterItem = { value: string; title: string; count: number; icon?: string; color?: string }
+
+function filterItems(wrapper: Wrapper) {
+  return wrapper.findComponent(stubs.VSelect).vm.$attrs.items as FilterItem[]
+}
+
+function filterTitle(wrapper: Wrapper, value: string) {
+  return filterItems(wrapper).find((item) => item.value === value)?.title
+}
+
 async function selectFilter(wrapper: Wrapper, value: string) {
-  const chips = wrapper.findComponent(stubs.VChipGroup)
-  ;(chips.vm.$attrs['onUpdate:modelValue'] as (value: string) => void)(value)
+  const select = wrapper.findComponent(stubs.VSelect)
+  ;(select.vm.$attrs['onUpdate:modelValue'] as (value: string) => void)(value)
   await flushPromises()
 }
 
@@ -272,7 +281,7 @@ describe('ReconciliationGrid', () => {
   it('keeps the row count in the filter row and leaves the thresholds to the view', () => {
     const { wrapper } = mountGrid()
 
-    expect(wrapper.get('.reconciliation-filters').text()).toContain('Showing')
+    expect(wrapper.get('[data-testid="row-count"]').text()).toBe('0 of 1 rows')
     expect(wrapper.text()).not.toContain('threshold')
     expect(wrapper.text()).not.toContain('High score')
   })
@@ -461,25 +470,30 @@ describe('ReconciliationGrid', () => {
     expect(wrapper.get('[data-testid="row-status"]').text()).toBe('New')
   })
 
-  it('renders state filters with labels, counts, colored icons, and accessible names', () => {
+  it('offers the filters in one dropdown, with labels, counts, icons and colors', () => {
     const { wrapper } = mountGrid()
-    const filters = [
-      { id: 'proposed', label: 'Proposed', icon: 'mdi-lightbulb-outline', color: 'blue', count: 1 },
-      { id: 'accepted', label: 'Accepted', icon: 'mdi-check-circle-outline', color: 'green', count: 0 },
-      { id: 'rejected', label: 'Rejected', icon: 'mdi-close-circle-outline', color: 'grey', count: 0 },
-      { id: 'local-only', label: 'New', icon: 'mdi-home-outline', color: 'purple', count: 0 },
-      { id: 'unresolved', label: 'Unresolved', icon: 'mdi-help-circle-outline', color: 'amber', count: 0 },
-      { id: 'errors', label: 'Errors', icon: 'mdi-alert-circle-outline', color: 'red', count: 0 },
-    ]
 
-    for (const filter of filters) {
-      const chip = wrapper.get(`[data-testid="status-filter-${filter.id}"]`)
-      expect(chip.text().trim()).toBe(`${filter.label} (${filter.count})`)
-      expect(chip.attributes('title')).toBe(filter.label)
-      expect(chip.attributes('aria-label')).toBe(`${filter.label} (${filter.count})`)
-      expect(chip.attributes('color')).toBe(filter.color)
-      expect(chip.get(`[icon="${filter.icon}"]`).attributes('aria-hidden')).toBe('true')
-    }
+    expect(filterItems(wrapper).map((item) => [item.value, item.title, item.icon, item.color])).toEqual([
+      ['to-review', 'To review (1)', undefined, undefined],
+      ['all', 'All (1)', undefined, undefined],
+      ['proposed', 'Proposed (1)', 'mdi-lightbulb-outline', 'blue'],
+      ['accepted', 'Accepted (0)', 'mdi-check-circle-outline', 'green'],
+      ['rejected', 'Rejected (0)', 'mdi-close-circle-outline', 'grey'],
+      ['local-only', 'New (0)', 'mdi-home-outline', 'purple'],
+      ['unresolved', 'Unresolved (0)', 'mdi-help-circle-outline', 'amber'],
+      ['errors', 'Errors (0)', 'mdi-alert-circle-outline', 'red'],
+    ])
+  })
+
+  it('shows an errors shortcut only when a row has an error', async () => {
+    expect(mountGrid().wrapper.find('[data-testid="errors-shortcut"]').exists()).toBe(false)
+
+    const { wrapper } = mountGrid([makeRow('A'), { ...makeRow('B'), errors: ['Bad value'] }])
+    const shortcut = wrapper.get('[data-testid="errors-shortcut"]')
+    expect(shortcut.text()).toContain('Errors (1)')
+
+    await shortcut.trigger('click')
+    expect(shownKeys(wrapper)).toEqual(['B'])
   })
 
   it('renders decision statuses as icon-only cells with accessible labels and tooltips', () => {
@@ -527,8 +541,8 @@ describe('ReconciliationGrid', () => {
     ]
     const { wrapper } = mountGrid(rows)
 
-    expect(wrapper.get('[data-testid="status-filter-unresolved"]').attributes('aria-label')).toBe('Unresolved (3)')
-    expect(wrapper.get('[data-testid="status-filter-errors"]').attributes('aria-label')).toBe('Errors (2)')
+    expect(filterTitle(wrapper, 'unresolved')).toBe('Unresolved (3)')
+    expect(filterTitle(wrapper, 'errors')).toBe('Errors (2)')
     expect(wrapper.findAll('[data-testid="row-status"]').map((status) => status.text())).toEqual([
       'Needs attention',
       'Unreviewable',
@@ -555,7 +569,7 @@ describe('ReconciliationGrid', () => {
       const { wrapper } = mountGrid(rows)
 
       expect(shownKeys(wrapper)).toEqual(needsReview)
-      expect(wrapper.get('[data-testid="status-filter-to-review"]').text()).toBe('To review (6)')
+      expect(filterTitle(wrapper, 'to-review')).toBe('To review (6)')
       expect(wrapper.text()).not.toContain('Hide reviewed')
 
       await selectFilter(wrapper, 'all')
@@ -568,7 +582,7 @@ describe('ReconciliationGrid', () => {
       await selectFilter(wrapper, 'accepted')
 
       expect(shownKeys(wrapper)).toEqual(['accepted', null, 'invalid-reference'])
-      expect(wrapper.get('[data-testid="status-filter-accepted"]').text()).toContain('(3)')
+      expect(filterTitle(wrapper, 'accepted')).toBe('Accepted (3)')
     })
 
     it('keeps a reviewed row visible while a decision is staged for it', async () => {
@@ -599,7 +613,7 @@ describe('ReconciliationGrid', () => {
     expect(target({ data: gridData(wrapper)[0] })).toBe(105)
     const quick = column(wrapper, 'status_display').getQuickFilterText as (params: unknown) => string
     expect(quick({ data: gridData(wrapper)[0] })).toBe('Proposed')
-    expect(wrapper.get('[data-testid="status-filter-proposed"]').text()).toContain('(2)')
+    expect(filterTitle(wrapper, 'proposed')).toBe('Proposed (2)')
   })
 
   it('replaces only the grid row whose staged decision changed', async () => {

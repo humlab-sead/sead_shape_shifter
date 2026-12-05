@@ -25,144 +25,63 @@
         </template>
         {{ groupingUnavailableReason }}
       </v-tooltip>
-      <v-chip-group v-model="statusFilter" mandatory column>
-        <v-chip
-          size="small"
-          data-testid="status-filter-to-review"
-          value="to-review"
-          variant="outlined"
-          title="Rows not yet saved as accepted or rejected, and rows with staged changes or errors"
-        >
-          To review ({{ rowsToReview.length }})
-        </v-chip>
-        <v-chip size="small" data-testid="status-filter-all" value="all" variant="outlined"
-          >All ({{ previewData.length }})</v-chip
-        >
-        <v-chip
-          size="small"
-          data-testid="status-filter-proposed"
-          value="proposed"
-          :color="RECONCILIATION_STATUS_PRESENTATION.proposed.color"
-          variant="outlined"
-          :aria-label="`Proposed (${stats.proposed})`"
-          title="Proposed"
-        >
-          <v-icon
-            :icon="RECONCILIATION_STATUS_PRESENTATION.proposed.icon"
-            :color="RECONCILIATION_STATUS_PRESENTATION.proposed.color"
-            size="small"
-            class="me-2"
-            aria-hidden="true"
-          />
-          Proposed ({{ stats.proposed }})
-        </v-chip>
-        <v-chip
-          size="small"
-          data-testid="status-filter-accepted"
-          value="accepted"
-          :color="RECONCILIATION_STATUS_PRESENTATION.accepted.color"
-          variant="outlined"
-          :aria-label="`Accepted (${stats.accepted})`"
-          title="Accepted"
-        >
-          <v-icon
-            :icon="RECONCILIATION_STATUS_PRESENTATION.accepted.icon"
-            :color="RECONCILIATION_STATUS_PRESENTATION.accepted.color"
-            size="small"
-            class="me-2"
-            aria-hidden="true"
-          />
-          Accepted ({{ stats.accepted }})
-        </v-chip>
-        <v-chip
-          size="small"
-          data-testid="status-filter-rejected"
-          value="rejected"
-          :color="RECONCILIATION_STATUS_PRESENTATION.rejected.color"
-          variant="outlined"
-          :aria-label="`Rejected (${stats.rejected})`"
-          title="Rejected"
-        >
-          <v-icon
-            :icon="RECONCILIATION_STATUS_PRESENTATION.rejected.icon"
-            :color="RECONCILIATION_STATUS_PRESENTATION.rejected.color"
-            size="small"
-            class="me-2"
-            aria-hidden="true"
-          />
-          Rejected ({{ stats.rejected }})
-        </v-chip>
-        <v-chip
-          size="small"
-          data-testid="status-filter-local-only"
-          value="local-only"
-          :color="RECONCILIATION_STATUS_PRESENTATION.local.color"
-          variant="outlined"
-          :aria-label="`New (${stats.localOnly})`"
-          title="New"
-        >
-          <v-icon
-            :icon="RECONCILIATION_STATUS_PRESENTATION.local.icon"
-            :color="RECONCILIATION_STATUS_PRESENTATION.local.color"
-            size="small"
-            class="me-2"
-            aria-hidden="true"
-          />
-          New ({{ stats.localOnly }})
-        </v-chip>
-        <v-chip
-          size="small"
-          data-testid="status-filter-unresolved"
-          value="unresolved"
-          :color="RECONCILIATION_STATUS_PRESENTATION.unresolved.color"
-          variant="outlined"
-          :aria-label="`Unresolved (${stats.unresolved})`"
-          title="Unresolved"
-        >
-          <v-icon
-            :icon="RECONCILIATION_STATUS_PRESENTATION.unresolved.icon"
-            :color="RECONCILIATION_STATUS_PRESENTATION.unresolved.color"
-            size="small"
-            class="me-2"
-            aria-hidden="true"
-          />
-          Unresolved ({{ stats.unresolved }})
-        </v-chip>
-        <v-chip
-          size="small"
-          data-testid="status-filter-errors"
-          value="errors"
-          :color="RECONCILIATION_STATUS_PRESENTATION.errors.color"
-          variant="outlined"
-          :aria-label="`Errors (${stats.errors})`"
-          title="Errors"
-        >
-          <v-icon
-            :icon="RECONCILIATION_STATUS_PRESENTATION.errors.icon"
-            :color="RECONCILIATION_STATUS_PRESENTATION.errors.color"
-            size="small"
-            class="me-2"
-            aria-hidden="true"
-          />
-          Errors ({{ stats.errors }})
-        </v-chip>
-      </v-chip-group>
+      <v-select
+        v-model="statusFilter"
+        data-testid="status-filter"
+        class="status-filter-select"
+        :items="filterItems"
+        aria-label="Filter rows by status"
+        density="compact"
+        variant="outlined"
+        hide-details
+      >
+        <template #selection="{ item }">
+          <v-icon v-if="item.raw.icon" :icon="item.raw.icon" :color="item.raw.color" size="small" class="me-2" />
+          {{ item.raw.title }}
+        </template>
+        <template #item="{ props: itemProps, item }">
+          <v-list-item
+            v-bind="itemProps"
+            :data-testid="`status-filter-${item.raw.value}`"
+            :class="{ 'status-filter-empty': item.raw.count === 0 }"
+          >
+            <template #prepend>
+              <!-- The empty icon keeps the labels in one column. -->
+              <v-icon :icon="item.raw.icon ?? 'mdi-blank'" :color="item.raw.color" size="small" aria-hidden="true" />
+            </template>
+          </v-list-item>
+        </template>
+      </v-select>
 
-      <v-spacer />
-
-      <span class="text-caption">Showing {{ displayedRowCount }} of {{ previewData.length }} rows</span>
+      <!-- Errors would otherwise be visible only inside the closed dropdown. -->
+      <v-chip
+        v-if="stats.errors"
+        data-testid="errors-shortcut"
+        :color="RECONCILIATION_STATUS_PRESENTATION.errors.color"
+        :prepend-icon="RECONCILIATION_STATUS_PRESENTATION.errors.icon"
+        size="small"
+        variant="tonal"
+        title="Show the rows with errors"
+        @click="statusFilter = 'errors'"
+      >
+        Errors ({{ stats.errors }})
+      </v-chip>
 
       <v-text-field
         v-model="searchQuery"
         data-testid="reconciliation-search"
+        class="reconciliation-search"
         prepend-inner-icon="mdi-magnify"
         placeholder="Search rows..."
         density="compact"
         variant="outlined"
         clearable
         hide-details
-        style="min-width: 180px; max-width: 260px"
       />
+
+      <span class="text-caption" data-testid="row-count">{{ displayedRowCount }} of {{ previewData.length }} rows</span>
+
+      <v-spacer />
 
       <!-- Move the row under review, in the order the grid shows. -->
       <div class="d-flex align-center">
@@ -758,6 +677,27 @@ const stats = computed(() => {
   return counts
 })
 
+const filterItems = computed(() => {
+  const item = (value: StatusFilter, label: string, count: number, presentation?: { icon: string; color: string }) => ({
+    value,
+    title: `${label} (${count})`,
+    count,
+    icon: presentation?.icon,
+    color: presentation?.color,
+  })
+  const { proposed, accepted, rejected, local, unresolved, errors } = RECONCILIATION_STATUS_PRESENTATION
+  return [
+    item('to-review', 'To review', rowsToReview.value.length),
+    item('all', 'All', props.previewData.length),
+    item('proposed', 'Proposed', stats.value.proposed, proposed),
+    item('accepted', 'Accepted', stats.value.accepted, accepted),
+    item('rejected', 'Rejected', stats.value.rejected, rejected),
+    item('local-only', 'New', stats.value.localOnly, local),
+    item('unresolved', 'Unresolved', stats.value.unresolved, unresolved),
+    item('errors', 'Errors', stats.value.errors, errors),
+  ]
+})
+
 /** Keep each child directly after its parent when a column is sorted. */
 function postSortRows(params: PostSortRowsParams<GridRow>) {
   const ordered = orderByGroup(
@@ -981,6 +921,33 @@ function handleGridClick(event: MouseEvent) {
 
 .reconciliation-filters {
   gap: 8px;
+}
+
+/* The filter and the search field are as low as the small buttons beside them allow. */
+.reconciliation-filters :deep(.v-input) {
+  --v-input-control-height: 32px;
+  --v-input-padding-top: 4px;
+}
+
+.reconciliation-filters :deep(.v-field__input) {
+  min-height: 32px;
+  padding-bottom: 4px;
+  padding-top: 4px;
+  font-size: 14px;
+}
+
+.status-filter-select {
+  flex: 0 0 220px;
+}
+
+.reconciliation-search {
+  min-width: 180px;
+  max-width: 260px;
+}
+
+/* Muted, but still readable. */
+.status-filter-empty {
+  opacity: 0.55;
 }
 
 :deep(.reconciliation-ag-grid .ag-row) {

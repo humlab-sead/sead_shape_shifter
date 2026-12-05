@@ -135,7 +135,8 @@ export const reconciliationHelp: ReconciliationHelpContent = {
     },
     {
       label: 'Status filters and row search',
-      description: 'Filter by review status or errors, or search the grid to find specific rows.',
+      description:
+        'Choose a review status or errors in the dropdown above the grid, or search the grid to find specific rows. When a row has an error, an Errors button beside the dropdown lists those rows.',
     },
     {
       label: 'Candidates, Search and Browse',

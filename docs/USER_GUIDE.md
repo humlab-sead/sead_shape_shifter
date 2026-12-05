@@ -884,7 +884,7 @@ The toolbar above the grid holds the entity name, **Find Candidates**, **Matchin
 - With staged decisions, **Find Candidates** and **Export to Mapping** first ask you to **Save and continue**, **Discard and continue**, or **Cancel**.
 - **Clear**, the only button in a grid row, clears the saved decision, deletes the sidecar mapping, or both. It writes immediately.
 - **Preview** is temporarily unavailable while the preview is updated to show the source labels and values used to find each candidate.
-- **Status filters and row search** narrow the grid to review statuses or errors, or find matching text. The same row shows how many rows are listed, and **Group under…** while rows are selected.
+- **Status filters and row search** narrow the grid to review statuses or errors, chosen in a dropdown, or find matching text. When a row has an error, an **Errors** button beside the dropdown lists those rows. The same row shows how many rows are listed, **Previous** and **Next**, and **Group under…** while rows are selected.
 
 Keyboard shortcuts are Alt+Right and Alt+Left (next and previous row), Alt+Down (skip), Alt+Enter (accept the selected record), and Alt+Backspace (open New). They do nothing while you type, and Alt+Enter and Alt+Backspace do nothing while the pane is hidden. The pane can be resized and hidden. See [Interactive Search/Browse](other/RECONCILIATION_GUIDE.md#30-interactive-searchbrowse) for the Search and Browse rules.
 
