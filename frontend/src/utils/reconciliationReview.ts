@@ -20,7 +20,7 @@ export function isUnreviewable(row: ReconciliationPreviewRow): boolean {
 }
 
 /**
- * True when "Hide reviewed" leaves the row out: the row can be reviewed, its saved status is accepted or
+ * True when the "To review" filter leaves the row out: the row can be reviewed, its saved status is accepted or
  * rejected, and nothing is staged for it.
  */
 export function isHiddenWhenReviewed(row: ReconciliationPreviewRow, staged: boolean): boolean {

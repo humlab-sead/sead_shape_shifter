@@ -1,16 +1,7 @@
 <template>
   <div class="reconciliation-grid">
     <div class="reconciliation-filters d-flex align-center flex-wrap mb-2">
-      <v-switch
-        v-model="hideReviewed"
-        data-testid="hide-reviewed"
-        label="Hide reviewed"
-        color="primary"
-        density="compact"
-        hide-details
-        class="flex-grow-0"
-      />
-      <!-- Next to the switch, so it stays near the checkbox column when the filter row wraps. -->
+      <!-- First in the row, so it stays near the checkbox column when the filter row wraps. -->
       <v-btn
         v-if="groupingAvailable && selectedKeys.length"
         data-testid="group-under"
@@ -35,8 +26,20 @@
         {{ groupingUnavailableReason }}
       </v-tooltip>
       <v-chip-group v-model="statusFilter" mandatory column>
-        <v-chip value="all" variant="outlined">All ({{ previewData.length }})</v-chip>
         <v-chip
+          size="small"
+          data-testid="status-filter-to-review"
+          value="to-review"
+          variant="outlined"
+          title="Rows not yet saved as accepted or rejected, and rows with staged changes or errors"
+        >
+          To review ({{ rowsToReview.length }})
+        </v-chip>
+        <v-chip size="small" data-testid="status-filter-all" value="all" variant="outlined"
+          >All ({{ previewData.length }})</v-chip
+        >
+        <v-chip
+          size="small"
           data-testid="status-filter-proposed"
           value="proposed"
           :color="RECONCILIATION_STATUS_PRESENTATION.proposed.color"
@@ -54,6 +57,7 @@
           Proposed ({{ stats.proposed }})
         </v-chip>
         <v-chip
+          size="small"
           data-testid="status-filter-accepted"
           value="accepted"
           :color="RECONCILIATION_STATUS_PRESENTATION.accepted.color"
@@ -71,6 +75,7 @@
           Accepted ({{ stats.accepted }})
         </v-chip>
         <v-chip
+          size="small"
           data-testid="status-filter-rejected"
           value="rejected"
           :color="RECONCILIATION_STATUS_PRESENTATION.rejected.color"
@@ -88,6 +93,7 @@
           Rejected ({{ stats.rejected }})
         </v-chip>
         <v-chip
+          size="small"
           data-testid="status-filter-local-only"
           value="local-only"
           :color="RECONCILIATION_STATUS_PRESENTATION.local.color"
@@ -105,6 +111,7 @@
           New ({{ stats.localOnly }})
         </v-chip>
         <v-chip
+          size="small"
           data-testid="status-filter-unresolved"
           value="unresolved"
           :color="RECONCILIATION_STATUS_PRESENTATION.unresolved.color"
@@ -122,6 +129,7 @@
           Unresolved ({{ stats.unresolved }})
         </v-chip>
         <v-chip
+          size="small"
           data-testid="status-filter-errors"
           value="errors"
           :color="RECONCILIATION_STATUS_PRESENTATION.errors.color"
@@ -270,8 +278,8 @@ const STAGED_STATUS_LABELS: Partial<Record<StagedDecision['status'], string>> = 
 const gridContainer = ref<HTMLElement | null>(null)
 const gridHeight = useFillViewportHeight(gridContainer, MIN_GRID_HEIGHT)
 const gridApi = ref<GridApi | null>(null)
-const hideReviewed = ref(true)
-const statusFilter = ref<'all' | 'proposed' | 'accepted' | 'rejected' | 'local-only' | 'unresolved' | 'errors'>('all')
+type StatusFilter = 'to-review' | 'all' | 'proposed' | 'accepted' | 'rejected' | 'local-only' | 'unresolved' | 'errors'
+const statusFilter = ref<StatusFilter>('to-review')
 const searchQuery = ref('')
 const appliedSearchQuery = ref('')
 const displayedRowCount = ref(0)
@@ -684,21 +692,24 @@ function groupId(row: GridRow): string {
   return row.parent?.row_id ?? row.row_id
 }
 
-/** "Hide reviewed" and the status filter. Text search is delegated to ag-Grid quick filtering. */
+/** The rows still to be reviewed. */
+const rowsToReview = computed(() => {
+  // A group stays whole while one of its members has a staged change or a row error.
+  const open = new Set(gridRows.value.filter((row) => row.staged || row.errors?.length).map(groupId))
+  return gridRows.value.filter(
+    (row) =>
+      open.has(groupId(row)) ||
+      !isHiddenWhenReviewed(statusRow(row), Boolean(row.parent ? row.parent_staged : row.staged))
+  )
+})
+
+/** The rows of the selected status filter. Text search is delegated to ag-Grid quick filtering. */
 const gridData = computed(() => {
-  let rows = gridRows.value
-  if (hideReviewed.value) {
-    // A group stays whole while one of its members has a staged change or a row error.
-    const open = new Set(rows.filter((row) => row.staged || row.errors?.length).map(groupId))
-    rows = rows.filter(
-      (row) =>
-        open.has(groupId(row)) ||
-        !isHiddenWhenReviewed(statusRow(row), Boolean(row.parent ? row.parent_staged : row.staged))
-    )
-  }
-  if (statusFilter.value === 'errors') rows = rows.filter((row) => Boolean(row.errors?.length))
-  else if (statusFilter.value === 'unresolved') rows = rows.filter((row) => isUnresolved(statusRow(row)))
-  else if (statusFilter.value !== 'all') rows = rows.filter((row) => statusRow(row).status === statusFilter.value)
+  const filter = statusFilter.value
+  let rows = filter === 'to-review' ? rowsToReview.value : gridRows.value
+  if (filter === 'errors') rows = rows.filter((row) => Boolean(row.errors?.length))
+  else if (filter === 'unresolved') rows = rows.filter((row) => isUnresolved(statusRow(row)))
+  else if (filter !== 'all' && filter !== 'to-review') rows = rows.filter((row) => statusRow(row).status === filter)
   return orderByGroup(
     rows,
     (row) => row.row_id,

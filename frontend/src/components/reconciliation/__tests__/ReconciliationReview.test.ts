@@ -466,8 +466,7 @@ describe('ReconciliationReview groups', () => {
   }
 
   async function showReviewed(wrapper: VueWrapper<any>) {
-    await wrapper.get('[data-testid="hide-reviewed"] input').setValue(false)
-    await settle()
+    await click(wrapper, 'status-filter-all')
   }
 
   async function sortByLabel() {
@@ -499,11 +498,10 @@ describe('ReconciliationReview groups', () => {
     expect(document.body.textContent).toContain('2 grouped')
   })
 
-  it('keeps a group whole under Hide reviewed and the status filter', async () => {
+  it('keeps a group whole under To review and the status filters', async () => {
     const wrapper = await mountReview(groupedRows(), grouping)
     expect(shownIds()).toEqual(['key:A'])
 
-    await showReviewed(wrapper)
     await click(wrapper, 'status-filter-accepted')
     expect(shownIds()).toEqual(['key:P', 'key:C1', 'key:C2'])
     expect(wrapper.get('[data-testid="status-filter-accepted"]').text()).toContain('(3)')

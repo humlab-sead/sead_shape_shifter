@@ -46,7 +46,7 @@ export const reconciliationHelp: ReconciliationHelpContent = {
   quickTips: [
     'Find Candidates proposes matches; it does not accept a candidate for you.',
     'The search label finds candidates. The encoded business key identifies the row and stores your review choice.',
-    'Hide reviewed is on when the view opens. It hides rows saved as accepted or rejected that have nothing staged. A group is hidden or shown as a whole.',
+    'The To review filter is selected when the view opens. It leaves out rows saved as accepted or rejected that have nothing staged. A group is left out or listed as a whole.',
     'Accept, New and Reject stage a decision. Nothing is written to the catalog until you select Save.',
     'Accepting a candidate does not change the current ID until you use Export to Mapping. Manual links are saved directly and are not checked against SEAD.',
     'Shortcuts: Alt+Right and Alt+Left move between rows, Alt+Down skips, Alt+Enter accepts the selected record, and Alt+Backspace opens New. Typing never triggers a decision.',
@@ -129,9 +129,9 @@ export const reconciliationHelp: ReconciliationHelpContent = {
         'Search all normalized rows and create or refresh proposed candidates. Existing review choices are preserved. With staged decisions you are first asked to save or discard them.',
     },
     {
-      label: 'Hide reviewed',
+      label: 'To review',
       description:
-        'Hide rows saved as accepted or rejected that have nothing staged. A group stays visible while one of its rows has a staged change or an error. Turn it off to see every row.',
+        'The filter selected at first. It leaves out rows saved as accepted or rejected that have nothing staged. A group stays listed while one of its rows has a staged change or an error. Select All to see every row.',
     },
     {
       label: 'Status filters and row search',

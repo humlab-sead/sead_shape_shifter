@@ -196,7 +196,7 @@ Preview failures and matching failures are shown apart from an empty result, so 
 
 #### The review view
 
-**Hide reviewed** is on when the view opens. It hides rows saved as accepted or rejected that have nothing staged. Turn it off to see every row. The **Score** column shows the highest score among the cached candidates of a row and is blank when no cached candidate has a score.
+The **To review** filter is selected when the view opens. It leaves out rows saved as accepted or rejected that have nothing staged. Select **All** to see every row. The **Score** column shows the highest score among the cached candidates of a row and is blank when no cached candidate has a score.
 
 Select a row to show it in the decision pane. Drag the divider, or focus it and use the arrow keys, to change the pane width; the browser remembers it. **Hide decision pane** collapses it. In a narrow window the grid and the pane are stacked.
 
@@ -238,7 +238,7 @@ Unsaved decisions are stored in this browser for the same project, entity, and t
 
 **Save** writes all staged decisions in one batch and **Discard** removes them after confirmation. **Find Candidates** and **Export to Mapping** first ask you to **Save and continue**, **Discard and continue**, or **Cancel** when decisions are staged. While a save is running, **Export to Mapping** is disabled and neither continue choice can be selected. A save stores the decisions staged when you selected **Save**; anything staged or noted after that stays staged for the next save. **Add Manual Link** and **Clear** write immediately and are not staged.
 
-The New-value form offers **Use source**, **Set a value**, and, for nullable columns, **Set NULL**. It saves only explicit overrides. Its editable columns come from the resolved target model; public IDs, foreign keys, generated columns, and `system_id` are not editable. Requiredness, nullability, type, and allowed-value rules are checked before saving. Without curation options, the usual New action remains available and saves no overrides. Choose **Edit New values** to change a saved or staged New decision; turn off **Hide reviewed** or use the **New** filter to find saved ones.
+The New-value form offers **Use source**, **Set a value**, and, for nullable columns, **Set NULL**. It saves only explicit overrides. Its editable columns come from the resolved target model; public IDs, foreign keys, generated columns, and `system_id` are not editable. Requiredness, nullability, type, and allowed-value rules are checked before saving. Without curation options, the usual New action remains available and saves no overrides. Choose **Edit New values** to change a saved or staged New decision; use the **New** filter to find saved ones.
 
 The form's name warnings are advisory. It checks other New rows in the current specification, then uses a complete Authority Browse list when available or a bounded ranked Search otherwise. A Search miss has limited coverage; `id:` is not sent as a literal-name query. An exact match, an unavailable lookup, or limited coverage does not block a valid New decision. The target-model unique-set checks during export and change-request generation are the actual duplicate checks.
 
@@ -338,7 +338,7 @@ Grouping is offered when the project has a target model and the model gives the 
 
 #### How groups look
 
-A grouped row follows its parent, also after sorting, with an indented label and the text **Grouped under** and the parent's label. It shows the parent's status, and the status filters and counts treat it as having that status. The parent shows how many rows are grouped under it. **Hide reviewed** hides or shows a group as a whole; it stays visible while one of its rows has a staged change or a row error. The row search matches single rows, so it can show a grouped row without its parent.
+A grouped row follows its parent, also after sorting, with an indented label and the text **Grouped under** and the parent's label. It shows the parent's status, and the status filters and counts treat it as having that status. The parent shows how many rows are grouped under it. The **To review** filter leaves out or lists a group as a whole; the group stays listed while one of its rows has a staged change or a row error. The row search matches single rows, so it can show a grouped row without its parent.
 
 #### Decide, ungroup and clear
 

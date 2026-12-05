@@ -128,8 +128,15 @@ function shownKeys(wrapper: Wrapper) {
   return gridData(wrapper).map((row) => row.local_key_value ?? null)
 }
 
+async function selectFilter(wrapper: Wrapper, value: string) {
+  const chips = wrapper.findComponent(stubs.VChipGroup)
+  ;(chips.vm.$attrs['onUpdate:modelValue'] as (value: string) => void)(value)
+  await flushPromises()
+}
+
+/** Reviewed rows are listed under All, not under the To review filter that is selected at first. */
 async function showReviewed(wrapper: Wrapper) {
-  await wrapper.get('[data-testid="hide-reviewed"] input').setValue(false)
+  await selectFilter(wrapper, 'all')
 }
 
 function column(wrapper: Wrapper, id: string) {
@@ -531,7 +538,7 @@ describe('ReconciliationGrid', () => {
     expect(wrapper.findAll('[data-testid="row-errors"]').map((error) => error.text())).toContain('Invalid target value')
   })
 
-  describe('Hide reviewed', () => {
+  describe('To review filter', () => {
     const rows: ReconciliationPreviewRow[] = [
       { local_key_value: 'none', status: null },
       { local_key_value: 'proposed', status: 'proposed' },
@@ -544,26 +551,24 @@ describe('ReconciliationGrid', () => {
     ]
     const needsReview = ['none', 'proposed', 'new', null, 'errors', 'invalid-reference']
 
-    it('is on at first and leaves only rows that need review', async () => {
+    it('is selected at first, counts its rows and replaces the Hide reviewed switch', async () => {
       const { wrapper } = mountGrid(rows)
 
       expect(shownKeys(wrapper)).toEqual(needsReview)
-      expect(wrapper.get('[data-testid="status-filter-accepted"]').text()).toContain('(3)')
+      expect(wrapper.get('[data-testid="status-filter-to-review"]').text()).toBe('To review (6)')
+      expect(wrapper.text()).not.toContain('Hide reviewed')
 
-      await showReviewed(wrapper)
+      await selectFilter(wrapper, 'all')
       expect(shownKeys(wrapper)).toHaveLength(rows.length)
     })
 
-    it('combines with the status filter and passes the text filter on to the grid', async () => {
+    it('leaves the other filters to list every row they name', async () => {
       const { wrapper } = mountGrid(rows)
-      const chips = wrapper.findComponent(stubs.VChipGroup)
 
-      ;(chips.vm.$attrs['onUpdate:modelValue'] as (value: string) => void)('accepted')
-      await flushPromises()
-      expect(shownKeys(wrapper)).toEqual([null, 'invalid-reference'])
+      await selectFilter(wrapper, 'accepted')
 
-      await showReviewed(wrapper)
       expect(shownKeys(wrapper)).toEqual(['accepted', null, 'invalid-reference'])
+      expect(wrapper.get('[data-testid="status-filter-accepted"]').text()).toContain('(3)')
     })
 
     it('keeps a reviewed row visible while a decision is staged for it', async () => {

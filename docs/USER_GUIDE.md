@@ -846,7 +846,7 @@ Old reconciliation catalogs are ignored with a warning; recreate their specifica
 
 ### Understand the review grid
 
-The grid shows each normalized row, its review status, any selected target ID, and the current ID used by normalization. Additional mapped property columns vary by specification. **Hide reviewed** is on when the view opens and hides rows saved as accepted or rejected that have nothing staged.
+The grid shows each normalized row, its review status, any selected target ID, and the current ID used by normalization. Additional mapped property columns vary by specification. The **To review** filter is selected when the view opens and leaves out rows saved as accepted or rejected that have nothing staged. **All** lists every row.
 
 | Column | Meaning |
 |---|---|
