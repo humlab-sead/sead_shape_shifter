@@ -987,6 +987,18 @@ function handleGridClick(event: MouseEvent) {
   cursor: pointer;
 }
 
+/*
+ * A clicked cell gets no focus border, since the active row already shows where the reviewer is. Keyboard users
+ * keep a border, to see which cell they are on.
+ */
+:deep(.reconciliation-ag-grid .ag-cell.ag-cell-focus:not(:focus-visible)) {
+  border-color: transparent !important;
+}
+
+:deep(.reconciliation-ag-grid .ag-cell.ag-cell-focus:focus-visible) {
+  border-color: rgb(var(--v-theme-primary)) !important;
+}
+
 :deep(.reconciliation-ag-grid) {
   /* Fainter than the active row, which must stay the easiest one to find. */
   --ag-selected-row-background-color: rgba(var(--v-theme-primary), 0.08);
