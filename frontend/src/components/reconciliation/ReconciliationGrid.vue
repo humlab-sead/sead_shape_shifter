@@ -392,7 +392,6 @@ const baseRows = computed(() =>
       status_display: formatStatus(row),
       top_score: topCandidateScore(row),
       errors_display: row.errors?.join('; ') ?? '',
-      row_style_class: rowStyleClass(row),
     }
   })
 )
@@ -672,25 +671,7 @@ const columnDefs = computed<(ColDef | ColGroupDef)[]>(() => {
   return columns
 })
 
-/** The background class of a row: a child takes its parent's, unless the child itself has errors. */
-function backgroundClass(row: GridRow | undefined): string | undefined {
-  if (!row) return undefined
-  return row.errors?.length ? row.row_style_class : statusRow(row).row_style_class
-}
-
-const STATUS_ROW_CLASSES = [
-  'row-needs-attention',
-  'row-accepted',
-  'row-rejected',
-  'row-local-only',
-  'row-proposed',
-  'row-unresolved',
-]
-
 const rowClassRules: Record<string, (params: RowClassParams) => boolean> = {
-  ...Object.fromEntries(
-    STATUS_ROW_CLASSES.map((name) => [name, (params: RowClassParams) => backgroundClass(params.data) === name])
-  ),
   'row-group-child': (params) => Boolean(params.data?.group_parent_key),
   'row-active': (params) => props.activeIndex !== null && params.data?.row_index === props.activeIndex,
 }
@@ -879,18 +860,6 @@ function formatStatus(row: ReconciliationPreviewRow | undefined): string {
   return 'Unreviewable'
 }
 
-/** Row background class. Computed once per row instead of a style object per render. */
-function rowStyleClass(row: ReconciliationPreviewRow): string {
-  const label = formatStatus(row)
-  if (label === 'Needs attention') return 'row-needs-attention'
-  if (label === 'Unresolved' || label === 'Unreviewable') return 'row-unresolved'
-  if (label === 'Accepted' || label === 'Accepted · re-accept candidate') return 'row-accepted'
-  if (label === 'Rejected') return 'row-rejected'
-  if (label === 'New') return 'row-local-only'
-  if (label === 'Proposed') return 'row-proposed'
-  return ''
-}
-
 function handleGridClick(event: MouseEvent) {
   const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-action="remove-saved-entry"]')
   if (!button || button.disabled) return
@@ -969,30 +938,6 @@ function handleGridClick(event: MouseEvent) {
   height: 100%;
 }
 
-:deep(.reconciliation-ag-grid .ag-row.row-needs-attention) {
-  background-color: #ffebee;
-}
-
-:deep(.reconciliation-ag-grid .ag-row.row-accepted) {
-  background-color: #e8f5e9;
-}
-
-:deep(.reconciliation-ag-grid .ag-row.row-rejected) {
-  background-color: #f5f5f5;
-}
-
-:deep(.reconciliation-ag-grid .ag-row.row-local-only) {
-  background-color: #f3e5f5;
-}
-
-:deep(.reconciliation-ag-grid .ag-row.row-proposed) {
-  background-color: #e3f2fd;
-}
-
-:deep(.reconciliation-ag-grid .ag-row.row-unresolved) {
-  background-color: #fff8e1;
-}
-
 :deep(.reconciliation-unsaved-icon) {
   font-size: 12px;
   margin-left: 2px;
@@ -1007,10 +952,11 @@ function handleGridClick(event: MouseEvent) {
 }
 
 :deep(.reconciliation-ag-grid) {
-  --ag-selected-row-background-color: rgba(var(--v-theme-primary), 0.24);
+  /* Fainter than the active row, which must stay the easiest one to find. */
+  --ag-selected-row-background-color: rgba(var(--v-theme-primary), 0.08);
 }
 
-/* The status colors would otherwise cover the active row. */
+/* Rows have no status color; the status icon shows the status. The active row has the strongest highlight. */
 :deep(.reconciliation-ag-grid .ag-row.row-active) {
   background-image: linear-gradient(rgba(var(--v-theme-primary), 0.24), rgba(var(--v-theme-primary), 0.24));
   box-shadow: inset 0 0 0 2px rgb(var(--v-theme-primary));

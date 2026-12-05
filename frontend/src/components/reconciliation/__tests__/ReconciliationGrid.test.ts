@@ -16,7 +16,6 @@ vi.mock('ag-grid-vue3', () => ({
         <div data-testid="grid-columns">{{ columnDefs.map(column => column.headerName).join('|') }}</div>
         <div data-testid="grid-row-height">{{ rowHeight }}</div>
         <div v-for="row in rowData.slice().reverse()" :key="row.row_id" data-testid="grid-row">
-          <span data-testid="row-class">{{ row.row_style_class }}</span>
           <span data-testid="row-key">{{ row.local_key_value }}</span>
           <span data-testid="row-status">{{ row.status_display }}</span>
           <span data-testid="row-errors">{{ row.errors_display || '—' }}</span>
@@ -679,27 +678,11 @@ describe('PreviewMatchedDataDialog', () => {
     expect(wrapper.get('[data-testid="grid-row-height"]').text()).toBe('32')
   })
 
-  it('assigns a row class name instead of a per-render style object', async () => {
-    const previewData = [
-      { local_key_value: 'A', site_name: 'Same', status: 'accepted' as const, candidates: [] },
-      { local_key_value: 'B', site_name: 'Same', status: 'rejected' as const, candidates: [] },
-      { local_key_value: 'C', site_name: 'Same', status: 'proposed' as const, errors: ['Bad value'], candidates: [] },
-      { local_key_value: 'D', site_name: 'New row', status: 'local-only' as const, candidates: [] },
-      { local_key_value: 'E', site_name: 'Unresolved row', status: 'proposed' as const, candidates: [] },
-      makeRow('F'),
-    ]
-    const { wrapper } = mountGrid(previewData)
-    await showReviewed(wrapper)
+  it('colors no row by its status, so only the active row and group children are marked', () => {
+    const { wrapper } = mountGrid()
+    const gridProps = wrapper.findComponent({ name: 'AgGridVue' }).vm.$attrs as Record<string, unknown>
 
-    const rows = wrapper.findAll('[data-testid="grid-row"]')
-    const classes = rows.map((row) => row.find('[data-testid="row-class"]').text())
-    expect(classes).toContain('row-accepted')
-    expect(classes).toContain('row-rejected')
-    expect(classes).toContain('row-local-only')
-    expect(classes).toContain('row-proposed')
-    expect(classes).toContain('row-unresolved')
-    // An error takes precedence over the decision status.
-    expect(classes).toContain('row-needs-attention')
+    expect(Object.keys(gridProps.rowClassRules as object).sort()).toEqual(['row-active', 'row-group-child'])
   })
 
   it('shows an accessible state icon and matching row color in the preview dialog', () => {
