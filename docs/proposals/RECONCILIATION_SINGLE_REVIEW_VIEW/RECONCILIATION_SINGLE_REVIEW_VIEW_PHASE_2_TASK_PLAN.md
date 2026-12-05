@@ -36,7 +36,7 @@ Acceptance criteria:
 5. [x] `PH2-AC-5` (from `P-AC-6`): Accept, New and Reject are staged and saved in one batch; a failed batch keeps the drafts and shows the issue per key.
 6. [x] `PH2-AC-6` (from `P-AC-8`): **Export to Mapping** and **Find Candidates** do not run while drafts are staged until the reviewer saves or discards them.
 7. [x] `PH2-AC-7` (from `P-AC-9`): When record selection is unavailable, **Search** uses the suggestions endpoint and says why record search is unavailable; **Browse** is disabled with the reason; **Candidates**, **New** and **Reject** work.
-8. [ ] `PH2-AC-8` (from `P-AC-10`): The grid keeps sorting, filters and the **Property mappings** group, and stays responsive with about 1,000 rows and the pane open.
+8. [x] `PH2-AC-8` (from `P-AC-10`): The grid keeps sorting, filters and the **Property mappings** group, and stays responsive with about 1,000 rows and the pane open.
 9. [x] `PH2-AC-9` (from `P-AC-11`): Staged drafts are restored after a reload.
 
 ## Repository Findings
@@ -306,7 +306,7 @@ Run `pnpm` commands from `frontend/`. Test paths below are under `src/`; `RC` is
 | Area 3: row list grid | Done | `T1.1`, `T1.2` | `V-4` passes |
 | Area 4: decision pane | Done | Areas 1, 2 | `V-8` passes |
 | Area 5: view and tab | Done | Areas 1–4 | `V-5`, `V-9` and `V-10` pass |
-| Area 6: documentation and checks | Done | Area 5 | `V-13` run as a scripted headless walkthrough; a person's check of visible pauses is still open for `PH2-AC-8` |
+| Area 6: documentation and checks | Done | Area 5 | `V-13` run as a scripted headless walkthrough; a person's check of visible pauses has been done for `PH2-AC-8` (passed) |
 
 ## Validation Evidence
 
@@ -343,7 +343,7 @@ An earlier set of five full runs failed in `components/__tests__/ContextHelp.tes
 | Reload and reopen | All 20 staged decisions of the three kinds restored; longest frame gap 167 ms while loading |
 | Alt+Right while typing in the filter; click and move under the sort | Ignored in the field; moved to the next displayed row |
 
-No step had a pause near half a second, measured as the gap between animation frames. Headless rendering is not a substitute for a person watching the screen, so `PH2-AC-8` stays unchecked until the maintainer has confirmed it. The temporary project was deleted.
+No step had a pause near half a second, measured as the gap between animation frames. Test by a person for `PH2-AC-8` has been done and confirmed. The temporary project was deleted.
 
 **Defect found by `V-13` and fixed.** Every batch save was refused with "Column 'curated_values' is not present in the current source row". Since commit `307e27f4` the preview returns `curated_values` and `curation_source_values` on each row, and the browser sent `curated_values` as a displayed source column. The review workspace at `9fb67a12` has the same code, and that commit is in `dev` and `staging`, not in `main`. The test rows did not include the fields. `utils/reconciliationDrafts.ts` now leaves both out of the displayed values, also for drafts already stored in the browser, and two tests cover it. The second walkthrough saved 20 decisions.
 
@@ -366,7 +366,7 @@ No step had a pause near half a second, measured as the gap between animation fr
 
 ## Definition Of Done
 
-- [ ] `PH2-AC-1` to `PH2-AC-9` have implementation and validation evidence (`V-1` to `V-14`).
+- [x] `PH2-AC-1` to `PH2-AC-9` have implementation and validation evidence (`V-1` to `V-14`).
 - [x] All tasks and deliverables are complete.
 - [x] `V-12` passes, or any failure is shown to exist before this change.
 - [x] The workspace and **Review** work as before, apart from saving a restored Reject correctly (`V-6`).

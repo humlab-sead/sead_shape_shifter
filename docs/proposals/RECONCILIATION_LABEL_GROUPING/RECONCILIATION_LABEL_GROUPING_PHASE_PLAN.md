@@ -236,9 +236,9 @@ A reviewer can group and ungroup classifier rows, and export writes groups to th
 
 **Focus**
 
-- child decisions that name the parent's key, with the grouping rules
+- a `groups` section on each specification that lists each parent's child keys, with the grouping rules
 - the classifier check and the foreign-key check on group members
-- **Group under…**, **Ungroup**, and a two-level display in the review workspace
+- **Group under…**, **Ungroup**, and a two-level display in the review view, with group changes staged and saved with other decisions
 - curated values on the parent's New decision, using the Phase 2 discard confirmation
 - export: links for children of an accepted parent, aliases for children of a New parent, alias removal, manual-link conflicts, and rejection of broken groups
 
@@ -265,7 +265,7 @@ A reviewer can group and ungroup classifier rows, and export writes groups to th
 
 - `VM-7` Reconciliation service tests cover the grouping rules, eligibility checks and persistence (`PH5-AC-1`, `PH5-AC-2`, `PH5-AC-7`).
 - `VM-8` Export tests cover accepted, New and undecided parents, ungroup and re-export, missing parents and manual-link conflicts (`PH5-AC-3` to `PH5-AC-6`).
-- `VM-9` Frontend tests cover **Group under…** on many rows, **Ungroup**, and the two-level display (`PH5-AC-1`, `PH5-AC-7`).
+- `VM-9` Frontend tests cover **Group under…** on many rows, **Ungroup**, the two-level display, and parent and child rows in the decision pane (`PH5-AC-1`, `PH5-AC-7`).
 - `VM-10` A manual check with about 1,000 feature type rows confirms that **Group under…** remains usable (`PH5-AC-1`).
 
 **Task-Plan Handoff**
@@ -279,6 +279,12 @@ A reviewer can group and ungroup classifier rows, and export writes groups to th
 **Readiness**
 
 Ready for a task plan.
+
+**Status**
+
+Task plan validated on 2026-12-05 and re-planned the same day against the [single review view](../RECONCILIATION_SINGLE_REVIEW_VIEW/RECONCILIATION_SINGLE_REVIEW_VIEW.md); see the [Phase 5 task plan](RECONCILIATION_LABEL_GROUPING_PHASE_5_TASK_PLAN.md). Not started. Start after the single review view Phase 3 changes are in `dev`.
+
+Deviation: the proposal stores a child as a decision that names its parent's key. The task plan instead stores groups in a separate `groups` section of each specification, mapping each parent key to its child keys. A grouped row has no decision entry, and grouping a row drops its notes after a warning. Several write paths rebuild decisions and copy only some fields, and a child stored as a `proposed` entry would be removed by the empty-entry cleanup and rewritten by auto-reconcile. The grouping rules, the acceptance criteria and the aliases written to the mapping sidecar are unchanged.
 
 ### Phase 6: Groups In The Change Request
 

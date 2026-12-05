@@ -57,7 +57,6 @@
                 :project-name="projectName"
                 :manifest-result="manifestResult"
                 @reconcile="handleReconcileSpec"
-                @review="handleReviewSpec"
               />
             </div>
           </v-window-item>
@@ -259,26 +258,9 @@
                 </ul>
               </v-alert>
 
-              <!-- Persistent review workspace: search or browse without Find Candidates -->
-              <reconciliation-workspace
-                v-if="reviewWorkspaceVisible"
-                :key="workspaceKey"
-                :project-name="projectName"
-                :entity-name="selectedEntity ?? ''"
-                :target-field="selectedTarget ?? ''"
-                :service-type="entitySpec?.remote?.service_type ?? null"
-                :preview-rows="entityPreviewData"
-                :selection-descriptor="manifestResult?.status === 'valid' ? manifestResult.manifest.selection : null"
-                :curation-options="curationOptions"
-                :curation-options-error="curationOptionsError"
-                :check-name="checkCurationName"
-                @fallback="reviewMode = false"
-                @help="reconciliationHelpDialog = true"
-              />
-
               <!-- Reconciliation grid and decision pane -->
               <reconciliation-review
-                v-else-if="
+                v-if="
                   selectedEntity &&
                   selectedTarget &&
                   entitySpec &&
@@ -337,7 +319,7 @@
       </v-card-text>
     </v-card>
 
-    <ReconciliationHelpDialog v-model="reconciliationHelpDialog" :workspace-mode="workspaceHelpMode" />
+    <ReconciliationHelpDialog v-model="reconciliationHelpDialog" />
 
     <v-dialog v-model="manualLinkDialog" max-width="600">
       <v-card>
@@ -547,7 +529,6 @@ import { useReconciliationStore } from '@/stores/reconciliation'
 import { storeToRefs } from 'pinia'
 import ReconciliationHelpDialog from './ReconciliationHelpDialog.vue'
 import ReconciliationReview from './ReconciliationReview.vue'
-import ReconciliationWorkspace from './ReconciliationWorkspace.vue'
 import SpecificationsList from './SpecificationsList.vue'
 import YamlEditor from '@/components/common/YamlEditor.vue'
 import type {
@@ -561,7 +542,6 @@ import type {
   SelectionRecord,
 } from '@/types/reconciliation'
 import { getReconciliationCompatibility, parseReconciliationManifest } from '@/utils/reconciliationManifest'
-import { useReviewWorkspaceHelpState } from '@/composables/useReviewWorkspaceHelp'
 import { hasCatalogEntry } from '@/utils/reconciliationDecision'
 import yaml from 'js-yaml'
 
@@ -619,7 +599,6 @@ const confirmProtectedSidecarDeletion = ref(false)
 const removingSavedEntry = ref(false)
 // The review workspace replaces the single view for the current specification until the
 // reviewer falls back to it.
-const reviewMode = ref(false)
 
 // YAML Editor state
 const yamlContent = ref('')
@@ -691,23 +670,7 @@ const candidateSearchSummary = computed(() => {
   return `Candidate search: ${parts.join(', ')}.`
 })
 
-const { reviewWorkspaceHelpMode } = useReviewWorkspaceHelpState()
-
-/** The workspace needs a reviewable specification and loaded preview rows. */
-const reviewWorkspaceVisible = computed(
-  () =>
-    reviewMode.value &&
-    Boolean(selectedEntity.value) &&
-    Boolean(selectedTarget.value) &&
-    Boolean(entitySpec.value) &&
-    selectedEntityHasBusinessKeys.value &&
-    entityPreviewData.value.length > 0
-)
-
 const workspaceKey = computed(() => JSON.stringify([props.projectName, selectedEntity.value, selectedTarget.value]))
-
-/** The dialog shows workspace guidance only while the workspace is on screen. */
-const workspaceHelpMode = computed(() => (reviewWorkspaceVisible.value ? reviewWorkspaceHelpMode.value : null))
 
 const previewError = computed(() => {
   if (!selectedEntity.value || !selectedTarget.value) return null
@@ -764,7 +727,6 @@ const removeSidecarProtected = computed(() => {
 function handleReconcileSpec(entityName: string, targetField: string) {
   selectedEntity.value = entityName
   selectedTarget.value = targetField
-  reviewMode.value = false
   activeTab.value = 'reconcile'
 }
 
@@ -906,14 +868,6 @@ async function discardAndContinue() {
   pendingAction.value = null
   review.value?.discardAll()
   await action()
-}
-
-/** Open the review workspace without running candidate matching. */
-function handleReviewSpec(entityName: string, targetField: string) {
-  selectedEntity.value = entityName
-  selectedTarget.value = targetField
-  reviewMode.value = true
-  activeTab.value = 'reconcile'
 }
 
 function openManualLinkDialog(row?: ReconciliationPreviewRow) {

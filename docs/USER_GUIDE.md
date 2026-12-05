@@ -802,7 +802,7 @@ The checks confirm that the entity still exists, that the search field and mappe
 
 ### Next Step
 
-Select the **Reconcile** button on the specification row, then **Find Candidates** to search the normalized rows. See [Reconciliation Workflow](#reconciliation-workflow) for the review, export, and approval steps.
+Select the **Reconcile & Review** button on the specification row, then **Find Candidates** to search the normalized rows. See [Reconciliation Workflow](#reconciliation-workflow) for the review, export, and approval steps.
 
 ---
 
@@ -835,7 +835,7 @@ During normalization, mappings are applied in this order (first match wins):
 ## Reconciliation Workflow
 
 1. Configure a reconciliation specification for an entity and search field, as described in [Create a Reconciliation Specification](#create-a-reconciliation-specification).
-2. Select the **Reconcile** button on the specification row, then **Find Candidates** to search the normalized rows. Each result is addressed by its encoded business key, not its search label. Missing or duplicate keys, missing labels, and row errors are reported. Candidate scores and thresholds are informational; matching never accepts a candidate for you.
+2. Select the **Reconcile & Review** button on the specification row, then **Find Candidates** to search the normalized rows. Each result is addressed by its encoded business key, not its search label. Missing or duplicate keys, missing labels, and row errors are reported. Candidate scores and thresholds are informational; matching never accepts a candidate for you.
 3. Select a row in the grid and decide it in the decision pane: accept a record from the **Candidates**, **Search**, or **Browse** tab, reject the row, or mark it New when it has no mapping to an existing target. These decisions are staged; select **Save** to write them. Saved review choices are kept by business key, and rerunning candidate search preserves them. Rows without a review choice or candidates are unresolved; rows without a business key are unreviewable. Preview and matching failures are shown separately from an empty result.
 4. To apply a target ID, select **Add Manual Link** and enter the encoded business key and an integer target ID. This saves a trusted `source: manual` link in the mapping sidecar without checking the ID against SEAD. The committed sidecar ID is effective during the next normalization and takes precedence over the fixed row's saved `public_id`.
 5. Select **Export to Mapping** to check accepted candidate URIs against SEAD and add valid links to the mapping sidecar. Accepting a candidate does not change the normalized ID; the link takes effect after export. A candidate reported as absent or invalid blocks the whole export, so no link is written or removed. If the Authority Service is unavailable or returns an invalid response, the export stops without changing the sidecar; export again after recovery. A New-only export needs no verification and still works during an outage. Older accepted review choices that have only a numeric target ID have an invalid saved reference and must be accepted again before export: select the **Needs attention** row, choose the target record, select **Accept**, then **Save**. Re-export updates only links owned by that specification and removes its stale owned links; manual and unowned links are protected. A conflicting owner or mismatched sidecar metadata stops the export without changing the sidecar. Normalization continues to apply committed sidecar links offline and does not check IDs.
@@ -884,9 +884,7 @@ The decision pane beside the grid shows the selected row.
 - **Preview** is temporarily unavailable while the preview is updated to show the source labels and values used to find each candidate.
 - **Status filters and row search** narrow the grid to review statuses or errors, or find matching text.
 
-Keyboard shortcuts are Alt+Right and Alt+Left (next and previous row), Alt+Down (skip), Alt+Enter (accept the selected record), and Alt+Backspace (open New). They do nothing while you type, and Alt+Enter and Alt+Backspace do nothing while the pane is hidden. The pane can be resized and hidden.
-
-**Review** on a specification row opens the [Review workspace](other/RECONCILIATION_GUIDE.md#30-interactive-searchbrowse), a queue of rows without a saved decision that shares the same staged decisions.
+Keyboard shortcuts are Alt+Right and Alt+Left (next and previous row), Alt+Down (skip), Alt+Enter (accept the selected record), and Alt+Backspace (open New). They do nothing while you type, and Alt+Enter and Alt+Backspace do nothing while the pane is hidden. The pane can be resized and hidden. See [Interactive Search/Browse](other/RECONCILIATION_GUIDE.md#30-interactive-searchbrowse) for the Search and Browse rules.
 
 ## Materialized Entity Edits
 
