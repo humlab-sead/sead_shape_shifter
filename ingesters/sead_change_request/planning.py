@@ -39,6 +39,25 @@ def _missing_action_for(effective: EffectiveIdentity) -> PlannedRowAction:
     raise ValueError(f"Effective identity_tracking '{effective.identity_tracking}' cannot plan a missing-public-ID action")
 
 
+def _block_unsupported_group_children(
+    aliases: dict[str, str],
+    row_keys: dict[object, str],
+    planned_actions: Series,
+    blocked_row_reasons: dict[object, str],
+    identity_tracking: str | None,
+) -> None:
+    """Block grouped rows when the entity cannot share its parent's reconciled ID."""
+    for row_index, child_key in row_keys.items():
+        if child_key not in aliases:
+            continue
+        parent_key = aliases[child_key]
+        planned_actions.at[row_index] = PlannedRowAction.BLOCK_RECONCILIATION
+        blocked_row_reasons[row_index] = (
+            f"Grouped row '{child_key}' under parent '{parent_key}' cannot be submitted: shared group IDs require "
+            f"reconciled identity tracking and non-database-sequence ID generation, not '{identity_tracking}'"
+        )
+
+
 def plan_table(
     entity_name: str,
     frame: pd.DataFrame,
@@ -63,6 +82,24 @@ def plan_table(
     """
     diagnostics: list[str] = []
     effective = resolve_effective_identity(entity_spec)
+    aliases = alias_parent_keys or {}
+    key_columns = tuple(local_key_columns or ())
+    row_keys: dict[object, str] = {}
+    missing_key_columns = [column for column in key_columns if column not in frame.columns]
+    if aliases:
+        if not key_columns:
+            raise ValueError(f"Entity '{entity_name}' has grouped rows but no local-key columns are configured")
+        if missing_key_columns:
+            raise ValueError(
+                f"Entity '{entity_name}' cannot verify grouped rows because local-key columns are missing: "
+                + ", ".join(missing_key_columns)
+            )
+    if key_columns and not missing_key_columns:
+        row_keys = {
+            row_index: encode_local_key(list(key_columns), [frame.at[row_index, column] for column in key_columns])
+            for row_index in frame.index
+        }
+    supports_shared_group_ids = effective.identity_tracking == "reconciled" and entity_spec.public_id_generation != "database_sequence"
 
     if staging and effective.identity_tracking == "child":
         missing_action = PlannedRowAction.DEFER_TO_DEPLOYMENT
@@ -79,7 +116,16 @@ def plan_table(
         if not entity_spec.unique_sets:
             diagnostics.append(f"Bridge entity '{entity_name}' has no unique_sets metadata; MVP Delivery uniqueness checks will be blocked")
         planned_actions = pd.Series([PlannedRowAction.EVALUATE_BRIDGE] * len(frame.index), index=frame.index, name="_planned_action")
-        return PlannedTable(entity_name=entity_name, frame=frame, planned_actions=planned_actions, diagnostics=diagnostics)
+        blocked_row_reasons: dict[object, str] = {}
+        if aliases and not supports_shared_group_ids:
+            _block_unsupported_group_children(aliases, row_keys, planned_actions, blocked_row_reasons, effective.identity_tracking)
+        return PlannedTable(
+            entity_name=entity_name,
+            frame=frame,
+            planned_actions=planned_actions,
+            diagnostics=diagnostics,
+            blocked_row_reasons=blocked_row_reasons,
+        )
     else:
         missing_action = _missing_action_for(effective)
 
@@ -95,18 +141,13 @@ def plan_table(
     blocked_row_reasons: dict[object, str] = {}
     group_parent_rows: dict[object, object] = {}
 
-    if effective.identity_tracking == "reconciled" and entity_spec.public_id_generation != "database_sequence":
+    if aliases and not supports_shared_group_ids:
+        _block_unsupported_group_children(aliases, row_keys, planned_actions, blocked_row_reasons, effective.identity_tracking)
+
+    if supports_shared_group_ids:
         approved_keys = approved_local_only_keys or set()
-        key_columns = tuple(local_key_columns or ())
         allocation_allowed = effective.reconciliation in {"reconcile-exact", "reconcile-fuzzy"}
 
-        aliases = alias_parent_keys or {}
-        row_keys: dict[object, str] = {}
-        if key_columns and all(column in frame.columns for column in key_columns):
-            row_keys = {
-                row_index: encode_local_key(list(key_columns), [frame.at[row_index, column] for column in key_columns])
-                for row_index in frame.index
-            }
         child_rows = [row_index for row_index in frame.index if row_keys.get(row_index) in aliases]
 
         for row_index in frame.index[~existing_mask]:

@@ -1669,7 +1669,13 @@ def test_attach_local_only_approvals_rejects_alias_under_non_new_parent(monkeypa
         service._attach_local_only_approvals("sead_change_request", "pilot", config, mapping_catalog)
 
 
-def test_attach_local_only_approvals_skips_child_link_with_different_target(monkeypatch, tmp_path) -> None:
-    context = _attach_group_context(monkeypatch, tmp_path, _group_reconciliation_catalog(), child_link_target=43)
+def test_attach_local_only_approvals_rejects_child_link_with_different_target(monkeypatch, tmp_path) -> None:
+    with pytest.raises(ProjectIngesterConfigurationError, match="key 'D'.*re-export the reconciliation group"):
+        _attach_group_context(monkeypatch, tmp_path, _group_reconciliation_catalog(), child_link_target=43)
 
-    assert context.verified_reconciliation_links == {"feature_type": {"A": 42}}
+
+def test_attach_local_only_approvals_rejects_child_link_when_group_changes(monkeypatch, tmp_path) -> None:
+    catalog = _group_reconciliation_catalog(groups={"P": ["C"]})
+
+    with pytest.raises(ProjectIngesterConfigurationError, match="key 'D'.*re-export the reconciliation group"):
+        _attach_group_context(monkeypatch, tmp_path, catalog)

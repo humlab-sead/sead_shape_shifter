@@ -1,5 +1,7 @@
 """Tests for SEAD change request row planning."""
 
+from typing import Literal
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -699,6 +701,53 @@ class TestGroupChildPlanning:
 
         assert plan.planned_actions.iloc[1] == PlannedRowAction.BLOCK_RECONCILIATION
         assert plan.blocked_row_reasons[1] == "Grouped row 'C1' has its own public ID but is grouped under New parent 'P'"
+
+    @pytest.mark.parametrize(
+        ("identity_tracking", "public_id_generation", "reconciliation", "parent_action"),
+        [
+            pytest.param("tracked", None, "allocate", PlannedRowAction.ALLOCATE, id="tracked"),
+            pytest.param(
+                "reconciled",
+                "database_sequence",
+                "reconcile-exact",
+                PlannedRowAction.RESERVE_DATABASE_ID,
+                id="database-sequence",
+            ),
+        ],
+    )
+    def test_child_is_blocked_when_identity_strategy_cannot_share_group_id(
+        self,
+        identity_tracking: Literal["tracked", "reconciled"],
+        public_id_generation: Literal["database_sequence"] | None,
+        reconciliation: Literal["allocate", "reconcile-exact"],
+        parent_action: PlannedRowAction,
+    ):
+        frame = pd.DataFrame({"feature_type_id": [None, None], "feature_type_name": ["P", "C1"]})
+        entity_spec = EntitySpec(
+            role="classifier",
+            public_id="feature_type_id",
+            target_table="tbl_feature_types",
+            identity_tracking=identity_tracking,
+            public_id_generation=public_id_generation,
+            reconciliation=reconciliation,
+        )
+
+        plan = plan_table(
+            "feature_type",
+            frame,
+            entity_spec,
+            local_key_columns=("feature_type_name",),
+            approved_local_only_keys={encode_local_key("feature_type_name", "P")},
+            alias_parent_keys={"C1": "P"},
+        )
+
+        assert plan.planned_actions.tolist() == [parent_action, PlannedRowAction.BLOCK_RECONCILIATION]
+        assert plan.blocked_row_reasons == {
+            1: (
+                "Grouped row 'C1' under parent 'P' cannot be submitted: shared group IDs require reconciled "
+                f"identity tracking and non-database-sequence ID generation, not '{identity_tracking}'"
+            )
+        }
 
     def test_planning_without_aliases_is_unchanged(self):
         plan = self._plan([("P", None), ("C1", None), ("C2", 9)], aliases={})

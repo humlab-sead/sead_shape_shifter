@@ -411,12 +411,28 @@ class ProjectIngesterService:
                         continue
                     resolution_set = reconciliation_catalog.get(owner.entity_name, owner.target_field)
                     if resolution_set is None:
-                        continue
+                        raise ProjectIngesterConfigurationError(
+                            f"Reconciliation link for '{entity_name}' key '{encoded_key}' references missing "
+                            f"specification '{owner.entity_name}.{owner.target_field}'; "
+                            "re-export the reconciliation group before submitting"
+                        )
                     decision = resolution_set.get(encoded_key)
+                    parent_key: str | None = None
                     if decision is None:
-                        # A grouped child has no decision of its own; its parent's decision applies.
                         parent_key = resolution_set.parent_of(encoded_key)
-                        decision = resolution_set.get(parent_key) if parent_key is not None else None
+                        if parent_key is None:
+                            raise ProjectIngesterConfigurationError(
+                                f"Grouped reconciliation link for '{entity_name}' key '{encoded_key}' no longer matches "
+                                f"an accepted group in '{owner.entity_name}.{owner.target_field}'; "
+                                "re-export the reconciliation group before submitting"
+                            )
+                        decision = resolution_set.get(parent_key)
+                        if decision is None or decision.status != DecisionStatus.ACCEPTED or decision.target_id != link.target_id:
+                            raise ProjectIngesterConfigurationError(
+                                f"Grouped reconciliation link for '{entity_name}' key '{encoded_key}' no longer matches "
+                                f"an accepted group in '{owner.entity_name}.{owner.target_field}'; "
+                                "re-export the reconciliation group before submitting"
+                            )
                     if (
                         decision is None
                         or link.target_id is None

@@ -370,7 +370,8 @@ For a manual-link conflict, delete the link or ungroup the row. A link saved lat
 - A New group inserts one row, with the parent's curated values, and every grouped label's business key is bound in SIMS to its ID.
 - Grouped rows under an accepted parent are bound in SIMS to the parent's target.
 - A grouped row whose parent is missing or has no exported New approval blocks the change request.
-- For a New group, SIMS must support shared identity requests and allow new IDs for the entity type.
+- For a New group, the project target model must set the classifier's `reconciliation` to `reconcile-exact` or `reconcile-fuzzy`; the standard model's `lookup-only` strategy blocks New allocation.
+- SIMS must support shared identity requests and allow new IDs for the entity type.
 
 ## Handling Unmatched Rows
 
