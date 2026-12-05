@@ -54,6 +54,35 @@ describe('PaneDivider', () => {
     expect(divider.emitted('update:modelValue')).toEqual([[336], [304], [220], [720]])
   })
 
+  describe('sizing a pane on its right', () => {
+    function mountRight() {
+      return mount(PaneDivider, { props: { modelValue: 480, min: 360, max: 900, label: 'Resize', side: 'right' } })
+    }
+
+    it('narrows the pane when dragged right, starting from the width on screen', () => {
+      const divider = mountRight()
+      const pane = document.createElement('div')
+      Object.defineProperty(pane, 'offsetWidth', { value: 500 })
+      Object.defineProperty(divider.element, 'nextElementSibling', { value: pane })
+
+      pointer(divider.element, 'pointerdown', 400)
+      pointer(divider.element, 'pointermove', 460)
+
+      expect(divider.emitted('update:modelValue')).toEqual([[440]])
+    })
+
+    it('reverses the arrow keys and keeps Home and End', async () => {
+      const divider = mountRight()
+
+      await divider.trigger('keydown', { key: 'ArrowRight' })
+      await divider.trigger('keydown', { key: 'ArrowLeft' })
+      await divider.trigger('keydown', { key: 'Home' })
+      await divider.trigger('keydown', { key: 'End' })
+
+      expect(divider.emitted('update:modelValue')).toEqual([[464], [496], [360], [900]])
+    })
+  })
+
   it('ignores Alt+Arrow, which moves between rows', async () => {
     const divider = mountDivider()
 

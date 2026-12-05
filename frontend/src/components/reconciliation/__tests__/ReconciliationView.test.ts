@@ -3,7 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createVuetify } from 'vuetify'
 import * as components from 'vuetify/components'
 import * as directives from 'vuetify/directives'
-import { nextTick, reactive, toRefs } from 'vue'
+import { computed, nextTick, reactive, ref, toRefs } from 'vue'
 import type { ExportToMappingOutcome } from '@/types'
 import type { MappingEntityResponse } from '@/types/reconciliation'
 
@@ -107,6 +107,14 @@ vi.mock('@/stores/reconciliation', () => ({
   useReconciliationStore: () => reconciliationStore,
 }))
 
+/** The staged decisions of the stubbed single view. */
+const stagedCount = ref(0)
+const reviewMocks = {
+  save: vi.fn(async () => true),
+  discardAll: vi.fn(),
+  decisionCleared: vi.fn(),
+}
+
 vi.mock('js-yaml', () => ({
   default: {
     dump: vi.fn(() => 'version: 2.0'),
@@ -128,10 +136,19 @@ async function mountView() {
     global: {
       plugins: [vuetify],
       stubs: {
-        ReconciliationGrid: {
-          props: ['previewData'],
+        ReconciliationReview: {
+          name: 'ReconciliationReview',
+          props: ['previewRows', 'selectionDescriptor', 'matchEligibility'],
+          emits: ['remove-saved-entry', 'manual-link', 'find-candidates'],
+          setup(_props: unknown, { expose }: { expose: (value: Record<string, unknown>) => void }) {
+            expose({ unsavedCount: computed(() => stagedCount.value), ...reviewMocks })
+          },
           template:
-            '<button data-testid="open-remove-saved-entry" @click="$emit(\'remove-saved-entry\', previewData[0])">Remove saved row data</button>',
+            '<div data-testid="review-stub">' +
+            '<button data-testid="open-remove-saved-entry" @click="$emit(\'remove-saved-entry\', previewRows[0])">Remove saved row data</button>' +
+            '<button data-testid="review-stub-manual-link" @click="$emit(\'manual-link\', previewRows[0])">Manual link</button>' +
+            '<button data-testid="review-stub-find" @click="$emit(\'find-candidates\')">Find</button>' +
+            '</div>',
         },
         SpecificationsList: {
           template:
@@ -226,6 +243,10 @@ describe('ReconciliationView', () => {
       outcomes: [] as ExportToMappingOutcome[],
     }))
     reconciliationStore.putManualMapping = vi.fn(async () => ({}))
+    stagedCount.value = 0
+    reviewMocks.save.mockReset().mockResolvedValue(true)
+    reviewMocks.discardAll.mockReset()
+    reviewMocks.decisionCleared.mockReset()
   })
 
   it('uses reconciliation YAML intelligence for the catalog editor', async () => {
@@ -498,6 +519,7 @@ describe('ReconciliationView', () => {
     expect(reconciliationStore.deleteReviewDecision).toHaveBeenCalledWith('test_project', 'site', 'site_code', 'A')
     expect(reconciliationStore.deleteMappingEntry).not.toHaveBeenCalled()
     expect(reconciliationStore.loadPreviewData).toHaveBeenCalledWith('test_project', 'site', 'site_code')
+    expect(reviewMocks.decisionCleared).toHaveBeenCalledWith('A')
     expect(wrapper.text()).toContain('Review decision cleared; sidecar mapping unchanged.')
   })
 
@@ -847,9 +869,9 @@ describe('ReconciliationView', () => {
 
     await wrapper.get('[data-testid="open-review"]').trigger('click')
     await flushPromises()
-    const checkName = wrapper
-      .findComponent({ name: 'ReconciliationWorkspace' })
-      .props('checkName') as (name: string) => Promise<{ coverage: string; duplicate: boolean; message: string }>
+    const checkName = wrapper.findComponent({ name: 'ReconciliationWorkspace' }).props('checkName') as (
+      name: string
+    ) => Promise<{ coverage: string; duplicate: boolean; message: string }>
 
     await expect(checkName('Existing name')).resolves.toMatchObject({ coverage: 'complete', duplicate: true })
     await expect(checkName('Missing name')).resolves.toMatchObject({ coverage: 'complete', duplicate: false })
@@ -879,22 +901,20 @@ describe('ReconciliationView', () => {
 
     await wrapper.get('[data-testid="open-review"]').trigger('click')
     await flushPromises()
-    const checkName = wrapper
-      .findComponent({ name: 'ReconciliationWorkspace' })
-      .props('checkName') as (name: string) => Promise<{ coverage: string; duplicate: boolean; message: string }>
+    const checkName = wrapper.findComponent({ name: 'ReconciliationWorkspace' }).props('checkName') as (
+      name: string
+    ) => Promise<{ coverage: string; duplicate: boolean; message: string }>
 
     await expect(checkName('Existing name')).resolves.toMatchObject({ coverage: 'limited', duplicate: true })
     await expect(checkName('id: 42')).resolves.toMatchObject({ coverage: 'unavailable', duplicate: false })
     expect(reconciliationStore.searchSelection).toHaveBeenCalledTimes(1)
-    expect(reconciliationStore.searchSelection).toHaveBeenCalledWith(
-      'test_project',
-      'site',
-      'site_code',
-      { query: 'Existing name', limit: 7 }
-    )
+    expect(reconciliationStore.searchSelection).toHaveBeenCalledWith('test_project', 'site', 'site_code', {
+      query: 'Existing name',
+      limit: 7,
+    })
   })
 
-  it('returns to the review grid when the workspace falls back', async () => {
+  it('returns to the single view when the workspace falls back', async () => {
     reconciliationStore.previewData = {
       test_project: {
         site: { site_code: [{ local_key_value: 'A', site_code: 'Same', status: null, errors: [] }] },
@@ -941,5 +961,104 @@ describe('ReconciliationView', () => {
     expect(wrapper.find('[data-testid="reconciliation-export-info"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="export-help"]').attributes('aria-label')).toBe('Export guidance')
     expect(wrapper.find('[data-testid="export-to-mapping-button"]').exists()).toBe(true)
+  })
+
+  describe('single view', () => {
+    async function openReconcile() {
+      reconciliationStore.previewData = {
+        test_project: {
+          site: { site_code: [{ local_key_value: 'A', site_code: 'Same', status: null, errors: [] }] },
+        },
+      }
+      reconciliationStore.autoReconcile = vi.fn(async () => ({ total: 1, proposed: 0, unmatched: 1, errors: [] }))
+      const wrapper = await mountView()
+      await wrapper.get('[data-testid="open-reconcile"]').trigger('click')
+      await flushPromises()
+      return wrapper
+    }
+
+    it('is opened by Reconcile', async () => {
+      const wrapper = await openReconcile()
+
+      expect(wrapper.find('[data-testid="review-stub"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="workspace-stub"]').exists()).toBe(false)
+    })
+
+    it('opens the manual link dialog for the row that asked for it', async () => {
+      const wrapper = await openReconcile()
+
+      await wrapper.get('[data-testid="review-stub-manual-link"]').trigger('click')
+
+      expect(wrapper.get<HTMLInputElement>('[data-testid="manual-link-key"] input').element.value).toBe('A')
+    })
+
+    const actions = [
+      ['Export to Mapping', 'export-to-mapping-button', () => reconciliationStore.exportToMapping],
+      ['Find Candidates', 'find-candidates-button', () => reconciliationStore.autoReconcile],
+      ['Find Candidates from the pane', 'review-stub-find', () => reconciliationStore.autoReconcile],
+    ] as const
+
+    describe.each(actions)('%s', (_name, button, action) => {
+      async function start(staged: number) {
+        const wrapper = await openReconcile()
+        stagedCount.value = staged
+        await wrapper.get(`[data-testid="${button}"]`).trigger('click')
+        await flushPromises()
+        return wrapper
+      }
+
+      async function choose(wrapper: Awaited<ReturnType<typeof openReconcile>>, choice: string) {
+        await wrapper.get(`[data-testid="staged-drafts-${choice}"]`).trigger('click')
+        await flushPromises()
+      }
+
+      it('runs at once without staged decisions', async () => {
+        const wrapper = await start(0)
+
+        expect(action()).toHaveBeenCalledTimes(1)
+        expect(wrapper.find('[data-testid="staged-drafts-dialog"]').exists()).toBe(false)
+      })
+
+      it('runs nothing and keeps the drafts on Cancel', async () => {
+        const wrapper = await start(2)
+        expect(wrapper.get('[data-testid="staged-drafts-dialog"]').text()).toContain('2 staged decisions')
+
+        await choose(wrapper, 'cancel')
+
+        expect(action()).not.toHaveBeenCalled()
+        expect(reviewMocks.save).not.toHaveBeenCalled()
+        expect(reviewMocks.discardAll).not.toHaveBeenCalled()
+        expect(wrapper.find('[data-testid="staged-drafts-dialog"]').exists()).toBe(false)
+      })
+
+      it('runs after a successful save', async () => {
+        const wrapper = await start(1)
+        expect(action()).not.toHaveBeenCalled()
+
+        await choose(wrapper, 'save')
+
+        expect(reviewMocks.save).toHaveBeenCalledTimes(1)
+        expect(action()).toHaveBeenCalledTimes(1)
+      })
+
+      it('runs nothing after a failed save', async () => {
+        reviewMocks.save.mockResolvedValue(false)
+        const wrapper = await start(1)
+
+        await choose(wrapper, 'save')
+
+        expect(action()).not.toHaveBeenCalled()
+        expect(wrapper.find('[data-testid="staged-drafts-dialog"]').exists()).toBe(false)
+      })
+
+      it('runs after discarding', async () => {
+        const wrapper = await start(1)
+
+        await choose(wrapper, 'discard')
+
+        expect(reviewMocks.discardAll).toHaveBeenCalledTimes(1)
+        expect(action()).toHaveBeenCalledTimes(1)
+      })
+    })
   })
 })

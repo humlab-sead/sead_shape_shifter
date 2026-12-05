@@ -107,6 +107,7 @@ function isStagedDecision(value: unknown): boolean {
   if (value.status === 'local-only') {
     return value.curated_values === undefined || isCuratedValues(value.curated_values)
   }
+  if (value.status === 'rejected') return true
   return (
     value.status === 'accepted' &&
     typeof value.id === 'string' &&

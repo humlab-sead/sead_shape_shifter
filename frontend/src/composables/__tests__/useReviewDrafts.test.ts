@@ -1,0 +1,273 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { effectScope, nextTick, ref } from 'vue'
+
+import { useReviewDrafts } from '../useReviewDrafts'
+import type {
+  DecisionDraftRequest,
+  DecisionState,
+  EntityResolutionCatalog,
+  ReconciliationPreviewRow,
+  SelectionRecord,
+} from '@/types/reconciliation'
+
+const mocks = vi.hoisted(() => ({
+  get: vi.fn(),
+  saveDecisionBatch: vi.fn(),
+}))
+
+vi.mock('@/api/client', () => ({ apiClient: { get: mocks.get } }))
+vi.mock('@/api/reconciliation', () => ({
+  reconciliationSpecApi: {},
+  reconciliationServiceApi: { saveDecisionBatch: mocks.saveDecisionBatch },
+}))
+
+// Node's own localStorage hides jsdom's, so tests provide one.
+const storage = new Map<string, string>()
+let storageFails = false
+vi.stubGlobal('localStorage', {
+  getItem: (key: string) => storage.get(key) ?? null,
+  setItem: (key: string, value: string) => {
+    if (storageFails) throw new Error('QuotaExceededError')
+    storage.set(key, value)
+  },
+  removeItem: (key: string) => void storage.delete(key),
+  clear: () => storage.clear(),
+})
+
+const record: SelectionRecord = { id: 'uri/101', target_id: 101, type: 'feature_type', name: 'Bronze', fields: {} }
+
+function previewRows(): ReconciliationPreviewRow[] {
+  return ['A', 'B', 'C'].map((key) => ({ local_key_value: key, site_name: key, status: null, errors: [] }))
+}
+
+/** Serve the saved decisions the pre-save comparison reads. */
+function catalog(states: Record<string, Partial<DecisionState>> = {}) {
+  mocks.get.mockResolvedValue({
+    data: {
+      version: '3.0',
+      service_url: '',
+      entities: {
+        site: {
+          site_name: {
+            mapping: Object.entries(states).map(([key, state]) => ({ local_key_value: key, ...state })),
+          },
+        },
+      },
+    } as unknown as EntityResolutionCatalog,
+  })
+}
+
+function batchSucceeds() {
+  mocks.saveDecisionBatch.mockImplementation(async (_p, _e, _f, request: { drafts: DecisionDraftRequest[] }) => ({
+    saved: request.drafts.map((draft) => ({
+      local_key_value: draft.local_key_value,
+      status: draft.status,
+      target_id: draft.target_id,
+      candidate_id: draft.candidate_id,
+      notes: draft.notes,
+      curated_values: draft.curated_values ?? null,
+    })),
+    counts: {
+      saved: request.drafts.length,
+      accepted: 0,
+      local_only: 0,
+      rejected: 0,
+      specification: { accepted: 0, local_only: 0, proposed: 0, rejected: 0, total: request.drafts.length },
+    },
+  }))
+}
+
+function create(initial = previewRows()) {
+  const rows = ref(initial)
+  const onSaved = vi.fn()
+  const drafts = effectScope().run(() =>
+    useReviewDrafts({
+      projectName: 'project',
+      entityName: 'site',
+      targetField: 'site_name',
+      previewRows: () => rows.value,
+      onSaved,
+    })
+  )!
+  return { drafts, rows, onSaved }
+}
+
+function submitted(call = 0): DecisionDraftRequest[] {
+  return mocks.saveDecisionBatch.mock.calls[call]![3].drafts
+}
+
+describe('useReviewDrafts', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    storage.clear()
+    storageFails = false
+    setActivePinia(createPinia())
+    catalog()
+    batchSucceeds()
+  })
+
+  it('stages every status and saves them in one batch', async () => {
+    const { drafts, onSaved } = create()
+
+    drafts.stageAccepted('A', record)
+    drafts.stageNew('B', { site_name: 'New B' }, 'why')
+    drafts.stageRejected('C')
+    expect(drafts.unsavedCount.value).toBe(3)
+
+    await expect(drafts.save()).resolves.toBe(true)
+
+    expect(mocks.saveDecisionBatch).toHaveBeenCalledTimes(1)
+    expect(submitted().map((draft) => [draft.local_key_value, draft.status, draft.notes])).toEqual([
+      ['A', 'accepted', null],
+      ['B', 'local-only', 'why'],
+      ['C', 'rejected', null],
+    ])
+    expect(submitted()[0]!.displayed_values).toEqual({ site_name: 'A' })
+    expect(drafts.unsavedCount.value).toBe(0)
+    expect(drafts.saveSummary.value).toContain('Saved 3 decisions')
+    expect(onSaved).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the decisions object while only notes or search settings change', () => {
+    const { drafts } = create()
+    drafts.stageRejected('A')
+    const before = drafts.decisions.value
+
+    drafts.setNotes('A', 'typing')
+    drafts.setNotes('B', 'typing')
+    drafts.setSelectionState({ ...drafts.selectionState.value, searchQuery: 'x' })
+
+    expect(drafts.decisions.value).toBe(before)
+    drafts.clearStaged('A')
+    expect(drafts.decisions.value).toEqual({})
+  })
+
+  it('keeps every draft and reports the issues when the batch fails', async () => {
+    mocks.saveDecisionBatch.mockRejectedValue({
+      response: {
+        data: { detail: { message: 'Rejected', issues: [{ local_key_value: 'A', code: 'x', message: 'bad' }] } },
+      },
+    })
+    const { drafts } = create()
+    drafts.stageRejected('A')
+
+    await expect(drafts.save()).resolves.toBe(false)
+
+    expect(drafts.unsavedCount.value).toBe(1)
+    expect(drafts.saveError.value).toBe('Rejected')
+    expect(drafts.saveIssues.value).toEqual([{ local_key_value: 'A', code: 'x', message: 'bad' }])
+  })
+
+  it('asks before replacing a changed decision and saves after confirmation', async () => {
+    catalog({ A: { status: 'rejected' } })
+    const { drafts } = create()
+    drafts.stageAccepted('A', record)
+
+    await expect(drafts.save()).resolves.toBe(false)
+    expect(drafts.conflictChanges.value.map((change) => change.key)).toEqual(['A'])
+    expect(mocks.saveDecisionBatch).not.toHaveBeenCalled()
+
+    drafts.cancelConflict()
+    expect(drafts.conflict.value).toBeNull()
+    expect(drafts.unsavedCount.value).toBe(1)
+
+    await drafts.save()
+    await expect(drafts.confirmConflict()).resolves.toBe(true)
+    expect(mocks.saveDecisionBatch).toHaveBeenCalledTimes(1)
+    expect(drafts.conflict.value).toBeNull()
+  })
+
+  it('saves nothing when the comparison cannot be read', async () => {
+    mocks.get.mockRejectedValue(new Error('catalog unavailable'))
+    const { drafts } = create()
+    drafts.stageRejected('A')
+
+    await expect(drafts.save()).resolves.toBe(false)
+
+    expect(mocks.saveDecisionBatch).not.toHaveBeenCalled()
+    expect(drafts.saveError.value).toContain('catalog unavailable')
+    expect(drafts.unsavedCount.value).toBe(1)
+  })
+
+  it('discards every staged decision', () => {
+    const { drafts } = create()
+    drafts.stageRejected('A')
+    drafts.stageAccepted('B', record)
+
+    drafts.discardAll()
+
+    expect(drafts.unsavedCount.value).toBe(0)
+    expect(create().drafts.unsavedCount.value).toBe(0)
+  })
+
+  it('restores stored drafts and drops those of missing rows', () => {
+    const first = create().drafts
+    first.stageAccepted('A', record)
+    first.stageRejected('C')
+    first.setFocusedKey('A')
+
+    const { drafts } = create(previewRows().slice(0, 2))
+
+    expect(Object.keys(drafts.decisions.value)).toEqual(['A'])
+    expect(drafts.focusedKey.value).toBe('A')
+    expect(drafts.restoreNotice.value).toContain('Restored 1 unsaved decision')
+  })
+
+  it('reports an unreadable stored draft', () => {
+    storage.set('shapeshifter.reconciliation.workspace', 'not json')
+
+    const { drafts } = create()
+
+    expect(drafts.restoreNotice.value).toContain('could not be read')
+    expect(drafts.unsavedCount.value).toBe(0)
+  })
+
+  it('reports storage that cannot keep the draft', () => {
+    const { drafts } = create()
+    storageFails = true
+
+    drafts.stageRejected('A')
+
+    expect(drafts.storageError.value).toContain('could not store')
+    expect(drafts.unsavedCount.value).toBe(1)
+  })
+
+  it('takes reloaded rows as the saved state of keys with nothing staged', async () => {
+    const { drafts, rows } = create()
+    drafts.stageRejected('A')
+    rows.value = previewRows().map((row) => ({ ...row, status: 'accepted' as const, target_id: 5 }))
+    await nextTick()
+    drafts.stageRejected('B')
+    catalog({ A: { status: 'accepted', target_id: 5 }, B: { status: 'accepted', target_id: 5 } })
+
+    await drafts.save()
+
+    // A was staged against the state before the reload, so its change is reported; B is not.
+    expect(drafts.conflict.value?.keys).toEqual(['A'])
+  })
+
+  it('raises no false conflict when saved New values are edited again', async () => {
+    const { drafts } = create()
+    drafts.stageNew('A', { site_name: 'First' }, null)
+    await drafts.save()
+    catalog({ A: { status: 'local-only', curated_values: { site_name: 'First' } } })
+
+    drafts.stageNew('A', { site_name: 'Second' }, null)
+    await expect(drafts.save()).resolves.toBe(true)
+  })
+
+  it('keeps the staged decision of a cleared key without its expected values', async () => {
+    const rows = previewRows()
+    rows[0] = { ...rows[0]!, status: 'local-only', curated_values: { site_name: 'Saved' } }
+    const { drafts } = create(rows)
+    drafts.stageRejected('A')
+    expect(drafts.decisions.value.A).toEqual({ status: 'rejected', expected_curated_values: { site_name: 'Saved' } })
+
+    drafts.decisionCleared('A')
+
+    expect(drafts.decisions.value.A).toEqual({ status: 'rejected' })
+    await expect(drafts.save()).resolves.toBe(true)
+    expect(submitted()[0]).not.toHaveProperty('expected_curated_values')
+  })
+})

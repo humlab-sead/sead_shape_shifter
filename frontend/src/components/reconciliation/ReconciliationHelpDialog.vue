@@ -67,7 +67,7 @@
           </v-expansion-panel>
 
           <v-expansion-panel>
-            <v-expansion-panel-title>Toolbar controls and filters</v-expansion-panel-title>
+            <v-expansion-panel-title>View controls and filters</v-expansion-panel-title>
             <v-expansion-panel-text>
               <dl class="help-list">
                 <div v-for="item in reconciliationHelp.controls" :key="item.label" class="help-item">
@@ -79,7 +79,7 @@
           </v-expansion-panel>
 
           <v-expansion-panel>
-            <v-expansion-panel-title>Row action buttons</v-expansion-panel-title>
+            <v-expansion-panel-title>Row action button</v-expansion-panel-title>
             <v-expansion-panel-text>
               <dl class="help-list">
                 <div v-for="item in reconciliationHelp.rowActions" :key="item.label" class="help-item">
