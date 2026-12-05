@@ -257,7 +257,7 @@ class TestProjectMapperFilePathIntegration:
             project_file = project_dir / "shapeshifter.yml"
             project_file.write_text("metadata:\n  name: test_project\nentities: {}\n", encoding="utf-8")
             (project_dir / "shapeshifter.mapping.yml").write_text(
-                "version: '1'\n"
+                "version: '2.0'\n"
                 "metadata:\n"
                 "  project: test_project\n"
                 "  created_at: '2026-06-15T00:00:00Z'\n"
@@ -302,7 +302,7 @@ class TestProjectMapperFilePathIntegration:
             project_file = project_dir / "shapeshifter.yml"
             project_file.write_text("metadata:\n  name: test_project\nentities: {}\n", encoding="utf-8")
             (project_dir / "shapeshifter.mapping.yml").write_text(
-                "version: '1'\n"
+                "version: '2.0'\n"
                 "metadata:\n"
                 "  project: test_project\n"
                 "  created_at: '2026-06-15T00:00:00Z'\n"
