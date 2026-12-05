@@ -3,7 +3,7 @@
     <v-text-field
       v-model="searchQuery"
       data-testid="workspace-search-input"
-      label="Search targets, or id: 42 for an exact lookup"
+      label="Search targets"
       variant="outlined"
       density="compact"
       hide-details
