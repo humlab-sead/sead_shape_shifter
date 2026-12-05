@@ -33,7 +33,7 @@ Acceptance criteria:
 
 ## Repository Findings
 
-**Repository basis:** `dev` at `127af61d` (merge of pull request #899), inspected 2026-12-05. Uncommitted changes in `docs/proposals/RECONCILIATION_LABEL_GROUPING/` were not considered. The Graphify graph was built after this commit; findings were checked against source. Paths are under `frontend/src/` unless they start with another top-level folder.
+**Repository basis:** `dev` at `127af61d` (merge of pull request #899), inspected 2026-12-05. Uncommitted changes in `docs/proposals/done/RECONCILIATION_LABEL_GROUPING/` were not considered. The Graphify graph was built after this commit; findings were checked against source. Paths are under `frontend/src/` unless they start with another top-level folder.
 
 | Evidence | Finding | Planning implication |
 |---|---|---|

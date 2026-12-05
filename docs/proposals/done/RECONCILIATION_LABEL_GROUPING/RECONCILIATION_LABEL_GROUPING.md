@@ -2,9 +2,11 @@
 
 ## Status
 
-- Proposed feature — draft for review
-- Scope: reconciliation decisions, review view, mapping sidecar, SIMS identity binding, and SEAD change request ID allocation
+- **Implemented** (branch `feat/submit-reconciliation-label-groups`; merged in [PR #909](https://github.com/humlab-sead/sead_shape_shifter/pull/909)).
+- Scope: grouping and curation through reconciliation export and the SEAD change request; a New group creates one SEAD row and binds all label keys to its ID in SIMS, while children of accepted parents bind to the parent's target.
 - Goal: create one curated SEAD row for one new entity, even when the source records it under several labels
+- Validation: phase plans record passing Core, backend, and frontend suites, static checks, and opt-in local Authority Service end-to-end tests; the post-review planner and project-ingester suites and Python lint and format checks also passed.
+- Remaining follow-up: drag-and-drop and suggested groups remain later work. New classifier rows still require a compatible project target model and SIMS allocation and binding-set settings.
 
 ## Summary
 
@@ -206,7 +208,7 @@ Suggestions follow the same grouping rules as manual groups, and no suggestion i
 - **Clean the source data.** Not always permitted, and has to be repeated for each new delivery.
 - **Merge rows during normalization.** All dispatchers would see one row per group. It requires re-pointing every child foreign key in Core and removes labels from the data that reconciliation reads. Deferred until another dispatcher needs it.
 - **Bind children in a second SIMS request after the parent is minted.** Uses the existing `approved_aggregate_id`, but needs two round trips and leaves the parent bound without its children if the second request fails, which then needs recovery work.
-- **Group only rows with identical matching inputs** (backlog item R18 in [Reconciliation improvement backlog](../RECONCILIATION_IMPROVEMENTS_BACKLOG.md)). R18 saves repeated clicks but does not cover different spellings and keeps one decision per key.
+- **Group only rows with identical matching inputs** (backlog item R18 in [Reconciliation improvement backlog](../../RECONCILIATION_IMPROVEMENTS_BACKLOG.md)). R18 saves repeated clicks but does not cover different spellings and keeps one decision per key.
 - **Automatic grouping above a similarity score.** Rejected: a wrong merge is harder to notice than a duplicate.
 
 ## Risks And Tradeoffs

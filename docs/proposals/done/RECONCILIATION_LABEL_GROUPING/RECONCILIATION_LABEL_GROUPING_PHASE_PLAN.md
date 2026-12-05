@@ -282,7 +282,7 @@ Ready for a task plan.
 
 **Status**
 
-Task plan validated on 2026-12-05 and re-planned the same day against the [single review view](../done/RECONCILIATION_SINGLE_REVIEW_VIEW/RECONCILIATION_SINGLE_REVIEW_VIEW.md); see the [Phase 5 task plan](RECONCILIATION_LABEL_GROUPING_PHASE_5_TASK_PLAN.md). Implemented on 2026-12-05, not yet merged; validation results are in the task plan's execution record.
+Task plan validated on 2026-12-05 and re-planned the same day against the [single review view](../RECONCILIATION_SINGLE_REVIEW_VIEW/RECONCILIATION_SINGLE_REVIEW_VIEW.md); see the [Phase 5 task plan](RECONCILIATION_LABEL_GROUPING_PHASE_5_TASK_PLAN.md). Implemented on 2026-12-05, not yet merged; validation results are in the task plan's execution record.
 
 During implementation one rule was added: a link written for a key that has an alias removes the alias, and the next export of that group rejects a manual link that conflicts with it.
 
@@ -341,7 +341,7 @@ Ready for a task plan once Phase 4 is deployed to a test Authority Service.
 
 Implemented on 2026-12-05, not yet merged; see the [Phase 6 task plan](RECONCILIATION_LABEL_GROUPING_PHASE_6_TASK_PLAN.md#execution-record). `VM-11` passed with stubs. `VM-12` passed against a local Authority Service with a disposable database and a test identity policy.
 
-Releasing New groups for `feature_type` also depends on [Allow The Change Request To Insert New Classifier Rows](../ALLOW_NEW_CLASSIFIER_ROWS.md). On 2026-12-05 the instance on port 8024 reported `allocate_new: true` for `feature_type`, but still `auto_confirm: false`; that proposal's other requirements were not checked.
+Releasing New groups for `feature_type` also depends on [Allow The Change Request To Insert New Classifier Rows](../../ALLOW_NEW_CLASSIFIER_ROWS.md). On 2026-12-05 the instance on port 8024 reported `allocate_new: true` for `feature_type`, but still `auto_confirm: false`; that proposal's other requirements were not checked.
 
 ## Cross-Phase Rules
 

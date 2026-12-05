@@ -221,7 +221,7 @@ The repository's pytest `addopts` hide the summary line; add `-o addopts=""` to 
 | Ingest report and outcome summary | `ingesters/sead_change_request/ingester.py::SeadChangeRequestIngester._ingest_resolved`, `ingesters/sead_change_request/contracts.py::classify_submission_outcomes` | `T3.1`, `T3.3` | `V-4`, `V-9` pass |
 | Tests | `backend/tests/ingesters/test_sead_change_request_runtime.py`, `test_sead_change_request_orchestration.py`, `test_sead_change_request_planning.py`, `test_sead_change_request_ingester.py` | `T1.2`, `T2.3`, `T3.2`, `T3.3` | `V-1`, `V-2`, `V-4`, `V-9` pass |
 | README paragraph | `ingesters/sead_change_request/README.md` | `T4.1` | `V-5` passes |
-| Phase status | `docs/proposals/RECONCILIATION_LABEL_GROUPING/RECONCILIATION_LABEL_GROUPING_PHASE_PLAN.md`, Phase 3 **Status** | All | Status names the implementation date and links to this plan |
+| Phase status | `docs/proposals/done/RECONCILIATION_LABEL_GROUPING/RECONCILIATION_LABEL_GROUPING_PHASE_PLAN.md`, Phase 3 **Status** | All | Status names the implementation date and links to this plan |
 
 ## Progress Tracker
 

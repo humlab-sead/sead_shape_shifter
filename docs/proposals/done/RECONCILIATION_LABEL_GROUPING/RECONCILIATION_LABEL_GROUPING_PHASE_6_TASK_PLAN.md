@@ -4,7 +4,7 @@
 
 **Goal:** A New group produces one inserted SEAD row, and every label's source key is bound to its ID in SIMS. Children of an accepted parent are bound in SIMS to the parent's target ID.
 
-**Readiness:** Validated. The phase plan's condition is met: Phase 4 is merged and deployed, and the instance under the `authority-service.sead.se` account reports `shared_identity_requests: true` (see the [Phase 4 execution record](RECONCILIATION_LABEL_GROUPING_PHASE_4_TASK_PLAN.md#execution-record)). Phase 5 is merged (pull request #905). No open decision changes the implementation. Releasing New groups for `feature_type` also depends on [Allow The Change Request To Insert New Classifier Rows](../ALLOW_NEW_CLASSIFIER_ROWS.md), which the phase plan does not list; see Risks. That dependency affects release, not this implementation or its validation.
+**Readiness:** Validated. The phase plan's condition is met: Phase 4 is merged and deployed, and the instance under the `authority-service.sead.se` account reports `shared_identity_requests: true` (see the [Phase 4 execution record](RECONCILIATION_LABEL_GROUPING_PHASE_4_TASK_PLAN.md#execution-record)). Phase 5 is merged (pull request #905). No open decision changes the implementation. Releasing New groups for `feature_type` also depends on [Allow The Change Request To Insert New Classifier Rows](../../ALLOW_NEW_CLASSIFIER_ROWS.md), which the phase plan does not list; see Risks. That dependency affects release, not this implementation or its validation.
 
 **Sources:** [proposal](RECONCILIATION_LABEL_GROUPING.md#id-allocation), [phase plan, Phase 6](RECONCILIATION_LABEL_GROUPING_PHASE_PLAN.md#phase-6-groups-in-the-change-request), and the task plans for [Phase 2](RECONCILIATION_LABEL_GROUPING_PHASE_2_TASK_PLAN.md) (curated values and the unique-set check), [Phase 3](RECONCILIATION_LABEL_GROUPING_PHASE_3_TASK_PLAN.md) (insert or reference after a matched SIMS outcome), [Phase 4](RECONCILIATION_LABEL_GROUPING_PHASE_4_TASK_PLAN.md) (`shares_identity_with`) and [Phase 5](RECONCILIATION_LABEL_GROUPING_PHASE_5_TASK_PLAN.md) (catalog `groups` and sidecar `aliases`). Source criteria: `P-AC-3`, `P-AC-6` to `P-AC-11`.
 
@@ -68,7 +68,7 @@
 
 **Out of scope:**
 
-- Changes to the Authority Service, its identity policy, or the deployed instance. Enabling `allocate_new` for classifiers belongs to [Allow The Change Request To Insert New Classifier Rows](../ALLOW_NEW_CLASSIFIER_ROWS.md).
+- Changes to the Authority Service, its identity policy, or the deployed instance. Enabling `allocate_new` for classifiers belongs to [Allow The Change Request To Insert New Classifier Rows](../../ALLOW_NEW_CLASSIFIER_ROWS.md).
 - Reconciliation, export, catalog and sidecar formats (Phase 5).
 - Correcting bindings that are already established, and grouping across specifications.
 - Database-sequence entities, which do not use SIMS.
@@ -305,7 +305,7 @@
     Replace the help tip with one sentence: "A New group inserts one row; every grouped label is bound to its ID."
   * **Validation:** `V-10`, `V-11`.
 * [x] `T5.3` **Change:** Record completion.
-  * **Target:** this plan (an execution record and the progress tracker), and the Phase 6 **Status** in [the phase plan](RECONCILIATION_LABEL_GROUPING_PHASE_PLAN.md#phase-6-groups-in-the-change-request), with the implementation date, the result of `V-12`, and the release dependency on [Allow The Change Request To Insert New Classifier Rows](../ALLOW_NEW_CLASSIFIER_ROWS.md).
+  * **Target:** this plan (an execution record and the progress tracker), and the Phase 6 **Status** in [the phase plan](RECONCILIATION_LABEL_GROUPING_PHASE_PLAN.md#phase-6-groups-in-the-change-request), with the implementation date, the result of `V-12`, and the release dependency on [Allow The Change Request To Insert New Classifier Rows](../../ALLOW_NEW_CLASSIFIER_ROWS.md).
   * **Validation:** `V-10`.
 
 **Completion evidence:** `V-10` and `V-11` pass, and the phase plan's Phase 6 status links to this plan's execution record.
@@ -420,11 +420,11 @@ Differences from the `T4.2` setup steps:
 
 On 2026-12-05, after the user enabled new allocations for `feature_type`, `GET http://127.0.0.1:8024/identity/capabilities` on `humlabsead.srv.its.umu.se` reported `shared_identity_requests: true`, and `allocate_new: true` and `auto_confirm: false` for `feature_type`. No change request was run against that instance, and the Authority Service repository's `config/identity_policy.yml` at `659296c` still has `allocate_new: false`.
 
-[Allow The Change Request To Insert New Classifier Rows](../ALLOW_NEW_CLASSIFIER_ROWS.md) lists further requirements that were not checked here: a project target model that allows allocation for `feature_type`, SIMS identity data for `feature_type`, and a confirmed binding set. With `auto_confirm: false`, a batch with `feature_type` rows stays unconfirmed and blocks generation until it is confirmed.
+[Allow The Change Request To Insert New Classifier Rows](../../ALLOW_NEW_CLASSIFIER_ROWS.md) lists further requirements that were not checked here: a project target model that allows allocation for `feature_type`, SIMS identity data for `feature_type`, and a confirmed binding set. With `auto_confirm: false`, a batch with `feature_type` rows stays unconfirmed and blocks generation until it is confirmed.
 
 ## Risks And Open Questions
 
-- **New classifier rows are not allowed by the deployed SIMS policy.** Every classifier, including `feature_type`, has `allocate_new: false`, and `feature_type` has `auto_confirm: false`. Until [Allow The Change Request To Insert New Classifier Rows](../ALLOW_NEW_CLASSIFIER_ROWS.md) is delivered, the capability check blocks New groups, and also ungrouped New classifier rows, against the deployed Authority Service. Accepted groups (`PH6-AC-3`) work today. This phase is validated with stubs and with a local Authority Service that uses a test policy (`V-12`). Recommended: add that proposal to the phase plan's Phase 6 **Depends On** for release when `T5.3` updates the status. That is not done in this plan, which changes no other document.
+- **New classifier rows are not allowed by the deployed SIMS policy.** Every classifier, including `feature_type`, has `allocate_new: false`, and `feature_type` has `auto_confirm: false`. Until [Allow The Change Request To Insert New Classifier Rows](../../ALLOW_NEW_CLASSIFIER_ROWS.md) is delivered, the capability check blocks New groups, and also ungrouped New classifier rows, against the deployed Authority Service. Accepted groups (`PH6-AC-3`) work today. This phase is validated with stubs and with a local Authority Service that uses a test policy (`V-12`). Recommended: add that proposal to the phase plan's Phase 6 **Depends On** for release when `T5.3` updates the status. That is not done in this plan, which changes no other document.
 - **The end-to-end test mints IDs.** `V-12` advances the `feature_type` allocator in the disposable database only. It must never point at a shared instance. The skip rules require loopback hosts.
 - **Accepted children before this phase.** Change requests made before this phase referenced children of accepted parents without binding them in SIMS. They are bound on the next submission, which sends them with `approved_aggregate_id`. If SIMS already holds a different binding for such a key, the batch is rejected with the key named, as for any accepted link.
 - **Groups changed after export.** A catalog whose groups no longer match the exported aliases stops the run with a re-export message (`T1.2`). This matches how approvals with changed curated values are handled.

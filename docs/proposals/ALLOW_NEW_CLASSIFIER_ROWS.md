@@ -10,7 +10,7 @@
 
 A reviewer can mark a `feature_type` row as New, but the SEAD change request cannot insert it. Five system requirements stand in the way. This proposal meets them for `feature_type` with a generated SIMS target model and two identity policy settings. The identity data comes from the [SEAD identity backfill](CUTOVER_AND_DEPLOYMENT/BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md).
 
-[Label grouping](RECONCILIATION_LABEL_GROUPING/RECONCILIATION_LABEL_GROUPING.md) depends on this for New groups: `PH6-AC-1` and `PH6-AC-2` in its [phase plan](RECONCILIATION_LABEL_GROUPING/RECONCILIATION_LABEL_GROUPING_PHASE_PLAN.md) cannot be met for classifiers without it.
+[Label grouping](done/RECONCILIATION_LABEL_GROUPING/RECONCILIATION_LABEL_GROUPING.md) depends on this for New groups: `PH6-AC-1` and `PH6-AC-2` in its [phase plan](done/RECONCILIATION_LABEL_GROUPING/RECONCILIATION_LABEL_GROUPING_PHASE_PLAN.md) cannot be met for classifiers without it.
 
 ## Problem
 
