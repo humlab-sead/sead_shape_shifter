@@ -141,6 +141,7 @@
         :selection-descriptor="selectionDescriptor"
         :match-eligibility="matchEligibility"
         :can-go-next="nextIndex !== null"
+        :current-id="activeCurrentId"
         :can-remove-saved="activeRow !== null && hasRemovableData(activeRow, mappingData)"
         :remove-disabled="loading"
         :curation-options="curationOptions"
@@ -227,6 +228,7 @@
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { useFillViewportHeight } from '@/composables/useFillViewportHeight'
 import { useReviewDrafts } from '@/composables/useReviewDrafts'
+import { currentIdOf } from '@/utils/reconciliationCurrentId'
 import { hasRemovableData } from '@/utils/reconciliationDecision'
 import { buildGroupIndex } from '@/utils/reconciliationGroups'
 import { rowKey } from '@/utils/reconciliationReview'
@@ -336,6 +338,7 @@ const activeIndex = computed<number | null>(() => {
 })
 
 const activeRow = computed(() => (activeIndex.value === null ? null : (props.previewRows[activeIndex.value] ?? null)))
+const activeCurrentId = computed(() => (activeRow.value ? currentIdOf(activeRow.value, props.mappingData) : null))
 
 function activate(index: number) {
   const row = props.previewRows[index]

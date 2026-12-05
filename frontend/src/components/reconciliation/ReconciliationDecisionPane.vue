@@ -8,17 +8,19 @@
       <v-card-title class="decision-pane-header text-subtitle-1">
         <div class="decision-pane-context">
           <div class="font-weight-medium" data-testid="pane-label">{{ label || '(no label)' }}</div>
-          <div class="text-caption" data-testid="pane-status">
-            key: {{ key ?? 'none' }} · {{ savedStatus ? `saved ${savedStatus}` : 'no saved decision' }}
+          <div class="text-caption">
+            <span data-testid="pane-status">key: {{ key ?? 'none' }}</span>
+            <v-chip
+              v-if="draft.decision"
+              size="x-small"
+              color="warning"
+              variant="flat"
+              class="ml-2"
+              data-testid="pane-unsaved"
+            >
+              Unsaved
+            </v-chip>
           </div>
-          <div class="text-caption" data-testid="pane-staged">
-            <template v-if="draft.decision">
-              <v-icon size="x-small" class="mr-1">mdi-circle-edit-outline</v-icon>
-              <strong>{{ stagedText }}</strong>
-            </template>
-            <template v-else>nothing staged</template>
-          </div>
-          <div v-if="row.notes" class="text-caption" data-testid="pane-saved-notes">Saved notes: {{ row.notes }}</div>
         </div>
       </v-card-title>
 
@@ -78,6 +80,7 @@
         </div>
 
         <v-tabs :model-value="tab" density="compact" bg-color="transparent" @update:model-value="onTabChange">
+          <v-tab value="info" data-testid="pane-tab-info">Info</v-tab>
           <v-tab value="candidates" data-testid="pane-tab-candidates">Candidates ({{ candidates.length }})</v-tab>
           <v-tab value="search" data-testid="pane-tab-search" :disabled="!searchEnabled">Search</v-tab>
           <v-tab value="browse" data-testid="pane-tab-browse" :disabled="!browseEnabled">Browse</v-tab>
@@ -110,7 +113,25 @@
           {{ actionError }}
         </v-alert>
 
-        <div v-if="tab === 'candidates'" class="decision-pane-mode mt-2">
+        <div v-if="tab === 'info'" class="decision-pane-mode mt-2">
+          <ReconciliationInfoTab
+            :row="row"
+            :target-field="targetField"
+            :property-mappings="entitySpec.property_mappings"
+            :target-id="infoTarget.targetId"
+            :origin="infoTarget.origin"
+            :no-record-reason="infoTarget.reason"
+            :record="details.record.value"
+            :state="details.state.value"
+            :error="details.error.value"
+            :saved="savedText"
+            :unsaved="unsavedText"
+            :current-id="currentId"
+            :parent-label="parentKey ? keyLabel(parentKey) : null"
+          />
+        </div>
+
+        <div v-else-if="tab === 'candidates'" class="decision-pane-mode mt-2">
           <div v-if="candidates.length" class="decision-pane-grid" data-testid="pane-candidates">
             <SelectionBrowseGrid
               :items="candidateRecords"
@@ -318,6 +339,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRecordDetails } from '@/composables/useRecordDetails'
 import { useRecordSelection } from '@/composables/useRecordSelection'
 import type { ReviewDrafts } from '@/composables/useReviewDrafts'
 import { useReconciliationStore } from '@/stores/reconciliation'
@@ -331,7 +353,9 @@ import {
   reconciliationErrorMessage,
   shownCurationValues,
 } from '@/utils/reconciliationDrafts'
+import type { CurrentIdSource } from '@/utils/reconciliationCurrentId'
 import { buildGroupIndex, rowLabel } from '@/utils/reconciliationGroups'
+import type { RecordOrigin } from '@/utils/reconciliationInfo'
 import { rowErrors, rowKey, targetIdFromCandidateId } from '@/utils/reconciliationReview'
 import type {
   CuratedValues,
@@ -346,11 +370,14 @@ import type {
   SelectionRecord,
 } from '@/types/reconciliation'
 import NewDecisionCurationDialog from './NewDecisionCurationDialog.vue'
+import ReconciliationInfoTab from './ReconciliationInfoTab.vue'
 import RecordBrowsePanel from './RecordBrowsePanel.vue'
 import RecordSearchPanel from './RecordSearchPanel.vue'
 import SelectionBrowseGrid from './SelectionBrowseGrid.vue'
 
-type PaneTab = 'candidates' | SelectionMode
+/** A tab a target can be chosen on. */
+type ChooserTab = 'candidates' | SelectionMode
+type PaneTab = 'info' | ChooserTab
 
 interface Props {
   projectName: string
@@ -371,6 +398,8 @@ interface Props {
   removeDisabled?: boolean
   curationOptions?: CurationOptionsResponse | null
   curationOptionsError?: string | null
+  /** The ID the row has now and where it comes from. */
+  currentId?: { id: unknown; source: CurrentIdSource } | null
   checkName?: (
     name: string
   ) => Promise<{ coverage: 'complete' | 'limited' | 'unavailable'; duplicate: boolean; message: string }>
@@ -381,6 +410,7 @@ const props = withDefaults(defineProps<Props>(), {
   removeDisabled: false,
   curationOptions: null,
   curationOptionsError: null,
+  currentId: null,
   checkName: undefined,
 })
 
@@ -410,7 +440,12 @@ const label = computed(() => {
   return value === null || value === undefined ? '' : String(value)
 })
 const errors = computed(() => (props.row ? rowErrors(props.row) : []))
-const savedStatus = computed(() => (props.row?.status === 'local-only' ? 'New' : (props.row?.status ?? null)))
+const savedText = computed(() => {
+  const status = props.row?.status
+  if (!status) return 'None'
+  if (status === 'accepted') return `Accepted (${props.row?.target_id ?? '—'})`
+  return status === 'local-only' ? 'New' : status === 'rejected' ? 'Rejected' : 'Proposed'
+})
 const candidates = computed(() => props.row?.candidates ?? [])
 const draft = computed(() => (key.value ? props.drafts.rowDrafts.value[key.value] : undefined) ?? emptyRowDraft())
 
@@ -455,13 +490,13 @@ const children = computed(() => {
   })
 })
 
-const stagedText = computed(() => {
+const unsavedText = computed(() => {
   const decision = draft.value.decision
-  if (!decision) return ''
-  if (decision.status === 'grouped') return `Staged group under ${keyLabel(decision.parent_key)}`
-  if (decision.status === 'ungrouped') return `Staged ungroup from ${keyLabel(decision.parent_key)}`
-  if (decision.status === 'accepted') return `Staged Accept: ${decision.name} (${decision.target_id})`
-  return decision.status === 'rejected' ? 'Staged Reject' : 'Staged New'
+  if (!decision) return 'None'
+  if (decision.status === 'grouped') return `Group under ${keyLabel(decision.parent_key)}`
+  if (decision.status === 'ungrouped') return `Ungroup from ${keyLabel(decision.parent_key)}`
+  if (decision.status === 'accepted') return `Accept ${decision.name} (${decision.target_id})`
+  return decision.status === 'rejected' ? 'Reject' : 'New'
 })
 const isNew = computed(() => draft.value.decision?.status === 'local-only' || props.row?.status === 'local-only')
 
@@ -592,6 +627,8 @@ function selectSuggestion(record: SelectionRecord) {
 // ---------- Tabs and the active row ----------
 
 const tab = ref<PaneTab>('candidates')
+/** The last tab a target could be chosen on. Info shows what was selected there. */
+const chooserTab = ref<ChooserTab>('candidates')
 const selectedCandidate = ref<ReconciliationCandidate | null>(null)
 const actionError = ref<string | null>(null)
 /** A search asked for while the capabilities were still loading. */
@@ -604,17 +641,25 @@ function clearSelection() {
   actionError.value = null
 }
 
-function showTab(next: PaneTab) {
+/** Opens a chooser tab afresh: the selection is cleared, and Search or Browse is brought up to date. */
+function openChooser(next: ChooserTab) {
   tab.value = next
+  chooserTab.value = next
   if (next !== 'candidates') selection.onModeChange(next)
   clearSelection()
+}
+
+function showTab(next: PaneTab) {
+  // Info, and the way back from it, keep the selection and the results as they are.
+  if (next === 'info' || (tab.value === 'info' && next === chooserTab.value)) tab.value = next
+  else openChooser(next)
 }
 
 function onTabChange(value: unknown) {
   showTab(value as PaneTab)
 }
 
-function defaultTab(): PaneTab {
+function defaultTab(): ChooserTab {
   if (candidates.value.length) return 'candidates'
   return searchEnabled.value ? 'search' : 'browse'
 }
@@ -625,11 +670,8 @@ watch(
     searchWhenReady = false
     selection.invalidateSelection()
     clearSelection()
-    if (!props.row) return
-    const next = defaultTab()
-    if (next === 'candidates') tab.value = next
-    // Opening a tab also loads Browse, or sends a pending search again for this row.
-    else showTab(next)
+    // Opening a chooser also loads Browse, or sends a pending search again for this row.
+    if (props.row) openChooser(defaultTab())
   },
   { immediate: true }
 )
@@ -655,8 +697,12 @@ function searchForLabel() {
 
 watch(capabilityState, (state) => {
   if (state === 'loading') return
-  if (tab.value === 'search' && !searchEnabled.value) showTab('browse')
-  if (searchWhenReady && tab.value === 'search') runSearch()
+  if (chooserTab.value === 'search' && !searchEnabled.value) {
+    const onInfo = tab.value === 'info'
+    openChooser('browse')
+    if (onInfo) tab.value = 'info'
+  }
+  if (searchWhenReady && chooserTab.value === 'search') runSearch()
   searchWhenReady = false
 })
 
@@ -676,11 +722,73 @@ function selectCandidate(record: SelectionRecord) {
 
 // ---------- Decisions ----------
 
-/** What Accept would stage from the tab that is open. */
+/** What Accept would stage from the open tab, or on Info from the tab the selection was made on. */
 const selected = computed<{ candidate: ReconciliationCandidate } | { record: SelectionRecord } | null>(() => {
-  if (tab.value === 'candidates') return selectedCandidate.value ? { candidate: selectedCandidate.value } : null
-  const record = tab.value === 'search' && unavailableReason.value ? selectedSuggestion.value : selectedRecord.value
+  if (chooserTab.value === 'candidates') {
+    return selectedCandidate.value ? { candidate: selectedCandidate.value } : null
+  }
+  const record =
+    chooserTab.value === 'search' && unavailableReason.value ? selectedSuggestion.value : selectedRecord.value
   return record ? { record } : null
+})
+
+// ---------- Info ----------
+
+const MAX_TARGET_ID = 2147483647
+
+function isTargetId(value: unknown): boolean {
+  const id = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value
+  return typeof id === 'number' && Number.isInteger(id) && id > 0 && id <= MAX_TARGET_ID
+}
+
+interface InfoTarget {
+  targetId: number | null
+  origin: RecordOrigin | null
+  /** Why there is no record to compare with. */
+  reason: string
+}
+
+function target(value: unknown, origin: RecordOrigin, reason: string): InfoTarget {
+  if (isTargetId(value)) return { targetId: Number(value), origin, reason: '' }
+  return { targetId: null, origin: null, reason }
+}
+
+/** The record Info compares with: the selected one, else the staged, saved or current target. */
+const infoTarget = computed<InfoTarget>(() => {
+  const choice = selected.value
+  if (choice) {
+    const fromCandidates = 'candidate' in choice
+    const record = fromCandidates ? suggestionRecord(choice.candidate) : choice.record
+    return target(
+      record.target_id,
+      fromCandidates ? 'selected candidate' : 'selected record',
+      `Candidate ID is not a numeric target ID: ${record.id}`
+    )
+  }
+  const decision = draft.value.decision
+  if (decision?.status === 'accepted') {
+    return target(decision.target_id, 'staged', `The staged target ID is not a positive integer: ${decision.target_id}`)
+  }
+  const savedId = props.row?.target_id
+  if (savedId !== null && savedId !== undefined) {
+    return target(savedId, 'saved', `The saved target ID is not a positive integer: ${savedId}`)
+  }
+  const current = props.currentId?.id
+  if (current !== null && current !== undefined && String(current).trim() !== '') {
+    return target(current, 'current', `The current ID is not a positive integer: ${String(current)}`)
+  }
+  return {
+    targetId: null,
+    origin: null,
+    reason: 'There is no selected, staged, saved or current target ID to compare with.',
+  }
+})
+
+// Kept here, not in the Info tab, so records already loaded survive tab changes.
+const details = useRecordDetails({
+  scope: () => [props.projectName, props.entityName, props.targetField],
+  targetId: () => infoTarget.value.targetId,
+  active: () => tab.value === 'info' && props.row !== null,
 })
 
 const curationDialog = ref(false)

@@ -2,7 +2,7 @@
 
 ## Status
 
-- Proposed feature; approved 2026-12-05. Not implemented.
+- Approved 2026-12-05. Implemented on branch `reconciliation-info-tab` (Shape Shifter) and `flyout-record-values` (Authority Service); not merged. The manual browser check is not done. See the [task plan](RECONCILIATION_INFO_TAB_TASK_PLAN.md).
 - Scope: the reconciliation decision pane, one new Shape Shifter backend endpoint, and one added key in a SEAD Authority Service response.
 - Goal: a reviewer can compare the source row with the matched SEAD record, and read the row's saved and unsaved state, without leaving the pane.
 

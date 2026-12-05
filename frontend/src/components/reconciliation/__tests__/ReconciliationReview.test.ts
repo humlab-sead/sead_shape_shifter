@@ -711,3 +711,27 @@ describe('ReconciliationReview groups', () => {
     expect(drafts[0]).toMatchObject({ status: 'grouped', parent_key: 'K0' })
   })
 })
+
+describe('ReconciliationReview current ID', () => {
+  beforeEach(() => setActivePinia(createPinia()))
+  afterEach(() => {
+    mounted?.unmount()
+    mounted = null
+    document.body.innerHTML = ''
+  })
+
+  it('gives the pane the current ID of the active row', async () => {
+    const wrapper = await mountReview(previewRows(), null, null, null, {
+      entity_name: 'site',
+      local_key: 'site_code',
+      public_id: 'site_id',
+      entity_type: 'site',
+      links: { A: { target_id: 501, source: 'manual', created_at: 'x', committed_at: 'x', created_by: 'me' } },
+    })
+    await clickRow('A')
+    const pane = wrapper.findComponent(ReconciliationDecisionPane)
+
+    expect(pane.props('row')?.local_key_value).toBe('A')
+    expect(pane.props('currentId')).toMatchObject({ id: 501, source: { label: 'Manual' } })
+  })
+})
