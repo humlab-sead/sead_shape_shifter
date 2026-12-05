@@ -218,7 +218,7 @@ grep -rnE "ReconciliationWorkspace\b|ReviewQueueGrid|reviewQueue|AlternativeSear
 
 | Deliverable | Target (under `frontend/src/` unless noted) | Task IDs | Completion evidence |
 |---|---|---|---|
-| Phase 2 confirmation | `docs/proposals/RECONCILIATION_SINGLE_REVIEW_VIEW/RECONCILIATION_SINGLE_REVIEW_VIEW_PHASE_2_TASK_PLAN.md` | `T1.1` | `V-3` recorded |
+| Phase 2 confirmation | `docs/proposals/done/RECONCILIATION_SINGLE_REVIEW_VIEW/RECONCILIATION_SINGLE_REVIEW_VIEW_PHASE_2_TASK_PLAN.md` | `T1.1` | `V-3` recorded |
 | Parity record | This file | `T1.2` | `V-2` recorded |
 | Ported tests | `components/reconciliation/__tests__/ReconciliationDecisionPane.test.ts`, `composables/__tests__/useReviewDrafts.test.ts` | `T2.1`, `T2.2` | `V-4`, `V-5` |
 | One entry action | `components/reconciliation/SpecificationsList.vue` and test | `T3.1` | `V-6` |
@@ -228,7 +228,7 @@ grep -rnE "ReconciliationWorkspace\b|ReviewQueueGrid|reviewQueue|AlternativeSear
 | Component declarations | `components.d.ts` (generated) | `T3.3` | Three entries removed |
 | Guides and diagram | `docs/other/RECONCILIATION_GUIDE.md`, `docs/USER_GUIDE.md`, `docs/DIAGRAMS.md` | `T4.1`, `T4.2` | `V-10`, `V-12` |
 | Backlog | `docs/proposals/RECONCILIATION_IMPROVEMENTS_BACKLOG.md` | `T4.3` | `V-10`, `V-12` |
-| Phase records | This file; `docs/proposals/RECONCILIATION_SINGLE_REVIEW_VIEW/RECONCILIATION_SINGLE_REVIEW_VIEW_PHASE_PLAN.md` | `T4.4` | Results and status recorded |
+| Phase records | This file; `docs/proposals/done/RECONCILIATION_SINGLE_REVIEW_VIEW/RECONCILIATION_SINGLE_REVIEW_VIEW_PHASE_PLAN.md` | `T4.4` | Results and status recorded |
 
 ## Progress Tracker
 

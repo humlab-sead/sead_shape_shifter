@@ -13,17 +13,17 @@ This compact index preserves the original R numbers used by dependencies. The cl
 | ID | Completed item | Scope reference |
 |---|---|---|
 | R2 | Patch a saved decision without reloading the preview | [Interactive Search/Browse](./done/RECONCILIATION_SEARCH_AND_BROWSE/RECONCILIATION_SEARCH_AND_BROWSE.md) |
-| R3 | Keyboard shortcuts in the review view | [Single review view](./RECONCILIATION_SINGLE_REVIEW_VIEW/RECONCILIATION_SINGLE_REVIEW_VIEW.md) |
+| R3 | Keyboard shortcuts in the review view | [Single review view](./done/RECONCILIATION_SINGLE_REVIEW_VIEW/RECONCILIATION_SINGLE_REVIEW_VIEW.md) |
 | R16 | Atomic batch save for Interactive Search/Browse drafts | [Interactive Search/Browse](./done/RECONCILIATION_SEARCH_AND_BROWSE/RECONCILIATION_SEARCH_AND_BROWSE.md) |
 | R21 | Keep the review pane open between rows | [Interactive Search/Browse](./done/RECONCILIATION_SEARCH_AND_BROWSE/RECONCILIATION_SEARCH_AND_BROWSE.md) |
-| R23 | Skip a row and resume it later | [Single review view](./RECONCILIATION_SINGLE_REVIEW_VIEW/RECONCILIATION_SINGLE_REVIEW_VIEW.md) |
+| R23 | Skip a row and resume it later | [Single review view](./done/RECONCILIATION_SINGLE_REVIEW_VIEW/RECONCILIATION_SINGLE_REVIEW_VIEW.md) |
 | R24 | Open Interactive Search/Browse independently of Find Candidates | [Interactive Search/Browse](./done/RECONCILIATION_SEARCH_AND_BROWSE/RECONCILIATION_SEARCH_AND_BROWSE.md) |
 | R26 | Interactive Search/Browse workspace | [Interactive Search/Browse](./done/RECONCILIATION_SEARCH_AND_BROWSE/RECONCILIATION_SEARCH_AND_BROWSE.md) |
 | R27 | Responsive, reliable typed search | [Interactive Search/Browse](./done/RECONCILIATION_SEARCH_AND_BROWSE/RECONCILIATION_SEARCH_AND_BROWSE.md) |
 | R28 | Keyboard search, decision, and advance | [Interactive Search/Browse](./done/RECONCILIATION_SEARCH_AND_BROWSE/RECONCILIATION_SEARCH_AND_BROWSE.md) |
 | R29 | Independent text search with optional context | [Interactive Search/Browse](./done/RECONCILIATION_SEARCH_AND_BROWSE/RECONCILIATION_SEARCH_AND_BROWSE.md) |
 | R30 | Save a searched match or New before batch matching | [Interactive Search/Browse](./done/RECONCILIATION_SEARCH_AND_BROWSE/RECONCILIATION_SEARCH_AND_BROWSE.md) |
-| R34 | Inspect saved decisions beside the rows still to review | [Single review view](./RECONCILIATION_SINGLE_REVIEW_VIEW/RECONCILIATION_SINGLE_REVIEW_VIEW.md) |
+| R34 | Inspect saved decisions beside the rows still to review | [Single review view](./done/RECONCILIATION_SINGLE_REVIEW_VIEW/RECONCILIATION_SINGLE_REVIEW_VIEW.md) |
 
 ## Reconciliation ID flow
 

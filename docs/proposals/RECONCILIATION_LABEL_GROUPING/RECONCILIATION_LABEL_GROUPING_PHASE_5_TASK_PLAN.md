@@ -4,7 +4,7 @@
 
 **Goal:** Let a reviewer group and ungroup classifier rows in reconciliation, and have Export to Mapping write each group to the mapping sidecar: links for children of an accepted parent, aliases for children of a New parent.
 
-**Readiness:** Validated for implementation. Re-planned on 2026-12-05 against the single review view that replaced the Review workspace. Phases 1 and 2 are in `dev`: both files have format version checks, and curated values with the discard confirmation exist. It builds on the [single review view Phase 3](../RECONCILIATION_SINGLE_REVIEW_VIEW/RECONCILIATION_SINGLE_REVIEW_VIEW_PHASE_3_TASK_PLAN.md) changes, which must be in `dev` before work starts. This phase changes no SIMS request and no change request output. Phase 6 reads the aliases written here.
+**Readiness:** Validated for implementation. Re-planned on 2026-12-05 against the single review view that replaced the Review workspace. Phases 1 and 2 are in `dev`: both files have format version checks, and curated values with the discard confirmation exist. It builds on the [single review view Phase 3](../done/RECONCILIATION_SINGLE_REVIEW_VIEW/RECONCILIATION_SINGLE_REVIEW_VIEW_PHASE_3_TASK_PLAN.md) changes, which must be in `dev` before work starts. This phase changes no SIMS request and no change request output. Phase 6 reads the aliases written here.
 
 **Sources:** [Proposal](RECONCILIATION_LABEL_GROUPING.md), [Phase 5](RECONCILIATION_LABEL_GROUPING_PHASE_PLAN.md#phase-5-groups-in-reconciliation-and-export), and the [Phase 2 task plan](RECONCILIATION_LABEL_GROUPING_PHASE_2_TASK_PLAN.md), whose curation and discard rules this phase reuses.
 

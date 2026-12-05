@@ -2,11 +2,13 @@
 
 ## Status
 
-- Proposed change — draft for review
+- **Implemented** (merged into `dev` in [PR #897](https://github.com/humlab-sead/sead_shape_shifter/pull/897), [PR #899](https://github.com/humlab-sead/sead_shape_shifter/pull/899) and [PR #900](https://github.com/humlab-sead/sead_shape_shifter/pull/900)).
 - Scope: the Reconcile & Review tab in the frontend, the batch decision save, and the entry points in the specifications list
 - Goal: one view where a reviewer sees every row, filters to the rows that still need review, and decides each row from candidates, search or browse without dialogs
+- Validation: each phase's results are in its task plan; the last is the [Phase 3 task plan](RECONCILIATION_SINGLE_REVIEW_VIEW_PHASE_3_TASK_PLAN.md#validation-evidence). Parity with the removed views was checked in a scripted headless browser run against a stand-in Authority Service.
+- Remaining follow-up: threshold filtering stays open as R5 in the [reconciliation improvement backlog](../../RECONCILIATION_IMPROVEMENTS_BACKLOG.md).
 
-Related: [Group Variant Labels And Curate New Entities During Reconciliation](../RECONCILIATION_LABEL_GROUPING/RECONCILIATION_LABEL_GROUPING.md). This proposal should be delivered before its [Phase 5](../RECONCILIATION_LABEL_GROUPING/RECONCILIATION_LABEL_GROUPING_PHASE_PLAN.md#phase-5-groups-in-reconciliation-and-export), which adds grouping controls to the reconciliation UI.
+Related: [Group Variant Labels And Curate New Entities During Reconciliation](../../RECONCILIATION_LABEL_GROUPING/RECONCILIATION_LABEL_GROUPING.md). This proposal should be delivered before its [Phase 5](../../RECONCILIATION_LABEL_GROUPING/RECONCILIATION_LABEL_GROUPING_PHASE_PLAN.md#phase-5-groups-in-reconciliation-and-export), which adds grouping controls to the reconciliation UI.
 
 ## Summary
 
@@ -142,7 +144,7 @@ Candidates, New and Reject work in both cases. The workspace's fallback to the g
 
 ### Backlog items
 
-This view covers these items in the [reconciliation improvement backlog](../RECONCILIATION_IMPROVEMENTS_BACKLOG.md), which should be updated when it ships:
+This view covers these items in the [reconciliation improvement backlog](../../RECONCILIATION_IMPROVEMENTS_BACKLOG.md), which should be updated when it ships:
 
 - **R1** (top candidate in the grid, accepted explicitly): covered by the Score column and the Candidates tab.
 - **R3** (keyboard shortcuts in the candidate grid): covered by the workspace shortcuts in the merged view.
