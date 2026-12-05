@@ -1669,11 +1669,12 @@ class ReconciliationService:
         target_field: str,
         drafts: list[DecisionDraft],
     ) -> DecisionBatchResult:
-        """Save first-time accepted and local-only decisions in one catalog write.
+        """Saves accepted, local-only and rejected decisions in one catalog write.
 
-        Source rows are resolved once, before the project lock is taken. Every draft
-        is validated against the current source rows, so a changed, missing, or
-        repeated row rejects the whole batch without touching the catalog.
+        Source rows are resolved once, before the project lock is taken. Only the submitted
+        keys are checked against them: a submitted row that is changed, missing, repeated or
+        has a source error rejects the whole batch without touching the catalog. Problems in
+        other rows are ignored.
         """
         catalog = await self.catalog_manager.load_catalog_async(project_name)
         resolution_set = catalog.get(entity_name, target_field)
@@ -1700,20 +1701,10 @@ class ReconciliationService:
                 ],
             ) from exc
         row_keys, key_errors = self.query_builder.index_rows(source_data.rows, source_data.local_key)
-        resolution_errors = list(key_errors) + list(source_data.errors)
-        if resolution_errors:
-            raise ValidationError(
-                "The source rows contain missing or duplicate business keys; no decisions were saved.",
-                issues=[
-                    ReconciliationIssue(
-                        row_index=error.row_index,
-                        local_key_value=error.local_key_value,
-                        code="source_resolution_failed",
-                        message=error.message,
-                    ).model_dump()
-                    for error in resolution_errors
-                ],
-            )
+        repeated_keys = {error.local_key_value for error in key_errors if error.local_key_value is not None}
+        row_errors_by_index: dict[int, list[str]] = {}
+        for error in source_data.errors:
+            row_errors_by_index.setdefault(error.row_index, []).append(error.message)
 
         key_to_index = {key: index for index, key in row_keys.items()}
         service_type = resolution_set.metadata.remote.service_type
@@ -1738,6 +1729,15 @@ class ReconciliationService:
                 )
                 continue
             seen_keys.add(draft.local_key_value)
+            if draft.local_key_value in repeated_keys:
+                issues.append(
+                    ReconciliationIssue(
+                        local_key_value=draft.local_key_value,
+                        code="duplicate_source_key",
+                        message="The business key identifies more than one current source row.",
+                    )
+                )
+                continue
             row_index = key_to_index.get(draft.local_key_value)
             if row_index is None:
                 issues.append(
@@ -1745,6 +1745,16 @@ class ReconciliationService:
                         local_key_value=draft.local_key_value,
                         code="row_not_found",
                         message="The business key is not present in the resolved source rows.",
+                    )
+                )
+                continue
+            if row_index in row_errors_by_index:
+                issues.append(
+                    ReconciliationIssue(
+                        row_index=row_index,
+                        local_key_value=draft.local_key_value,
+                        code="source_row_error",
+                        message="; ".join(row_errors_by_index[row_index]),
                     )
                 )
                 continue
@@ -1801,6 +1811,7 @@ class ReconciliationService:
                         )
                     )
             else:
+                label = "rejected" if draft.status == "rejected" else "local-only"
                 if draft.target_id is not None or draft.candidate_id is not None:
                     issues.append(
                         ReconciliationIssue(
@@ -1808,10 +1819,21 @@ class ReconciliationService:
                             local_key_value=draft.local_key_value,
                             field="candidate_id" if draft.candidate_id is not None else "target_id",
                             code="invalid_draft",
-                            message="A local-only decision must not include a target ID or candidate URI.",
+                            message=f"A {label} decision must not include a target ID or candidate URI.",
                         )
                     )
-                if draft.curated_values:
+                if draft.status == "rejected":
+                    if draft.curated_values:
+                        issues.append(
+                            ReconciliationIssue(
+                                row_index=row_index,
+                                local_key_value=draft.local_key_value,
+                                field="curated_values",
+                                code="invalid_draft",
+                                message="Only New decisions may include curated values.",
+                            )
+                        )
+                elif draft.curated_values:
                     target_spec = target_model.entities.get(entity_name) if target_model is not None else None
                     if target_model is None or target_spec is None:
                         issues.append(
@@ -1927,10 +1949,11 @@ class ReconciliationService:
             saved: list[SavedDecision] = []
             batch_accepted = 0
             batch_local_only = 0
+            batch_rejected = 0
             for draft, row_index in valid:
                 previous = latest_set.get(draft.local_key_value)
                 source_value = source_data.rows[row_index].get(target_field)
-                status = core.DecisionStatus.ACCEPTED if draft.status == "accepted" else core.DecisionStatus.LOCAL_ONLY
+                status = core.DecisionStatus(draft.status)
                 confidence = None
                 if status == core.DecisionStatus.ACCEPTED and draft.candidate_id is not None:
                     confidence = _accepted_confidence(draft.candidate_id, cached.get(draft.local_key_value, []), previous)
@@ -1945,13 +1968,15 @@ class ReconciliationService:
                     created_at=previous.created_at if previous else last_modified,
                     created_by=previous.created_by if previous else "user",
                     last_modified=last_modified,
-                    curated_values=curation_updates[draft.local_key_value],
+                    curated_values=None if status == core.DecisionStatus.REJECTED else curation_updates[draft.local_key_value],
                 )
                 latest_set.add(decision)
                 if status == core.DecisionStatus.ACCEPTED:
                     batch_accepted += 1
-                else:
+                elif status == core.DecisionStatus.LOCAL_ONLY:
                     batch_local_only += 1
+                else:
+                    batch_rejected += 1
                 saved.append(
                     SavedDecision(
                         local_key_value=draft.local_key_value,
@@ -1987,6 +2012,7 @@ class ReconciliationService:
                 saved=len(saved),
                 accepted=batch_accepted,
                 local_only=batch_local_only,
+                rejected=batch_rejected,
                 specification=SpecificationDecisionCounts(total=specification_total, **specification_counts),
             ),
         )

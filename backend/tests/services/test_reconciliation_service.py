@@ -2193,6 +2193,82 @@ class TestDecisionBatchService:
 
         assert {issue["code"] for issue in (excinfo.value.issues or [])} == {"row_changed"}
 
+    @staticmethod
+    def _source_with_bad_rows() -> ResolvedSourceRows:
+        """Valid rows A and B, a row without a key, a repeated key C and a source error on D."""
+        keys = ["A", "B", None, "C", "C", "D"]
+        return ResolvedSourceRows(
+            local_key="site_code",
+            rows=[{"site_code": key, "site_name": "Same"} for key in keys],
+            errors=[ReconciliationRowError(row_index=5, local_key_value="D", message="Search source row is missing")],
+        )
+
+    @staticmethod
+    def _rejected(*keys: str) -> list[DecisionDraft]:
+        return [DecisionDraft(local_key_value=key, displayed_values={"site_name": "Same"}, status="rejected") for key in keys]
+
+    @pytest.mark.asyncio
+    async def test_batch_saves_valid_keys_when_other_rows_are_bad(
+        self, reconciliation_service: ReconciliationService, sample_entity_spec: core.EntityResolutionSet
+    ):
+        reconciliation_service.catalog_manager.save_catalog(
+            "batch",
+            core.EntityResolutionCatalog(
+                version="3.0", service_url="http://localhost:8000", entities={"site": {"site_name": sample_entity_spec}}
+            ),
+        )
+        source = AsyncMock(return_value=self._source_with_bad_rows())
+
+        with patch.object(reconciliation_service, "get_resolved_source_data", new=source):
+            result = await reconciliation_service.save_decision_batch("batch", "site", "site_name", self._rejected("A", "B"))
+
+        assert [item.local_key_value for item in result.saved] == ["A", "B"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "key, code, row_index",
+        [("C", "duplicate_source_key", None), ("D", "source_row_error", 5), ("Z", "row_not_found", None)],
+    )
+    async def test_batch_names_a_bad_submitted_key_and_saves_nothing(
+        self, key, code, row_index, reconciliation_service: ReconciliationService, sample_entity_spec: core.EntityResolutionSet
+    ):
+        reconciliation_service.catalog_manager.save_catalog(
+            "batch",
+            core.EntityResolutionCatalog(
+                version="3.0", service_url="http://localhost:8000", entities={"site": {"site_name": sample_entity_spec}}
+            ),
+        )
+        before = reconciliation_service.catalog_manager.load_catalog("batch").get("site", "site_name").links
+        source = AsyncMock(return_value=self._source_with_bad_rows())
+
+        with patch.object(reconciliation_service, "get_resolved_source_data", new=source):
+            with pytest.raises(ValidationError) as excinfo:
+                await reconciliation_service.save_decision_batch("batch", "site", "site_name", self._rejected("A", key))
+
+        issues = excinfo.value.issues or []
+        assert [(issue["local_key_value"], issue["code"], issue["row_index"]) for issue in issues] == [(key, code, row_index)]
+        if key == "D":
+            assert "Search source row is missing" in issues[0]["message"]
+        assert reconciliation_service.catalog_manager.load_catalog("batch").get("site", "site_name").links == before
+
+    @pytest.mark.asyncio
+    async def test_batch_rejects_a_source_that_cannot_be_resolved(
+        self, reconciliation_service: ReconciliationService, sample_entity_spec: core.EntityResolutionSet
+    ):
+        reconciliation_service.catalog_manager.save_catalog(
+            "batch",
+            core.EntityResolutionCatalog(
+                version="3.0", service_url="http://localhost:8000", entities={"site": {"site_name": sample_entity_spec}}
+            ),
+        )
+        source = AsyncMock(side_effect=ValidationError("Source is unavailable"))
+
+        with patch.object(reconciliation_service, "get_resolved_source_data", new=source):
+            with pytest.raises(ValidationError) as excinfo:
+                await reconciliation_service.save_decision_batch("batch", "site", "site_name", self._rejected("A"))
+
+        assert [issue["code"] for issue in (excinfo.value.issues or [])] == ["source_resolution_failed"]
+
 
 class TestReviewWithoutCatalogEntry:
     """Rows without a catalog entry can be searched, previewed and saved."""
