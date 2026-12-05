@@ -93,7 +93,7 @@ export const reconciliationHelp: ReconciliationHelpContent = {
       description: 'Additional normalized values used by the reconciliation specification; these vary by entity.',
     },
     {
-      label: 'Selected target ID',
+      label: 'Selected ID',
       description:
         'The target ID of the staged accepted record, otherwise of the saved decision. It does not become the current ID until exported.',
     },

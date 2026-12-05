@@ -851,14 +851,16 @@ The grid shows each normalized row, its review status, any selected target ID, a
 | Column | Meaning |
 |---|---|
 | Review status | The narrow first column. Its title is hidden; point at the header to see it. Shows an icon for Proposed, Accepted, Rejected, or New, or the staged decision with an unsaved marker. New means the row has no mapping to an existing target. Unresolved, Needs attention, and Unreviewable identify rows that need review or cannot be reviewed. |
-| Search label | The configured field value used to find candidates. It is not the row identity. |
+| Search label | The configured field value used to find candidates, marked with the **Find Candidates** icon in its header. It is not the row identity. |
 | Business key | The encoded key built from the entity keys. Your review choice is saved against this key. |
 | Other mapped columns | Additional normalized values used by the reconciliation specification. |
-| Selected target ID | The target ID of the staged accepted record, otherwise of the saved decision. It does not become the current ID until exported. |
+| Selected ID | The target ID of the staged accepted record, otherwise of the saved decision. It does not become the current ID until exported. |
 | Score | The highest score among the cached candidates of the row, as a percentage. Blank when no cached candidate has a score. A score does not accept a candidate. |
-| Current ID | The ID currently used by normalization. Its badge shows whether it comes from the normalized row or a committed mapping, and whether a reconciliation mapping was verified. |
-| Row errors | Problems reported for this row. A decision can be staged, but the save refuses a row with a source error. |
+| Current ID | The ID currently used by normalization. Its icons show whether it comes from the normalized row or a committed mapping, and whether a reconciliation mapping was verified; point at them for the explanation. |
+| Row errors | Shown only when a row has an error. Problems reported for this row. A decision can be staged, but the save refuses a row with a source error. |
 | Actions | The **Clear** button, shown for rows that have a saved decision, saved notes, or a sidecar mapping. |
+
+Point at a column header or a cut-off value to read it. Columns are sized to their content when the rows first appear. A width that you drag is saved in the browser for that entity and target field; **Reset column widths**, above the grid, removes the saved widths.
 
 ### Use the review controls
 

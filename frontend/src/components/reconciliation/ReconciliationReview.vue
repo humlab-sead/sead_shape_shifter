@@ -101,6 +101,7 @@
           :preview-data="previewRows"
           :mapping-data="mappingData"
           :target-field="targetField"
+          :width-key="`${projectName}/${entityName}/${targetField}`"
           :loading="loading"
           :staged-decisions="decisions"
           :active-index="activeIndex"

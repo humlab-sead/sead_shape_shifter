@@ -81,6 +81,17 @@
 
       <span class="text-caption" data-testid="row-count">{{ displayedRowCount }} of {{ previewData.length }} rows</span>
 
+      <v-btn
+        v-if="hasSavedWidths"
+        data-testid="reset-column-widths"
+        icon="mdi-arrow-expand-horizontal"
+        variant="text"
+        size="small"
+        aria-label="Reset column widths"
+        title="Reset column widths"
+        @click="resetColumnWidths"
+      />
+
       <v-spacer />
 
       <!-- Move the row under review, in the order the grid shows. -->
@@ -115,7 +126,10 @@
         :postSortRows="postSortRows"
         :animateRows="false"
         :quickFilterText="appliedSearchQuery"
+        :tooltipShowDelay="500"
         @grid-ready="onGridReady"
+        @first-data-rendered="onFirstDataRendered"
+        @column-resized="onColumnResized"
         @filter-changed="onFilterChanged"
         @model-updated="onFilterChanged"
         @row-clicked="onRowClicked"
@@ -134,6 +148,8 @@ import type {
   CellKeyDownEvent,
   ColDef,
   ColGroupDef,
+  ColumnResizedEvent,
+  FirstDataRenderedEvent,
   GridApi,
   GridReadyEvent,
   ICellRendererParams,
@@ -151,6 +167,15 @@ import type {
 } from '@/types'
 import { useFillViewportHeight } from '@/composables/useFillViewportHeight'
 import { useAgGridTheme } from '@/composables/useAgGridTheme'
+import {
+  AUTO_SIZE_LIMITS,
+  clearColumnWidths,
+  PROPERTY_LIMITS,
+  readColumnWidths,
+  saveColumnWidths,
+  SEARCH_LABEL_LIMITS,
+  type ColumnWidths,
+} from '@/utils/reconciliationColumnWidths'
 import { hasCatalogEntry } from '@/utils/reconciliationDecision'
 import { buildGroupIndex, orderByGroup, rowLabel } from '@/utils/reconciliationGroups'
 import { isHiddenWhenReviewed, rowKey, topCandidateScore } from '@/utils/reconciliationReview'
@@ -165,6 +190,8 @@ interface Props {
   mappingData: MappingEntityResponse | null
   targetField: string
   loading?: boolean
+  /** Names the place where column widths are saved. Without it they last for this visit only. */
+  widthKey?: string | null
   canGoPrevious?: boolean
   canGoNext?: boolean
   /** Decisions staged but not saved, by business key. */
@@ -186,6 +213,7 @@ interface CurrentIdSource {
 
 const props = withDefaults(defineProps<Props>(), {
   loading: false,
+  widthKey: null,
   canGoPrevious: false,
   canGoNext: false,
   stagedDecisions: () => ({}),
@@ -491,6 +519,12 @@ function renderActions(params: ICellRendererParams<GridRow>): HTMLElement | stri
   return button
 }
 
+function cellTooltip(params: { value?: unknown }): string {
+  return params.value == null ? '' : String(params.value)
+}
+
+const hasRowErrors = computed(() => props.previewData.some((row) => row.errors?.length))
+
 const columnDefs = computed<(ColDef | ColGroupDef)[]>(() => {
   if (!props.entitySpec) return []
 
@@ -500,8 +534,8 @@ const columnDefs = computed<(ColDef | ColGroupDef)[]>(() => {
       // Wide enough for the icon and the unsaved mark. The title is hidden but still names the column.
       headerName: 'Review status',
       headerTooltip: 'Review status',
-      headerClass: 'review-status-header',
-      width: 56,
+      headerClass: 'hidden-title-header',
+      initialWidth: 56,
       pinned: 'left',
       filter: false,
       valueGetter: (params) => (params.data ? shownStatus(params.data) : ''),
@@ -511,12 +545,23 @@ const columnDefs = computed<(ColDef | ColGroupDef)[]>(() => {
       equals: () => false,
       cellRenderer: renderStatus,
     },
-    { field: 'local_key_value', headerName: 'Business key', pinned: 'left', width: 170 },
+    {
+      field: 'local_key_value',
+      headerName: 'Business key',
+      headerTooltip: 'Business key: built from the entity keys. Your decision is saved against it.',
+      pinned: 'left',
+      initialWidth: 130,
+      tooltipValueGetter: cellTooltip,
+    },
     {
       field: props.targetField,
-      headerName: `${props.targetField.replace(/_/g, ' ')} (Search label)`,
+      headerName: props.targetField.replace(/_/g, ' '),
+      headerTooltip: `${props.targetField.replace(/_/g, ' ')} (Search label): the value used to find candidates.`,
+      // Shows the Find Candidates icon before the title.
+      headerClass: 'search-label-header',
       pinned: 'left',
-      width: 260,
+      initialWidth: 220,
+      tooltipValueGetter: cellTooltip,
       // The group text changes while the label does not.
       equals: () => false,
       cellRenderer: renderLabel,
@@ -535,7 +580,9 @@ const columnDefs = computed<(ColDef | ColGroupDef)[]>(() => {
         (column, index): ColDef => ({
           field: column,
           headerName: column.replace(/_/g, ' '),
-          width: 150,
+          headerTooltip: `${column.replace(/_/g, ' ')}: a mapped value that the reconciliation specification uses.`,
+          initialWidth: 120,
+          tooltipValueGetter: cellTooltip,
           columnGroupShow: index === 0 ? undefined : 'open',
         })
       ),
@@ -545,23 +592,27 @@ const columnDefs = computed<(ColDef | ColGroupDef)[]>(() => {
   columns.push(
     {
       colId: 'target_id',
-      headerName: 'Selected target ID',
-      width: 150,
+      headerName: 'Selected ID',
+      headerTooltip: 'Selected ID: the staged or saved target ID. It does not become the current ID until exported.',
+      initialWidth: 100,
+      filter: false,
       valueGetter: (params) =>
         params.data?.staged?.status === 'accepted' ? params.data.staged.target_id : params.data?.target_id,
     },
     {
       field: 'top_score',
       headerName: 'Score',
+      headerTooltip: 'Score: the highest score among the cached candidates. A score does not accept a candidate.',
       filter: false,
-      width: 150,
+      initialWidth: 80,
       valueFormatter: (params) => (params.value == null ? '' : `${Math.round(params.value)}%`),
     },
     {
       field: 'current_id',
       headerName: 'Current ID',
+      headerTooltip: 'Current ID: the ID that normalization uses now. The icons show where it comes from.',
       filter: false,
-      width: 270,
+      initialWidth: 110,
       cellRenderer: (params: ICellRendererParams) => {
         const cell = document.createElement('div')
         cell.className = 'current-id-cell'
@@ -597,7 +648,7 @@ const columnDefs = computed<(ColDef | ColGroupDef)[]>(() => {
           badge.append(label)
           const description = params.data?.current_id_source_description
           if (typeof description === 'string') {
-            badge.title = description
+            badge.title = `${source}: ${description}`
             badge.setAttribute('aria-label', `${source}: ${description}`)
           }
           cell.append(badge)
@@ -605,11 +656,20 @@ const columnDefs = computed<(ColDef | ColGroupDef)[]>(() => {
         return cell
       },
     },
-    { field: 'errors_display', headerName: 'Row errors', width: 240 },
+    {
+      field: 'errors_display',
+      headerName: 'Row errors',
+      headerTooltip: 'Row errors: problems reported for the row.',
+      initialWidth: 240,
+      hide: !hasRowErrors.value,
+      tooltipValueGetter: cellTooltip,
+    },
     {
       colId: 'actions',
       headerName: 'Actions',
-      width: 90,
+      headerTooltip: 'Actions',
+      headerClass: 'hidden-title-header',
+      initialWidth: 48,
       pinned: 'right',
       sortable: false,
       filter: false,
@@ -715,6 +775,55 @@ function onSelectionChanged() {
 function clearSelection() {
   gridApi.value?.deselectAll()
   selectedKeys.value = []
+}
+
+// ---------- Column widths ----------
+
+const savedWidths = shallowRef<ColumnWidths>({})
+const hasSavedWidths = computed(() => Object.keys(savedWidths.value).length > 0)
+let sized = false
+
+/** The limits of a column that auto-sizing may change, or null for one with a fixed width. */
+function autoSizeLimits(colId: string): [number, number] | null {
+  if (colId === props.targetField) return SEARCH_LABEL_LIMITS
+  if (Object.values(props.entitySpec?.property_mappings ?? {}).includes(colId)) return PROPERTY_LIMITS
+  return AUTO_SIZE_LIMITS[colId] ?? null
+}
+
+/** Sizes the columns to the rows now drawn, within their limits; a saved width wins. */
+function sizeColumns(api: GridApi) {
+  const ids = (api.getColumns() ?? []).map((column) => column.getColId()).filter((id) => autoSizeLimits(id))
+  api.autoSizeColumns(ids, false)
+  const state = ids.map((colId) => {
+    const [min, max] = autoSizeLimits(colId)!
+    const measured = api.getColumn(colId)?.getActualWidth() ?? min
+    return { colId, width: savedWidths.value[colId] ?? Math.min(max, Math.max(min, measured)) }
+  })
+  api.applyColumnState({ state })
+}
+
+/** Only once: columns that move while the reviewer filters or saves would be distracting. */
+function onFirstDataRendered(event: FirstDataRenderedEvent) {
+  if (sized) return
+  sized = true
+  savedWidths.value = props.widthKey ? readColumnWidths(props.widthKey) : {}
+  sizeColumns(event.api)
+}
+
+/** Keeps the widths that the reviewer drags; the grid also reports its own changes, which are not kept. */
+function onColumnResized(event: ColumnResizedEvent) {
+  if (!event.finished || event.source !== 'uiColumnResized' || !props.widthKey) return
+  const changed = Object.fromEntries(
+    (event.columns ?? []).map((column) => [column.getColId(), column.getActualWidth()])
+  )
+  savedWidths.value = { ...savedWidths.value, ...changed }
+  saveColumnWidths(props.widthKey, savedWidths.value)
+}
+
+function resetColumnWidths() {
+  if (props.widthKey) clearColumnWidths(props.widthKey)
+  savedWidths.value = {}
+  if (gridApi.value) sizeColumns(gridApi.value)
 }
 
 function onGridReady(event: GridReadyEvent) {
@@ -890,14 +999,22 @@ function handleGridClick(event: MouseEvent) {
   line-height: 1;
 }
 
-/* Hidden from view only, so that screen readers still announce the column name. */
-:deep(.review-status-header .ag-header-cell-text) {
+/* Hidden from view only, so that screen readers still announce the name. */
+:deep(.hidden-title-header .ag-header-cell-text),
+:deep(.current-id-source-label) {
   clip-path: inset(50%);
   height: 1px;
   overflow: hidden;
   position: absolute;
   white-space: nowrap;
   width: 1px;
+}
+
+/* The Find Candidates icon (mdi-auto-fix) marks the value used to search. It comes first, so it is never cut off. */
+:deep(.search-label-header .ag-header-cell-text)::before {
+  content: '\F0068' / 'Search label';
+  font-family: 'Material Design Icons';
+  margin-right: 6px;
 }
 
 :deep(.reconciliation-status-icon) {

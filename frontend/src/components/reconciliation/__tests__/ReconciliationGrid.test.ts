@@ -28,6 +28,14 @@ vi.mock('ag-grid-vue3', () => ({
   },
 }))
 
+// Node's own localStorage hides jsdom's, so tests provide one.
+const storage = new Map<string, string>()
+vi.stubGlobal('localStorage', {
+  getItem: (key: string) => storage.get(key) ?? null,
+  setItem: (key: string, value: string) => void storage.set(key, value),
+  removeItem: (key: string) => void storage.delete(key),
+})
+
 import ReconciliationGrid from '../ReconciliationGrid.vue'
 import PreviewMatchedDataDialog from '../PreviewMatchedDataDialog.vue'
 
@@ -272,8 +280,8 @@ describe('ReconciliationGrid', () => {
     const gridProps = wrapper.findComponent({ name: 'AgGridVue' }).props() as Record<string, unknown>
     const status = (gridProps.columnDefs as ColDef[])[0]
 
-    expect(status?.width).toBe(56)
-    expect(status?.headerClass).toBe('review-status-header')
+    expect(status?.initialWidth).toBe(56)
+    expect(status?.headerClass).toBe('hidden-title-header')
     expect(status?.headerTooltip).toBe('Review status')
   })
 
@@ -371,7 +379,7 @@ describe('ReconciliationGrid', () => {
     expect(wrapper.text()).toContain('Accepted · re-accept candidate')
     const columns = wrapper.get('[data-testid="grid-columns"]').text()
     expect(columns).toContain('Current ID')
-    expect(columns).toContain('Selected target ID')
+    expect(columns).toContain('Selected ID')
     expect(columns).not.toContain('Saved row ID')
     expect(columns).not.toContain('Effective ID')
     expect(columns).not.toContain('Effective ID source')
@@ -629,6 +637,155 @@ describe('ReconciliationGrid', () => {
     const { wrapper } = mountGrid([makeRow('A'), makeRow('B'), makeRow('B'), { site_name: 'No key' }])
 
     expect(gridData(wrapper).map((row) => row.row_id)).toEqual(['key:A', 'row:1', 'row:2', 'row:3'])
+  })
+})
+
+describe('ReconciliationGrid columns', () => {
+  const key = 'shapeshifter.reconciliation.columnWidths.p/site'
+
+  function allColumns(wrapper: Wrapper) {
+    return columns(wrapper).flatMap((item) => (item as ColGroupDef).children ?? [item]) as ColDef[]
+  }
+
+  function byName(wrapper: Wrapper, id: string) {
+    return allColumns(wrapper).find((item) => (item.colId ?? item.field) === id)!
+  }
+
+  it('starts with narrow columns, whose widths a rebuild does not reset', () => {
+    const { wrapper } = mountGrid(undefined, undefined, { place_name: 'place_name' })
+
+    expect(
+      [
+        'status_display',
+        'local_key_value',
+        'site_name',
+        'place_name',
+        'target_id',
+        'top_score',
+        'current_id',
+        'actions',
+      ].map((id) => [id, byName(wrapper, id).initialWidth])
+    ).toEqual([
+      ['status_display', 56],
+      ['local_key_value', 130],
+      ['site_name', 220],
+      ['place_name', 120],
+      ['target_id', 100],
+      ['top_score', 80],
+      ['current_id', 110],
+      ['actions', 48],
+    ])
+    expect(allColumns(wrapper).filter((item) => item.width !== undefined)).toEqual([])
+  })
+
+  it('explains every column in its header tooltip, and marks the search label with an icon', () => {
+    const { wrapper } = mountGrid()
+
+    expect(allColumns(wrapper).filter((item) => !item.headerTooltip)).toEqual([])
+    const label = byName(wrapper, 'site_name')
+    expect(label.headerName).toBe('site name')
+    expect(label.headerClass).toBe('search-label-header')
+    expect(label.headerTooltip).toContain('Search label')
+    expect(byName(wrapper, 'target_id').headerName).toBe('Selected ID')
+    expect(byName(wrapper, 'target_id').filter).toBe(false)
+    expect(byName(wrapper, 'actions').headerClass).toBe('hidden-title-header')
+  })
+
+  it('shows Row errors only when a row has an error', async () => {
+    const { wrapper } = mountGrid()
+    expect(byName(wrapper, 'errors_display').hide).toBe(true)
+
+    await wrapper.setProps({ previewData: [{ ...makeRow('A'), errors: ['Bad value'] }] })
+    expect(byName(wrapper, 'errors_display').hide).toBe(false)
+  })
+
+  /** The parts of the ag-Grid API that sizing uses. Auto-sizing gives every column the measured width. */
+  function fakeApi(measured: number) {
+    const widths: Record<string, number> = {}
+    const ids = ['status_display', 'local_key_value', 'site_name', 'target_id', 'top_score', 'current_id', 'actions']
+    const column = (id: string) => ({ getColId: () => id, getActualWidth: () => widths[id] ?? 100 })
+    return {
+      widths,
+      getColumns: () => ids.map(column),
+      getColumn: (id: string) => column(id),
+      autoSizeColumns: vi.fn((sized: string[]) => sized.forEach((id) => (widths[id] = measured))),
+      applyColumnState: vi.fn(({ state }: { state: Array<{ colId: string; width: number }> }) =>
+        state.forEach((item) => (widths[item.colId] = item.width))
+      ),
+      getDisplayedRowCount: () => 1,
+      forEachNode: () => {},
+      forEachNodeAfterFilterAndSort: () => {},
+    }
+  }
+
+  async function mountSized(measured = 1000) {
+    const { wrapper } = mountGrid()
+    await wrapper.setProps({ widthKey: 'p/site' })
+    const api = fakeApi(measured)
+    const grid = wrapper.findComponent({ name: 'AgGridVue' })
+    grid.vm.$emit('grid-ready', { api })
+    grid.vm.$emit('first-data-rendered', { api })
+    await flushPromises()
+    return { wrapper, grid, api }
+  }
+
+  function resize(
+    grid: ReturnType<typeof mountSized> extends Promise<infer T> ? T : never,
+    width: number,
+    source: string
+  ) {
+    grid.grid.vm.$emit('column-resized', {
+      finished: true,
+      source,
+      columns: [{ getColId: () => 'site_name', getActualWidth: () => width }],
+    })
+  }
+
+  it('sizes columns to their content once, within limits', async () => {
+    storage.clear()
+    const { grid, api } = await mountSized()
+
+    expect(api.widths).toMatchObject({ local_key_value: 220, site_name: 320, target_id: 130, top_score: 90 })
+    expect(api.widths.status_display).toBeUndefined()
+    grid.vm.$emit('first-data-rendered', { api })
+    expect(api.autoSizeColumns).toHaveBeenCalledTimes(1)
+    expect(storage.has(key)).toBe(false)
+  })
+
+  it('saves only a width that the reviewer drags, and restores it', async () => {
+    storage.clear()
+    const first = await mountSized()
+    resize(first, 400, 'flex')
+    expect(storage.has(key)).toBe(false)
+    resize(first, 400, 'uiColumnResized')
+    expect(JSON.parse(storage.get(key)!)).toEqual({ site_name: 400 })
+
+    const second = await mountSized()
+    expect(second.api.widths.site_name).toBe(400)
+    expect(second.api.widths.target_id).toBe(130)
+  })
+
+  it('offers to reset saved widths', async () => {
+    storage.clear()
+    const sized = await mountSized()
+    expect(sized.wrapper.find('[data-testid="reset-column-widths"]').exists()).toBe(false)
+    resize(sized, 400, 'uiColumnResized')
+    await flushPromises()
+
+    await sized.wrapper.get('[data-testid="reset-column-widths"]').trigger('click')
+
+    expect(storage.has(key)).toBe(false)
+    expect(sized.api.widths.site_name).toBe(320)
+    expect(sized.wrapper.find('[data-testid="reset-column-widths"]').exists()).toBe(false)
+  })
+
+  it('ignores saved widths that cannot be read', async () => {
+    storage.clear()
+    storage.set(key, 'not json')
+
+    const { api } = await mountSized()
+
+    expect(api.widths.site_name).toBe(320)
   })
 })
 

@@ -348,6 +348,24 @@ describe('ReconciliationReview', () => {
     expect(save().classes()).toContain('bg-primary')
   })
 
+  it('applies saved column widths in the grid, and keeps them when the columns are rebuilt', async () => {
+    storage.set('shapeshifter.reconciliation.columnWidths.p/site/site_name', JSON.stringify({ local_key_value: 177 }))
+    await mountReview()
+    const width = (id: string) =>
+      document.body.querySelector<HTMLElement>(`.ag-header-cell[col-id="${id}"]`)?.style.width
+    expect(width('local_key_value')).toBe('177px')
+    expect(width('errors_display')).toBeDefined()
+    expect(width('status_display')).toBe('56px')
+
+    // A new error list rebuilds the column definitions.
+    const store = useReconciliationStore()
+    store.previewData.p!.site!.site_name = previewRows().map((row) => ({ ...row, errors: [] }))
+    await settle(200)
+
+    expect(width('errors_display')).toBeUndefined()
+    expect(width('local_key_value')).toBe('177px')
+  })
+
   it('moves with Previous and Next in the row above the grid, not in the pane', async () => {
     const wrapper = await mountReview()
     const button = (id: string) => wrapper.get(`.reconciliation-filters [data-testid="${id}"]`)
