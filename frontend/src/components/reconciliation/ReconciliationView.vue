@@ -224,7 +224,7 @@
                   </v-tooltip>
                 </div>
 
-                <!-- The review view puts its unsaved count and save controls here. -->
+                <!-- The review view puts its save controls here. -->
                 <div ref="saveToolbar" class="reconcile-toolbar-save d-flex" data-testid="reconcile-toolbar-save" />
               </div>
 

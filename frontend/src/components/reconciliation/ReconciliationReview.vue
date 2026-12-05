@@ -10,17 +10,17 @@
         :class="{ 'mb-2': !toolbarTarget }"
         @keydown.capture="handleKeydown"
       >
-        <span class="text-body-2" data-testid="review-unsaved">{{ unsavedCount }} unsaved</span>
+        <!-- A disabled primary button keeps its fill in the dark theme, so it is plain until there is work to save. -->
         <v-btn
           data-testid="review-save"
-          variant="elevated"
-          color="primary"
+          :variant="unsavedCount ? 'elevated' : 'text'"
+          :color="unsavedCount ? 'primary' : undefined"
           size="small"
           :loading="saving"
           :disabled="saving || unsavedCount === 0"
           @click="drafts.save()"
         >
-          Save
+          Save ({{ unsavedCount }})
         </v-btn>
         <v-btn
           data-testid="review-discard"
@@ -249,7 +249,7 @@ interface Props {
   selectionDescriptor: ReconciliationSelectionDescriptor | null
   matchEligibility: ReconciliationCompatibility
   loading?: boolean
-  /** Element of the parent's toolbar that shows the unsaved count and the save controls. */
+  /** Element of the parent's toolbar that shows the save controls. */
   toolbarTarget?: HTMLElement | null
   curationOptions?: CurationOptionsResponse | null
   curationOptionsError?: string | null

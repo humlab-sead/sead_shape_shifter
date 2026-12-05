@@ -206,7 +206,7 @@ describe('ReconciliationReview', () => {
     document.body.appendChild(toolbar)
     const wrapper = await mountReview(previewRows(), null, toolbar)
 
-    for (const id of ['review-unsaved', 'review-save', 'review-discard', 'review-toggle-pane']) {
+    for (const id of ['review-save', 'review-discard', 'review-toggle-pane']) {
       expect(toolbar.querySelector(`[data-testid="${id}"]`)).not.toBeNull()
     }
 
@@ -294,11 +294,11 @@ describe('ReconciliationReview', () => {
     await press('Enter')
     await press('Backspace')
     expect(wrapper.findComponent(NewDecisionCurationDialog).props('modelValue')).toBe(false)
-    expect(wrapper.get('[data-testid="review-unsaved"]').text()).toBe('0 unsaved')
+    expect(wrapper.get('[data-testid="review-save"]').text()).toBe('Save (0)')
 
     await click(wrapper, 'review-toggle-pane')
     await press('Enter')
-    expect(wrapper.get('[data-testid="review-unsaved"]').text()).toBe('1 unsaved')
+    expect(wrapper.get('[data-testid="review-save"]').text()).toBe('Save (1)')
     expect(activeLabel(wrapper)).toBe('Beta')
     await press('Backspace')
     expect(wrapper.findComponent(NewDecisionCurationDialog).props('modelValue')).toBe(true)
@@ -322,6 +322,24 @@ describe('ReconciliationReview', () => {
     await settle()
     expect(candidateCell().closest('.ag-row')!.classList).toContain('ag-row-selected')
     expect(accept()).toBeUndefined()
+  })
+
+  it('shows the number of unsaved decisions on Save, which looks active only when there are some', async () => {
+    const wrapper = await mountReview()
+    const save = () => wrapper.get('[data-testid="review-save"]')
+    expect(save().text()).toBe('Save (0)')
+    expect(save().attributes('disabled')).toBeDefined()
+    expect(save().classes()).toContain('v-btn--variant-text')
+    expect(save().classes()).not.toContain('bg-primary')
+    expect(wrapper.text()).not.toContain('unsaved')
+
+    await clickRow('A')
+    await click(wrapper, 'pane-reject')
+
+    expect(save().text()).toBe('Save (1)')
+    expect(save().attributes('disabled')).toBeUndefined()
+    expect(save().classes()).toContain('v-btn--variant-elevated')
+    expect(save().classes()).toContain('bg-primary')
   })
 
   it('moves with Previous and Next in the row above the grid, not in the pane', async () => {
@@ -395,12 +413,12 @@ describe('ReconciliationReview', () => {
     await click(wrapper, 'review-discard')
     inDialog('review-discard-cancel')!.click()
     await settle()
-    expect(wrapper.get('[data-testid="review-unsaved"]').text()).toBe('1 unsaved')
+    expect(wrapper.get('[data-testid="review-save"]').text()).toBe('Save (1)')
 
     await click(wrapper, 'review-discard')
     inDialog('review-discard-confirm')!.click()
     await settle()
-    expect(wrapper.get('[data-testid="review-unsaved"]').text()).toBe('0 unsaved')
+    expect(wrapper.get('[data-testid="review-save"]').text()).toBe('Save (0)')
     expect(mocks.saveDecisionBatch).not.toHaveBeenCalled()
   })
 
@@ -420,7 +438,7 @@ describe('ReconciliationReview', () => {
 
     expect(wrapper.get('[data-testid="review-save-error"]').text()).toContain('Not saved')
     expect(wrapper.get('[data-testid="review-save-issues"]').text()).toContain('A: source error')
-    expect(wrapper.get('[data-testid="review-unsaved"]').text()).toBe('1 unsaved')
+    expect(wrapper.get('[data-testid="review-save"]').text()).toBe('Save (1)')
   })
 
   it('restores staged decisions of every kind and the focused row after a remount', async () => {
@@ -437,7 +455,7 @@ describe('ReconciliationReview', () => {
 
     const restored = await mountReview()
 
-    expect(restored.get('[data-testid="review-unsaved"]').text()).toBe('3 unsaved')
+    expect(restored.get('[data-testid="review-save"]').text()).toBe('Save (3)')
     expect(restored.get('[data-testid="review-restore-notice"]').text()).toContain('Restored 3')
     expect(activeLabel(restored)).toBe('Gamma')
     const staged = restored.findComponent(ReconciliationGrid).props('stagedDecisions')!
@@ -623,7 +641,7 @@ describe('ReconciliationReview groups', () => {
     await settle()
 
     expect(inDialog('group-under-dialog')).toBeNull()
-    expect(wrapper.get('[data-testid="review-unsaved"]').text()).toContain('300 unsaved')
+    expect(wrapper.get('[data-testid="review-save"]').text()).toBe('Save (300)')
     expect(wrapper.find('[data-testid="group-under"]').exists()).toBe(false)
     expect(document.body.textContent).toContain('Grouped under Parent')
 
