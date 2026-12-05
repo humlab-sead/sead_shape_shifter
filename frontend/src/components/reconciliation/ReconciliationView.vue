@@ -30,17 +30,12 @@
                 : 'Offline'
             }}
           </v-chip>
-
-          <v-chip size="small" variant="tonal" color="primary">
-            {{ specifications.length }}
-            {{ specifications.length === 1 ? 'specification' : 'specifications' }}
-          </v-chip>
         </div>
       </div>
 
       <v-divider />
 
-      <v-card-text>
+      <v-card-text class="py-2">
         <v-window v-model="activeTab">
           <!-- Configuration Tab -->
           <v-window-item value="configuration">
@@ -115,10 +110,10 @@
 
           <!-- Reconcile Tab -->
           <v-window-item value="reconcile">
-            <div class="py-4">
-              <div class="d-flex justify-space-between align-center mb-4">
+            <div>
+              <div class="reconcile-toolbar d-flex align-center flex-wrap mb-2" data-testid="reconcile-toolbar">
                 <div class="d-flex align-center">
-                  <h3 class="text-h6" data-testid="reconcile-entity-heading">
+                  <h3 class="text-subtitle-1 font-weight-medium" data-testid="reconcile-entity-heading">
                     <v-icon start>mdi-auto-fix</v-icon>
                     {{ entityHeading }}
                   </h3>
@@ -142,6 +137,7 @@
                 <v-btn
                   v-if="selectedEntity && entitySpec"
                   data-testid="find-candidates-button"
+                  size="small"
                   variant="tonal"
                   color="primary"
                   prepend-icon="mdi-auto-fix"
@@ -152,9 +148,32 @@
                   Find Candidates
                 </v-btn>
 
+                <v-menu v-if="selectedEntity && entitySpec" :close-on-content-click="false" location="bottom start">
+                  <template #activator="{ props: settingsProps }">
+                    <v-btn
+                      v-bind="settingsProps"
+                      data-testid="matching-settings-open"
+                      icon="mdi-tune"
+                      variant="text"
+                      size="small"
+                      aria-label="Matching settings"
+                      title="Matching settings"
+                    />
+                  </template>
+                  <v-card max-width="320" data-testid="matching-settings">
+                    <v-card-title class="text-subtitle-2">Matching settings</v-card-title>
+                    <v-card-text class="text-body-2">
+                      <div>Review threshold: {{ thresholdPercent(entitySpec.review_threshold) }}%</div>
+                      <div>High score: {{ thresholdPercent(entitySpec.auto_accept_threshold) }}%</div>
+                      <div class="text-caption mt-2">Change them in the specification on the Configuration tab.</div>
+                    </v-card-text>
+                  </v-card>
+                </v-menu>
+
                 <v-btn
                   v-if="selectedEntity"
                   data-testid="manual-link-open"
+                  size="small"
                   variant="tonal"
                   color="secondary"
                   prepend-icon="mdi-link-variant"
@@ -164,9 +183,16 @@
                   Add Manual Link
                 </v-btn>
 
-                <div v-if="selectedEntity && selectedTarget && entitySpec" class="d-flex align-center ml-2">
+                <!-- The review view puts its save controls here. -->
+                <div ref="saveToolbar" class="reconcile-toolbar-save d-flex" data-testid="reconcile-toolbar-save" />
+
+                <div
+                  v-if="selectedEntity && selectedTarget && entitySpec"
+                  class="reconcile-toolbar-export d-flex align-center"
+                >
                   <v-btn
                     data-testid="export-to-mapping-button"
+                    size="small"
                     variant="tonal"
                     color="primary"
                     prepend-icon="mdi-export"
@@ -198,6 +224,9 @@
                     <div>Manual and unowned links are protected.</div>
                   </v-tooltip>
                 </div>
+
+                <!-- The review view puts the control that hides its decision pane here, next to that pane. -->
+                <div ref="paneToggleToolbar" class="d-flex ms-auto" data-testid="reconcile-toolbar-pane-toggle" />
               </div>
 
               <v-alert
@@ -268,6 +297,8 @@
                   entityPreviewData.length
                 "
                 ref="review"
+                :toolbar-target="saveToolbar"
+                :pane-toggle-target="paneToggleToolbar"
                 :key="workspaceKey"
                 :project-name="projectName"
                 :entity-name="selectedEntity"
@@ -631,6 +662,10 @@ const entityTargets = computed(() => {
   return getEntityTargets.value(selectedEntity.value)
 })
 
+function thresholdPercent(value: number | undefined): number {
+  return Math.round((value ?? 0) * 100)
+}
+
 const entitySpec = computed(() => {
   if (!selectedEntity.value || !selectedTarget.value || !reconciliationConfig.value) return null
   const entityConfigs = reconciliationConfig.value.entities[selectedEntity.value]
@@ -877,6 +912,10 @@ async function handleExportToMapping() {
 }
 
 const review = ref<InstanceType<typeof ReconciliationReview> | null>(null)
+/** The toolbar element that shows the save controls of the review view. */
+const saveToolbar = ref<HTMLElement | null>(null)
+/** The toolbar element that shows the control hiding the decision pane. */
+const paneToggleToolbar = ref<HTMLElement | null>(null)
 /** An action waiting for the reviewer to save or discard the staged decisions. */
 const pendingAction = ref<(() => Promise<void>) | null>(null)
 const savingDrafts = ref(false)
@@ -1397,5 +1436,16 @@ watch(
 
 .reconciliation-status {
   flex: 0 0 auto;
+}
+
+.reconcile-toolbar {
+  gap: 8px;
+}
+
+/* Lines around the save controls: before them once the review view has filled them in, and before the export. */
+.reconcile-toolbar-save:not(:empty),
+.reconcile-toolbar-export {
+  border-left: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  padding-left: 8px;
 }
 </style>

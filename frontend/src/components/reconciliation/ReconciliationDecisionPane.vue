@@ -6,20 +6,6 @@
 
     <template v-else>
       <v-card-title class="decision-pane-header text-subtitle-1">
-        <div class="d-flex align-center">
-          <v-btn
-            data-testid="pane-previous"
-            variant="text"
-            size="small"
-            :disabled="!canGoPrevious"
-            @click="emit('previous')"
-          >
-            Previous
-          </v-btn>
-          <v-btn data-testid="pane-next" variant="text" size="small" :disabled="!canGoNext" @click="emit('next')">
-            Next
-          </v-btn>
-        </div>
         <div class="decision-pane-context">
           <div class="font-weight-medium" data-testid="pane-label">{{ label || '(no label)' }}</div>
           <div class="text-caption" data-testid="pane-status">
@@ -124,30 +110,17 @@
           {{ actionError }}
         </v-alert>
 
-        <div v-if="tab === 'candidates'" class="mt-2">
-          <v-list v-if="candidates.length" density="compact">
-            <v-list-item
-              v-for="candidate in candidates"
-              :key="candidate.id"
-              data-testid="pane-candidate"
-              :active="selectedCandidate?.id === candidate.id"
-              :aria-selected="selectedCandidate?.id === candidate.id"
-              @click="selectedCandidate = candidate"
-            >
-              <template #prepend>
-                <v-chip :color="scoreColor(candidate.score)" size="small" variant="flat" class="mr-3">
-                  {{ candidate.score == null ? '—' : `${Math.round(candidate.score)}%` }}
-                </v-chip>
-              </template>
-              <v-list-item-title class="text-wrap">{{ candidate.name }}</v-list-item-title>
-              <v-list-item-subtitle v-if="candidate.description">{{ candidate.description }}</v-list-item-subtitle>
-              <template #append>
-                <v-chip size="small" variant="outlined">
-                  ID: {{ targetIdFromCandidateId(candidate.id) ?? 'Unavailable' }}
-                </v-chip>
-              </template>
-            </v-list-item>
-          </v-list>
+        <div v-if="tab === 'candidates'" class="decision-pane-mode mt-2">
+          <div v-if="candidates.length" class="decision-pane-grid" data-testid="pane-candidates">
+            <SelectionBrowseGrid
+              :items="candidateRecords"
+              :columns="CANDIDATE_COLUMNS"
+              match-mode="ranked"
+              :score-bands="scoreBands"
+              :selected-id="selectedCandidate?.id ?? null"
+              @select="selectCandidate"
+            />
+          </div>
           <div v-else class="text-center py-6" data-testid="pane-no-candidates">
             <p class="mb-3">No cached candidates.</p>
             <v-btn
@@ -214,7 +187,7 @@
           <div v-if="suggestions.length" class="decision-pane-grid mt-2">
             <SelectionBrowseGrid
               :items="suggestions"
-              :columns="SUGGESTION_COLUMNS"
+              :columns="CANDIDATE_COLUMNS"
               match-mode="ranked"
               :selected-id="selectedSuggestion?.id ?? null"
               @select="selectSuggestion"
@@ -270,18 +243,39 @@
           Reject
         </v-btn>
         <v-btn data-testid="pane-skip" variant="text" :disabled="!canGoNext" @click="emit('next')">Skip</v-btn>
-        <v-btn data-testid="pane-clear-staged" variant="text" :disabled="!draft.decision" @click="clearStaged">
+        <v-btn v-if="draft.decision" data-testid="pane-clear-staged" variant="text" @click="clearStaged">
           Clear staged
         </v-btn>
-        <v-btn
-          data-testid="pane-manual-link"
-          variant="text"
-          prepend-icon="mdi-link-variant"
-          :disabled="!key"
-          @click="row && emit('manual-link', row)"
-        >
-          Manual link
-        </v-btn>
+        <v-spacer />
+        <v-menu location="top end">
+          <template #activator="{ props: moreProps }">
+            <v-btn
+              v-bind="moreProps"
+              data-testid="pane-more"
+              variant="text"
+              append-icon="mdi-menu-down"
+              :disabled="!key"
+            >
+              More
+            </v-btn>
+          </template>
+          <v-list density="compact">
+            <v-list-item
+              data-testid="pane-manual-link"
+              prepend-icon="mdi-link-variant"
+              title="Manual link"
+              @click="row && emit('manual-link', row)"
+            />
+            <v-list-item
+              v-if="canRemoveSaved"
+              data-testid="pane-remove-saved"
+              prepend-icon="mdi-delete-outline"
+              title="Remove saved data…"
+              :disabled="removeDisabled"
+              @click="row && emit('remove-saved-entry', row)"
+            />
+          </v-list>
+        </v-menu>
       </v-card-actions>
     </template>
 
@@ -371,8 +365,10 @@ interface Props {
   drafts: ReviewDrafts
   selectionDescriptor: ReconciliationSelectionDescriptor | null
   matchEligibility: ReconciliationCompatibility
-  canGoPrevious: boolean
   canGoNext: boolean
+  /** True when the row has a saved decision, saved notes or a sidecar entry. */
+  canRemoveSaved?: boolean
+  removeDisabled?: boolean
   curationOptions?: CurationOptionsResponse | null
   curationOptionsError?: string | null
   checkName?: (
@@ -381,24 +377,26 @@ interface Props {
 }
 
 const props = withDefaults(defineProps<Props>(), {
+  canRemoveSaved: false,
+  removeDisabled: false,
   curationOptions: null,
   curationOptionsError: null,
   checkName: undefined,
 })
 
 const emit = defineEmits<{
-  previous: []
   next: []
   /** A decision is ready to be staged; the view calls `apply` and moves to the next row. */
   decide: [apply: () => void]
   'manual-link': [row: ReconciliationPreviewRow]
+  'remove-saved-entry': [row: ReconciliationPreviewRow]
   'find-candidates': []
 }>()
 
 const NO_KEY_REASON = 'This row has no business key, so no decision can be saved for it.'
 const SUGGEST_DEBOUNCE_MS = 300
 const SUGGEST_MIN_LENGTH = 2
-const SUGGESTION_COLUMNS: SelectionDisplayField[] = [
+const CANDIDATE_COLUMNS: SelectionDisplayField[] = [
   { name: 'name', source: 'record', label: 'Name', value_type: 'string', display: true },
   { name: 'description', source: 'record', label: 'Description', value_type: 'string', display: true },
   { name: 'target_id', source: 'record', label: 'ID', value_type: 'integer', display: true },
@@ -665,10 +663,15 @@ watch(capabilityState, (state) => {
 onMounted(() => void selection.loadCapabilities())
 onBeforeUnmount(stopSuggestTimer)
 
-function scoreColor(score: number | null | undefined): string {
-  if (score === null || score === undefined) return 'grey'
-  if (score >= props.entitySpec.auto_accept_threshold * 100) return 'success'
-  return score >= props.entitySpec.review_threshold * 100 ? 'warning' : 'error'
+const candidateRecords = computed(() => candidates.value.map(suggestionRecord))
+
+const scoreBands = computed(() => ({
+  review: props.entitySpec.review_threshold * 100,
+  high: props.entitySpec.auto_accept_threshold * 100,
+}))
+
+function selectCandidate(record: SelectionRecord) {
+  selectedCandidate.value = candidates.value.find((candidate) => candidate.id === record.id) ?? null
 }
 
 // ---------- Decisions ----------

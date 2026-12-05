@@ -8,7 +8,7 @@
 - Validation: each phase's results are in its task plan; the last is the [Phase 3 task plan](RECONCILIATION_SINGLE_REVIEW_VIEW_PHASE_3_TASK_PLAN.md#validation-evidence). Parity with the removed views was checked in a scripted headless browser run against a stand-in Authority Service.
 - Remaining follow-up: threshold filtering stays open as R5 in the [reconciliation improvement backlog](../../RECONCILIATION_IMPROVEMENTS_BACKLOG.md).
 
-Related: [Group Variant Labels And Curate New Entities During Reconciliation](../../RECONCILIATION_LABEL_GROUPING/RECONCILIATION_LABEL_GROUPING.md). This proposal should be delivered before its [Phase 5](../../RECONCILIATION_LABEL_GROUPING/RECONCILIATION_LABEL_GROUPING_PHASE_PLAN.md#phase-5-groups-in-reconciliation-and-export), which adds grouping controls to the reconciliation UI.
+Related: [Group Variant Labels And Curate New Entities During Reconciliation](../RECONCILIATION_LABEL_GROUPING/RECONCILIATION_LABEL_GROUPING.md). This proposal should be delivered before its [Phase 5](../RECONCILIATION_LABEL_GROUPING/RECONCILIATION_LABEL_GROUPING_PHASE_PLAN.md#phase-5-groups-in-reconciliation-and-export), which adds grouping controls to the reconciliation UI.
 
 ## Summary
 

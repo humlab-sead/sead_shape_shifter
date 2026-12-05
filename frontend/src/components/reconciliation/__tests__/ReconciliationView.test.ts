@@ -139,7 +139,14 @@ async function mountView() {
       stubs: {
         ReconciliationReview: {
           name: 'ReconciliationReview',
-          props: ['previewRows', 'selectionDescriptor', 'matchEligibility', 'checkName'],
+          props: [
+            'previewRows',
+            'selectionDescriptor',
+            'matchEligibility',
+            'checkName',
+            'toolbarTarget',
+            'paneToggleTarget',
+          ],
           emits: ['remove-saved-entry', 'manual-link', 'find-candidates'],
           setup(_props: unknown, { expose }: { expose: (value: Record<string, unknown>) => void }) {
             expose({
@@ -251,22 +258,14 @@ describe('ReconciliationView', () => {
     expect(wrapper.get('[data-testid="yaml-editor"]').attributes('data-mode')).toBe('reconciliation')
   })
 
-  it('places concise status counts alongside the tabs', async () => {
+  it('places the service status alongside the tabs, without a specification count', async () => {
     const wrapper = await mountView()
     const tabsRow = wrapper.get('[data-testid="reconciliation-tabs-row"]')
 
     expect(tabsRow.find('[data-testid="tabs"]').exists()).toBe(true)
     expect(tabsRow.text()).toContain('Online (2 types)')
-    expect(tabsRow.text()).toContain('1 specification')
+    expect(wrapper.text()).not.toContain('1 specification')
     expect(wrapper.text()).not.toContain('Entity Reconciliation')
-  })
-
-  it('shows a zero specification count', async () => {
-    reconciliationStore.specifications = []
-
-    const wrapper = await mountView()
-
-    expect(wrapper.get('[data-testid="reconciliation-tabs-row"]').text()).toContain('0 specifications')
   })
 
   it('loads the specification list once without waiting for the service health check', async () => {
@@ -278,11 +277,10 @@ describe('ReconciliationView', () => {
     reconciliationStore.loadSpecifications = vi.fn(async () => {})
 
     try {
-      const wrapper = await mountView()
+      await mountView()
 
       expect(reconciliationStore.loadSpecifications).toHaveBeenCalledTimes(1)
       expect(reconciliationStore.loadSpecifications).toHaveBeenCalledWith('test_project')
-      expect(wrapper.get('[data-testid="reconciliation-tabs-row"]').text()).toContain('1 specification')
 
       finishHealthCheck({ status: 'online', service_name: 'reconciliation' })
       await flushPromises()
@@ -305,6 +303,53 @@ describe('ReconciliationView', () => {
     list.vm.$emit('reconcile', 'sample_feature_type', 'name')
     await nextTick()
     expect(heading()).toBe('SAMPLE FEATURE TYPE')
+  })
+
+  it('puts the entity name, actions and save controls in one toolbar', async () => {
+    reconciliationStore.previewData = { test_project: { site: { site_code: [{ local_key_value: 'A' }] } } }
+    const wrapper = await mountView()
+
+    await wrapper.get('[data-testid="open-reconcile"]').trigger('click')
+    await flushPromises()
+
+    const toolbar = wrapper.get('[data-testid="reconcile-toolbar"]')
+    for (const id of [
+      'reconcile-entity-heading',
+      'find-candidates-button',
+      'manual-link-open',
+      'export-to-mapping-button',
+    ]) {
+      expect(toolbar.find(`[data-testid="${id}"]`).exists()).toBe(true)
+    }
+    const target = toolbar.get('[data-testid="reconcile-toolbar-save"]').element
+    const toggle = toolbar.get('[data-testid="reconcile-toolbar-pane-toggle"]').element
+    const review = wrapper.findComponent({ name: 'ReconciliationReview' })
+    expect(review.props('toolbarTarget')).toBe(target)
+    expect(review.props('paneToggleTarget')).toBe(toggle)
+
+    // The toolbar follows the order of work: the save controls, then the export of what was saved.
+    const exportButton = toolbar.get('[data-testid="export-to-mapping-button"]').element
+    const follows = (first: Element, second: Element) =>
+      Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(follows(toolbar.get('[data-testid="manual-link-open"]').element, target)).toBe(true)
+    expect(follows(target, exportButton)).toBe(true)
+    expect(follows(exportButton, toggle)).toBe(true)
+  })
+
+  it('shows the thresholds of the specification in the matching settings', async () => {
+    const wrapper = await mountView()
+    await wrapper.get('[data-testid="open-reconcile"]').trigger('click')
+    await flushPromises()
+    expect(document.body.querySelector('[data-testid="matching-settings"]')).toBeNull()
+
+    await wrapper.get('[data-testid="reconcile-toolbar"] [data-testid="matching-settings-open"]').trigger('click')
+    await flushPromises()
+
+    const settings = document.body.querySelector('[data-testid="matching-settings"]')!
+    expect(settings.textContent).toContain('Review threshold: 70%')
+    expect(settings.textContent).toContain('High score: 95%')
+    wrapper.unmount()
+    document.body.innerHTML = ''
   })
 
   it('opens the reconciliation help dialog from the review tab', async () => {

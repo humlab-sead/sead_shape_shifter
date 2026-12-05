@@ -11,7 +11,12 @@ import ReconciliationDecisionPane from '../ReconciliationDecisionPane.vue'
 import ReconciliationGrid from '../ReconciliationGrid.vue'
 import NewDecisionCurationDialog from '../NewDecisionCurationDialog.vue'
 import { useReconciliationStore } from '@/stores/reconciliation'
-import type { CurationOptionsResponse, DecisionDraftRequest, ReconciliationPreviewRow } from '@/types/reconciliation'
+import type {
+  CurationOptionsResponse,
+  DecisionDraftRequest,
+  MappingEntityResponse,
+  ReconciliationPreviewRow,
+} from '@/types/reconciliation'
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
@@ -64,7 +69,13 @@ function previewRows(): ReconciliationPreviewRow[] {
 let mounted: VueWrapper<any> | null = null
 
 /** The real ag-Grid is used so sorting, filtering, selection and key handling are the library's own. */
-async function mountReview(rows = previewRows(), curationOptions: CurationOptionsResponse | null = null) {
+async function mountReview(
+  rows = previewRows(),
+  curationOptions: CurationOptionsResponse | null = null,
+  toolbarTarget: HTMLElement | null = null,
+  paneToggleTarget: HTMLElement | null = null,
+  mappingData: MappingEntityResponse | null = null
+) {
   const store = useReconciliationStore()
   store.previewData = { p: { site: { site_name: rows } } }
   // As in the tab, the view gets the preview rows from the store, so a save updates them.
@@ -75,7 +86,7 @@ async function mountReview(rows = previewRows(), curationOptions: CurationOption
         entityName: 'site',
         targetField: 'site_name',
         previewRows: store.previewData.p!.site!.site_name!,
-        mappingData: null,
+        mappingData,
         entitySpec: {
           source: null,
           property_mappings: {},
@@ -85,6 +96,8 @@ async function mountReview(rows = previewRows(), curationOptions: CurationOption
           mapping: [],
         },
         curationOptions,
+        toolbarTarget,
+        paneToggleTarget,
         selectionDescriptor: null,
         matchEligibility: { status: 'supported', canMatch: true, message: null },
       }),
@@ -107,8 +120,26 @@ function rowElement(id: string): HTMLElement | null {
   return document.body.querySelector<HTMLElement>(`.ag-center-cols-container .ag-row[row-id="${id}"]`)
 }
 
+function candidateCell(): HTMLElement {
+  return document.body.querySelector<HTMLElement>('.decision-pane .ag-center-cols-container .ag-row .ag-cell')!
+}
+
+async function clickCandidate() {
+  candidateCell().click()
+  await settle()
+}
+
 async function clickRow(key: string) {
   rowElement(`key:${key}`)!.querySelector<HTMLElement>('.ag-cell')!.click()
+  await settle()
+}
+
+function filterSelect(wrapper: VueWrapper<any>) {
+  return wrapper.findComponent(ReconciliationGrid).findComponent({ name: 'VSelect' })
+}
+
+async function chooseFilter(wrapper: VueWrapper<any>, value: string) {
+  filterSelect(wrapper).vm.$emit('update:modelValue', value)
   await settle()
 }
 
@@ -139,7 +170,7 @@ function inDialog(testId: string): HTMLElement | null {
 }
 
 function shownIds(): string[] {
-  return Array.from(document.body.querySelectorAll<HTMLElement>('.ag-center-cols-container .ag-row'))
+  return Array.from(document.body.querySelectorAll<HTMLElement>('.review-grid .ag-center-cols-container .ag-row'))
     .sort((left, right) => Number(left.getAttribute('row-index')) - Number(right.getAttribute('row-index')))
     .map((row) => row.getAttribute('row-id')!)
 }
@@ -176,6 +207,23 @@ describe('ReconciliationReview', () => {
     mounted?.unmount()
     mounted = null
     document.body.innerHTML = ''
+  })
+
+  it('renders its controls in the given toolbar places, where the shortcuts still work', async () => {
+    const toolbar = document.createElement('div')
+    const toggle = document.createElement('div')
+    document.body.append(toolbar, toggle)
+    const wrapper = await mountReview(previewRows(), null, toolbar, toggle)
+
+    for (const id of ['review-save', 'review-discard']) {
+      expect(toolbar.querySelector(`[data-testid="${id}"]`)).not.toBeNull()
+    }
+    expect(toggle.querySelector('[data-testid="review-toggle-pane"]')).not.toBeNull()
+
+    await press('ArrowRight', toolbar.querySelector('[data-testid="review-discard"]')!)
+    expect(activeLabel(wrapper)).toBe('Alpha')
+    await press('ArrowRight', toggle.querySelector('[data-testid="review-toggle-pane"]')!)
+    expect(activeLabel(wrapper)).toBe('Beta')
   })
 
   it('shows the clicked row in the pane, including one without a key', async () => {
@@ -251,21 +299,138 @@ describe('ReconciliationReview', () => {
   it('accepts and opens the New form from the keyboard, but not while the pane is hidden', async () => {
     const wrapper = await mountReview()
     await clickRow('A')
-    await pane(wrapper).get('[data-testid="pane-candidate"]').trigger('click')
+    await clickCandidate()
 
     await click(wrapper, 'review-toggle-pane')
     expect(pane(wrapper).isVisible()).toBe(false)
     await press('Enter')
     await press('Backspace')
     expect(wrapper.findComponent(NewDecisionCurationDialog).props('modelValue')).toBe(false)
-    expect(wrapper.get('[data-testid="review-unsaved"]').text()).toBe('0 unsaved')
+    expect(wrapper.get('[data-testid="review-save"]').text()).toBe('Save (0)')
 
     await click(wrapper, 'review-toggle-pane')
     await press('Enter')
-    expect(wrapper.get('[data-testid="review-unsaved"]').text()).toBe('1 unsaved')
+    expect(wrapper.get('[data-testid="review-save"]').text()).toBe('Save (1)')
     expect(activeLabel(wrapper)).toBe('Beta')
     await press('Backspace')
     expect(wrapper.findComponent(NewDecisionCurationDialog).props('modelValue')).toBe(true)
+  })
+
+  it.each([
+    ['Enter', 'Enter'],
+    ['Space', ' '],
+  ])('selects a candidate with %s', async (_name, key) => {
+    const wrapper = await mountReview()
+    await clickRow('A')
+    const accept = () => pane(wrapper).get('[data-testid="pane-accept"]').attributes('disabled')
+    expect(accept()).toBeDefined()
+
+    candidateCell().dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+    await settle()
+    expect(accept()).toBeUndefined()
+
+    // A second press keeps the candidate selected.
+    candidateCell().dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+    await settle()
+    expect(candidateCell().closest('.ag-row')!.classList).toContain('ag-row-selected')
+    expect(accept()).toBeUndefined()
+  })
+
+  it('shows the number of unsaved decisions on Save, which looks active only when there are some', async () => {
+    const wrapper = await mountReview()
+    const save = () => wrapper.get('[data-testid="review-save"]')
+    expect(save().text()).toBe('Save (0)')
+    expect(save().attributes('disabled')).toBeDefined()
+    expect(save().classes()).toContain('v-btn--variant-text')
+    expect(save().classes()).not.toContain('bg-primary')
+    expect(wrapper.text()).not.toContain('unsaved')
+
+    await clickRow('A')
+    await click(wrapper, 'pane-reject')
+
+    expect(save().text()).toBe('Save (1)')
+    expect(save().attributes('disabled')).toBeUndefined()
+    expect(save().classes()).toContain('v-btn--variant-elevated')
+    expect(save().classes()).toContain('bg-primary')
+  })
+
+  it('applies saved column widths in the grid, and keeps them when the columns are rebuilt', async () => {
+    storage.set('shapeshifter.reconciliation.columnWidths.p/site/site_name', JSON.stringify({ local_key_value: 177 }))
+    await mountReview()
+    const width = (id: string) =>
+      document.body.querySelector<HTMLElement>(`.ag-header-cell[col-id="${id}"]`)?.style.width
+    expect(width('local_key_value')).toBe('177px')
+    expect(width('errors_display')).toBeDefined()
+    expect(width('status_display')).toBe('56px')
+
+    // A new error list rebuilds the column definitions.
+    const store = useReconciliationStore()
+    store.previewData.p!.site!.site_name = previewRows().map((row) => ({ ...row, errors: [] }))
+    await settle(200)
+
+    expect(width('errors_display')).toBeUndefined()
+    expect(width('local_key_value')).toBe('177px')
+  })
+
+  it.each([
+    ['no status', { status: null }, null, false],
+    ['a proposed row without notes', { status: 'proposed' as const, notes: '' }, null, false],
+    ['a proposed row with notes', { status: 'proposed' as const, notes: 'check spelling' }, null, true],
+    ['a rejected row', { status: 'rejected' as const }, null, true],
+    ['a row with only a sidecar link', { status: null }, 'A', true],
+  ])('offers removal of saved data in the pane: %s', async (_name, change, linked, offered) => {
+    const rows = [{ ...previewRows()[0]!, ...change }]
+    const mapping = linked
+      ? {
+          entity_name: 'site',
+          local_key: 'site_code',
+          public_id: 'site_id',
+          entity_type: 'primary',
+          links: {
+            [linked]: { target_id: 1, source: 'manual', created_at: '2026-10-30T00:00:00Z', created_by: 'user' },
+          },
+        }
+      : null
+    const wrapper = await mountReview(rows, null, null, null, mapping as MappingEntityResponse | null)
+    await chooseFilter(wrapper, 'all')
+    await clickRow('A')
+
+    expect(pane(wrapper).props('canRemoveSaved')).toBe(offered)
+    pane(wrapper).vm.$emit('remove-saved-entry', rows[0])
+    expect(wrapper.findComponent(ReconciliationReview).emitted('remove-saved-entry')).toHaveLength(1)
+  })
+
+  it('moves with Previous and Next in the row above the grid, not in the pane', async () => {
+    const wrapper = await mountReview()
+    const button = (id: string) => wrapper.get(`.reconciliation-filters [data-testid="${id}"]`)
+    expect(button('grid-previous').attributes('disabled')).toBeDefined()
+    expect(pane(wrapper).text()).not.toContain('Previous')
+
+    await click(wrapper, 'grid-next')
+    expect(activeLabel(wrapper)).toBe('Alpha')
+    await click(wrapper, 'grid-next')
+    expect(activeLabel(wrapper)).toBe('Beta')
+    await click(wrapper, 'grid-previous')
+    expect(activeLabel(wrapper)).toBe('Alpha')
+  })
+
+  it('chooses a status filter from the dropdown, and the shortcuts still work from it', async () => {
+    const wrapper = await mountReview()
+    wrapper
+      .get('[data-testid="status-filter"] .v-field')
+      .element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    await settle()
+
+    expect(inDialog('status-filter-accepted')!.textContent).toContain('Accepted (0)')
+    expect(inDialog('status-filter-accepted')!.classList).toContain('status-filter-empty')
+    expect(inDialog('status-filter-all')!.classList).not.toContain('status-filter-empty')
+
+    inDialog('status-filter-all')!.click()
+    await settle()
+    expect(wrapper.get('[data-testid="status-filter"]').text()).toContain('All (4)')
+
+    await press('ArrowRight', wrapper.get('[data-testid="status-filter"] input').element)
+    expect(activeLabel(wrapper)).toBe('Alpha')
   })
 
   it('moves to the row that was next before staging re-sorts the grid', async () => {
@@ -306,12 +471,12 @@ describe('ReconciliationReview', () => {
     await click(wrapper, 'review-discard')
     inDialog('review-discard-cancel')!.click()
     await settle()
-    expect(wrapper.get('[data-testid="review-unsaved"]').text()).toBe('1 unsaved')
+    expect(wrapper.get('[data-testid="review-save"]').text()).toBe('Save (1)')
 
     await click(wrapper, 'review-discard')
     inDialog('review-discard-confirm')!.click()
     await settle()
-    expect(wrapper.get('[data-testid="review-unsaved"]').text()).toBe('0 unsaved')
+    expect(wrapper.get('[data-testid="review-save"]').text()).toBe('Save (0)')
     expect(mocks.saveDecisionBatch).not.toHaveBeenCalled()
   })
 
@@ -331,13 +496,13 @@ describe('ReconciliationReview', () => {
 
     expect(wrapper.get('[data-testid="review-save-error"]').text()).toContain('Not saved')
     expect(wrapper.get('[data-testid="review-save-issues"]').text()).toContain('A: source error')
-    expect(wrapper.get('[data-testid="review-unsaved"]').text()).toBe('1 unsaved')
+    expect(wrapper.get('[data-testid="review-save"]').text()).toBe('Save (1)')
   })
 
   it('restores staged decisions of every kind and the focused row after a remount', async () => {
     const wrapper = await mountReview()
     await clickRow('A')
-    await pane(wrapper).get('[data-testid="pane-candidate"]').trigger('click')
+    await clickCandidate()
     await click(wrapper, 'pane-accept')
     await click(wrapper, 'pane-reject')
     pane(wrapper).findComponent(NewDecisionCurationDialog).vm.$emit('save', { curated_values: {}, notes: null })
@@ -348,7 +513,7 @@ describe('ReconciliationReview', () => {
 
     const restored = await mountReview()
 
-    expect(restored.get('[data-testid="review-unsaved"]').text()).toBe('3 unsaved')
+    expect(restored.get('[data-testid="review-save"]').text()).toBe('Save (3)')
     expect(restored.get('[data-testid="review-restore-notice"]').text()).toContain('Restored 3')
     expect(activeLabel(restored)).toBe('Gamma')
     const staged = restored.findComponent(ReconciliationGrid).props('stagedDecisions')!
@@ -419,8 +584,7 @@ describe('ReconciliationReview groups', () => {
   }
 
   async function showReviewed(wrapper: VueWrapper<any>) {
-    await wrapper.get('[data-testid="hide-reviewed"] input').setValue(false)
-    await settle()
+    await chooseFilter(wrapper, 'all')
   }
 
   async function sortByLabel() {
@@ -452,14 +616,14 @@ describe('ReconciliationReview groups', () => {
     expect(document.body.textContent).toContain('2 grouped')
   })
 
-  it('keeps a group whole under Hide reviewed and the status filter', async () => {
+  it('keeps a group whole under To review and the status filters', async () => {
     const wrapper = await mountReview(groupedRows(), grouping)
     expect(shownIds()).toEqual(['key:A'])
 
-    await showReviewed(wrapper)
-    await click(wrapper, 'status-filter-accepted')
+    await chooseFilter(wrapper, 'accepted')
     expect(shownIds()).toEqual(['key:P', 'key:C1', 'key:C2'])
-    expect(wrapper.get('[data-testid="status-filter-accepted"]').text()).toContain('(3)')
+    const items = filterSelect(wrapper).props('items') as Array<{ value: string; title: string }>
+    expect(items.find((item) => item.value === 'accepted')?.title).toBe('Accepted (3)')
   })
 
   it('skips child rows when moving', async () => {
@@ -476,6 +640,9 @@ describe('ReconciliationReview groups', () => {
   it('selects with Space and reviews with Enter; a checkbox click does not change the active row', async () => {
     const wrapper = await mountReview(previewRows(), grouping)
     await clickRow('A')
+
+    // Nothing is selected yet, so there is nothing to group.
+    expect(wrapper.find('[data-testid="group-under"]').exists()).toBe(false)
 
     // The checkbox column comes before the pinned business key.
     expect(document.body.querySelector('.ag-pinned-left-cols-container .ag-selection-checkbox')).not.toBeNull()
@@ -503,7 +670,7 @@ describe('ReconciliationReview groups', () => {
 
     expect(document.body.querySelector('.ag-selection-checkbox')).toBeNull()
     expect(wrapper.find('[data-testid="group-under"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="grouping-unavailable"]').text()).toContain('classifier')
+    expect(wrapper.get('[data-testid="grouping-unavailable"]').attributes('aria-label')).toContain('classifier')
 
     await cellKey('key:C', ' ')
     expect(activeLabel(wrapper)).toBe('Gamma')
@@ -532,8 +699,8 @@ describe('ReconciliationReview groups', () => {
     await settle()
 
     expect(inDialog('group-under-dialog')).toBeNull()
-    expect(wrapper.get('[data-testid="review-unsaved"]').text()).toContain('300 unsaved')
-    expect(wrapper.get('[data-testid="group-under"]').text()).toContain('(0)')
+    expect(wrapper.get('[data-testid="review-save"]').text()).toBe('Save (300)')
+    expect(wrapper.find('[data-testid="group-under"]').exists()).toBe(false)
     expect(document.body.textContent).toContain('Grouped under Parent')
 
     await click(wrapper, 'review-save')

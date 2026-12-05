@@ -846,19 +846,20 @@ Old reconciliation catalogs are ignored with a warning; recreate their specifica
 
 ### Understand the review grid
 
-The grid shows each normalized row, its review status, any selected target ID, and the current ID used by normalization. Additional mapped property columns vary by specification. **Hide reviewed** is on when the view opens and hides rows saved as accepted or rejected that have nothing staged.
+The grid shows each normalized row, its review status, any selected target ID, and the current ID used by normalization. Additional mapped property columns vary by specification. The **To review** filter is selected when the view opens and leaves out rows saved as accepted or rejected that have nothing staged. **All** lists every row.
 
 | Column | Meaning |
 |---|---|
-| Review status | Proposed, Accepted, Rejected, or New, or the staged decision with an unsaved marker. New means the row has no mapping to an existing target. Unresolved, Needs attention, and Unreviewable identify rows that need review or cannot be reviewed. |
-| Search label | The configured field value used to find candidates. It is not the row identity. |
+| Review status | The narrow first column. Its title is hidden; point at the header to see it. Shows an icon for Proposed, Accepted, Rejected, or New, or the staged decision with an unsaved marker. New means the row has no mapping to an existing target. Unresolved, Needs attention, and Unreviewable identify rows that need review or cannot be reviewed. |
+| Search label | The configured field value used to find candidates, marked with the **Find Candidates** icon in its header. It is not the row identity. |
 | Business key | The encoded key built from the entity keys. Your review choice is saved against this key. |
 | Other mapped columns | Additional normalized values used by the reconciliation specification. |
-| Selected target ID | The target ID of the staged accepted record, otherwise of the saved decision. It does not become the current ID until exported. |
+| Selected ID | The target ID of the staged accepted record, otherwise of the saved decision. It does not become the current ID until exported. |
 | Score | The highest score among the cached candidates of the row, as a percentage. Blank when no cached candidate has a score. A score does not accept a candidate. |
-| Current ID | The ID currently used by normalization. Its badge shows whether it comes from the normalized row or a committed mapping, and whether a reconciliation mapping was verified. |
-| Row errors | Problems reported for this row. A decision can be staged, but the save refuses a row with a source error. |
-| Actions | The **Clear** button, shown for rows that have a saved decision, saved notes, or a sidecar mapping. |
+| Current ID | The ID currently used by normalization. Its icons show whether it comes from the normalized row or a committed mapping, and whether a reconciliation mapping was verified; point at them for the explanation. |
+| Row errors | Shown only when a row has an error. Problems reported for this row. A decision can be staged, but the save refuses a row with a source error. |
+
+Point at a column header or a cut-off value to read it. Columns are sized to their content when the rows first appear. A width that you drag is saved in the browser for that entity and target field; **Reset column widths**, above the grid, removes the saved widths.
 
 ### Use the review controls
 
@@ -866,23 +867,25 @@ The decision pane beside the grid shows the selected row.
 
 | Control | What it does |
 |---|---|
-| Candidates, Search, Browse | Tabs for choosing a target record: the cached matches, a search by text or `id: <number>`, or the complete target list. When record search is unavailable, the pane states the reason, **Search** shows up to ten suggestions for at least two characters, and **Browse** is disabled. |
+| Candidates, Search, Browse | Tabs for choosing a target record in a table, by clicking a row or pressing Enter or Space on it: the cached matches, with the score coloured by the two thresholds, a search by text or `id: <number>`, or the complete target list. When record search is unavailable, the pane states the reason, **Search** shows up to ten suggestions for at least two characters, and **Browse** is disabled. |
 | Accept | Stages the selected record and moves to the next row. |
 | New… / Edit New values | Records that the row has no mapping to an existing target and sets any insert overrides. The ingester handles it as a new record according to its mode. |
 | Reject | Stages a rejection and moves to the next row. |
-| Skip, Previous, Next | Move between rows without staging anything. |
-| Clear staged | Removes the unsaved decision of the row. |
-| Manual link | Opens the manual-link form with the row's business key filled in. The saved ID is trusted and is not checked against SEAD. |
+| Skip | Moves to the next row without staging anything. **Previous** and **Next**, above the grid next to the row search, do the same in either direction. |
+| Clear staged | Shown when a decision is staged for the row; removes it. |
+| More → Manual link | Opens the manual-link form with the row's business key filled in. The saved ID is trusted and is not checked against SEAD. |
 | Notes | Saved with the row's decision. |
+
+The toolbar above the grid holds the entity name, **Find Candidates**, **Matching settings** (shows the review and high-score thresholds of the specification), **Add Manual Link**, **Save (n)**, where n is the number of unsaved decisions, **Discard**, **Export to Mapping**, and the control that hides the pane.
 
 - **Save** writes all staged decisions in one batch; **Discard** removes them. The save checks only the staged rows and refuses the whole batch when one of them is missing, repeated, changed in the source, or has a source error. The row is named; use **Clear staged** on it or correct the source data. Staged decisions are kept in the browser, so a reload restores them.
 - **Find Candidates** searches the normalized rows and creates or refreshes proposals. It does not accept candidates.
 - **Add Manual Link** saves a trusted link for an encoded business key and target ID immediately. It does not check the ID against SEAD.
 - **Export to Mapping** checks accepted candidates against SEAD and adds valid links to the mapping sidecar. New approvals are exported separately; manual and unowned links are protected.
 - With staged decisions, **Find Candidates** and **Export to Mapping** first ask you to **Save and continue**, **Discard and continue**, or **Cancel**.
-- **Clear**, the only button in a grid row, clears the saved decision, deletes the sidecar mapping, or both. It writes immediately.
+- **More → Remove saved data…**, shown for rows that have a saved decision, saved notes, or a sidecar mapping, opens a dialog that clears the saved decision, deletes the sidecar mapping, or both. The dialog writes immediately.
 - **Preview** is temporarily unavailable while the preview is updated to show the source labels and values used to find each candidate.
-- **Status filters and row search** narrow the grid to review statuses or errors, or find matching text.
+- **Status filters and row search** narrow the grid to review statuses or errors, chosen in a dropdown, or find matching text. When a row has an error, an **Errors** button beside the dropdown lists those rows. The same row shows how many rows are listed, **Previous** and **Next**, and **Group under…** while rows are selected.
 
 Keyboard shortcuts are Alt+Right and Alt+Left (next and previous row), Alt+Down (skip), Alt+Enter (accept the selected record), and Alt+Backspace (open New). They do nothing while you type, and Alt+Enter and Alt+Backspace do nothing while the pane is hidden. The pane can be resized and hidden. See [Interactive Search/Browse](other/RECONCILIATION_GUIDE.md#30-interactive-searchbrowse) for the Search and Browse rules.
 

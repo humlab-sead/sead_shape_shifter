@@ -118,7 +118,13 @@ let pane: VueWrapper<any>
 
 async function mountPane(
   index: number | null,
-  options: { descriptor?: boolean; canMatch?: boolean; rows?: ReconciliationPreviewRow[] } = {}
+  options: {
+    descriptor?: boolean
+    canMatch?: boolean
+    rows?: ReconciliationPreviewRow[]
+    canRemoveSaved?: boolean
+    removeDisabled?: boolean
+  } = {}
 ) {
   const list = options.rows ?? rows
   const Host = defineComponent({
@@ -152,8 +158,9 @@ async function mountPane(
             options.canMatch === false
               ? { status: 'unsupported', canMatch: false, message: 'Type is not supported.' }
               : { status: 'supported', canMatch: true, message: null },
-          canGoPrevious: true,
           canGoNext: true,
+          canRemoveSaved: options.canRemoveSaved,
+          removeDisabled: options.removeDisabled,
           onDecide: (apply: () => void) => apply(),
         })
     },
@@ -176,6 +183,21 @@ async function click(id: string) {
 function disabled(id: string): boolean {
   const element = byId(id)
   return element.attributes('disabled') !== undefined || element.classes().includes('v-tab--disabled')
+}
+
+function candidateRows() {
+  return byId('pane-candidates').findAll('[data-testid^="result-"]')
+}
+
+async function openMore() {
+  await click('pane-more')
+  await settleOverlay()
+}
+
+async function chooseMore(testId: string) {
+  await openMore()
+  dialog(testId)!.click()
+  await settleOverlay()
 }
 
 function activeTab(): string {
@@ -228,19 +250,21 @@ describe('ReconciliationDecisionPane', () => {
     expect(activeTab()).toBe('search')
   })
 
-  it('lists candidates with name, description, score and ID, and accepts the selected one', async () => {
+  it('lists candidates in the record grid and accepts the selected one', async () => {
     await mountPane(0)
-    const items = pane.findAll('[data-testid="pane-candidate"]')
+    const grid = pane.findComponent({ name: 'SelectionBrowseGrid' })
 
-    expect(items[0]!.text()).toContain('Weak')
-    expect(items[0]!.text()).toContain('a description')
-    expect(items[0]!.text()).toContain('40%')
-    expect(items[0]!.text()).toContain('ID: 101')
-    expect(items[0]!.find('.bg-error').exists()).toBe(true)
-    expect(items[1]!.find('.bg-success').exists()).toBe(true)
+    expect(byId('pane-candidates').find('[data-testid="grid-columns"]').text()).toBe('Name|Description|ID|Score')
+    expect(grid.props('scoreBands')).toEqual({ review: 70, high: 95 })
+    expect(grid.props('items').map((item: SelectionRecord) => [item.name, item.target_id, item.score])).toEqual([
+      ['Weak', 101, 40],
+      ['Strong', 102, 97],
+      ['Odd', null, null],
+    ])
     expect(disabled('pane-accept')).toBe(true)
 
-    await items[1]!.trigger('click')
+    await candidateRows()[1]!.trigger('click')
+    expect(grid.props('selectedId')).toBe('https://w3id.org/sead/id/site/102')
     await click('pane-accept')
 
     expect(drafts.decisions.value.A).toMatchObject({ status: 'accepted', target_id: 102, name: 'Strong' })
@@ -251,7 +275,7 @@ describe('ReconciliationDecisionPane', () => {
   it('stages nothing for a candidate ID without a number', async () => {
     await mountPane(0)
 
-    await pane.findAll('[data-testid="pane-candidate"]')[2]!.trigger('click')
+    await candidateRows()[2]!.trigger('click')
     await click('pane-accept')
 
     expect(byId('pane-error').text()).toContain('urn:no-number')
@@ -296,7 +320,7 @@ describe('ReconciliationDecisionPane', () => {
 
   it('clears the selection when the tab changes', async () => {
     await mountPane(0)
-    await pane.findAll('[data-testid="pane-candidate"]')[0]!.trigger('click')
+    await candidateRows()[0]!.trigger('click')
 
     await click('pane-tab-search')
     await click('pane-tab-candidates')
@@ -425,7 +449,7 @@ describe('ReconciliationDecisionPane', () => {
   it('disables decisions and notes for a row without a key', async () => {
     await mountPane(2)
 
-    for (const id of ['pane-accept', 'pane-new', 'pane-reject', 'pane-manual-link']) expect(disabled(id)).toBe(true)
+    for (const id of ['pane-accept', 'pane-new', 'pane-reject', 'pane-more']) expect(disabled(id)).toBe(true)
     expect(pane.find('[data-testid="pane-notes"] textarea').attributes('disabled')).toBeDefined()
     expect(byId('pane-keyless').text()).toContain('no business key')
   })
@@ -434,12 +458,46 @@ describe('ReconciliationDecisionPane', () => {
     await mountPane(3)
     expect(byId('pane-row-errors').text()).toContain('The saved candidate is invalid')
 
-    await pane.find('[data-testid="pane-candidate"]').trigger('click')
+    await candidateRows()[0]!.trigger('click')
     await click('pane-accept')
 
     expect(drafts.decisions.value.D).toMatchObject({ status: 'accepted', target_id: 109 })
-    await click('pane-manual-link')
+    await chooseMore('pane-manual-link')
     expect(pane.emitted('manual-link')?.[0]?.[0]).toEqual(invalidReference)
+  })
+
+  it('keeps Manual link and the removal of saved data in the More menu', async () => {
+    await mountPane(0, { canRemoveSaved: true })
+    expect(byId('pane-manual-link').exists()).toBe(false)
+    expect(byId('pane-clear-staged').exists()).toBe(false)
+
+    await openMore()
+    expect(dialog('pane-manual-link')!.textContent).toContain('Manual link')
+    expect(dialog('pane-remove-saved')!.textContent).toContain('Remove saved data…')
+    dialog('pane-remove-saved')!.click()
+    await settleOverlay()
+
+    expect(pane.emitted('remove-saved-entry')?.[0]?.[0]).toEqual(withCandidates)
+  })
+
+  it('offers no removal for a row without saved data, and disables it while loading', async () => {
+    await mountPane(0)
+    await openMore()
+    expect(dialog('pane-remove-saved')).toBeNull()
+
+    document.querySelectorAll('.v-overlay-container').forEach((element) => element.remove())
+    await mountPane(0, { canRemoveSaved: true, removeDisabled: true })
+    await openMore()
+    expect(dialog('pane-remove-saved')!.classList).toContain('v-list-item--disabled')
+  })
+
+  it('shows Clear staged only when there is a staged decision', async () => {
+    await mountPane(0)
+    expect(byId('pane-clear-staged').exists()).toBe(false)
+
+    await click('pane-reject')
+
+    expect(byId('pane-clear-staged').exists()).toBe(true)
   })
 
   describe('record Search and Browse', () => {
@@ -786,7 +844,7 @@ describe('ReconciliationDecisionPane groups', () => {
     expect(byId('pane-grouped').text()).toContain('Grouped under Parent')
     expect(byId('pane-grouped').text()).toContain('Accepted')
 
-    await pane.findAll('[data-testid="pane-candidate"]')[0]!.trigger('click')
+    await candidateRows()[0]!.trigger('click')
     for (const id of ['pane-accept', 'pane-new', 'pane-reject']) expect(disabled(id)).toBe(true)
     expect(byId('pane-notes').find('textarea').attributes('disabled')).toBeDefined()
 

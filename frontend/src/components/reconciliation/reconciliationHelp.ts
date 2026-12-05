@@ -46,7 +46,7 @@ export const reconciliationHelp: ReconciliationHelpContent = {
   quickTips: [
     'Find Candidates proposes matches; it does not accept a candidate for you.',
     'The search label finds candidates. The encoded business key identifies the row and stores your review choice.',
-    'Hide reviewed is on when the view opens. It hides rows saved as accepted or rejected that have nothing staged. A group is hidden or shown as a whole.',
+    'The To review filter is selected when the view opens. It leaves out rows saved as accepted or rejected that have nothing staged. A group is left out or listed as a whole.',
     'Accept, New and Reject stage a decision. Nothing is written to the catalog until you select Save.',
     'Accepting a candidate does not change the current ID until you use Export to Mapping. Manual links are saved directly and are not checked against SEAD.',
     'Shortcuts: Alt+Right and Alt+Left move between rows, Alt+Down skips, Alt+Enter accepts the selected record, and Alt+Backspace opens New. Typing never triggers a decision.',
@@ -93,7 +93,7 @@ export const reconciliationHelp: ReconciliationHelpContent = {
       description: 'Additional normalized values used by the reconciliation specification; these vary by entity.',
     },
     {
-      label: 'Selected target ID',
+      label: 'Selected ID',
       description:
         'The target ID of the staged accepted record, otherwise of the saved decision. It does not become the current ID until exported.',
     },
@@ -117,10 +117,6 @@ export const reconciliationHelp: ReconciliationHelpContent = {
       description:
         'Problems reported for this row. A decision can still be staged, but the save refuses a batch that includes a row with a source error.',
     },
-    {
-      label: 'Actions',
-      description: 'The Clear button, shown for rows that have a saved decision, saved notes or a sidecar mapping.',
-    },
   ],
   controls: [
     {
@@ -129,13 +125,14 @@ export const reconciliationHelp: ReconciliationHelpContent = {
         'Search all normalized rows and create or refresh proposed candidates. Existing review choices are preserved. With staged decisions you are first asked to save or discard them.',
     },
     {
-      label: 'Hide reviewed',
+      label: 'To review',
       description:
-        'Hide rows saved as accepted or rejected that have nothing staged. A group stays visible while one of its rows has a staged change or an error. Turn it off to see every row.',
+        'The filter selected at first. It leaves out rows saved as accepted or rejected that have nothing staged. A group stays listed while one of its rows has a staged change or an error. Select All to see every row.',
     },
     {
       label: 'Status filters and row search',
-      description: 'Filter by review status or errors, or search the grid to find specific rows.',
+      description:
+        'Choose a review status or errors in the dropdown above the grid, or search the grid to find specific rows. When a row has an error, an Errors button beside the dropdown lists those rows.',
     },
     {
       label: 'Candidates, Search and Browse',
@@ -145,7 +142,7 @@ export const reconciliationHelp: ReconciliationHelpContent = {
     {
       label: 'Accept, Reject, Skip and Clear staged',
       description:
-        'Accept stages the selected record and Reject stages a rejection; both move to the next row. Skip moves on without staging. Clear staged removes the unsaved decision of the row.',
+        'Accept stages the selected record and Reject stages a rejection; both move to the next row. Skip moves on without staging. Clear staged, shown when a decision is staged, removes it.',
     },
     {
       label: 'New insert values',
@@ -160,7 +157,7 @@ export const reconciliationHelp: ReconciliationHelpContent = {
     {
       label: 'Select rows and Group under…',
       description:
-        'Offered when the target model marks the entity as a classifier; otherwise the reason is shown. Select rows with their checkboxes or Space, then choose one parent row. Enter reviews the focused row. Rows without a unique key, rows with errors, grouped rows and parents cannot be selected. A group has two levels, and its rows must share the same foreign-key values. Decisions and notes of the selected rows are removed after you confirm. Save writes the change.',
+        'Offered when the target model marks the entity as a classifier; otherwise an information icon above the grid gives the reason. Select rows with their checkboxes or Space, select Group under…, which appears while rows are selected, then choose one parent row. Enter reviews the focused row. Rows without a unique key, rows with errors, grouped rows and parents cannot be selected. A group has two levels, and its rows must share the same foreign-key values. Decisions and notes of the selected rows are removed after you confirm. Save writes the change.',
     },
     {
       label: 'Grouped rows and Ungroup',
@@ -168,9 +165,14 @@ export const reconciliationHelp: ReconciliationHelpContent = {
         'A grouped row follows its parent, shows its status and is skipped by movement. Ungroup, on the row or in the parent pane, takes it out of the group when saved; it is then undecided. A parent cannot be rejected, and its decision cannot be cleared, while rows are grouped under it.',
     },
     {
+      label: 'Remove saved data',
+      description:
+        'In the More menu of the decision pane, for rows that have a saved decision, saved notes or a sidecar mapping. It opens a dialog that clears the saved decision, deletes the sidecar mapping, or both.',
+    },
+    {
       label: 'Manual link and Add Manual Link',
       description:
-        'Enter an encoded business key and positive target ID. This saves a trusted manual link directly, without checking the ID against SEAD.',
+        'Manual link is in the More menu of the decision pane. Enter an encoded business key and positive target ID. This saves a trusted manual link directly, without checking the ID against SEAD.',
     },
     {
       label: 'Export to Mapping',

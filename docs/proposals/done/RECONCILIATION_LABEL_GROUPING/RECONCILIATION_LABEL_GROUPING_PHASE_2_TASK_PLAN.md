@@ -128,7 +128,7 @@
 
 **Dependencies:** Areas 1–4.
 
-- [x] `T5.1` **Change:** Update [the reconciliation guide](../../other/RECONCILIATION_GUIDE.md) and [in-app reconciliation help](../../../frontend/src/components/reconciliation/reconciliationHelp.ts). Explain both New actions, edit via the New filter, confirmed discard, advisory warning limits, the need to re-export, checker requirements, and how to fix uniqueness conflicts. Describe the format versions and rollback limit in the guide's catalog reference. Record Phase 2 completion and evidence in the task and phase plans only after implementation.
+- [x] `T5.1` **Change:** Update [the reconciliation guide](../../../other/RECONCILIATION_GUIDE.md) and [in-app reconciliation help](../../../../frontend/src/components/reconciliation/reconciliationHelp.ts). Explain both New actions, edit via the New filter, confirmed discard, advisory warning limits, the need to re-export, checker requirements, and how to fix uniqueness conflicts. Describe the format versions and rollback limit in the guide's catalog reference. Record Phase 2 completion and evidence in the task and phase plans only after implementation.
   - **Validation:** `V-6`; verify wording against the shipped controls and messages.
 
 **Completion evidence:** Reviewers can tell which actions save or export a decision, when values affect a change request, and why export or submission can be blocked.

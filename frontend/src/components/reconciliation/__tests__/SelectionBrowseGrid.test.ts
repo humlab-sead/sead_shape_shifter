@@ -140,3 +140,54 @@ describe('SelectionBrowseGrid search results', () => {
     expect(match.valueGetter({ data: record(1, 'Bronze Age') })).toBe('exact match')
   })
 })
+
+describe('SelectionBrowseGrid candidate scores', () => {
+  type Column = {
+    colId: string
+    valueGetter: (params: { data: SelectionRecord }) => unknown
+    valueFormatter?: (params: { value: unknown }) => string
+    cellRenderer?: (params: { value: unknown }) => HTMLElement
+    tooltipValueGetter?: (params: { value: unknown }) => string
+  }
+
+  function column(id: string, scoreBands?: { review: number; high: number }): Column {
+    const wrapper = mount(SelectionBrowseGrid, {
+      global: { plugins: [createVuetify({ components, directives })] },
+      props: { items: [record(1, 'Bronze Age')], columns, selectedId: null, matchMode: 'ranked', scoreBands },
+    })
+    const definitions = wrapper.findComponent({ name: 'AgGridVue' }).props('columnDefs') as Column[]
+    return definitions.find((definition) => definition.colId === id)!
+  }
+
+  const bands = { review: 70, high: 95 }
+
+  it.each([
+    [97.4, '97%', 'bg-success', 'High score'],
+    [95, '95%', 'bg-success', 'High score'],
+    [70, '70%', 'bg-warning', 'Above the review threshold'],
+    [40, '40%', 'bg-error', 'Below the review threshold'],
+    [null, '—', 'bg-grey', 'No score'],
+  ])('shows the score %s as %s in its band', (value, text, color, title) => {
+    const badge = column('score', bands).cellRenderer!({ value })
+
+    expect(badge.textContent).toBe(text)
+    expect(badge.classList).toContain(color)
+    expect(badge.title).toBe(title)
+  })
+
+  it('names a missing target ID as unavailable', () => {
+    const format = column('target_id', bands).valueFormatter!
+
+    expect(format({ value: null })).toBe('Unavailable')
+    expect(format({ value: 101 })).toBe('101')
+  })
+
+  it('leaves search results as they are without score bands', () => {
+    expect(column('score').cellRenderer).toBeUndefined()
+    expect(column('target_id').valueFormatter).toBeUndefined()
+  })
+
+  it('shows a long name in full in a tooltip', () => {
+    expect(column('name').tooltipValueGetter!({ value: 'A long name' })).toBe('A long name')
+  })
+})

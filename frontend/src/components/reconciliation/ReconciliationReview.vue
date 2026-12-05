@@ -1,38 +1,49 @@
 <template>
   <div class="reconciliation-review" data-testid="reconciliation-review" @keydown.capture="handleKeydown">
-    <div class="review-save-row d-flex align-center flex-wrap mb-2">
-      <span class="text-body-2" data-testid="review-unsaved">{{ unsavedCount }} unsaved</span>
-      <v-btn
-        data-testid="review-save"
-        variant="elevated"
-        color="primary"
-        size="small"
-        :loading="saving"
-        :disabled="saving || unsavedCount === 0"
-        @click="drafts.save()"
-      >
-        Save
-      </v-btn>
-      <v-btn
-        data-testid="review-discard"
-        variant="text"
-        size="small"
-        :disabled="saving || unsavedCount === 0"
-        @click="discardDialog = true"
-      >
-        Discard
-      </v-btn>
-      <v-spacer />
-      <v-btn
-        data-testid="review-toggle-pane"
-        variant="text"
-        size="small"
-        :prepend-icon="collapsed ? 'mdi-chevron-left' : 'mdi-chevron-right'"
-        :aria-expanded="!collapsed"
-        @click="collapsed = !collapsed"
-      >
-        {{ collapsed ? 'Show decision pane' : 'Hide decision pane' }}
-      </v-btn>
+    <!--
+      Shown in the toolbar of the parent when it gives places for them. They then lie outside the review element, so
+      each needs the shortcut handler of its own.
+    -->
+    <div class="review-controls d-flex align-center justify-space-between" :class="{ 'mb-2': !toolbarTarget }">
+      <Teleport :to="toolbarTarget ?? 'body'" :disabled="!toolbarTarget">
+        <div class="review-save-row d-flex align-center flex-wrap" @keydown.capture="handleKeydown">
+          <!-- A disabled primary button keeps its fill in the dark theme, so it is plain until there is work to save. -->
+          <v-btn
+            data-testid="review-save"
+            :variant="unsavedCount ? 'elevated' : 'text'"
+            :color="unsavedCount ? 'primary' : undefined"
+            size="small"
+            :loading="saving"
+            :disabled="saving || unsavedCount === 0"
+            @click="drafts.save()"
+          >
+            Save ({{ unsavedCount }})
+          </v-btn>
+          <v-btn
+            data-testid="review-discard"
+            variant="text"
+            size="small"
+            :disabled="saving || unsavedCount === 0"
+            @click="discardDialog = true"
+          >
+            Discard
+          </v-btn>
+        </div>
+      </Teleport>
+      <Teleport :to="paneToggleTarget ?? 'body'" :disabled="!paneToggleTarget">
+        <div @keydown.capture="handleKeydown">
+          <v-btn
+            data-testid="review-toggle-pane"
+            variant="text"
+            size="small"
+            :prepend-icon="collapsed ? 'mdi-chevron-left' : 'mdi-chevron-right'"
+            :aria-expanded="!collapsed"
+            @click="collapsed = !collapsed"
+          >
+            {{ collapsed ? 'Show decision pane' : 'Hide decision pane' }}
+          </v-btn>
+        </div>
+      </Teleport>
     </div>
 
     <v-alert v-if="saveError" type="error" variant="tonal" class="mb-2" data-testid="review-save-error">
@@ -90,15 +101,19 @@
           :preview-data="previewRows"
           :mapping-data="mappingData"
           :target-field="targetField"
+          :width-key="`${projectName}/${entityName}/${targetField}`"
           :loading="loading"
           :staged-decisions="decisions"
           :active-index="activeIndex"
+          :can-go-previous="previousIndex !== null"
+          :can-go-next="nextIndex !== null"
+          @previous="move(previousIndex)"
+          @next="move(nextIndex)"
           :grouping-available="curationOptions?.grouping_available ?? false"
           :grouping-unavailable-reason="curationOptions?.grouping_unavailable_reason ?? null"
           @group-under="groupKeys = $event"
           @select="activate"
           @order-changed="order = $event"
-          @remove-saved-entry="emit('remove-saved-entry', $event)"
         />
       </div>
       <PaneDivider
@@ -125,15 +140,16 @@
         :drafts="drafts"
         :selection-descriptor="selectionDescriptor"
         :match-eligibility="matchEligibility"
-        :can-go-previous="previousIndex !== null"
         :can-go-next="nextIndex !== null"
+        :can-remove-saved="activeRow !== null && hasRemovableData(activeRow, mappingData)"
+        :remove-disabled="loading"
         :curation-options="curationOptions"
         :curation-options-error="curationOptionsError"
         :check-name="checkName"
-        @previous="move(previousIndex)"
         @next="move(nextIndex)"
         @decide="decide"
         @manual-link="emit('manual-link', $event)"
+        @remove-saved-entry="emit('remove-saved-entry', $event)"
         @find-candidates="emit('find-candidates')"
       />
     </div>
@@ -211,6 +227,7 @@
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { useFillViewportHeight } from '@/composables/useFillViewportHeight'
 import { useReviewDrafts } from '@/composables/useReviewDrafts'
+import { hasRemovableData } from '@/utils/reconciliationDecision'
 import { buildGroupIndex } from '@/utils/reconciliationGroups'
 import { rowKey } from '@/utils/reconciliationReview'
 import type {
@@ -237,6 +254,10 @@ interface Props {
   selectionDescriptor: ReconciliationSelectionDescriptor | null
   matchEligibility: ReconciliationCompatibility
   loading?: boolean
+  /** Element of the parent's toolbar that shows the save controls. */
+  toolbarTarget?: HTMLElement | null
+  /** Element of the parent's toolbar that shows the control hiding the decision pane. */
+  paneToggleTarget?: HTMLElement | null
   curationOptions?: CurationOptionsResponse | null
   curationOptionsError?: string | null
   checkName?: (
@@ -246,6 +267,8 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
   loading: false,
+  toolbarTarget: null,
+  paneToggleTarget: null,
   curationOptions: null,
   curationOptionsError: null,
   checkName: undefined,
@@ -394,6 +417,8 @@ function groupSelected(parentKey: string) {
 
 function isTextEntry(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
+  // The status filter keeps the focus after a choice, and nothing is typed in it.
+  if (target.closest('.status-filter-select')) return false
   return target.isContentEditable || Boolean(target.closest('input, textarea, [contenteditable="true"]'))
 }
 
