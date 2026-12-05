@@ -124,30 +124,17 @@
           {{ actionError }}
         </v-alert>
 
-        <div v-if="tab === 'candidates'" class="mt-2">
-          <v-list v-if="candidates.length" density="compact">
-            <v-list-item
-              v-for="candidate in candidates"
-              :key="candidate.id"
-              data-testid="pane-candidate"
-              :active="selectedCandidate?.id === candidate.id"
-              :aria-selected="selectedCandidate?.id === candidate.id"
-              @click="selectedCandidate = candidate"
-            >
-              <template #prepend>
-                <v-chip :color="scoreColor(candidate.score)" size="small" variant="flat" class="mr-3">
-                  {{ candidate.score == null ? '—' : `${Math.round(candidate.score)}%` }}
-                </v-chip>
-              </template>
-              <v-list-item-title class="text-wrap">{{ candidate.name }}</v-list-item-title>
-              <v-list-item-subtitle v-if="candidate.description">{{ candidate.description }}</v-list-item-subtitle>
-              <template #append>
-                <v-chip size="small" variant="outlined">
-                  ID: {{ targetIdFromCandidateId(candidate.id) ?? 'Unavailable' }}
-                </v-chip>
-              </template>
-            </v-list-item>
-          </v-list>
+        <div v-if="tab === 'candidates'" class="decision-pane-mode mt-2">
+          <div v-if="candidates.length" class="decision-pane-grid" data-testid="pane-candidates">
+            <SelectionBrowseGrid
+              :items="candidateRecords"
+              :columns="CANDIDATE_COLUMNS"
+              match-mode="ranked"
+              :score-bands="scoreBands"
+              :selected-id="selectedCandidate?.id ?? null"
+              @select="selectCandidate"
+            />
+          </div>
           <div v-else class="text-center py-6" data-testid="pane-no-candidates">
             <p class="mb-3">No cached candidates.</p>
             <v-btn
@@ -214,7 +201,7 @@
           <div v-if="suggestions.length" class="decision-pane-grid mt-2">
             <SelectionBrowseGrid
               :items="suggestions"
-              :columns="SUGGESTION_COLUMNS"
+              :columns="CANDIDATE_COLUMNS"
               match-mode="ranked"
               :selected-id="selectedSuggestion?.id ?? null"
               @select="selectSuggestion"
@@ -398,7 +385,7 @@ const emit = defineEmits<{
 const NO_KEY_REASON = 'This row has no business key, so no decision can be saved for it.'
 const SUGGEST_DEBOUNCE_MS = 300
 const SUGGEST_MIN_LENGTH = 2
-const SUGGESTION_COLUMNS: SelectionDisplayField[] = [
+const CANDIDATE_COLUMNS: SelectionDisplayField[] = [
   { name: 'name', source: 'record', label: 'Name', value_type: 'string', display: true },
   { name: 'description', source: 'record', label: 'Description', value_type: 'string', display: true },
   { name: 'target_id', source: 'record', label: 'ID', value_type: 'integer', display: true },
@@ -665,10 +652,15 @@ watch(capabilityState, (state) => {
 onMounted(() => void selection.loadCapabilities())
 onBeforeUnmount(stopSuggestTimer)
 
-function scoreColor(score: number | null | undefined): string {
-  if (score === null || score === undefined) return 'grey'
-  if (score >= props.entitySpec.auto_accept_threshold * 100) return 'success'
-  return score >= props.entitySpec.review_threshold * 100 ? 'warning' : 'error'
+const candidateRecords = computed(() => candidates.value.map(suggestionRecord))
+
+const scoreBands = computed(() => ({
+  review: props.entitySpec.review_threshold * 100,
+  high: props.entitySpec.auto_accept_threshold * 100,
+}))
+
+function selectCandidate(record: SelectionRecord) {
+  selectedCandidate.value = candidates.value.find((candidate) => candidate.id === record.id) ?? null
 }
 
 // ---------- Decisions ----------

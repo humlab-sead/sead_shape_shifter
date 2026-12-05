@@ -866,7 +866,7 @@ The decision pane beside the grid shows the selected row.
 
 | Control | What it does |
 |---|---|
-| Candidates, Search, Browse | Tabs for choosing a target record: the cached matches, a search by text or `id: <number>`, or the complete target list. When record search is unavailable, the pane states the reason, **Search** shows up to ten suggestions for at least two characters, and **Browse** is disabled. |
+| Candidates, Search, Browse | Tabs for choosing a target record in a table, by clicking a row or pressing Enter or Space on it: the cached matches, with the score coloured by the two thresholds, a search by text or `id: <number>`, or the complete target list. When record search is unavailable, the pane states the reason, **Search** shows up to ten suggestions for at least two characters, and **Browse** is disabled. |
 | Accept | Stages the selected record and moves to the next row. |
 | New… / Edit New values | Records that the row has no mapping to an existing target and sets any insert overrides. The ingester handles it as a new record according to its mode. |
 | Reject | Stages a rejection and moves to the next row. |

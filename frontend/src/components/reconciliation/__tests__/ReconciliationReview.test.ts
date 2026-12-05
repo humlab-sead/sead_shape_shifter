@@ -112,6 +112,15 @@ function rowElement(id: string): HTMLElement | null {
   return document.body.querySelector<HTMLElement>(`.ag-center-cols-container .ag-row[row-id="${id}"]`)
 }
 
+function candidateCell(): HTMLElement {
+  return document.body.querySelector<HTMLElement>('.decision-pane .ag-center-cols-container .ag-row .ag-cell')!
+}
+
+async function clickCandidate() {
+  candidateCell().click()
+  await settle()
+}
+
 async function clickRow(key: string) {
   rowElement(`key:${key}`)!.querySelector<HTMLElement>('.ag-cell')!.click()
   await settle()
@@ -144,7 +153,7 @@ function inDialog(testId: string): HTMLElement | null {
 }
 
 function shownIds(): string[] {
-  return Array.from(document.body.querySelectorAll<HTMLElement>('.ag-center-cols-container .ag-row'))
+  return Array.from(document.body.querySelectorAll<HTMLElement>('.review-grid .ag-center-cols-container .ag-row'))
     .sort((left, right) => Number(left.getAttribute('row-index')) - Number(right.getAttribute('row-index')))
     .map((row) => row.getAttribute('row-id')!)
 }
@@ -269,7 +278,7 @@ describe('ReconciliationReview', () => {
   it('accepts and opens the New form from the keyboard, but not while the pane is hidden', async () => {
     const wrapper = await mountReview()
     await clickRow('A')
-    await pane(wrapper).get('[data-testid="pane-candidate"]').trigger('click')
+    await clickCandidate()
 
     await click(wrapper, 'review-toggle-pane')
     expect(pane(wrapper).isVisible()).toBe(false)
@@ -284,6 +293,26 @@ describe('ReconciliationReview', () => {
     expect(activeLabel(wrapper)).toBe('Beta')
     await press('Backspace')
     expect(wrapper.findComponent(NewDecisionCurationDialog).props('modelValue')).toBe(true)
+  })
+
+  it.each([
+    ['Enter', 'Enter'],
+    ['Space', ' '],
+  ])('selects a candidate with %s', async (_name, key) => {
+    const wrapper = await mountReview()
+    await clickRow('A')
+    const accept = () => pane(wrapper).get('[data-testid="pane-accept"]').attributes('disabled')
+    expect(accept()).toBeDefined()
+
+    candidateCell().dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+    await settle()
+    expect(accept()).toBeUndefined()
+
+    // A second press keeps the candidate selected.
+    candidateCell().dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+    await settle()
+    expect(candidateCell().closest('.ag-row')!.classList).toContain('ag-row-selected')
+    expect(accept()).toBeUndefined()
   })
 
   it('moves to the row that was next before staging re-sorts the grid', async () => {
@@ -355,7 +384,7 @@ describe('ReconciliationReview', () => {
   it('restores staged decisions of every kind and the focused row after a remount', async () => {
     const wrapper = await mountReview()
     await clickRow('A')
-    await pane(wrapper).get('[data-testid="pane-candidate"]').trigger('click')
+    await clickCandidate()
     await click(wrapper, 'pane-accept')
     await click(wrapper, 'pane-reject')
     pane(wrapper).findComponent(NewDecisionCurationDialog).vm.$emit('save', { curated_values: {}, notes: null })
