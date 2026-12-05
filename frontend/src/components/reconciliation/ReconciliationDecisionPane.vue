@@ -6,20 +6,6 @@
 
     <template v-else>
       <v-card-title class="decision-pane-header text-subtitle-1">
-        <div class="d-flex align-center">
-          <v-btn
-            data-testid="pane-previous"
-            variant="text"
-            size="small"
-            :disabled="!canGoPrevious"
-            @click="emit('previous')"
-          >
-            Previous
-          </v-btn>
-          <v-btn data-testid="pane-next" variant="text" size="small" :disabled="!canGoNext" @click="emit('next')">
-            Next
-          </v-btn>
-        </div>
         <div class="decision-pane-context">
           <div class="font-weight-medium" data-testid="pane-label">{{ label || '(no label)' }}</div>
           <div class="text-caption" data-testid="pane-status">
@@ -358,7 +344,6 @@ interface Props {
   drafts: ReviewDrafts
   selectionDescriptor: ReconciliationSelectionDescriptor | null
   matchEligibility: ReconciliationCompatibility
-  canGoPrevious: boolean
   canGoNext: boolean
   curationOptions?: CurationOptionsResponse | null
   curationOptionsError?: string | null
@@ -374,7 +359,6 @@ const props = withDefaults(defineProps<Props>(), {
 })
 
 const emit = defineEmits<{
-  previous: []
   next: []
   /** A decision is ready to be staged; the view calls `apply` and moves to the next row. */
   decide: [apply: () => void]

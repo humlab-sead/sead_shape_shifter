@@ -315,6 +315,20 @@ describe('ReconciliationReview', () => {
     expect(accept()).toBeUndefined()
   })
 
+  it('moves with Previous and Next in the row above the grid, not in the pane', async () => {
+    const wrapper = await mountReview()
+    const button = (id: string) => wrapper.get(`.reconciliation-filters [data-testid="${id}"]`)
+    expect(button('grid-previous').attributes('disabled')).toBeDefined()
+    expect(pane(wrapper).text()).not.toContain('Previous')
+
+    await click(wrapper, 'grid-next')
+    expect(activeLabel(wrapper)).toBe('Alpha')
+    await click(wrapper, 'grid-next')
+    expect(activeLabel(wrapper)).toBe('Beta')
+    await click(wrapper, 'grid-previous')
+    expect(activeLabel(wrapper)).toBe('Alpha')
+  })
+
   it('moves to the row that was next before staging re-sorts the grid', async () => {
     const wrapper = await mountReview()
     const header = document.body.querySelector<HTMLElement>('.ag-header-cell[col-id="status_display"]')!

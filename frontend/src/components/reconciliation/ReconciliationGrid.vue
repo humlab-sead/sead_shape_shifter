@@ -163,6 +163,22 @@
         hide-details
         style="min-width: 180px; max-width: 260px"
       />
+
+      <!-- Move the row under review, in the order the grid shows. -->
+      <div class="d-flex align-center">
+        <v-btn
+          data-testid="grid-previous"
+          variant="text"
+          size="small"
+          :disabled="!canGoPrevious"
+          @click="emit('previous')"
+        >
+          Previous
+        </v-btn>
+        <v-btn data-testid="grid-next" variant="text" size="small" :disabled="!canGoNext" @click="emit('next')">
+          Next
+        </v-btn>
+      </div>
     </div>
 
     <div ref="gridContainer" @click="handleGridClick">
@@ -230,6 +246,8 @@ interface Props {
   mappingData: MappingEntityResponse | null
   targetField: string
   loading?: boolean
+  canGoPrevious?: boolean
+  canGoNext?: boolean
   /** Decisions staged but not saved, by business key. */
   stagedDecisions?: Record<string, StagedDecision>
   /** Position in the preview rows of the row being reviewed. */
@@ -249,6 +267,8 @@ interface CurrentIdSource {
 
 const props = withDefaults(defineProps<Props>(), {
   loading: false,
+  canGoPrevious: false,
+  canGoNext: false,
   stagedDecisions: () => ({}),
   activeIndex: null,
   groupingAvailable: false,
@@ -256,6 +276,8 @@ const props = withDefaults(defineProps<Props>(), {
 })
 
 const emit = defineEmits<{
+  previous: []
+  next: []
   select: [index: number]
   'order-changed': [indexes: number[]]
   'remove-saved-entry': [row: ReconciliationPreviewRow]

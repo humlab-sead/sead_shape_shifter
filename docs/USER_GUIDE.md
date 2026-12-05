@@ -870,7 +870,7 @@ The decision pane beside the grid shows the selected row.
 | Accept | Stages the selected record and moves to the next row. |
 | New… / Edit New values | Records that the row has no mapping to an existing target and sets any insert overrides. The ingester handles it as a new record according to its mode. |
 | Reject | Stages a rejection and moves to the next row. |
-| Skip, Previous, Next | Move between rows without staging anything. |
+| Skip | Moves to the next row without staging anything. **Previous** and **Next**, above the grid next to the row search, do the same in either direction. |
 | Clear staged | Removes the unsaved decision of the row. |
 | Manual link | Opens the manual-link form with the row's business key filled in. The saved ID is trusted and is not checked against SEAD. |
 | Notes | Saved with the row's decision. |

@@ -152,7 +152,6 @@ async function mountPane(
             options.canMatch === false
               ? { status: 'unsupported', canMatch: false, message: 'Type is not supported.' }
               : { status: 'supported', canMatch: true, message: null },
-          canGoPrevious: true,
           canGoNext: true,
           onDecide: (apply: () => void) => apply(),
         })
