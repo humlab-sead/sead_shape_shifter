@@ -13,15 +13,17 @@ import type {
   ReconciliationPreviewRow,
   SelectionCapabilities,
   SelectionRecord,
+  SelectionSearchResult,
 } from '@/types/reconciliation'
 
 vi.mock('ag-grid-vue3', () => ({
   AgGridVue: {
     name: 'AgGridVue',
-    props: ['rowData'],
+    props: ['rowData', 'columnDefs'],
     emits: ['row-clicked', 'grid-ready'],
     template: `
-      <div>
+      <div data-testid="grid-stub">
+        <div data-testid="grid-columns">{{ (columnDefs ?? []).map((column) => column.headerName).join('|') }}</div>
         <div v-for="row in rowData" :key="row.id" :data-testid="'result-' + row.target_id"
           @click="$emit('row-clicked', { data: row })">{{ row.name }}</div>
       </div>
@@ -434,5 +436,323 @@ describe('ReconciliationDecisionPane', () => {
     expect(drafts.decisions.value.D).toMatchObject({ status: 'accepted', target_id: 109 })
     await click('pane-manual-link')
     expect(pane.emitted('manual-link')?.[0]?.[0]).toEqual(invalidReference)
+  })
+
+  describe('record Search and Browse', () => {
+    const grid = '[data-testid="workspace-search-results"] [data-testid="grid-stub"]'
+    const indicator = '[data-testid="workspace-search-loading"]'
+    const displayFields: SelectionCapabilities['type']['display_fields'] = [
+      { name: 'name', source: 'record', label: 'Name', value_type: 'string', display: true },
+      { name: 'target_id', source: 'record', label: 'ID', value_type: 'integer', display: true },
+    ]
+
+    function found(targetId: number, name: string): SelectionRecord {
+      return { id: `record/${targetId}`, target_id: targetId, type: 'site', name, fields: {}, score: null }
+    }
+
+    function searchInput() {
+      return pane.find('[data-testid="workspace-search-input"] input')
+    }
+
+    /** Open the pane on a row without candidates, so that Search is the open tab. */
+    async function mountSearch() {
+      store.searchSelection.mockImplementation(async () => ({ mode: 'ranked', items: [found(101, 'Bronze Age')] }))
+      return mountPane(1)
+    }
+
+    async function search(query: string) {
+      await type('workspace-search-input', query)
+    }
+
+    async function searchAndSelect(query = 'bronze') {
+      await search(query)
+      await click('result-101')
+    }
+
+    function resultIds(): string[] {
+      return pane
+        .findAll('[data-testid="workspace-browse-results"] [data-testid^="result-"]')
+        .map((item) => item.attributes('data-testid')!)
+    }
+
+    it('explains an unsupported Browse mode, and explains nothing when both modes are supported', async () => {
+      await mountPane(1)
+      expect(byId('pane-mode-unavailable').exists()).toBe(false)
+      expect(byId('pane-browse-unavailable').exists()).toBe(false)
+
+      store.loadSelectionCapabilities.mockResolvedValue(capabilities({ browse_supported: false }))
+      await mountPane(1)
+      expect(byId('pane-mode-unavailable').text()).toContain('Browse is unavailable')
+      expect(disabled('pane-tab-browse')).toBe(true)
+    })
+
+    it('shows search results in a grid with the service columns and a score', async () => {
+      store.loadSelectionCapabilities.mockResolvedValue(capabilities({ display_fields: displayFields }))
+      await mountSearch()
+      await searchAndSelect()
+
+      expect(byId('workspace-search-results').get('[data-testid="grid-columns"]').text()).toBe('Name|ID|Score')
+    })
+
+    it('sends no second request for Alt+Enter in the search field, and accepts the selected result', async () => {
+      await mountSearch()
+      await searchAndSelect()
+
+      await searchInput().trigger('keydown', { key: 'Enter', altKey: true })
+      await flushPromises()
+      expect(store.searchSelection).toHaveBeenCalledTimes(1)
+      expect(drafts.unsavedCount.value).toBe(0)
+
+      // The view calls this for Alt+Enter outside a text field.
+      ;(pane.vm as unknown as { accept: () => void }).accept()
+      expect(drafts.decisions.value.B).toMatchObject({ status: 'accepted', target_id: 101 })
+    })
+
+    it('stages nothing from composition input or a bare letter', async () => {
+      await mountSearch()
+      await searchAndSelect()
+
+      await searchInput().trigger('keydown', { key: 'Enter', altKey: true, isComposing: true })
+      await pane.trigger('keydown', { key: 'n' })
+
+      expect(drafts.unsavedCount.value).toBe(0)
+    })
+
+    it('debounces typeahead and submits immediately on Enter without a duplicate request', async () => {
+      await mountSearch()
+
+      vi.useFakeTimers()
+      try {
+        await searchInput().setValue('bro')
+        await vi.advanceTimersByTimeAsync(299)
+        expect(store.searchSelection).not.toHaveBeenCalled()
+
+        await vi.advanceTimersByTimeAsync(1)
+        expect(store.searchSelection).toHaveBeenCalledTimes(1)
+
+        await searchInput().setValue('bronze')
+        await searchInput().trigger('keydown', { key: 'Enter' })
+        await vi.advanceTimersByTimeAsync(400)
+        expect(store.searchSelection).toHaveBeenCalledTimes(2)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('shows the results grid before the first search, without a status notice', async () => {
+      await mountSearch()
+
+      expect(pane.find(grid).exists()).toBe(true)
+      expect(pane.find(indicator).exists()).toBe(false)
+      expect(pane.text()).not.toContain('Search is not running yet')
+    })
+
+    it('keeps the earlier rows, unselectable, with an indicator while the query changes', async () => {
+      await mountSearch()
+      await searchAndSelect()
+
+      await searchInput().setValue('bronzes')
+
+      expect(pane.find(grid).exists()).toBe(true)
+      expect(pane.get(indicator).text()).toContain('Searching')
+      await click('result-101')
+      expect(disabled('pane-accept')).toBe(true)
+    })
+
+    it('removes the earlier rows when the new search matches nothing or fails', async () => {
+      await mountSearch()
+      await search('bronze')
+
+      store.searchSelection.mockResolvedValueOnce({ mode: 'ranked', items: [] })
+      await search('zzz')
+      expect(pane.find(grid).exists()).toBe(true)
+      expect(byId('result-101').exists()).toBe(false)
+      expect(byId('workspace-search-empty').text()).toContain('No targets matched')
+
+      await search('bronze')
+      store.searchSelection.mockRejectedValueOnce(new Error('boom'))
+      await search('bronz')
+      expect(pane.find(grid).exists()).toBe(true)
+      expect(byId('result-101').exists()).toBe(false)
+      expect(byId('workspace-search-error').text()).toContain('boom')
+    })
+
+    it('empties the grid when the query is cleared', async () => {
+      await mountSearch()
+      await search('bronze')
+
+      await searchInput().setValue('')
+
+      expect(pane.find(grid).exists()).toBe(true)
+      expect(byId('result-101').exists()).toBe(false)
+      expect(pane.find(indicator).exists()).toBe(false)
+    })
+
+    it.each(['row', 'tab'])('restarts a pending search without earlier rows after a %s change', async (change) => {
+      const host = await mountSearch()
+      await search('bronze')
+      store.searchSelection.mockImplementationOnce(() => new Promise<SelectionSearchResult>(() => {}))
+      await search('iron')
+      store.searchSelection.mockResolvedValueOnce({ mode: 'ranked', items: [found(202, 'Iron Age')] })
+
+      if (change === 'row') {
+        // The keyless row has no candidates either, so it also opens on Search.
+        await host.setProps({ index: 2 })
+        await flushPromises()
+      } else {
+        await click('pane-tab-browse')
+        await click('pane-tab-search')
+      }
+
+      expect(byId('result-101').exists()).toBe(false)
+      expect(byId('result-202').exists()).toBe(true)
+      expect(pane.find(indicator).exists()).toBe(false)
+    })
+
+    it('discards a stale success and a stale failure from an earlier request', async () => {
+      await mountSearch()
+
+      let resolveFirst: ((value: SelectionSearchResult) => void) | undefined
+      store.searchSelection
+        .mockImplementationOnce(() => new Promise<SelectionSearchResult>((resolve) => (resolveFirst = resolve)))
+        .mockImplementationOnce(async () => ({ mode: 'ranked', items: [found(202, 'Iron Age')] }))
+      await search('bron')
+      await search('bronze')
+
+      expect(byId('result-202').exists()).toBe(true)
+      resolveFirst?.({ mode: 'ranked', items: [found(101, 'Bronze Age')] })
+      await flushPromises()
+      expect(byId('result-202').exists()).toBe(true)
+      expect(byId('result-101').exists()).toBe(false)
+
+      // A late failure must not replace current results either.
+      let rejectFirst: ((reason: unknown) => void) | undefined
+      store.searchSelection
+        .mockImplementationOnce(() => new Promise<SelectionSearchResult>((_resolve, reject) => (rejectFirst = reject)))
+        .mockImplementationOnce(async () => ({ mode: 'ranked', items: [found(303, 'Medieval')] }))
+      await search('m')
+      await search('me')
+      rejectFirst?.(new Error('late failure'))
+      await flushPromises()
+
+      expect(byId('workspace-search-error').exists()).toBe(false)
+      expect(byId('result-303').exists()).toBe(true)
+    })
+
+    it('shows the validation message for malformed ids and distinguishes unknown ids', async () => {
+      await mountSearch()
+      store.searchSelection.mockRejectedValueOnce(
+        Object.assign(new Error('Request failed with status code 400'), {
+          response: {
+            data: { detail: { error_code: 'RECORD_SELECTION_INVALID_INPUT', message: 'Enter a whole number.' } },
+          },
+        })
+      )
+      await search('id: abc')
+
+      expect(byId('workspace-search-invalid').text()).toContain('Enter a whole number.')
+      expect(byId('workspace-search-invalid').text()).not.toContain('Request failed with status code 400')
+      expect(byId('workspace-search-error').exists()).toBe(false)
+      expect(pane.find('[data-testid^="result-"]').exists()).toBe(false)
+
+      store.searchSelection.mockResolvedValueOnce({ mode: 'exact', items: [] })
+      await search('id: 987654')
+
+      expect(byId('workspace-search-empty').exists()).toBe(true)
+      // A miss never stages a New decision on its own.
+      expect(drafts.unsavedCount.value).toBe(0)
+    })
+
+    it('filters and sorts the complete browse list locally with literal characters', async () => {
+      store.browseSelection.mockResolvedValueOnce({
+        completeness: 'complete',
+        items: [found(3, '100% Bronze'), found(1, 'Iron_Age'), found(2, 'Iron_Age'), found(4, 'Late Bronze')],
+      })
+      await mountPane(1)
+      await click('pane-tab-browse')
+
+      expect(store.browseSelection).toHaveBeenCalledTimes(1)
+      // Label ascending, numeric target ID as the tie-breaker.
+      expect(resultIds()).toEqual(['result-3', 'result-1', 'result-2', 'result-4'])
+
+      const filter = pane.find('[data-testid="workspace-browse-filter"] input')
+      await filter.setValue('%')
+      await nextTick()
+      expect(byId('workspace-browse-results').text()).toContain('100% Bronze')
+      expect(byId('workspace-browse-results').text()).not.toContain('Late Bronze')
+
+      await filter.setValue('_')
+      await nextTick()
+      expect(resultIds()).toHaveLength(2)
+
+      await filter.setValue('')
+      await nextTick()
+      expect(byId('workspace-browse-summary').text()).toContain('4 of 4')
+    })
+
+    it('clears a selected record when it is hidden by the active browse filter', async () => {
+      store.browseSelection.mockResolvedValueOnce({
+        completeness: 'complete',
+        items: [found(101, 'Bronze Age'), found(102, 'Iron Age')],
+      })
+      await mountSearch()
+      const browseFilter = () => pane.find('[data-testid="workspace-browse-filter"] input')
+
+      await click('pane-tab-browse')
+      await browseFilter().setValue('Iron')
+      await nextTick()
+
+      await click('pane-tab-search')
+      await searchAndSelect()
+      expect(disabled('pane-accept')).toBe(false)
+
+      await click('pane-tab-browse')
+      expect(disabled('pane-accept')).toBe(true)
+
+      await click('result-102')
+      expect(disabled('pane-accept')).toBe(false)
+
+      await browseFilter().setValue('Bronze')
+      await nextTick()
+      expect(disabled('pane-accept')).toBe(true)
+    })
+
+    it('reports a too-large browse list without showing partial items', async () => {
+      store.browseSelection.mockRejectedValueOnce({
+        response: { data: { detail: { error_code: 'RECORD_SELECTION_TOO_LARGE', message: 'too large' } } },
+      })
+      await mountPane(1)
+      await click('pane-tab-browse')
+
+      expect(byId('workspace-browse-too-large').exists()).toBe(true)
+      expect(byId('workspace-browse-results').exists()).toBe(false)
+    })
+
+    it('shows browse columns in the order the service declares them', async () => {
+      store.loadSelectionCapabilities.mockResolvedValue(
+        capabilities({
+          display_fields: [
+            ...displayFields,
+            { name: 'description', source: 'record', label: 'Description', value_type: 'string', display: true },
+            { name: 'internal_note', source: 'fields', label: 'Internal note', value_type: 'string', display: false },
+          ],
+        })
+      )
+      store.browseSelection.mockResolvedValueOnce({
+        completeness: 'complete',
+        items: [{ ...found(7, 'Bronze Age'), description: 'A period' }],
+      })
+      await mountPane(1)
+      await click('pane-tab-browse')
+
+      expect(byId('workspace-browse-results').get('[data-testid="grid-columns"]').text()).toBe('Name|ID|Description')
+      const gridProps = pane
+        .findComponent({ name: 'SelectionBrowseGrid' })
+        .findComponent({ name: 'AgGridVue' })
+        .props() as { columnDefs: { colId: string }[]; rowData: SelectionRecord[] }
+      expect(gridProps.columnDefs.map((column) => column.colId)).toEqual(['name', 'target_id', 'description'])
+      // The grid follows the local sort, so the row it renders is the record it was given.
+      expect(gridProps.rowData.map((item) => item.target_id)).toEqual([7])
+    })
   })
 })

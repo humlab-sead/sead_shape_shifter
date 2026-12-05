@@ -2,25 +2,28 @@
 
 **Status:** Active reconciliation backlog; completed items are indexed below
 
-**Last updated:** 2026-11-22
+**Last updated:** 2026-12-05
 
 **Scope:** The human review workflow in the Reconciliation view, and the matching options that workflow depends on.
 
 ## Completed items (reference only)
 
-This compact index preserves the original R numbers used by dependencies. The closed tracking issue and merged pull request are the implementation record when assigned; the linked proposal identifies the Interactive Search/Browse scope. Keep completed requirements out of this backlog.
+This compact index preserves the original R numbers used by dependencies. The closed tracking issue and merged pull request are the implementation record when assigned; the linked proposal identifies the scope. Keep completed requirements out of this backlog.
 
 | ID | Completed item | Scope reference |
 |---|---|---|
 | R2 | Patch a saved decision without reloading the preview | [Interactive Search/Browse](./done/RECONCILIATION_SEARCH_AND_BROWSE/RECONCILIATION_SEARCH_AND_BROWSE.md) |
+| R3 | Keyboard shortcuts in the review view | [Single review view](./RECONCILIATION_SINGLE_REVIEW_VIEW/RECONCILIATION_SINGLE_REVIEW_VIEW.md) |
 | R16 | Atomic batch save for Interactive Search/Browse drafts | [Interactive Search/Browse](./done/RECONCILIATION_SEARCH_AND_BROWSE/RECONCILIATION_SEARCH_AND_BROWSE.md) |
 | R21 | Keep the review pane open between rows | [Interactive Search/Browse](./done/RECONCILIATION_SEARCH_AND_BROWSE/RECONCILIATION_SEARCH_AND_BROWSE.md) |
+| R23 | Skip a row and resume it later | [Single review view](./RECONCILIATION_SINGLE_REVIEW_VIEW/RECONCILIATION_SINGLE_REVIEW_VIEW.md) |
 | R24 | Open Interactive Search/Browse independently of Find Candidates | [Interactive Search/Browse](./done/RECONCILIATION_SEARCH_AND_BROWSE/RECONCILIATION_SEARCH_AND_BROWSE.md) |
 | R26 | Interactive Search/Browse workspace | [Interactive Search/Browse](./done/RECONCILIATION_SEARCH_AND_BROWSE/RECONCILIATION_SEARCH_AND_BROWSE.md) |
 | R27 | Responsive, reliable typed search | [Interactive Search/Browse](./done/RECONCILIATION_SEARCH_AND_BROWSE/RECONCILIATION_SEARCH_AND_BROWSE.md) |
 | R28 | Keyboard search, decision, and advance | [Interactive Search/Browse](./done/RECONCILIATION_SEARCH_AND_BROWSE/RECONCILIATION_SEARCH_AND_BROWSE.md) |
 | R29 | Independent text search with optional context | [Interactive Search/Browse](./done/RECONCILIATION_SEARCH_AND_BROWSE/RECONCILIATION_SEARCH_AND_BROWSE.md) |
 | R30 | Save a searched match or New before batch matching | [Interactive Search/Browse](./done/RECONCILIATION_SEARCH_AND_BROWSE/RECONCILIATION_SEARCH_AND_BROWSE.md) |
+| R34 | Inspect saved decisions beside the rows still to review | [Single review view](./RECONCILIATION_SINGLE_REVIEW_VIEW/RECONCILIATION_SINGLE_REVIEW_VIEW.md) |
 
 ## Reconciliation ID flow
 
@@ -65,38 +68,16 @@ The entries below describe open, partial, or deferred work. This is a working ba
 
 R4 needs API support to restore an undecided proposal. R9 and R10 need backend export rules, not browser-only estimates.
 
-### R1. Show the top ranked candidate in the candidate grid and accept it explicitly
+### R1. Show the top ranked candidate in the review grid
 
-**Tracking issue:** `TBD` — "Reconciliation: show top ranked candidate in the candidate grid" (labels: `reconciliation`, `frontend`, `ux`)
+**Tracking issue:** `TBD` — "Reconciliation: show top ranked candidate in the review grid" (labels: `reconciliation`, `frontend`, `ux`)
 
-**Problem.** To accept a candidate from the grid, a reviewer must open the `Review (n)` dialog and choose a candidate. The grid renders `Selected target ID` (`target_id`), which stays empty until acceptance, even though the preview payload already includes each row's `candidates`.
-
-**Change.**
-
-- Add a `Top candidate` column showing name, numeric ID, and score (or "no score"). Define the ordering for ties and missing scores; mark alternatives as ambiguous when they are close enough to make a one-click choice unclear.
-
-- Add an explicit one-click accept using the existing decision action and candidate URI ID extraction. Never accept automatically.
-
-- Disable acceptance when the URI cannot yield a valid target ID; keep comparison of alternatives available.
+**Remaining scope.** The review grid has a **Score** column with the highest cached candidate score of each row, and the **Candidates** tab of the decision pane accepts a candidate with an explicit **Accept**. The grid does not name the candidate that has that score. Show the name of the top candidate in the grid, define how ties are ordered, and mark close alternatives as ambiguous.
 
 **Acceptance criteria.**
 
-- A proposed row with candidates can be accepted without opening a dialog.
-
+- A proposed row with candidates shows the name of its top candidate in the grid.
 - The displayed candidate follows the defined ordering, ties and missing scores are handled consistently, and close alternatives are identified as ambiguous.
-
-- A candidate with a non-numeric URI cannot be accepted from the grid; a save failure remains visible.
-
-### R3. Add keyboard shortcuts to the candidate grid
-
-**Tracking issue:** `TBD` — "Reconciliation: keyboard shortcuts for the candidate grid" (labels: `reconciliation`, `frontend`, `ux`, `accessibility`)
-
-**Remaining scope.** Interactive Search/Browse's keyboard search-and-decision loop is complete under R28. Add focus-scoped shortcuts to the candidate grid for opening a row, explicit decisions, search, and moving through visible rows. Do not trigger grid actions while the reviewer types in a field or dialog.
-
-**Acceptance criteria.**
-
-- A reviewer can complete a grid decision-and-advance cycle without the mouse; a failed save does not advance.
-- Typing in search or a dialog does not trigger grid actions, and the help dialog lists the shortcuts.
 
 ### R4. Undo the last decision
 
@@ -122,31 +103,30 @@ R4 needs API support to restore an undecided proposal. R9 and R10 need backend e
 
 **Depends on:** R2 and R9, so the restored row updates without a full preview reload and post-export undo is reported accurately.
 
-### R5. Add advanced Needs review filters and sorting
+### R5. Add threshold filtering and keep filter and sort state
 
-**Tracking issue:** `TBD` — "Reconciliation: add advanced Needs review filters and sorting" (labels: `reconciliation`, `frontend`, `ux`)
+**Tracking issue:** `TBD` — "Reconciliation: threshold filter and saved filter and sort state in the review view" (labels: `reconciliation`, `frontend`, `ux`)
 
-**Remaining scope.** Interactive Search/Browse provides the basic Needs review queue, navigation, and counts. Add candidate-score sorting, category views, threshold filtering, and persistent filter/sort state for the broader review workflow.
+**Remaining scope.** The review view sorts the grid by candidate score, filters rows with status chips, and has **Hide reviewed**. It shows the configured thresholds but does not filter by them, and filter and sort choices are not saved between visits. Add threshold filtering and save filter and sort state between visits.
 
 **Acceptance criteria.**
 
-- Candidate sorting uses candidate scores, handles missing scores and ties consistently, and does not use saved decision confidence.
-- Category and threshold filters show counts that match their rows, including rows without candidate scores where required.
-- Filter and sort choices persist across the relevant review navigation.
+- Threshold filters show counts that match their rows, including rows without candidate scores where required.
+- Filter and sort choices are the same when the reviewer returns to a specification.
 
-**Depends on:** R1 for candidate-score display and R8 for broader context persistence.
+**Depends on:** R8 for broader context persistence.
 
 ### R6. Choose a manual link target by search instead of typing an ID
 
 **Tracking issue:** `TBD` — "Reconciliation: pick the manual link target from a search" (labels: `reconciliation`, `frontend`, `ux`)
 
-**Problem.** The manual link form requires the reviewer to type an encoded business key and a numeric target ID by hand. Both are looked up manually today, and a wrong ID is written as a trusted link that is never checked. The suggest endpoint and a working search dialog already exist.
+**Problem.** The manual link form requires the reviewer to type a numeric target ID by hand, and the encoded business key too when the form is not opened from a row. A wrong ID is written as a trusted link that is never checked. The review view's decision pane already has record Search and Browse, with suggestions when record search is unavailable.
 
 **Change.**
 
-- Reuse a search picker for the manual link form and alternative candidate review, with the destination explicit: `Accept candidate` saves a review decision for later export; `Save trusted manual link` writes to the sidecar immediately.
+- Reuse the decision pane's Search and Browse components as a picker in the manual link form, with the destination explicit: **Accept** in the pane stages a review decision for later export; saving the manual link writes to the sidecar immediately.
 
-- Fill the target ID from a selected result and prefill the encoded business key from the row.
+- Fill the target ID from a selected result. Keep prefilling the encoded business key from the row.
 
 - Keep direct ID entry as a secondary option, and keep the existing messages that state the link is trusted and unchecked.
 
@@ -157,8 +137,6 @@ R4 needs API support to restore an undecided proposal. R9 and R10 need backend e
 - Candidate acceptance and a trusted manual link have distinct labels, destinations, and side effects; the stored manual link keeps its existing source and notes.
 
 - The unchecked-link warning remains visible before saving.
-
-The completed Interactive Search/Browse workspace provides a picker that R6 can reuse, while R6 keeps the trusted manual-link save action separate.
 
 ### R7. Add preset reasons and broader note editing
 
@@ -438,17 +416,6 @@ These two items are owned by `sead_authority_service`, not by SIMS. They are lis
 
 **Depends on:** R13.
 
-### R23. Reuse skip and resume in candidate-grid review
-
-**Tracking issue:** `TBD` — "Reconciliation: reuse skip and resume in candidate-grid review" (labels: `reconciliation`, `frontend`, `ux`)
-
-**Remaining scope.** Interactive Search/Browse already lets reviewers skip a row without saving a decision and return to it later. Reuse that navigation in candidate-grid review without adding a catalog status.
-
-**Acceptance criteria.**
-
-- Skipping a row leaves its catalog decision and mapping sidecar unchanged and keeps it available in Needs review.
-- Deferred rows can be revisited, and the UI distinguishes Skip from Reject and New.
-
 ### R25. Keep export results available with repair actions
 
 **Tracking issue:** `TBD` — "Reconciliation: retained export results and repair links" (labels: `reconciliation`, `frontend`, `ux`)
@@ -471,13 +438,13 @@ These two items are owned by `sead_authority_service`, not by SIMS. They are lis
 
 ## Group F — Interactive Search/Browse history
 
-The Interactive Search/Browse workspace and per-row query drafts are complete; see the completed-items index. This group tracks only bounded recent-query history. Reviewers can already enter expanded or translated search terms without automatic multilingual matching.
+Search and Browse in the review view are complete (see the completed-items index), and the browser draft keeps the current search text for each specification. This group tracks only bounded recent-query history. Reviewers can already enter expanded or translated search terms without automatic multilingual matching.
 
 ### R31. Remember and reuse recent search terms
 
 **Tracking issue:** `TBD` — "Reconciliation: remember and reuse recent search terms" (labels: `reconciliation`, `frontend`, `ux`)
 
-**Remaining scope.** Offer bounded recent-query history scoped to a project and specification, with explicit reuse and Clear history. Reusing a term triggers a new search for the current row and never copies a decision. Keep query history separate from per-row drafts, catalog decisions, source labels, and curated aliases.
+**Remaining scope.** Offer bounded recent-query history scoped to a project and specification, with explicit reuse and Clear history. Reusing a term triggers a new search for the current row and never copies a decision. Keep query history separate from the browser draft, catalog decisions, source labels, and curated aliases.
 
 **Acceptance criteria.**
 
@@ -572,7 +539,7 @@ sequenceDiagram
 
 **Area:** backend. **Effort:** L. **Priority:** Later.
 
-**Problem.** Every decision write loads the catalog under the project lock, changes one business key, and saves, but none of them compares the decision it replaces. Two reviewers working the same project and specification therefore overwrite each other's decisions for the same key on a last-writer-wins basis. This applies to the batch route, the single decision route, the delete route, and mark-unmatched. The Phase 3 workspace warns before a draft replaces a decision that changed since it loaded, but that comparison is client-side and advisory: a decision changed between the comparison and the write is still replaced silently.
+**Problem.** Every decision write loads the catalog under the project lock, changes one business key, and saves, but none of them compares the decision it replaces. Two reviewers working the same project and specification therefore overwrite each other's decisions for the same key on a last-writer-wins basis. This applies to the batch route, the single decision route, the delete route, and mark-unmatched. The review view warns before a staged decision replaces a saved decision that changed since it was loaded, but that comparison is client-side and advisory: a decision changed between the comparison and the write is still replaced silently.
 
 **Change.**
 
@@ -589,37 +556,7 @@ sequenceDiagram
 - A conflict on one key leaves writes to other keys and other specifications unaffected.
 - A caller that sends no expected state keeps the current behavior.
 
-**Depends on:** Nothing blocks it. It replaces the advisory check `PH3-AC-6` adds and decides the conflict clause R16 states.
-
----
-
-## Group I — Inspect saved workspace decisions
-
-### R34. Inspect saved decisions in the Interactive Search/Browse workspace
-
-**Tracking issue:** `TBD` — "Reconciliation: inspect saved decisions in the Interactive Search/Browse workspace" (labels: `reconciliation`, `frontend`, `ux`)
-
-**Area:** frontend. **Effort:** M. **Priority:** Next.
-
-**Problem.** The Interactive Search/Browse workspace's Needs review queue excludes rows with saved decisions. Reviewers can inspect those decisions in the candidate grid, but must switch workflows to do so.
-
-**Change.**
-
-- Add a **Saved decisions** view to the workspace, separate from the Needs review queue.
-- Populate it from saved decision states already loaded for the specification, and update it from each successful batch response.
-- Show the saved status and available decision details, such as target ID or URI and notes. Do not call Authority to render the saved decision.
-- Keep saved rows out of Needs review so its membership and count do not change.
-
-**Acceptance criteria.**
-
-- After opening the workspace while Authority is available, a reviewer can inspect previously saved decisions and decisions saved during the session after Authority becomes unavailable, without switching to the candidate grid.
-- Inspection uses saved state already loaded or returned by the batch save; it makes no Authority request.
-- The view shows the saved status and available decision details without changing the catalog or mapping sidecar.
-- Saved rows do not appear in Needs review or change its count.
-
-**Depends on:** R2 and R24, both completed by the Interactive Search/Browse implementation.
-
-**Scope note.** This remains deferred from the shipped [Interactive Search/Browse proposal](./done/RECONCILIATION_SEARCH_AND_BROWSE/RECONCILIATION_SEARCH_AND_BROWSE.md); saved-decision inspection was not part of its completed scope.
+**Depends on:** Nothing blocks it. It replaces that advisory check and decides the conflict clause R16 states.
 
 ---
 
@@ -627,10 +564,9 @@ sequenceDiagram
 
 | Item | Area | Effort | Status | Priority | Depends on |
 |---------------------------------------------------|----------------------------|--------|----------|---------------|-----------------------|
-| R1 Ranked candidate matching: top candidate and explicit accept | frontend | M | Open | Early | — |
-| R3 Keyboard shortcuts for the candidate grid | frontend | M | Partial | Early | R1, R5 |
+| R1 Ranked candidate matching: top candidate in the grid | frontend | M | Partial | Early | — |
 | R4 Undo last decision | frontend, backend | M | Open | Early | R2, R9 |
-| R5 Advanced Needs review filters and sorting | frontend | M | Partial | Early | R1 (score features only), R8 |
+| R5 Threshold filtering and saved filter and sort state | frontend | M | Partial | Early | R8 |
 | R6 Manual link target by search | frontend | M | Open | Next | — |
 | R7 Preset reasons and broader note editing | frontend | S | Partial | Next | — |
 | R8 Restore broader review context | frontend | M | Partial | Early | R5 |
@@ -646,28 +582,24 @@ sequenceDiagram
 | R19 Partial matching in ranked candidate matching | authority service, backend | L | Partial | Later | — |
 | R20 Curated and automatic multilingual matching | authority service | L | Open | Later | — |
 | R22 Flag changed source inputs | frontend, backend | M | Open | Next | R13 |
-| R23 Reuse skip and resume in candidate-grid review | frontend | S | Partial | Next | — |
 | R25 Retained export results and repair | frontend | M | Open | Next | R5, R9 |
 | R31 Recent search history | frontend | M | Partial | Next | R26 |
 | R32 Clear decision and/or sidecar entry by key | frontend, backend | M | Open | Next | — |
 | R33 Per-row expected decision state on decision writes | backend | L | Open | Later | — |
-| R34 Saved decisions in Interactive Search/Browse workspace | frontend | M | Deferred | Next | R2, R24 |
 
 ## Suggested order
 
-1. Make candidate review fast and recoverable: R1, R5, R8, R3, and R4. R2 is complete and R9 remains partial; implement R5 and R8 together so their shared persistence has one owner.
+1. Make candidate review fast and recoverable: R1, R5, R8, and R4. R2 is complete and R9 remains partial; implement R5 and R8 together so their shared persistence has one owner.
 
 2. Reduce batch matching waits: R14 and R12, followed by R13 and R15. Keep ranked candidate matching optional for Interactive Search/Browse sessions.
 
 3. Enable deliberate batch decisions: build R17 and R18 on the completed R16 atomic save endpoint where its contract fits. Add R22 after R13 and before encouraging reuse of old decisions.
 
-4. Fit R6, the remaining R7 work, R10, R23, R25, and R32 around the workflow they support. Reuse the Interactive Search/Browse picker and skip behavior rather than building parallel implementations. Make R11 opportunistic.
+4. Fit R6, the remaining R7 work, R10, R25, and R32 around the workflow they support. Reuse the record search and skip behavior of the review view rather than building parallel implementations. Make R11 opportunistic.
 
 5. Improve automatic matching through R19 and R20 after representative failed-search fixtures show what needs to change. Decide wildcard syntax separately from partial matching. R31's recent-query history is a separate frontend follow-up.
 
-R34 remains deferred. R33 can proceed now that the workspace is shipped; it replaces the advisory pre-save warning with a server-enforced check and removes the last-writer-wins window.
-
-The Interactive Search/Browse workspace is shipped. R33 remains a follow-up that replaces its advisory pre-save warning with a server-enforced check and removes the last-writer-wins window.
+The single review view is shipped. R33 remains a follow-up that replaces its advisory pre-save warning with a server-enforced check and removes the last-writer-wins window.
 
 Assess the shipped Interactive Search/Browse workflow by measuring time and interactions per saved decision, preview requests per decision, time to resume review, and time to locate and repair an export problem. Also measure time per explicit New decision, time from entering a query to a usable result (median and 95th percentile), and query attempts per completed decision. Record the fixture size and environment before setting latency targets.
 

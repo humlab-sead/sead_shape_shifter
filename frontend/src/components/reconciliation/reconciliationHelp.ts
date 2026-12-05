@@ -137,7 +137,7 @@ export const reconciliationHelp: ReconciliationHelpContent = {
     {
       label: 'Candidates, Search and Browse',
       description:
-        'The decision pane tabs. Candidates lists the cached matches. Search finds records by text or id: 42. Browse lists the complete target list. When record search is unavailable, Search shows suggestions with the reason and Browse is disabled.',
+        'The decision pane tabs. Candidates lists the cached matches. Search finds records by text or id: 42. Search runs at once on Enter and otherwise after a short pause in typing. Browse lists the complete target list; a list over the configured row or size limit is not shown in part, so use Search instead. When record search is unavailable, Search shows suggestions with the reason and Browse is disabled.',
     },
     {
       label: 'Accept, Reject, Skip and Clear staged',
@@ -152,7 +152,7 @@ export const reconciliationHelp: ReconciliationHelpContent = {
     {
       label: 'Save and Discard',
       description:
-        'Save writes all staged decisions in one batch; a refused batch keeps them all staged. Discard removes them. Staged decisions are kept in this browser, so a reload restores them.',
+        'Save writes all staged decisions in one batch; a refused batch keeps them all staged. Discard removes them. Staged decisions are kept in this browser, so a reload restores them. Saving and exporting New decisions alone does not need the Authority Service.',
     },
     {
       label: 'Manual link and Add Manual Link',
@@ -177,61 +177,5 @@ export const reconciliationHelp: ReconciliationHelpContent = {
       description:
         'Open the Remove saved row data dialog to clear the saved decision, delete the sidecar mapping, or both. The change is written immediately; it is not staged.',
     },
-  ],
-}
-
-export interface ReconciliationWorkspaceHelpContent {
-  title: string
-  description: string
-  modes: Record<'search' | 'browse', { label: string; tips: string[] }>
-  saving: { label: string; tips: string[] }
-  shortcuts: Array<{ keys: string; action: string }>
-}
-
-/**
- * Sidebar help shown while the review workspace is open.
- *
- * Mode tips switch with the Search/Browse toggle; the saving notes and
- * shortcuts are always available.
- */
-export const reconciliationWorkspaceHelp: ReconciliationWorkspaceHelpContent = {
-  title: 'Review workspace',
-  description:
-    'Review rows one at a time, search or browse the target records, and stage decisions to save in one batch.',
-  modes: {
-    search: {
-      label: 'Search',
-      tips: [
-        'Enter searches immediately. Typing without Enter waits for a short pause before the ranked search runs.',
-        'Use id: 42 for an exact identifier lookup instead of a ranked search.',
-        'Ranked results are limited suggestions, not proof that no match exists.',
-        'Select a result, then stage it with the button or Alt+Enter.',
-      ],
-    },
-    browse: {
-      label: 'Browse',
-      tips: [
-        'Browse loads the complete target list for this type once, then filters and sorts it in the browser.',
-        'A list larger than the configured row or size limit is not shown in part; use Search instead.',
-        'Select a record, then stage it with the button or Alt+Enter.',
-      ],
-    },
-  },
-  saving: {
-    label: 'Saving and export',
-    tips: [
-      'Saving a decision stores the choice; it does not export a link.',
-      'Export checks accepted candidates against SEAD and records New decisions separately.',
-      'New values are part of the approval. Edit them with the New filter and export again before submission.',
-      'A failed batch save keeps staged decisions and curated values so you can correct and retry them.',
-      'A failed export check leaves accepted links unexported. Manual and unowned links are protected.',
-      'After a workspace opens, valid New-only saves and exports still work if the service becomes unavailable.',
-    ],
-  },
-  shortcuts: [
-    { keys: 'Alt+Enter', action: 'Stage the selected record' },
-    { keys: 'Alt+Right / Alt+Left', action: 'Move to the next or previous row' },
-    { keys: 'Alt+Down', action: 'Skip the current row' },
-    { keys: 'Alt+Backspace', action: 'Stage New for the current row' },
   ],
 }

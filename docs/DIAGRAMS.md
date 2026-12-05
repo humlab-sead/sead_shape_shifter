@@ -145,7 +145,7 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     actor Reviewer
-    participant View as Review workspace
+    participant View as Review view
     participant API as Shape Shifter API
     participant Authority as Authority Service
 

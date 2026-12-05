@@ -108,7 +108,9 @@ async function mountList(manifestResult: ReconciliationManifestResult | null = v
           template: '<div v-if="modelValue" data-testid="delete-dialog"><slot /></div>',
         },
         VTooltip: {
-          template: '<div><slot name="activator" :props="{}" /><slot /></div>',
+          props: ['text'],
+          template:
+            '<div><slot name="activator" :props="{}" /><span data-testid="tooltip-text">{{ text }}</span><slot /></div>',
         },
         VBtn: {
           emits: ['click'],
@@ -121,6 +123,11 @@ async function mountList(manifestResult: ReconciliationManifestResult | null = v
 
   await flushPromises()
   return wrapper
+}
+
+/** The texts of the tooltips in the list. */
+function tooltips(wrapper: Awaited<ReturnType<typeof mountList>>): string[] {
+  return wrapper.findAll('[data-testid="tooltip-text"]').map((tooltip) => tooltip.text())
 }
 
 describe('SpecificationsList', () => {
@@ -259,12 +266,14 @@ describe('SpecificationsList', () => {
     expect(wrapper.text()).toContain("Search field 'site_code' not found in entity 'site'")
   })
 
-  it('reviews the specification when the review action is used', async () => {
+  it('offers one action that opens the view', async () => {
     const wrapper = await mountList(validManifestResult)
     await flushPromises()
 
-    await wrapper.get('[data-testid="review-specification-button"]').trigger('click')
-    expect(wrapper.emitted('review')).toEqual([['site', 'site_code']])
+    expect(wrapper.findAll('[data-testid="reconcile-specification-button"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-testid^="review"]')).toHaveLength(0)
+    expect(tooltips(wrapper).filter((text) => text.startsWith('Review'))).toEqual([])
+    expect(tooltips(wrapper)).toContain('Reconcile & Review this specification')
   })
 
   it.each([
@@ -276,19 +285,25 @@ describe('SpecificationsList', () => {
     const reconcileButton = wrapper.get('[data-testid="reconcile-specification-button"]')
 
     expect(reconcileButton.attributes('disabled')).toBeUndefined()
+    expect(tooltips(wrapper).some((text) => text.endsWith('Candidate search is unavailable.'))).toBe(true)
     await reconcileButton.trigger('click')
     expect(wrapper.emitted('reconcile')).toHaveLength(1)
   })
 
   it.each([
-    ['without business keys', { ...specification, has_business_keys: false }],
-    ['without a remote service type', { ...specification, remote: { service_type: '', columns: [] } }],
-  ])('disables Reconcile for a specification %s', async (_case, item) => {
+    ['without business keys', { ...specification, has_business_keys: false }, 'Add business keys'],
+    [
+      'without a remote service type',
+      { ...specification, remote: { service_type: '', columns: [] } },
+      'Configure a remote service type',
+    ],
+  ])('disables Reconcile for a specification %s', async (_case, item, reason) => {
     reconciliationStore.specifications = [item]
     const wrapper = await mountList(validManifestResult)
     const reconcileButton = wrapper.get('[data-testid="reconcile-specification-button"]')
 
     expect(reconcileButton.attributes('disabled')).toBeDefined()
+    expect(tooltips(wrapper).some((text) => text.startsWith(reason))).toBe(true)
     await reconcileButton.trigger('click')
     expect(wrapper.emitted('reconcile')).toBeUndefined()
   })

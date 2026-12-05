@@ -135,7 +135,7 @@ Ready for a task plan once Phase 1 is in `dev`.
 
 **Status**
 
-Implemented on 2026-12-05. `VM-3` to `VM-6` pass, and the `VM-7` steps passed in a scripted headless run with 1,000 rows; see the [task plan](RECONCILIATION_SINGLE_REVIEW_VIEW_PHASE_2_TASK_PLAN.md#validation-evidence). The maintainer's own check of visible pauses is still open, so `PH2-AC-8` is not yet confirmed. That run found that every batch save was refused since commit `307e27f4`; this phase fixes it. Accept, **New** and **Reject** also work on a row that has a business key and row errors; the batch save refuses a row with a source error and names it. This keeps the direct re-accept of an invalid saved reference.
+Implemented on 2026-12-05. `VM-3` to `VM-6` pass, and the `VM-7` steps passed in a scripted headless run with 1,000 rows; see the [task plan](RECONCILIATION_SINGLE_REVIEW_VIEW_PHASE_2_TASK_PLAN.md#validation-evidence). The maintainer's own check of visible pauses passed on 2026-12-05, which confirms `PH2-AC-8`. That run found that every batch save was refused since commit `307e27f4`; this phase fixes it. Accept, **New** and **Reject** also work on a row that has a business key and row errors; the batch save refuses a row with a source error and names it. This keeps the direct re-accept of an invalid saved reference.
 
 ### Phase 3: One Entry Point And Removal Of The Old Views
 
@@ -179,6 +179,10 @@ The single view is the only review view, opened by one action, and the user docu
 **Readiness**
 
 Ready for a task plan once Phase 2 is in `dev`.
+
+**Status**
+
+Implemented on 2026-12-05. See the [Phase 3 task plan](RECONCILIATION_SINGLE_REVIEW_VIEW_PHASE_3_TASK_PLAN.md) for results and differences from the plan. `VM-8` passed as a scripted headless run before removal; `VM-9` and `VM-10` passed afterwards. The backlog keeps threshold filtering open under R5. The label grouping Phase 5 plan and task plan were updated on 2026-12-05 to target this view (Cross-Phase Rules).
 
 ## Cross-Phase Rules
 
