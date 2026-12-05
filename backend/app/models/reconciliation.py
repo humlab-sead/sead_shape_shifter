@@ -301,7 +301,7 @@ class DecisionDraft(BaseModel):
         default_factory=dict,
         description="Columns the operator saw; used only for change detection and never written as source data",
     )
-    status: Literal["accepted", "local-only"] = Field(..., description="Decision to store for this row")
+    status: Literal["accepted", "local-only", "rejected"] = Field(..., description="Decision to store for this row")
     target_id: int | None = Field(default=None, description="Selected target ID for an accepted decision")
     candidate_id: str | None = Field(default=None, description="Exact selected candidate URI for an accepted decision")
     notes: str | None = Field(default=None, description="Operator notes")
@@ -327,7 +327,7 @@ class SavedDecision(BaseModel):
     """One decision stored by a batch save, echoed in request order."""
 
     local_key_value: str = Field(..., min_length=1)
-    status: Literal["accepted", "local-only"]
+    status: Literal["accepted", "local-only", "rejected"]
     target_id: int | None = None
     candidate_id: str | None = None
     notes: str | None = None
@@ -380,6 +380,7 @@ class DecisionBatchCounts(BaseModel):
     saved: int = Field(..., ge=0)
     accepted: int = Field(..., ge=0)
     local_only: int = Field(..., ge=0)
+    rejected: int = Field(..., ge=0)
     specification: SpecificationDecisionCounts
 
 

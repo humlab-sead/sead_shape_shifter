@@ -314,7 +314,7 @@ Select **Export to Mapping** to copy accepted decisions into the mapping sidecar
 - Curated New values are included in the committed approval. If you edit those values after export, export again before generating the change request; submission rejects an approval whose values no longer match the saved decision.
 - Export checks complete target-model unique sets for New rows against other New rows. A duplicate blocks the export and identifies the business keys. Missing or NULL components do not form a complete tuple and are not compared as partial unique sets.
 
-A row with no prior catalog entry receives a decision through a batch save. Accepted and New drafts for authorized, unchanged source rows are saved in one catalog write, so a changed, missing, or repeated row rejects the whole batch without saving any of it.
+A row with no prior catalog entry receives a decision through a batch save. A batch can hold accepted, New and rejected decisions, and saves them in one catalog write. If one of the batch's own source rows is changed, missing, repeated or has a source error, the whole batch is rejected, nothing is saved and the row's key is named. Problems in other source rows do not block the batch. A source that cannot be resolved rejects the batch.
 
 An accepted decision in the catalog does not change normalized IDs until it is exported.
 

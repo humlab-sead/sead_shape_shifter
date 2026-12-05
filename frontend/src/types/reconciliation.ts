@@ -322,7 +322,7 @@ export type StagedDecision =
 export interface DecisionDraftRequest {
   local_key_value: string
   displayed_values: Record<string, unknown>
-  status: 'accepted' | 'local-only'
+  status: 'accepted' | 'local-only' | 'rejected'
   target_id?: number | null
   candidate_id?: string | null
   notes?: string | null
@@ -336,7 +336,7 @@ export interface DecisionBatchRequest {
 
 export interface SavedDecision {
   local_key_value: string
-  status: 'accepted' | 'local-only'
+  status: 'accepted' | 'local-only' | 'rejected'
   target_id?: number | null
   candidate_id?: string | null
   notes?: string | null
@@ -356,6 +356,7 @@ export interface DecisionBatchCounts {
   saved: number
   accepted: number
   local_only: number
+  rejected: number
   specification: SpecificationDecisionCounts
 }
 
