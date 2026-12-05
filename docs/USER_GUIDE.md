@@ -875,7 +875,7 @@ The decision pane beside the grid shows the selected row.
 | Manual link | Opens the manual-link form with the row's business key filled in. The saved ID is trusted and is not checked against SEAD. |
 | Notes | Saved with the row's decision. |
 
-The toolbar above the grid holds the entity name, **Find Candidates**, **Add Manual Link**, **Export to Mapping**, the count of unsaved decisions, **Save**, **Discard**, and the control that hides the pane.
+The toolbar above the grid holds the entity name, **Find Candidates**, **Matching settings** (shows the review and high-score thresholds of the specification), **Add Manual Link**, **Export to Mapping**, the count of unsaved decisions, **Save**, **Discard**, and the control that hides the pane.
 
 - **Save** writes all staged decisions in one batch; **Discard** removes them. The save checks only the staged rows and refuses the whole batch when one of them is missing, repeated, changed in the source, or has a source error. The row is named; use **Clear staged** on it or correct the source data. Staged decisions are kept in the browser, so a reload restores them.
 - **Find Candidates** searches the normalized rows and creates or refreshes proposals. It does not accept candidates.
@@ -884,7 +884,7 @@ The toolbar above the grid holds the entity name, **Find Candidates**, **Add Man
 - With staged decisions, **Find Candidates** and **Export to Mapping** first ask you to **Save and continue**, **Discard and continue**, or **Cancel**.
 - **Clear**, the only button in a grid row, clears the saved decision, deletes the sidecar mapping, or both. It writes immediately.
 - **Preview** is temporarily unavailable while the preview is updated to show the source labels and values used to find each candidate.
-- **Status filters and row search** narrow the grid to review statuses or errors, or find matching text.
+- **Status filters and row search** narrow the grid to review statuses or errors, or find matching text. The same row shows how many rows are listed, and **Group under…** while rows are selected.
 
 Keyboard shortcuts are Alt+Right and Alt+Left (next and previous row), Alt+Down (skip), Alt+Enter (accept the selected record), and Alt+Backspace (open New). They do nothing while you type, and Alt+Enter and Alt+Backspace do nothing while the pane is hidden. The pane can be resized and hidden. See [Interactive Search/Browse](other/RECONCILIATION_GUIDE.md#30-interactive-searchbrowse) for the Search and Browse rules.
 

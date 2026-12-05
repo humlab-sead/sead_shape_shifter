@@ -153,6 +153,28 @@
                   Find Candidates
                 </v-btn>
 
+                <v-menu v-if="selectedEntity && entitySpec" :close-on-content-click="false" location="bottom start">
+                  <template #activator="{ props: settingsProps }">
+                    <v-btn
+                      v-bind="settingsProps"
+                      data-testid="matching-settings-open"
+                      icon="mdi-tune"
+                      variant="text"
+                      size="small"
+                      aria-label="Matching settings"
+                      title="Matching settings"
+                    />
+                  </template>
+                  <v-card max-width="320" data-testid="matching-settings">
+                    <v-card-title class="text-subtitle-2">Matching settings</v-card-title>
+                    <v-card-text class="text-body-2">
+                      <div>Review threshold: {{ thresholdPercent(entitySpec.review_threshold) }}%</div>
+                      <div>High score: {{ thresholdPercent(entitySpec.auto_accept_threshold) }}%</div>
+                      <div class="text-caption mt-2">Change them in the specification on the Configuration tab.</div>
+                    </v-card-text>
+                  </v-card>
+                </v-menu>
+
                 <v-btn
                   v-if="selectedEntity"
                   data-testid="manual-link-open"
@@ -637,6 +659,10 @@ const entityTargets = computed(() => {
   if (!selectedEntity.value) return []
   return getEntityTargets.value(selectedEntity.value)
 })
+
+function thresholdPercent(value: number | undefined): number {
+  return Math.round((value ?? 0) * 100)
+}
 
 const entitySpec = computed(() => {
   if (!selectedEntity.value || !selectedTarget.value || !reconciliationConfig.value) return null

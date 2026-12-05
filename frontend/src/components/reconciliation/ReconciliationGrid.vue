@@ -10,6 +10,30 @@
         hide-details
         class="flex-grow-0"
       />
+      <!-- Next to the switch, so it stays near the checkbox column when the filter row wraps. -->
+      <v-btn
+        v-if="groupingAvailable && selectedKeys.length"
+        data-testid="group-under"
+        size="small"
+        variant="tonal"
+        color="primary"
+        @click="emit('group-under', selectedKeys)"
+      >
+        Group under… ({{ selectedKeys.length }})
+      </v-btn>
+      <v-tooltip v-else-if="!groupingAvailable && groupingUnavailableReason" location="bottom" max-width="360">
+        <template #activator="{ props: reasonProps }">
+          <v-btn
+            v-bind="reasonProps"
+            data-testid="grouping-unavailable"
+            icon="mdi-information-outline"
+            variant="text"
+            size="small"
+            :aria-label="groupingUnavailableReason"
+          />
+        </template>
+        {{ groupingUnavailableReason }}
+      </v-tooltip>
       <v-chip-group v-model="statusFilter" mandatory column>
         <v-chip value="all" variant="outlined">All ({{ previewData.length }})</v-chip>
         <v-chip
@@ -118,6 +142,8 @@
 
       <v-spacer />
 
+      <span class="text-caption">Showing {{ displayedRowCount }} of {{ previewData.length }} rows</span>
+
       <v-text-field
         v-model="searchQuery"
         data-testid="reconciliation-search"
@@ -130,30 +156,6 @@
         style="min-width: 180px; max-width: 260px"
       />
     </div>
-
-    <v-toolbar density="compact" color="transparent" flat class="mb-2">
-      <v-chip size="small" variant="text">Showing {{ displayedRowCount }} of {{ previewData.length }} rows</v-chip>
-      <v-btn
-        v-if="groupingAvailable"
-        data-testid="group-under"
-        size="small"
-        variant="tonal"
-        :disabled="selectedKeys.length === 0"
-        @click="emit('group-under', selectedKeys)"
-      >
-        Group under… ({{ selectedKeys.length }})
-      </v-btn>
-      <span v-else-if="groupingUnavailableReason" class="text-caption ms-2" data-testid="grouping-unavailable">
-        {{ groupingUnavailableReason }}
-      </span>
-      <v-spacer />
-      <v-chip size="small" variant="text"
-        >Review threshold: {{ thresholdPercent(entitySpec?.review_threshold) }}%</v-chip
-      >
-      <v-chip size="small" variant="text"
-        >High score: {{ thresholdPercent(entitySpec?.auto_accept_threshold) }}%</v-chip
-      >
-    </v-toolbar>
 
     <div ref="gridContainer" @click="handleGridClick">
       <ag-grid-vue
@@ -864,10 +866,6 @@ onBeforeUnmount(() => {
 watch(gridData, () => {
   setTimeout(onFilterChanged)
 })
-
-function thresholdPercent(value: number | undefined): number {
-  return Math.round((value ?? 0) * 100)
-}
 
 function formatStatus(row: ReconciliationPreviewRow | undefined): string {
   if (row?.errors?.length) return 'Needs attention'

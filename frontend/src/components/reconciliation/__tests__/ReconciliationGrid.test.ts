@@ -251,6 +251,14 @@ describe('ReconciliationGrid', () => {
     expect(status?.headerTooltip).toBe('Review status')
   })
 
+  it('keeps the row count in the filter row and leaves the thresholds to the view', () => {
+    const { wrapper } = mountGrid()
+
+    expect(wrapper.get('.reconciliation-filters').text()).toContain('Showing')
+    expect(wrapper.text()).not.toContain('threshold')
+    expect(wrapper.text()).not.toContain('High score')
+  })
+
   it('places the search label next to mapped property columns', () => {
     const { wrapper } = mountGrid(undefined, undefined, {
       site_name: 'site_name',

@@ -495,6 +495,9 @@ describe('ReconciliationReview groups', () => {
     const wrapper = await mountReview(previewRows(), grouping)
     await clickRow('A')
 
+    // Nothing is selected yet, so there is nothing to group.
+    expect(wrapper.find('[data-testid="group-under"]').exists()).toBe(false)
+
     // The checkbox column comes before the pinned business key.
     expect(document.body.querySelector('.ag-pinned-left-cols-container .ag-selection-checkbox')).not.toBeNull()
 
@@ -521,7 +524,7 @@ describe('ReconciliationReview groups', () => {
 
     expect(document.body.querySelector('.ag-selection-checkbox')).toBeNull()
     expect(wrapper.find('[data-testid="group-under"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="grouping-unavailable"]').text()).toContain('classifier')
+    expect(wrapper.get('[data-testid="grouping-unavailable"]').attributes('aria-label')).toContain('classifier')
 
     await cellKey('key:C', ' ')
     expect(activeLabel(wrapper)).toBe('Gamma')
@@ -551,7 +554,7 @@ describe('ReconciliationReview groups', () => {
 
     expect(inDialog('group-under-dialog')).toBeNull()
     expect(wrapper.get('[data-testid="review-unsaved"]').text()).toContain('300 unsaved')
-    expect(wrapper.get('[data-testid="group-under"]').text()).toContain('(0)')
+    expect(wrapper.find('[data-testid="group-under"]').exists()).toBe(false)
     expect(document.body.textContent).toContain('Grouped under Parent')
 
     await click(wrapper, 'review-save')

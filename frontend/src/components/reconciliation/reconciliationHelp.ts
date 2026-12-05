@@ -160,7 +160,7 @@ export const reconciliationHelp: ReconciliationHelpContent = {
     {
       label: 'Select rows and Group under…',
       description:
-        'Offered when the target model marks the entity as a classifier; otherwise the reason is shown. Select rows with their checkboxes or Space, then choose one parent row. Enter reviews the focused row. Rows without a unique key, rows with errors, grouped rows and parents cannot be selected. A group has two levels, and its rows must share the same foreign-key values. Decisions and notes of the selected rows are removed after you confirm. Save writes the change.',
+        'Offered when the target model marks the entity as a classifier; otherwise an information icon above the grid gives the reason. Select rows with their checkboxes or Space, select Group under…, which appears while rows are selected, then choose one parent row. Enter reviews the focused row. Rows without a unique key, rows with errors, grouped rows and parents cannot be selected. A group has two levels, and its rows must share the same foreign-key values. Decisions and notes of the selected rows are removed after you confirm. Save writes the change.',
     },
     {
       label: 'Grouped rows and Ungroup',

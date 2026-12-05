@@ -327,6 +327,22 @@ describe('ReconciliationView', () => {
     expect(wrapper.findComponent({ name: 'ReconciliationReview' }).props('toolbarTarget')).toBe(target)
   })
 
+  it('shows the thresholds of the specification in the matching settings', async () => {
+    const wrapper = await mountView()
+    await wrapper.get('[data-testid="open-reconcile"]').trigger('click')
+    await flushPromises()
+    expect(document.body.querySelector('[data-testid="matching-settings"]')).toBeNull()
+
+    await wrapper.get('[data-testid="reconcile-toolbar"] [data-testid="matching-settings-open"]').trigger('click')
+    await flushPromises()
+
+    const settings = document.body.querySelector('[data-testid="matching-settings"]')!
+    expect(settings.textContent).toContain('Review threshold: 70%')
+    expect(settings.textContent).toContain('High score: 95%')
+    wrapper.unmount()
+    document.body.innerHTML = ''
+  })
+
   it('opens the reconciliation help dialog from the review tab', async () => {
     const wrapper = await mountView()
 

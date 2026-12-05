@@ -320,12 +320,12 @@ Several source rows can name the same record in different ways, for example spel
 
 #### When grouping is offered
 
-Grouping is offered when the project has a target model and the model gives the entity the role `classifier`. Otherwise the grid has no checkboxes, and the reason is shown above it.
+Grouping is offered when the project has a target model and the model gives the entity the role `classifier`. Otherwise the grid has no checkboxes, and an information icon above it gives the reason.
 
 #### Group rows
 
 1. Select rows with their checkboxes. The header checkbox selects the rows that the current filters show. A row without a unique business key, a row with errors, a grouped row and a parent cannot be selected.
-2. Select **Group under…**.
+2. Select **Group under…**. The button appears above the grid while rows are selected.
 3. Choose the parent: type part of its label or business key, use the arrow keys, and press **Enter**, or click it. Selected rows, grouped rows, rejected rows and rows that cannot be reviewed are not offered.
 4. When asked, check what will happen and select **Group**.
    - Selected rows that have a decision or notes are listed. Saving removes them, and the notes are not kept. Curated New values that will be discarded are listed.
