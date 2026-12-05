@@ -6,7 +6,9 @@ from pathlib import Path
 from typing import Annotated, Any
 
 import yaml as pyyaml
-from fastapi import APIRouter, Body, Depends, Query
+from fastapi import APIRouter, Body, Depends
+from fastapi import Path as PathParam
+from fastapi import Query
 from fastapi.responses import StreamingResponse
 from loguru import logger
 from pydantic import ValidationError
@@ -517,6 +519,23 @@ async def browse_record_selection(
     complete response.
     """
     return await service.browse_selection(authorized_project.resource.locator, entity_name, target_field)
+
+
+@router.get("/projects/{project_name}/reconciliation/{entity_name}/{target_field}/selection/records/{target_id}")
+@handle_endpoint_errors
+async def get_selection_record(
+    project_name: str,  # pylint: disable=unused-argument
+    entity_name: str,
+    target_field: str,
+    target_id: Annotated[int, PathParam(gt=0, le=2147483647)],
+    authorized_project: Annotated[AuthorizedResource, Depends(require_project(Action.READ))],
+    service: ReconciliationService = Depends(get_reconciliation_service),
+) -> api.ReconciliationRecordDetails:
+    """Return the values of one record of the specification's configured type.
+
+    Works for types without record selection support. Reading a record writes nothing.
+    """
+    return await service.get_record_values(authorized_project.resource.locator, entity_name, target_field, target_id)
 
 
 @router.post("/projects/{project_name}/reconciliation/{entity_name}/{target_field}/mapping")

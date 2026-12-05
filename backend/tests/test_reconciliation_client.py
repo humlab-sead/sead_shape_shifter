@@ -1059,3 +1059,66 @@ class TestRecordSelectionClient:
         with patch.object(client, "_get_client", return_value=http_client):
             with pytest.raises(RecordSelectionProtocolError):
                 await client.list_records("feature_type")
+
+
+class TestReconciliationClientRecordValues:
+    """Reading one record's values from the Authority Service flyout response."""
+
+    MANIFEST = {"identifierSpace": "https://w3id.org/sead/id/"}
+
+    @staticmethod
+    def _status_error(status_code: int) -> httpx.HTTPStatusError:
+        request = httpx.Request("GET", f"{RECONCILIATION_SERVICE_URL}/flyout/entity")
+        return httpx.HTTPStatusError("secret service text", request=request, response=httpx.Response(status_code, request=request))
+
+    async def _get_values(self, *, manifest: dict | None = None, **preview) -> tuple[dict, AsyncMock]:
+        client = ReconciliationClient(base_url=RECONCILIATION_SERVICE_URL)
+        preview_mock = AsyncMock(**preview)
+        manifest_mock = AsyncMock(return_value=self.MANIFEST if manifest is None else manifest)
+        with patch.object(client, "get_service_manifest", manifest_mock), patch.object(client, "get_entity_preview", preview_mock):
+            return await client.get_record_values("site", 5112), preview_mock
+
+    @pytest.mark.asyncio
+    async def test_returns_the_json_values_for_the_record_uri(self):
+        values, preview = await self._get_values(return_value={"id": "x", "html": "<div/>", "json": {"ID": 5112}})
+
+        assert values == {"ID": 5112}
+        preview.assert_awaited_once_with("https://w3id.org/sead/id/site/5112")
+
+    @pytest.mark.asyncio
+    async def test_reports_a_service_without_record_values(self):
+        with pytest.raises(RecordSelectionUnsupportedError, match="does not provide record values"):
+            await self._get_values(return_value={"id": "x", "html": "<div/>"})
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("status_code", "expected"),
+        [(400, RecordSelectionNotFoundError), (500, RecordSelectionUnavailableError), (404, RecordSelectionProtocolError)],
+    )
+    async def test_translates_response_statuses(self, status_code, expected):
+        with pytest.raises(expected) as raised:
+            await self._get_values(side_effect=self._status_error(status_code))
+
+        assert "secret service text" not in str(raised.value)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("failure", [httpx.ConnectError("secret"), httpx.TimeoutException("secret")])
+    async def test_reports_an_unreachable_service(self, failure):
+        with pytest.raises(RecordSelectionUnavailableError) as raised:
+            await self._get_values(side_effect=failure)
+
+        assert "secret" not in str(raised.value)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("manifest", "preview"),
+        [
+            ({}, {"return_value": {"json": {}}}),
+            (None, {"side_effect": ValueError("not JSON")}),
+            (None, {"return_value": {"json": ["not", "an", "object"]}}),
+            (None, {"return_value": ["not", "an", "object"]}),
+        ],
+    )
+    async def test_rejects_unreadable_responses(self, manifest, preview):
+        with pytest.raises(RecordSelectionProtocolError):
+            await self._get_values(manifest=manifest, **preview)

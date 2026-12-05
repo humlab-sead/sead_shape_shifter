@@ -54,6 +54,7 @@ from backend.app.models.reconciliation import (
     ExportToMappingResult,
     ReconciliationIssue,
     ReconciliationRecord,
+    ReconciliationRecordDetails,
     ReconciliationRowError,
     RecordSelectionBrowseResult,
     RecordSelectionCapabilities,
@@ -71,6 +72,7 @@ from backend.app.services.reconciliation.mapping_manager import (
     has_catalog_groups,
     validate_catalog_version,
 )
+from backend.app.services.reconciliation.record_details import record_details_from_values
 from backend.app.services.reconciliation.reference_validation import (
     POSTGRES_INTEGER_MAX,
     accepted_reference_error,
@@ -2735,6 +2737,19 @@ class ReconciliationService:
             items=[self._selection_record(record, service_type) for record in records],
             completeness="complete",
         )
+
+    async def get_record_values(
+        self, project_name: str, entity_name: str, target_field: str, target_id: int
+    ) -> ReconciliationRecordDetails:
+        """Return the values of one record of the specification's configured type."""
+        service_type = await self._selection_service_type(project_name, entity_name, target_field)
+        try:
+            values = await self.reconciliation_client.get_record_values(service_type, target_id)
+        except RecordSelectionNotFoundError as exc:
+            raise ResourceNotFoundError(str(exc), resource_type="record", resource_id=str(target_id)) from exc
+        except RecordSelectionServiceError as exc:
+            self._raise_selection_failure(exc)
+        return record_details_from_values(values, service_type, target_id)
 
     async def get_available_target_fields(self, project_name: str, entity_name: str) -> list[str]:
         """
