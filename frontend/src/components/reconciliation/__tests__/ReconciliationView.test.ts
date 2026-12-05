@@ -251,22 +251,14 @@ describe('ReconciliationView', () => {
     expect(wrapper.get('[data-testid="yaml-editor"]').attributes('data-mode')).toBe('reconciliation')
   })
 
-  it('places concise status counts alongside the tabs', async () => {
+  it('places the service status alongside the tabs, without a specification count', async () => {
     const wrapper = await mountView()
     const tabsRow = wrapper.get('[data-testid="reconciliation-tabs-row"]')
 
     expect(tabsRow.find('[data-testid="tabs"]').exists()).toBe(true)
     expect(tabsRow.text()).toContain('Online (2 types)')
-    expect(tabsRow.text()).toContain('1 specification')
+    expect(wrapper.text()).not.toContain('1 specification')
     expect(wrapper.text()).not.toContain('Entity Reconciliation')
-  })
-
-  it('shows a zero specification count', async () => {
-    reconciliationStore.specifications = []
-
-    const wrapper = await mountView()
-
-    expect(wrapper.get('[data-testid="reconciliation-tabs-row"]').text()).toContain('0 specifications')
   })
 
   it('loads the specification list once without waiting for the service health check', async () => {
@@ -278,11 +270,10 @@ describe('ReconciliationView', () => {
     reconciliationStore.loadSpecifications = vi.fn(async () => {})
 
     try {
-      const wrapper = await mountView()
+      await mountView()
 
       expect(reconciliationStore.loadSpecifications).toHaveBeenCalledTimes(1)
       expect(reconciliationStore.loadSpecifications).toHaveBeenCalledWith('test_project')
-      expect(wrapper.get('[data-testid="reconciliation-tabs-row"]').text()).toContain('1 specification')
 
       finishHealthCheck({ status: 'online', service_name: 'reconciliation' })
       await flushPromises()

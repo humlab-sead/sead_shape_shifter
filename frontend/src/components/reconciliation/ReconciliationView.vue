@@ -30,11 +30,6 @@
                 : 'Offline'
             }}
           </v-chip>
-
-          <v-chip size="small" variant="tonal" color="primary">
-            {{ specifications.length }}
-            {{ specifications.length === 1 ? 'specification' : 'specifications' }}
-          </v-chip>
         </div>
       </div>
 
