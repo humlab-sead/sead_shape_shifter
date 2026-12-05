@@ -159,7 +159,7 @@
 
     <div ref="gridContainer" @click="handleGridClick">
       <ag-grid-vue
-        class="ag-theme-material reconciliation-ag-grid"
+        :class="['reconciliation-ag-grid', themeClass]"
         :style="gridHeight === null ? undefined : { height: `${gridHeight}px` }"
         :columnDefs="columnDefs"
         :rowData="gridData"
@@ -207,6 +207,7 @@ import type {
   StagedDecision,
 } from '@/types'
 import { useFillViewportHeight } from '@/composables/useFillViewportHeight'
+import { useAgGridTheme } from '@/composables/useAgGridTheme'
 import { hasCatalogEntry } from '@/utils/reconciliationDecision'
 import { buildGroupIndex, orderByGroup, rowLabel } from '@/utils/reconciliationGroups'
 import { isHiddenWhenReviewed, rowKey, topCandidateScore } from '@/utils/reconciliationReview'
@@ -274,6 +275,8 @@ const statusFilter = ref<'all' | 'proposed' | 'accepted' | 'rejected' | 'local-o
 const searchQuery = ref('')
 const appliedSearchQuery = ref('')
 const displayedRowCount = ref(0)
+
+const themeClass = useAgGridTheme()
 
 const defaultColDef: ColDef = {
   resizable: true,
@@ -956,6 +959,11 @@ function handleGridClick(event: MouseEvent) {
   --ag-selected-row-background-color: rgba(var(--v-theme-primary), 0.08);
 }
 
+/* The same tint is harder to see on a dark background. */
+:deep(.reconciliation-ag-grid.ag-theme-material-dark) {
+  --ag-selected-row-background-color: rgba(var(--v-theme-primary), 0.14);
+}
+
 /* Rows have no status color; the status icon shows the status. The active row has the strongest highlight. */
 :deep(.reconciliation-ag-grid .ag-row.row-active) {
   background-image: linear-gradient(rgba(var(--v-theme-primary), 0.24), rgba(var(--v-theme-primary), 0.24));
@@ -982,8 +990,8 @@ function handleGridClick(event: MouseEvent) {
   cursor: pointer;
   min-width: 30px;
   min-height: 26px;
-  background: #eeeeee;
-  color: #333333;
+  background: rgba(var(--v-theme-on-surface), 0.08);
+  color: rgb(var(--v-theme-on-surface));
 }
 
 :deep(.row-action-icon) {

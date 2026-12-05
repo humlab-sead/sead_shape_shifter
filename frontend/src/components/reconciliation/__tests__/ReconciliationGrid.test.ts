@@ -229,6 +229,18 @@ describe('ReconciliationGrid', () => {
     expect(format({ value: 0 })).toBe('0%')
   })
 
+  it('follows the application theme', async () => {
+    const { wrapper } = mountGrid()
+    const grid = () => wrapper.get('[data-testid="grid-stub"]').classes()
+    expect(grid()).toContain('ag-theme-material')
+
+    vuetify.theme.global.name.value = 'dark'
+    await flushPromises()
+    expect(grid()).toContain('ag-theme-material-dark')
+    expect(grid()).not.toContain('ag-theme-material')
+    vuetify.theme.global.name.value = 'light'
+  })
+
   it('places Review status as the first pinned column', () => {
     const { wrapper } = mountGrid()
     const gridProps = wrapper.findComponent({ name: 'AgGridVue' }).props() as Record<string, unknown>
