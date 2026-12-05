@@ -1,39 +1,49 @@
 <template>
   <div class="reconciliation-review" data-testid="reconciliation-review" @keydown.capture="handleKeydown">
-    <div class="review-save-row d-flex align-center flex-wrap mb-2">
-      <span class="text-body-2" data-testid="review-unsaved">{{ unsavedCount }} unsaved</span>
-      <v-btn
-        data-testid="review-save"
-        variant="elevated"
-        color="primary"
-        size="small"
-        :loading="saving"
-        :disabled="saving || unsavedCount === 0"
-        @click="drafts.save()"
+    <!--
+      Shown in the toolbar of the parent when it gives one. The row then lies outside the review element, so it
+      needs the shortcut handler of its own.
+    -->
+    <Teleport :to="toolbarTarget ?? 'body'" :disabled="!toolbarTarget">
+      <div
+        class="review-save-row d-flex align-center flex-wrap"
+        :class="{ 'mb-2': !toolbarTarget }"
+        @keydown.capture="handleKeydown"
       >
-        Save
-      </v-btn>
-      <v-btn
-        data-testid="review-discard"
-        variant="text"
-        size="small"
-        :disabled="saving || unsavedCount === 0"
-        @click="discardDialog = true"
-      >
-        Discard
-      </v-btn>
-      <v-spacer />
-      <v-btn
-        data-testid="review-toggle-pane"
-        variant="text"
-        size="small"
-        :prepend-icon="collapsed ? 'mdi-chevron-left' : 'mdi-chevron-right'"
-        :aria-expanded="!collapsed"
-        @click="collapsed = !collapsed"
-      >
-        {{ collapsed ? 'Show decision pane' : 'Hide decision pane' }}
-      </v-btn>
-    </div>
+        <span class="text-body-2" data-testid="review-unsaved">{{ unsavedCount }} unsaved</span>
+        <v-btn
+          data-testid="review-save"
+          variant="elevated"
+          color="primary"
+          size="small"
+          :loading="saving"
+          :disabled="saving || unsavedCount === 0"
+          @click="drafts.save()"
+        >
+          Save
+        </v-btn>
+        <v-btn
+          data-testid="review-discard"
+          variant="text"
+          size="small"
+          :disabled="saving || unsavedCount === 0"
+          @click="discardDialog = true"
+        >
+          Discard
+        </v-btn>
+        <v-spacer />
+        <v-btn
+          data-testid="review-toggle-pane"
+          variant="text"
+          size="small"
+          :prepend-icon="collapsed ? 'mdi-chevron-left' : 'mdi-chevron-right'"
+          :aria-expanded="!collapsed"
+          @click="collapsed = !collapsed"
+        >
+          {{ collapsed ? 'Show decision pane' : 'Hide decision pane' }}
+        </v-btn>
+      </div>
+    </Teleport>
 
     <v-alert v-if="saveError" type="error" variant="tonal" class="mb-2" data-testid="review-save-error">
       {{ saveError }}
@@ -237,6 +247,8 @@ interface Props {
   selectionDescriptor: ReconciliationSelectionDescriptor | null
   matchEligibility: ReconciliationCompatibility
   loading?: boolean
+  /** Element of the parent's toolbar that shows the unsaved count and the save controls. */
+  toolbarTarget?: HTMLElement | null
   curationOptions?: CurationOptionsResponse | null
   curationOptionsError?: string | null
   checkName?: (
@@ -246,6 +258,7 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
   loading: false,
+  toolbarTarget: null,
   curationOptions: null,
   curationOptionsError: null,
   checkName: undefined,
@@ -435,6 +448,7 @@ defineExpose({
 
 <style scoped>
 .review-save-row {
+  flex: 1 1 auto;
   gap: 8px;
 }
 

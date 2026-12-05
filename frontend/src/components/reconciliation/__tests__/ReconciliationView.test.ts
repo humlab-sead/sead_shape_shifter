@@ -139,7 +139,7 @@ async function mountView() {
       stubs: {
         ReconciliationReview: {
           name: 'ReconciliationReview',
-          props: ['previewRows', 'selectionDescriptor', 'matchEligibility', 'checkName'],
+          props: ['previewRows', 'selectionDescriptor', 'matchEligibility', 'checkName', 'toolbarTarget'],
           emits: ['remove-saved-entry', 'manual-link', 'find-candidates'],
           setup(_props: unknown, { expose }: { expose: (value: Record<string, unknown>) => void }) {
             expose({
@@ -305,6 +305,26 @@ describe('ReconciliationView', () => {
     list.vm.$emit('reconcile', 'sample_feature_type', 'name')
     await nextTick()
     expect(heading()).toBe('SAMPLE FEATURE TYPE')
+  })
+
+  it('puts the entity name, actions and save controls in one toolbar', async () => {
+    reconciliationStore.previewData = { test_project: { site: { site_code: [{ local_key_value: 'A' }] } } }
+    const wrapper = await mountView()
+
+    await wrapper.get('[data-testid="open-reconcile"]').trigger('click')
+    await flushPromises()
+
+    const toolbar = wrapper.get('[data-testid="reconcile-toolbar"]')
+    for (const id of [
+      'reconcile-entity-heading',
+      'find-candidates-button',
+      'manual-link-open',
+      'export-to-mapping-button',
+    ]) {
+      expect(toolbar.find(`[data-testid="${id}"]`).exists()).toBe(true)
+    }
+    const target = toolbar.get('[data-testid="reconcile-toolbar-save"]').element
+    expect(wrapper.findComponent({ name: 'ReconciliationReview' }).props('toolbarTarget')).toBe(target)
   })
 
   it('opens the reconciliation help dialog from the review tab', async () => {

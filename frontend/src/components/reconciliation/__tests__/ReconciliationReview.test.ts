@@ -64,7 +64,11 @@ function previewRows(): ReconciliationPreviewRow[] {
 let mounted: VueWrapper<any> | null = null
 
 /** The real ag-Grid is used so sorting, filtering, selection and key handling are the library's own. */
-async function mountReview(rows = previewRows(), curationOptions: CurationOptionsResponse | null = null) {
+async function mountReview(
+  rows = previewRows(),
+  curationOptions: CurationOptionsResponse | null = null,
+  toolbarTarget: HTMLElement | null = null
+) {
   const store = useReconciliationStore()
   store.previewData = { p: { site: { site_name: rows } } }
   // As in the tab, the view gets the preview rows from the store, so a save updates them.
@@ -85,6 +89,7 @@ async function mountReview(rows = previewRows(), curationOptions: CurationOption
           mapping: [],
         },
         curationOptions,
+        toolbarTarget,
         selectionDescriptor: null,
         matchEligibility: { status: 'supported', canMatch: true, message: null },
       }),
@@ -176,6 +181,19 @@ describe('ReconciliationReview', () => {
     mounted?.unmount()
     mounted = null
     document.body.innerHTML = ''
+  })
+
+  it('renders the save controls in a given toolbar, where the shortcuts still work', async () => {
+    const toolbar = document.createElement('div')
+    document.body.appendChild(toolbar)
+    const wrapper = await mountReview(previewRows(), null, toolbar)
+
+    for (const id of ['review-unsaved', 'review-save', 'review-discard', 'review-toggle-pane']) {
+      expect(toolbar.querySelector(`[data-testid="${id}"]`)).not.toBeNull()
+    }
+
+    await press('ArrowRight', toolbar.querySelector('[data-testid="review-toggle-pane"]')!)
+    expect(activeLabel(wrapper)).toBe('Alpha')
   })
 
   it('shows the clicked row in the pane, including one without a key', async () => {
