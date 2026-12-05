@@ -270,9 +270,22 @@ describe('SpecificationsList', () => {
   it.each([
     ['unsupported', validManifestResult, { ...specification, remote: { service_type: 'taxon', columns: [] } }],
     ['unknown', null, specification],
-  ])('disables candidate search for %s specifications', async (_status, manifestResult, item) => {
+  ])('keeps Reconcile available for %s specifications', async (_status, manifestResult, item) => {
     reconciliationStore.specifications = [item]
     const wrapper = await mountList(manifestResult)
+    const reconcileButton = wrapper.get('[data-testid="reconcile-specification-button"]')
+
+    expect(reconcileButton.attributes('disabled')).toBeUndefined()
+    await reconcileButton.trigger('click')
+    expect(wrapper.emitted('reconcile')).toHaveLength(1)
+  })
+
+  it.each([
+    ['without business keys', { ...specification, has_business_keys: false }],
+    ['without a remote service type', { ...specification, remote: { service_type: '', columns: [] } }],
+  ])('disables Reconcile for a specification %s', async (_case, item) => {
+    reconciliationStore.specifications = [item]
+    const wrapper = await mountList(validManifestResult)
     const reconcileButton = wrapper.get('[data-testid="reconcile-specification-button"]')
 
     expect(reconcileButton.attributes('disabled')).toBeDefined()

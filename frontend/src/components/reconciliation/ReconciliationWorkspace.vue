@@ -103,6 +103,7 @@
                       <strong v-if="activeDraft.decision.status === 'accepted'">
                         Staged target {{ activeDraft.decision.name }} ({{ activeDraft.decision.id }})
                       </strong>
+                      <strong v-else-if="activeDraft.decision.status === 'rejected'">Staged Reject</strong>
                       <strong v-else>Staged New (local-only) decision</strong>
                     </template>
                     <template v-else>nothing staged</template>
@@ -195,154 +196,8 @@
                 {{ modeAvailabilityHint }}
               </div>
 
-              <div v-if="mode === 'search'" class="workspace-mode-body">
-                <v-text-field
-                  v-model="searchQuery"
-                  data-testid="workspace-search-input"
-                  label="Search targets, or id: 42 for an exact lookup"
-                  variant="outlined"
-                  density="compact"
-                  hide-details
-                  :loading="searchState === 'loading'"
-                  @update:model-value="onQueryChange"
-                  @keydown.enter="handleSearchKeydown"
-                  @compositionstart="composing = true"
-                  @compositionend="composing = false"
-                />
-
-                <!-- Status messages are laid over the grid, so that they never move it. -->
-                <div class="workspace-search-results workspace-grid-fill mt-2" data-testid="workspace-search-results">
-                  <SelectionBrowseGrid
-                    :class="{ 'workspace-search-stale': searchState === 'loading' }"
-                    :items="searchResults"
-                    :columns="browseColumns"
-                    :match-mode="searchMode"
-                    :selected-id="selectedRecord?.id ?? null"
-                    @select="selectRecord"
-                  />
-
-                  <div class="workspace-search-status" role="status">
-                    <v-chip
-                      v-if="searchState === 'loading'"
-                      color="info"
-                      variant="flat"
-                      data-testid="workspace-search-loading"
-                    >
-                      <v-progress-circular indeterminate size="16" width="2" class="mr-2" />
-                      Searching...
-                    </v-chip>
-                    <v-alert
-                      v-else-if="searchState === 'invalid'"
-                      type="error"
-                      variant="tonal"
-                      data-testid="workspace-search-invalid"
-                    >
-                      {{ searchError }}
-                    </v-alert>
-                    <v-alert
-                      v-else-if="searchState === 'unsupported'"
-                      type="warning"
-                      variant="tonal"
-                      data-testid="workspace-search-unsupported"
-                    >
-                      {{ searchError }}
-                    </v-alert>
-                    <v-alert
-                      v-else-if="searchState === 'error'"
-                      type="error"
-                      variant="tonal"
-                      data-testid="workspace-search-error"
-                    >
-                      {{ searchError }}
-                    </v-alert>
-                    <v-alert
-                      v-else-if="searchState === 'empty'"
-                      type="info"
-                      variant="tonal"
-                      data-testid="workspace-search-empty"
-                    >
-                      No targets matched. A miss does not mean this row is new.
-                    </v-alert>
-                  </div>
-                </div>
-              </div>
-
-              <div v-else class="workspace-mode-body">
-                <v-alert
-                  v-if="browseState === 'too-large'"
-                  type="warning"
-                  variant="tonal"
-                  data-testid="workspace-browse-too-large"
-                >
-                  This list is too large to browse completely, so no partial list is shown. Use Search instead.
-                </v-alert>
-                <v-alert
-                  v-else-if="browseState === 'unsupported'"
-                  type="warning"
-                  variant="tonal"
-                  data-testid="workspace-browse-unsupported"
-                >
-                  {{ browseError }}
-                </v-alert>
-                <v-alert
-                  v-else-if="browseState === 'error'"
-                  type="error"
-                  variant="tonal"
-                  data-testid="workspace-browse-error"
-                >
-                  {{ browseError }}
-                </v-alert>
-
-                <template v-else>
-                  <div class="d-flex align-center mb-2 workspace-gap">
-                    <v-text-field
-                      v-model="browseText"
-                      data-testid="workspace-browse-filter"
-                      label="Filter this complete list"
-                      variant="outlined"
-                      density="compact"
-                      hide-details
-                      @update:model-value="onBrowseFilterChange"
-                    />
-                    <v-btn
-                      data-testid="workspace-browse-refresh"
-                      variant="tonal"
-                      size="small"
-                      :loading="browseState === 'loading'"
-                      @click="loadBrowse"
-                    >
-                      Refresh
-                    </v-btn>
-                  </div>
-                  <div class="text-caption mb-2" data-testid="workspace-browse-summary">
-                    {{
-                      browseState === 'loading'
-                        ? 'Loading the complete list...'
-                        : `${filteredBrowseItems.length} of ${browseItems.length} complete records`
-                    }}
-                  </div>
-
-                  <div
-                    v-if="visibleBrowseItems.length"
-                    class="workspace-grid-fill"
-                    data-testid="workspace-browse-results"
-                  >
-                    <SelectionBrowseGrid
-                      :items="visibleBrowseItems"
-                      :columns="browseColumns"
-                      :selected-id="selectedRecord?.id ?? null"
-                      @select="selectRecord"
-                    />
-                  </div>
-                  <div
-                    v-else-if="browseState === 'ready'"
-                    class="text-caption text-medium-emphasis"
-                    data-testid="workspace-browse-empty"
-                  >
-                    No record matches the filter.
-                  </div>
-                </template>
-              </div>
+              <RecordSearchPanel v-if="mode === 'search'" :selection="selection" />
+              <RecordBrowsePanel v-else :selection="selection" />
 
               <v-textarea
                 :model-value="activeDraft.notes"
@@ -474,10 +329,10 @@
         :unavailable-message="props.curationOptionsError"
         :columns="props.curationOptions?.columns ?? []"
         :source-values="activeEntry?.row.curation_source_values ?? {}"
-        :initial-values="initialCurationValues"
-        :initial-notes="initialCurationNotes"
+        :initial-values="newFormValues"
+        :initial-notes="newFormNotes"
         :original-label="activeEntry?.label ?? ''"
-        :other-new-names="otherNewNames"
+        :other-new-names="newNamesElsewhere"
         :check-name="props.checkName"
         @save="saveCuratedNew"
       />
@@ -507,7 +362,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useReconciliationStore } from '@/stores/reconciliation'
 import {
   activateReviewWorkspaceHelp,
@@ -519,21 +374,34 @@ import { reconciliationWorkspaceHelp } from './reconciliationHelp'
 import { useFillViewportHeight } from '@/composables/useFillViewportHeight'
 import PaneDivider from './PaneDivider.vue'
 import ReviewQueueGrid from './ReviewQueueGrid.vue'
-import SelectionBrowseGrid from './SelectionBrowseGrid.vue'
+import RecordBrowsePanel from './RecordBrowsePanel.vue'
+import RecordSearchPanel from './RecordSearchPanel.vue'
+import { useRecordSelection } from '@/composables/useRecordSelection'
 import { QUEUE_WIDTH, readQueueWidth, storeQueueWidth, type ReviewQueueEntry } from './reviewQueue'
-import { displayedSelectionFields, selectionFieldValue } from '@/utils/selectionRecord'
+import { isHiddenWhenReviewed, isUnreviewable, rowErrors, rowKey } from '@/utils/reconciliationReview'
+import {
+  buildDecisionDrafts,
+  curationValuesToDiscard,
+  displayedValuesFor,
+  emptyRowDraft,
+  expectedCuratedValuesFor,
+  formatCurationValue,
+  initialCurationNotes,
+  initialCurationValues,
+  otherNewNames,
+  reconciliationErrorMessage,
+  saveSummaryText,
+  shownCurationValues,
+} from '@/utils/reconciliationDrafts'
 import type {
   DecisionBatchIssue,
   DecisionBatchResult,
-  DecisionDraftRequest,
   DecisionState,
   CurationOptionsResponse,
   CuratedValues,
   ReconciliationPreviewRow,
   ReconciliationSelectionDescriptor,
-  SelectionCapabilities,
   SelectionRecord,
-  SelectionMode,
   WorkspaceDraft,
   WorkspaceRowDraft,
 } from '@/types/reconciliation'
@@ -572,25 +440,27 @@ const queueGrid = ref<InstanceType<typeof ReviewQueueGrid> | null>(null)
 const queueWidth = ref(readQueueWidth())
 watch(queueWidth, storeQueueWidth)
 
-/** Preview columns that carry reconciliation state rather than source data. */
-const STATUS_FIELDS = new Set([
-  'local_key_value',
-  'status',
-  'target_id',
-  'candidate_id',
-  'confidence',
-  'notes',
-  'candidates',
-  'errors',
-])
-
-const composing = ref(false)
-const capabilities = ref<SelectionCapabilities | null>(null)
-const capabilityState = ref<'loading' | 'ready' | 'fallback'>('loading')
-const fallbackMessage = ref<string | null>(null)
-
 const activeKey = ref<string | null>(null)
-const mode = ref<SelectionMode>('search')
+const selection = useRecordSelection({
+  scope: () => [props.projectName, props.entityName, props.targetField],
+  selectionDescriptor: () => props.selectionDescriptor,
+  activeKey: () => activeKey.value,
+  onChange: () => persistDraft(),
+})
+const {
+  composing,
+  capabilities,
+  capabilityState,
+  fallbackMessage,
+  mode,
+  selectedRecord,
+  loadCapabilities,
+  invalidateSelection,
+  clearSearchResults,
+  resetBrowse,
+  restartPendingSearch,
+  onModeChange,
+} = selection
 const activeModeHelp = computed(() => reconciliationWorkspaceHelp.modes[mode.value])
 let releaseWorkspaceHelp: (() => void) | null = null
 
@@ -612,20 +482,6 @@ const modeAvailabilityHint = computed(() => {
   }
   return reasons.join(' ')
 })
-const searchQuery = ref('')
-const searchState = ref<'idle' | 'loading' | 'ready' | 'empty' | 'invalid' | 'unsupported' | 'error'>('idle')
-const searchError = ref('')
-const searchMode = ref<'ranked' | 'exact'>('ranked')
-const searchResults = ref<SelectionRecord[]>([])
-const selectedRecord = ref<SelectionRecord | null>(null)
-
-const browseState = ref<'idle' | 'loading' | 'ready' | 'too-large' | 'unsupported' | 'error'>('idle')
-const browseError = ref('')
-const browseItems = ref<SelectionRecord[]>([])
-const browseText = ref('')
-const browseFieldFilters = reactive<Record<string, string>>({})
-const sortField = ref('name')
-const sortDirection = ref<'asc' | 'desc'>('asc')
 
 const saving = ref(false)
 const saveError = ref<string | null>(null)
@@ -639,21 +495,10 @@ const curationDialog = ref(false)
 const discardCurationDialog = ref(false)
 const pendingDiscard = ref<PendingDiscardAction | null>(null)
 
-let searchSequence = 0
-let browseSequence = 0
-let searchTimer: ReturnType<typeof setTimeout> | null = null
-
-const TYPEAHEAD_DEBOUNCE_MS = 300
-
-/** Build the row drafts a restored workspace starts from. */
-function emptyDraft(): WorkspaceRowDraft {
-  return { query: '', notes: '', decision: null, displayedValues: {} }
-}
-
 const activeDraft = computed<WorkspaceRowDraft>(() => {
   const key = activeKey.value
-  if (!key) return emptyDraft()
-  return rowsByKey.value[key] ?? emptyDraft()
+  if (!key) return emptyRowDraft()
+  return rowsByKey.value[key] ?? emptyRowDraft()
 })
 
 // ---------- Queue and row state ----------
@@ -661,12 +506,8 @@ const activeDraft = computed<WorkspaceRowDraft>(() => {
 function updateActiveDraft(change: Partial<WorkspaceRowDraft>) {
   const key = activeKey.value
   if (!key) return
-  rowsByKey.value = { ...rowsByKey.value, [key]: { ...(rowsByKey.value[key] ?? emptyDraft()), ...change } }
+  rowsByKey.value = { ...rowsByKey.value, [key]: { ...(rowsByKey.value[key] ?? emptyRowDraft()), ...change } }
   persistDraft()
-}
-
-function rowErrors(row: ReconciliationPreviewRow): string[] {
-  return Array.isArray(row.errors) ? row.errors.filter((message): message is string => typeof message === 'string') : []
 }
 
 function rowLabel(row: ReconciliationPreviewRow): string {
@@ -679,24 +520,20 @@ const activeRowErrors = computed(() => (activeEntry.value ? rowErrors(activeEntr
 const queueRows = computed<ReviewQueueEntry[]>(() => {
   return props.previewRows
     .map((row, index) => {
-      const key = typeof row.local_key_value === 'string' && row.local_key_value ? row.local_key_value : null
+      const key = rowKey(row)
       const errors = rowErrors(row)
       const status = typeof row.status === 'string' ? row.status : null
       return {
         key,
         index,
         label: rowLabel(row),
-        unreviewable: key === null || errors.length > 0,
+        unreviewable: isUnreviewable(row),
         reason: key === null ? 'No business key' : errors.length ? (errors[0] ?? 'Row has errors') : null,
         savedStatus: status && status !== 'proposed' ? status : null,
         staged: Boolean(key && rowsByKey.value[key]?.decision),
       }
     })
-    .filter((entry) => {
-      if (entry.unreviewable) return true
-      if (!entry.savedStatus) return true
-      return entry.savedStatus === 'local-only' || entry.staged
-    })
+    .filter((entry) => !isHiddenWhenReviewed(props.previewRows[entry.index]!, entry.staged))
 })
 
 interface ActiveEntry extends ReviewQueueEntry {
@@ -712,55 +549,15 @@ const activeEntry = computed<ActiveEntry | null>(() => {
   return { ...entry, row }
 })
 
-const initialCurationValues = computed<CuratedValues | null>(() => {
-  if (activeDraft.value.decision?.status === 'local-only' && activeDraft.value.decision.curated_values) {
-    return activeDraft.value.decision.curated_values
-  }
-  return activeEntry.value?.row.status === 'local-only' ? activeEntry.value.row.curated_values ?? null : null
-})
+const newFormValues = computed(() => initialCurationValues(activeDraft.value, activeEntry.value?.row))
 
-const initialCurationNotes = computed(() => {
-  if (activeDraft.value.decision?.status === 'local-only') return activeDraft.value.notes
-  return activeEntry.value?.row.status === 'local-only' ? activeEntry.value.row.notes ?? null : null
-})
+const newFormNotes = computed(() => initialCurationNotes(activeDraft.value, activeEntry.value?.row))
 
-const displayedCurationValues = computed<CuratedValues>(() => {
-  if (activeDraft.value.decision?.status === 'local-only') return activeDraft.value.decision.curated_values ?? {}
-  return activeEntry.value?.row.status === 'local-only' ? activeEntry.value.row.curated_values ?? {} : {}
-})
+const displayedCurationValues = computed(() => shownCurationValues(activeDraft.value, activeEntry.value?.row))
 
-const otherNewNames = computed(() => {
-  const nameColumn = props.curationOptions?.columns.find((column) => column.is_name)
-  if (!nameColumn) return []
-  const names: string[] = []
-  for (const row of props.previewRows) {
-    const key = row.local_key_value
-    if (!key || key === activeKey.value) continue
-    const draft = rowsByKey.value[key]
-    const isNew = draft?.decision
-      ? draft.decision.status === 'local-only'
-      : row.status === 'local-only'
-    if (!isNew) continue
-    const values = draft?.decision?.status === 'local-only' ? draft.decision.curated_values : row.curated_values
-    const value = values && Object.prototype.hasOwnProperty.call(values, nameColumn.name)
-      ? values[nameColumn.name]
-      : draft?.decision?.status === 'local-only'
-        ? draft.displayedValues[nameColumn.name]
-        : row.curation_source_values?.[nameColumn.name] ?? row[nameColumn.name]
-    if (typeof value === 'string' && value !== '') names.push(value)
-  }
-  for (const [key, draft] of Object.entries(rowsByKey.value)) {
-    if (key === activeKey.value || !draft.decision || draft.decision.status !== 'local-only') continue
-    if (props.previewRows.some((row) => row.local_key_value === key)) continue
-    const value = draft.decision.curated_values?.[nameColumn.name] ?? draft.displayedValues[nameColumn.name]
-    if (typeof value === 'string' && value !== '') names.push(value)
-  }
-  return names
-})
-
-function formatCurationValue(value: unknown): string {
-  return value === null ? 'NULL' : String(value)
-}
+const newNamesElsewhere = computed(() =>
+  otherNewNames(props.curationOptions?.columns ?? [], props.previewRows, rowsByKey.value, activeKey.value)
+)
 
 const reviewableQueue = computed(() => queueRows.value.filter((entry) => !entry.unreviewable && entry.key !== null))
 
@@ -806,23 +603,12 @@ function skipRow() {
   nextRow()
 }
 
-function displayedValuesFor(row: ReconciliationPreviewRow): Record<string, unknown> {
-  const values: Record<string, unknown> = {}
-  for (const [column, value] of Object.entries(row)) {
-    if (STATUS_FIELDS.has(column)) continue
-    if (value === null || ['string', 'number', 'boolean'].includes(typeof value)) {
-      values[column] = value
-    }
-  }
-  return values
-}
-
 function stageSelected() {
   const entry = activeEntry.value
   if (!entry || entry.unreviewable) return
   const record = selectedRecord.value
   if (!record || record.target_id === null) return
-  const values = curationValuesToDiscard()
+  const values = curationValuesToDiscard(activeDraft.value, entry.row)
   if (Object.keys(values).length > 0) {
     pendingDiscard.value = { kind: 'stage-selected', record, values }
     discardCurationDialog.value = true
@@ -834,12 +620,7 @@ function stageSelected() {
 function stageSelectedNow(record: SelectionRecord) {
   const entry = activeEntry.value
   if (!entry || entry.unreviewable || record.target_id === null) return
-  const expectedValues =
-    activeDraft.value.decision?.status === 'local-only'
-      ? activeDraft.value.decision.expected_curated_values
-      : entry.row.status === 'local-only'
-        ? entry.row.curated_values ?? {}
-        : undefined
+  const expectedValues = expectedCuratedValuesFor(activeDraft.value, entry.row)
   updateActiveDraft({
     decision: {
       status: 'accepted',
@@ -862,12 +643,7 @@ function stageNew() {
 function saveCuratedNew(value: { curated_values: CuratedValues; notes: string | null }) {
   const entry = activeEntry.value
   if (!entry || entry.unreviewable) return
-  const expectedValues =
-    activeDraft.value.decision?.status === 'local-only'
-      ? activeDraft.value.decision.expected_curated_values
-      : entry.row.status === 'local-only'
-        ? entry.row.curated_values ?? {}
-        : undefined
+  const expectedValues = expectedCuratedValuesFor(activeDraft.value, entry.row)
   updateActiveDraft({
     decision: {
       status: 'local-only',
@@ -895,16 +671,6 @@ function clearDraftNow() {
   updateActiveDraft({ decision: null })
 }
 
-function curationValuesToDiscard(): CuratedValues {
-  if (
-    activeDraft.value.decision?.status === 'local-only' &&
-    Object.keys(activeDraft.value.decision.curated_values ?? {}).length > 0
-  ) {
-    return activeDraft.value.decision.curated_values ?? {}
-  }
-  return activeEntry.value?.row.status === 'local-only' ? activeEntry.value.row.curated_values ?? {} : {}
-}
-
 function cancelDiscardCuration() {
   discardCurationDialog.value = false
   pendingDiscard.value = null
@@ -924,12 +690,7 @@ function confirmDiscardCuration() {
 function currentDraft(): WorkspaceDraft {
   return {
     focusedKey: activeKey.value,
-    mode: mode.value,
-    searchQuery: searchQuery.value,
-    browseText: browseText.value,
-    browseFieldFilters: { ...browseFieldFilters },
-    sortField: sortField.value,
-    sortDirection: sortDirection.value,
+    ...selection.draftState(),
     rows: JSON.parse(JSON.stringify(rowsByKey.value)) as Record<string, WorkspaceRowDraft>,
   }
 }
@@ -964,12 +725,7 @@ function restoreDraft() {
   }
   if (!draft) return
 
-  mode.value = draft.mode
-  searchQuery.value = draft.searchQuery
-  browseText.value = draft.browseText
-  for (const [field, value] of Object.entries(draft.browseFieldFilters)) browseFieldFilters[field] = value
-  sortField.value = draft.sortField
-  sortDirection.value = draft.sortDirection
+  selection.restoreState(draft)
 
   const presentKeys = new Set(
     props.previewRows.map((row) => row.local_key_value).filter((key): key is string => typeof key === 'string')
@@ -994,288 +750,6 @@ function restoreDraft() {
 
 // ---------- Capabilities ----------
 
-function selectionErrorCode(error: unknown): string | null {
-  if (typeof error !== 'object' || error === null || !('response' in error)) return null
-  const detail = (error as { response?: { data?: { detail?: unknown } } }).response?.data?.detail
-  if (typeof detail === 'object' && detail !== null && 'error_code' in detail) {
-    const code = (detail as { error_code?: unknown }).error_code
-    return typeof code === 'string' ? code : null
-  }
-  return null
-}
-
-function selectionErrorMessage(error: unknown, fallback: string): string {
-  if (typeof error === 'object' && error !== null && 'response' in error) {
-    const detail = (error as { response?: { data?: { detail?: unknown } } }).response?.data?.detail
-    if (typeof detail === 'string') return detail
-    if (typeof detail === 'object' && detail !== null && 'message' in detail) {
-      const message = (detail as { message?: unknown }).message
-      if (typeof message === 'string') return message
-    }
-  }
-  if (error instanceof Error && error.message) return error.message
-  return fallback
-}
-
-async function loadCapabilities() {
-  if (!props.selectionDescriptor) {
-    capabilityState.value = 'fallback'
-    fallbackMessage.value =
-      'The reconciliation service does not advertise record selection, so Search and Browse are not available for this specification.'
-    return
-  }
-
-  capabilityState.value = 'loading'
-  try {
-    capabilities.value = await reconciliationStore.loadSelectionCapabilities(
-      props.projectName,
-      props.entityName,
-      props.targetField
-    )
-    capabilityState.value = 'ready'
-    const flags = capabilities.value.type
-    if (
-      mode.value === 'search' &&
-      !flags.search_supported &&
-      !flags.identifier_search_supported &&
-      flags.browse_supported
-    ) {
-      mode.value = 'browse'
-    }
-    if (mode.value === 'browse') await loadBrowse()
-  } catch (error) {
-    capabilityState.value = 'fallback'
-    fallbackMessage.value = selectionErrorMessage(
-      error,
-      'Record selection could not be started because the reconciliation service did not answer.'
-    )
-  }
-}
-
-// ---------- Ranked search and exact lookup ----------
-
-function invalidateSelection() {
-  searchSequence += 1
-  browseSequence += 1
-  selectedRecord.value = null
-}
-
-function clearSearchResults() {
-  searchResults.value = []
-  searchState.value = 'idle'
-}
-
-/** Keeps the earlier rows in the grid, marked as searching, until the new result arrives. */
-function onQueryChange() {
-  invalidateSelection()
-  if (composing.value) {
-    clearSearchResults()
-    return
-  }
-  if (searchQuery.value?.trim() && activeKey.value && capabilities.value) {
-    searchState.value = 'loading'
-    scheduleSearch()
-  } else {
-    clearSearchResults()
-  }
-  persistDraft()
-}
-
-/** Sends a pending search again after its request was discarded by a row or mode change. */
-function restartPendingSearch() {
-  if (searchState.value !== 'loading') return
-  clearSearchResults()
-  submitSearch()
-}
-
-function scheduleSearch() {
-  if (searchTimer !== null) clearTimeout(searchTimer)
-  const sequence = searchSequence
-  searchTimer = setTimeout(() => {
-    searchTimer = null
-    if (sequence === searchSequence) void runSearch()
-  }, TYPEAHEAD_DEBOUNCE_MS)
-}
-
-function submitSearch() {
-  if (searchTimer !== null) {
-    clearTimeout(searchTimer)
-    searchTimer = null
-  }
-  void runSearch()
-}
-
-function handleSearchKeydown(event: KeyboardEvent) {
-  if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) return
-  event.preventDefault()
-  submitSearch()
-}
-
-async function runSearch() {
-  const key = activeKey.value
-  const query = searchQuery.value.trim()
-  const caps = capabilities.value
-  if (!caps || !key || !query) return
-
-  const sequence = (searchSequence += 1)
-  selectedRecord.value = null
-  searchError.value = ''
-  searchState.value = 'loading'
-
-  try {
-    const result = await reconciliationStore.searchSelection(props.projectName, props.entityName, props.targetField, {
-      query,
-      limit: caps.type.interactive_search_max_results ?? undefined,
-    })
-    if (sequence !== searchSequence) return
-    searchMode.value = result.mode
-    searchResults.value = result.items
-    searchState.value = result.items.length ? 'ready' : 'empty'
-  } catch (error) {
-    if (sequence !== searchSequence) return
-    const code = selectionErrorCode(error)
-    const message = selectionErrorMessage(error, 'The search request failed.')
-    if (code === 'RECORD_SELECTION_INVALID_INPUT') {
-      searchState.value = 'invalid'
-    } else if (code === 'RECORD_SELECTION_UNSUPPORTED') {
-      searchState.value = 'unsupported'
-    } else {
-      searchState.value = 'error'
-    }
-    searchError.value = message
-    searchResults.value = []
-  }
-}
-
-function selectRecord(record: SelectionRecord) {
-  // While a search is pending, the rows in the Search grid belong to an earlier query.
-  if (mode.value === 'search' && searchState.value === 'loading') return
-  selectedRecord.value = record
-}
-
-// ---------- Complete-list browse ----------
-
-/** Columns to show, in the order the reconciliation service declares them. */
-const browseColumns = computed(() => displayedSelectionFields(capabilities.value?.type.display_fields))
-
-const browseTextFields = computed(() => capabilities.value?.type.text_filter_fields ?? [])
-const browseFieldFilterDeclarations = computed(() => capabilities.value?.type.field_filters ?? [])
-
-const filteredBrowseItems = computed(() => {
-  const needle = browseText.value.trim().toLowerCase()
-  return browseItems.value.filter((record) => {
-    if (needle) {
-      const matchesText = browseTextFields.value.some((field) =>
-        String(selectionFieldValue(record, field) ?? '')
-          .toLowerCase()
-          .includes(needle)
-      )
-      if (!matchesText) return false
-    }
-    return browseFieldFilterDeclarations.value.every((filter) => {
-      const expected = (browseFieldFilters[filter.field] ?? '').trim()
-      if (!expected) return true
-      const actual = selectionFieldValue(record, filter.field)
-      if (filter.operator === 'contains_ci') {
-        return String(actual ?? '')
-          .toLowerCase()
-          .includes(expected.toLowerCase())
-      }
-      if (actual === null || actual === undefined) return false
-      return String(actual).toLowerCase() === expected.toLowerCase()
-    })
-  })
-})
-
-function compareIds(left: SelectionRecord, right: SelectionRecord): number {
-  return (left.target_id ?? 0) - (right.target_id ?? 0)
-}
-
-const sortedBrowseItems = computed(() => {
-  const items = [...filteredBrowseItems.value]
-  const field = sortField.value
-  const direction = sortDirection.value === 'asc' ? 1 : -1
-  return items.sort((left, right) => {
-    const leftValue = selectionFieldValue(left, field)
-    const rightValue = selectionFieldValue(right, field)
-    const leftMissing = leftValue === null || leftValue === undefined
-    const rightMissing = rightValue === null || rightValue === undefined
-    if (leftMissing && rightMissing) return compareIds(left, right)
-    if (leftMissing) return 1
-    if (rightMissing) return -1
-    if (typeof leftValue === 'number' && typeof rightValue === 'number') {
-      if (leftValue !== rightValue) return (leftValue - rightValue) * direction
-      return compareIds(left, right)
-    }
-    const sorted = String(leftValue).localeCompare(String(rightValue), 'en', { sensitivity: 'base' })
-    if (sorted !== 0) return sorted * direction
-    return compareIds(left, right)
-  })
-})
-
-const visibleBrowseItems = computed(() => sortedBrowseItems.value)
-
-watch(visibleBrowseItems, (items) => {
-  const current = selectedRecord.value
-  if (mode.value === 'browse' && current && !items.some((record) => record.id === current.id)) {
-    selectedRecord.value = null
-  }
-})
-
-function onBrowseFilterChange() {
-  persistDraft()
-}
-
-async function loadBrowse() {
-  const caps = capabilities.value
-  if (!caps) return
-  if (!caps.type.browse_supported) {
-    browseState.value = 'unsupported'
-    browseError.value = 'Browse is not enabled for this target type, so the complete list is unavailable.'
-    return
-  }
-
-  const sequence = (browseSequence += 1)
-  browseState.value = 'loading'
-  browseError.value = ''
-  try {
-    const result = await reconciliationStore.browseSelection(props.projectName, props.entityName, props.targetField)
-    if (sequence !== browseSequence) return
-    browseItems.value = result.items
-    browseState.value = 'ready'
-  } catch (error) {
-    if (sequence !== browseSequence) return
-    const code = selectionErrorCode(error)
-    browseItems.value = []
-    if (code === 'RECORD_SELECTION_TOO_LARGE') {
-      browseState.value = 'too-large'
-      browseError.value = selectionErrorMessage(error, 'The complete list is too large to browse.')
-    } else if (code === 'RECORD_SELECTION_UNSUPPORTED') {
-      browseState.value = 'unsupported'
-      browseError.value = selectionErrorMessage(error, 'Browse is not enabled for this target type.')
-    } else {
-      browseState.value = 'error'
-      browseError.value = selectionErrorMessage(error, 'The complete list could not be loaded.')
-    }
-  }
-}
-
-function onModeChange(value: SelectionMode) {
-  const current = selectedRecord.value
-  mode.value = value
-  invalidateSelection()
-
-  // Keep a selection only when the same record exists in the mode now shown.
-  if (current) {
-    const source = value === 'browse' ? visibleBrowseItems.value : searchResults.value
-    if (source.some((record) => record.id === current.id)) selectedRecord.value = current
-  }
-
-  if (value === 'browse' && browseState.value === 'idle') void loadBrowse()
-  if (value === 'search') restartPendingSearch()
-  persistDraft()
-}
-
 // ---------- Batch save with an advisory stale-view comparison ----------
 
 const conflictChanges = computed(() => {
@@ -1286,41 +760,6 @@ const conflictChanges = computed(() => {
     current: conflict.value?.current[key] ?? null,
   }))
 })
-
-function buildDrafts(): DecisionDraftRequest[] {
-  const drafts: DecisionDraftRequest[] = []
-  for (const [key, draft] of Object.entries(rowsByKey.value)) {
-    if (!draft.decision) continue
-    const notes = draft.notes.trim()
-    if (draft.decision.status === 'accepted') {
-      drafts.push({
-        local_key_value: key,
-        displayed_values: draft.displayedValues,
-        status: 'accepted',
-        target_id: draft.decision.target_id,
-        candidate_id: draft.decision.id,
-        notes: notes || null,
-        ...(draft.decision.expected_curated_values === undefined
-          ? {}
-          : { expected_curated_values: draft.decision.expected_curated_values }),
-      })
-    } else {
-      drafts.push({
-        local_key_value: key,
-        displayed_values: draft.displayedValues,
-        status: 'local-only',
-        target_id: null,
-        candidate_id: null,
-        notes: notes || null,
-        curated_values: draft.decision.curated_values ?? {},
-        ...(draft.decision.expected_curated_values === undefined
-          ? {}
-          : { expected_curated_values: draft.decision.expected_curated_values }),
-      })
-    }
-  }
-  return drafts
-}
 
 async function saveDecisions() {
   if (saving.value || stagedKeys.value.length === 0) return
@@ -1343,7 +782,7 @@ async function saveDecisions() {
   } catch (error) {
     saveError.value =
       `Saved decisions could not be compared before saving, so nothing was saved: ` +
-      selectionErrorMessage(error, 'the catalog could not be read')
+      reconciliationErrorMessage(error, 'the catalog could not be read')
     return
   } finally {
     saving.value = false
@@ -1353,7 +792,7 @@ async function saveDecisions() {
 }
 
 async function submitBatch() {
-  const drafts = buildDrafts()
+  const drafts = buildDecisionDrafts(rowsByKey.value)
   if (saving.value) return
   if (drafts.length === 0) {
     conflict.value = null
@@ -1371,7 +810,7 @@ async function submitBatch() {
     applySavedResult(result)
     conflict.value = null
   } catch (error) {
-    saveError.value = selectionErrorMessage(error, 'The decision batch was not saved.')
+    saveError.value = reconciliationErrorMessage(error, 'The decision batch was not saved.')
     saveIssues.value = reconciliationStore.getDecisionBatchIssues(error)
     // Every draft stays staged so the reviewer can correct the reported rows.
   } finally {
@@ -1399,10 +838,7 @@ function applySavedResult(result: DecisionBatchResult) {
   }
   loadedStates.value = baseline
 
-  saveSummary.value =
-    `Saved ${result.counts.saved} ${result.counts.saved === 1 ? 'decision' : 'decisions'}: ` +
-    `${result.counts.accepted} accepted and ${result.counts.local_only} New. ` +
-    `${result.counts.specification.total} decisions are stored for this specification.`
+  saveSummary.value = saveSummaryText(result)
 
   persistDraft()
 
@@ -1469,8 +905,7 @@ watch(
     activeKey.value = null
     invalidateSelection()
     clearSearchResults()
-    browseItems.value = []
-    browseState.value = 'idle'
+    resetBrowse()
     void loadCapabilities()
   }
 )
@@ -1492,16 +927,14 @@ watch(
 
 .workspace-queue,
 .workspace-pane,
-.workspace-pane-body,
-.workspace-mode-body {
+.workspace-pane-body {
   display: flex;
   flex-direction: column;
 }
 
 .workspace-queue > *,
 .workspace-pane > *,
-.workspace-pane-body > *,
-.workspace-mode-body > * {
+.workspace-pane-body > * {
   flex: 0 0 auto;
 }
 
@@ -1514,15 +947,13 @@ watch(
  * Takes the height left in its pane. The grid inside is positioned absolutely, so its number of rows does not
  * affect the pane height.
  */
-.workspace-queue > .workspace-grid-fill,
-.workspace-mode-body > .workspace-grid-fill {
+.workspace-queue > .workspace-grid-fill {
   position: relative;
   flex: 1 0 0;
   min-height: 180px;
 }
 
-.workspace-grid-fill > :deep(.review-queue-grid),
-.workspace-grid-fill > :deep(.selection-browse-grid) {
+.workspace-grid-fill > :deep(.review-queue-grid) {
   position: absolute;
   inset: 0;
 }
@@ -1568,28 +999,6 @@ watch(
   line-height: 1.5;
 }
 
-.workspace-search-stale {
-  opacity: 0.5;
-  pointer-events: none;
-}
-
-.workspace-search-status {
-  position: absolute;
-  /* Starts below the column headers. */
-  inset: 36px 0 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  overflow: auto;
-  pointer-events: none;
-}
-
-.workspace-search-status > * {
-  flex: 0 1 auto;
-  pointer-events: auto;
-}
-
 /* Keep the mode tabs compact instead of stretching across the pane. */
 .workspace-mode-tabs {
   flex: 0 1 auto;
@@ -1602,8 +1011,7 @@ watch(
 }
 
 @media (max-width: 960px) {
-  .workspace-queue > .workspace-grid-fill,
-  .workspace-mode-body > .workspace-grid-fill {
+  .workspace-queue > .workspace-grid-fill {
     min-height: 320px;
   }
 

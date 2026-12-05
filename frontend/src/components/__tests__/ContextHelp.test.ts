@@ -43,17 +43,9 @@ describe('ContextHelp', () => {
     expect(wrapper.text()).toContain('Row action icons')
 
     const actions = wrapper.findAll('.row-action-item')
-    expect(actions.map((action) => action.find('.font-weight-medium').text())).toEqual([
-      'Search',
-      'Reject',
-      'New',
-      'Manual link',
-    ])
+    expect(actions.map((action) => action.find('.font-weight-medium').text())).toEqual(['Clear'])
     expect(wrapper.findAll('.row-action-icon').map((icon) => icon.attributes('data-icon'))).toEqual([
-      'mdi-magnify',
-      'mdi-close-circle-outline',
-      'mdi-plus-circle-outline',
-      'mdi-link-variant',
+      'mdi-delete-outline',
     ])
   })
 

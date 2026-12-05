@@ -340,6 +340,29 @@ describe('reconciliation store', () => {
     expect(store.loadWorkspaceDraft('project', 'site', 'site_code').status).toBe('empty')
   })
 
+  it.each([
+    ['rejected', 'restored'],
+    ['postponed', 'invalid'],
+  ])('reads a stored draft with a %s decision as %s', (status, expected) => {
+    const store = useReconciliationStore()
+    const draft = {
+      focusedKey: 'A',
+      mode: 'search' as const,
+      searchQuery: '',
+      browseText: '',
+      browseFieldFilters: {},
+      sortField: 'name',
+      sortDirection: 'asc' as const,
+      rows: { A: { query: '', notes: '', decision: { status } as never, displayedValues: {} } },
+    }
+    store.saveWorkspaceDraft('project', 'site', 'site_name', draft)
+
+    const loaded = store.loadWorkspaceDraft('project', 'site', 'site_name')
+
+    expect(loaded.status).toBe(expected)
+    if (expected === 'restored') expect(loaded.draft?.rows.A?.decision).toEqual({ status: 'rejected' })
+  })
+
   it('clears an outdated or malformed draft instead of applying it', () => {
     const store = useReconciliationStore()
     localStorage.setItem(

@@ -1,0 +1,721 @@
+<template>
+  <v-card variant="outlined" class="decision-pane" data-testid="decision-pane">
+    <v-card-text v-if="!row" class="decision-pane-body">
+      <v-alert type="info" variant="tonal" data-testid="pane-no-row">Choose a row in the grid to review it.</v-alert>
+    </v-card-text>
+
+    <template v-else>
+      <v-card-title class="decision-pane-header text-subtitle-1">
+        <div class="d-flex align-center">
+          <v-btn
+            data-testid="pane-previous"
+            variant="text"
+            size="small"
+            :disabled="!canGoPrevious"
+            @click="emit('previous')"
+          >
+            Previous
+          </v-btn>
+          <v-btn data-testid="pane-next" variant="text" size="small" :disabled="!canGoNext" @click="emit('next')">
+            Next
+          </v-btn>
+        </div>
+        <div class="decision-pane-context">
+          <div class="font-weight-medium" data-testid="pane-label">{{ label || '(no label)' }}</div>
+          <div class="text-caption" data-testid="pane-status">
+            key: {{ key ?? 'none' }} · {{ savedStatus ? `saved ${savedStatus}` : 'no saved decision' }}
+          </div>
+          <div class="text-caption" data-testid="pane-staged">
+            <template v-if="draft.decision">
+              <v-icon size="x-small" class="mr-1">mdi-circle-edit-outline</v-icon>
+              <strong>{{ stagedText }}</strong>
+            </template>
+            <template v-else>nothing staged</template>
+          </div>
+          <div v-if="row.notes" class="text-caption" data-testid="pane-saved-notes">Saved notes: {{ row.notes }}</div>
+        </div>
+      </v-card-title>
+
+      <v-card-text class="decision-pane-body">
+        <v-alert v-if="!key" type="warning" variant="tonal" class="mb-3" data-testid="pane-keyless">
+          {{ NO_KEY_REASON }} Correct the source data to review it.
+        </v-alert>
+        <div v-if="errors.length" class="mb-3" data-testid="pane-row-errors">
+          <div v-for="(message, index) in errors" :key="index" class="text-caption text-error">{{ message }}</div>
+          <div v-if="key" class="text-caption">
+            A decision can be staged. The save refuses a row with a source error and names it.
+          </div>
+        </div>
+
+        <v-tabs :model-value="tab" density="compact" bg-color="transparent" @update:model-value="onTabChange">
+          <v-tab value="candidates" data-testid="pane-tab-candidates">Candidates ({{ candidates.length }})</v-tab>
+          <v-tab value="search" data-testid="pane-tab-search" :disabled="!searchEnabled">Search</v-tab>
+          <v-tab value="browse" data-testid="pane-tab-browse" :disabled="!browseEnabled">Browse</v-tab>
+        </v-tabs>
+
+        <div
+          v-if="unavailableReason"
+          class="text-caption text-medium-emphasis mt-2"
+          data-testid="pane-browse-unavailable"
+        >
+          Browse is unavailable: {{ unavailableReason }}
+        </div>
+        <div
+          v-else-if="modeAvailabilityHint"
+          class="text-caption text-medium-emphasis mt-2"
+          data-testid="pane-mode-unavailable"
+        >
+          {{ modeAvailabilityHint }}
+        </div>
+
+        <v-alert
+          v-if="actionError"
+          type="error"
+          variant="tonal"
+          class="mt-2"
+          closable
+          data-testid="pane-error"
+          @click:close="actionError = null"
+        >
+          {{ actionError }}
+        </v-alert>
+
+        <div v-if="tab === 'candidates'" class="mt-2">
+          <v-list v-if="candidates.length" density="compact">
+            <v-list-item
+              v-for="candidate in candidates"
+              :key="candidate.id"
+              data-testid="pane-candidate"
+              :active="selectedCandidate?.id === candidate.id"
+              :aria-selected="selectedCandidate?.id === candidate.id"
+              @click="selectedCandidate = candidate"
+            >
+              <template #prepend>
+                <v-chip :color="scoreColor(candidate.score)" size="small" variant="flat" class="mr-3">
+                  {{ candidate.score == null ? '—' : `${Math.round(candidate.score)}%` }}
+                </v-chip>
+              </template>
+              <v-list-item-title class="text-wrap">{{ candidate.name }}</v-list-item-title>
+              <v-list-item-subtitle v-if="candidate.description">{{ candidate.description }}</v-list-item-subtitle>
+              <template #append>
+                <v-chip size="small" variant="outlined">
+                  ID: {{ targetIdFromCandidateId(candidate.id) ?? 'Unavailable' }}
+                </v-chip>
+              </template>
+            </v-list-item>
+          </v-list>
+          <div v-else class="text-center py-6" data-testid="pane-no-candidates">
+            <p class="mb-3">No cached candidates.</p>
+            <v-btn
+              data-testid="pane-find-candidates"
+              variant="tonal"
+              color="primary"
+              prepend-icon="mdi-auto-fix"
+              class="mr-2 mb-2"
+              :disabled="!matchEligibility.canMatch"
+              @click="emit('find-candidates')"
+            >
+              Find Candidates
+            </v-btn>
+            <v-btn
+              data-testid="pane-search-label"
+              variant="tonal"
+              prepend-icon="mdi-magnify"
+              class="mb-2"
+              :disabled="!searchEnabled"
+              @click="searchForLabel"
+            >
+              Search for "{{ label }}"
+            </v-btn>
+            <div v-if="!matchEligibility.canMatch" class="text-caption" data-testid="pane-find-blocked">
+              {{ matchEligibility.message }}
+            </div>
+          </div>
+        </div>
+
+        <template v-else-if="capabilitiesLoading">
+          <div class="d-flex align-center mt-4" data-testid="pane-loading">
+            <v-progress-circular indeterminate size="20" color="primary" class="mr-3" />
+            Loading Search and Browse...
+          </div>
+        </template>
+
+        <div v-else-if="tab === 'search' && unavailableReason" class="decision-pane-mode mt-2">
+          <div class="text-caption mb-2" data-testid="pane-suggest-note">
+            Record search is unavailable: {{ unavailableReason }} Search shows suggestions instead.
+          </div>
+          <v-text-field
+            v-model="searchQuery"
+            data-testid="pane-suggest-input"
+            label="Search for suggestions (at least two characters)"
+            variant="outlined"
+            density="compact"
+            hide-details
+            :loading="suggestState === 'loading'"
+            @update:model-value="onSuggestQueryChange"
+            @keydown.enter="onSuggestEnter"
+          />
+          <v-alert
+            v-if="suggestState === 'error'"
+            type="error"
+            variant="tonal"
+            class="mt-2"
+            data-testid="pane-suggest-error"
+          >
+            {{ suggestError }}
+          </v-alert>
+          <div v-else-if="suggestState === 'empty'" class="text-caption mt-2" data-testid="pane-suggest-empty">
+            No suggestions matched. A miss does not mean this row is new.
+          </div>
+          <div v-if="suggestions.length" class="decision-pane-grid mt-2">
+            <SelectionBrowseGrid
+              :items="suggestions"
+              :columns="SUGGESTION_COLUMNS"
+              match-mode="ranked"
+              :selected-id="selectedSuggestion?.id ?? null"
+              @select="selectSuggestion"
+            />
+          </div>
+        </div>
+
+        <div v-else class="decision-pane-mode mt-2">
+          <RecordSearchPanel v-if="tab === 'search'" class="decision-pane-panel" :selection="selection" />
+          <RecordBrowsePanel v-else class="decision-pane-panel" :selection="selection" />
+        </div>
+
+        <v-textarea
+          :model-value="draft.notes"
+          data-testid="pane-notes"
+          label="Notes (optional)"
+          rows="2"
+          density="compact"
+          variant="outlined"
+          class="mt-3"
+          hide-details
+          :disabled="!key"
+          @update:model-value="onNotes"
+        />
+        <div v-if="Object.keys(curationValues).length" class="mt-3" data-testid="pane-curated-values">
+          <div class="text-caption font-weight-medium">Saved or staged New insert values</div>
+          <div v-for="(value, column) in curationValues" :key="column" class="text-caption">
+            {{ column }}: {{ formatCurationValue(value) }}
+          </div>
+        </div>
+      </v-card-text>
+
+      <v-card-actions class="flex-wrap px-4 pb-4 decision-pane-actions">
+        <v-btn
+          data-testid="pane-accept"
+          variant="elevated"
+          color="primary"
+          :disabled="!key || !selected"
+          @click="accept"
+        >
+          Accept
+        </v-btn>
+        <v-btn data-testid="pane-new" variant="tonal" color="primary" :disabled="!key" @click="openNew">
+          {{ isNew ? 'Edit New values' : 'New…' }}
+        </v-btn>
+        <v-btn data-testid="pane-reject" variant="tonal" color="error" :disabled="!key" @click="reject">Reject</v-btn>
+        <v-btn data-testid="pane-skip" variant="text" :disabled="!canGoNext" @click="emit('next')">Skip</v-btn>
+        <v-btn data-testid="pane-clear-staged" variant="text" :disabled="!draft.decision" @click="clearStaged">
+          Clear staged
+        </v-btn>
+        <v-btn
+          data-testid="pane-manual-link"
+          variant="text"
+          prepend-icon="mdi-link-variant"
+          :disabled="!key"
+          @click="row && emit('manual-link', row)"
+        >
+          Manual link
+        </v-btn>
+      </v-card-actions>
+    </template>
+
+    <NewDecisionCurationDialog
+      v-model="curationDialog"
+      :available="Boolean(curationOptions?.available)"
+      :unavailable-message="curationOptionsError"
+      :columns="curationOptions?.columns ?? []"
+      :source-values="row?.curation_source_values ?? {}"
+      :initial-values="newFormValues"
+      :initial-notes="newFormNotes"
+      :original-label="label"
+      :other-new-names="newNamesElsewhere"
+      :check-name="checkName"
+      @save="saveNew"
+    />
+
+    <v-dialog :model-value="pendingDiscard !== null" max-width="640" persistent>
+      <v-card data-testid="pane-discard-curation">
+        <v-card-title>Discard New values?</v-card-title>
+        <v-card-text>
+          <p class="mb-2">This action replaces the New decision. These curated insert values will be removed:</p>
+          <ul>
+            <li v-for="(value, column) in pendingDiscard?.values" :key="column">
+              {{ column }}: {{ formatCurationValue(value) }}
+            </li>
+          </ul>
+        </v-card-text>
+        <v-card-actions>
+          <v-btn data-testid="pane-discard-cancel" variant="text" @click="pendingDiscard = null">Cancel</v-btn>
+          <v-spacer />
+          <v-btn data-testid="pane-discard-confirm" color="error" variant="tonal" @click="confirmDiscard">
+            Replace New decision
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+  </v-card>
+</template>
+
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRecordSelection } from '@/composables/useRecordSelection'
+import type { ReviewDrafts } from '@/composables/useReviewDrafts'
+import { useReconciliationStore } from '@/stores/reconciliation'
+import {
+  curationValuesToDiscard,
+  emptyRowDraft,
+  formatCurationValue,
+  initialCurationNotes,
+  initialCurationValues,
+  otherNewNames,
+  reconciliationErrorMessage,
+  shownCurationValues,
+} from '@/utils/reconciliationDrafts'
+import { rowErrors, rowKey, targetIdFromCandidateId } from '@/utils/reconciliationReview'
+import type {
+  CuratedValues,
+  CurationOptionsResponse,
+  EntityResolutionSet,
+  ReconciliationCandidate,
+  ReconciliationCompatibility,
+  ReconciliationPreviewRow,
+  ReconciliationSelectionDescriptor,
+  SelectionDisplayField,
+  SelectionMode,
+  SelectionRecord,
+} from '@/types/reconciliation'
+import NewDecisionCurationDialog from './NewDecisionCurationDialog.vue'
+import RecordBrowsePanel from './RecordBrowsePanel.vue'
+import RecordSearchPanel from './RecordSearchPanel.vue'
+import SelectionBrowseGrid from './SelectionBrowseGrid.vue'
+
+type PaneTab = 'candidates' | SelectionMode
+
+interface Props {
+  projectName: string
+  entityName: string
+  targetField: string
+  /** The row being reviewed, as the preview returned it. */
+  row: ReconciliationPreviewRow | null
+  /** Position of that row in the preview rows. */
+  rowIndex: number | null
+  previewRows: ReconciliationPreviewRow[]
+  entitySpec: EntityResolutionSet
+  drafts: ReviewDrafts
+  selectionDescriptor: ReconciliationSelectionDescriptor | null
+  matchEligibility: ReconciliationCompatibility
+  canGoPrevious: boolean
+  canGoNext: boolean
+  curationOptions?: CurationOptionsResponse | null
+  curationOptionsError?: string | null
+  checkName?: (
+    name: string
+  ) => Promise<{ coverage: 'complete' | 'limited' | 'unavailable'; duplicate: boolean; message: string }>
+}
+
+const props = withDefaults(defineProps<Props>(), {
+  curationOptions: null,
+  curationOptionsError: null,
+  checkName: undefined,
+})
+
+const emit = defineEmits<{
+  previous: []
+  next: []
+  /** A decision is ready to be staged; the view calls `apply` and moves to the next row. */
+  decide: [apply: () => void]
+  'manual-link': [row: ReconciliationPreviewRow]
+  'find-candidates': []
+}>()
+
+const NO_KEY_REASON = 'This row has no business key, so no decision can be saved for it.'
+const SUGGEST_DEBOUNCE_MS = 300
+const SUGGEST_MIN_LENGTH = 2
+const SUGGESTION_COLUMNS: SelectionDisplayField[] = [
+  { name: 'name', source: 'record', label: 'Name', value_type: 'string', display: true },
+  { name: 'description', source: 'record', label: 'Description', value_type: 'string', display: true },
+  { name: 'target_id', source: 'record', label: 'ID', value_type: 'integer', display: true },
+]
+
+const reconciliationStore = useReconciliationStore()
+
+const key = computed(() => (props.row ? rowKey(props.row) : null))
+const label = computed(() => {
+  const value = props.row?.[props.targetField]
+  return value === null || value === undefined ? '' : String(value)
+})
+const errors = computed(() => (props.row ? rowErrors(props.row) : []))
+const savedStatus = computed(() => (props.row?.status === 'local-only' ? 'New' : (props.row?.status ?? null)))
+const candidates = computed(() => props.row?.candidates ?? [])
+const draft = computed(() => (key.value ? props.drafts.rowDrafts.value[key.value] : undefined) ?? emptyRowDraft())
+const stagedText = computed(() => {
+  const decision = draft.value.decision
+  if (!decision) return ''
+  if (decision.status === 'accepted') return `Staged Accept: ${decision.name} (${decision.target_id})`
+  return decision.status === 'rejected' ? 'Staged Reject' : 'Staged New'
+})
+const isNew = computed(() => draft.value.decision?.status === 'local-only' || props.row?.status === 'local-only')
+
+// ---------- Search and Browse ----------
+
+const selection = useRecordSelection({
+  scope: () => [props.projectName, props.entityName, props.targetField],
+  selectionDescriptor: () => props.selectionDescriptor,
+  // A row without a key can still be searched; only its decisions are disabled.
+  activeKey: () => key.value ?? (props.row ? `row-${props.rowIndex}` : null),
+  onChange: () => props.drafts.setSelectionState(selection.draftState()),
+})
+selection.restoreState(props.drafts.selectionState.value)
+const { capabilities, capabilityState, fallbackMessage, searchQuery, selectedRecord } = selection
+
+const capabilitiesLoading = computed(() => capabilityState.value === 'loading')
+
+/** Why record Search and Browse cannot be used for this specification, or null when they can. */
+const unavailableReason = computed(() => {
+  if (capabilityState.value === 'fallback') return fallbackMessage.value
+  const flags = capabilities.value?.type
+  if (flags && !flags.search_supported && !flags.identifier_search_supported && !flags.browse_supported) {
+    return 'This target type does not support record search, identifier search or browse.'
+  }
+  return null
+})
+
+const searchEnabled = computed(() => {
+  const flags = capabilities.value?.type
+  if (unavailableReason.value || !flags) return true
+  return flags.search_supported || flags.identifier_search_supported
+})
+
+const browseEnabled = computed(() => {
+  if (unavailableReason.value) return false
+  return capabilities.value ? capabilities.value.type.browse_supported : true
+})
+
+const modeAvailabilityHint = computed(() => {
+  if (!searchEnabled.value) {
+    return 'Search is unavailable because this target type does not support text or identifier search.'
+  }
+  if (!browseEnabled.value) {
+    return 'Browse is unavailable because this target type cannot list its complete record set.'
+  }
+  return ''
+})
+
+// ---------- Suggestions, used when record search is unavailable ----------
+
+const suggestions = ref<SelectionRecord[]>([])
+const selectedSuggestion = ref<SelectionRecord | null>(null)
+const suggestState = ref<'idle' | 'loading' | 'ready' | 'empty' | 'error'>('idle')
+const suggestError = ref('')
+let suggestSequence = 0
+let suggestTimer: ReturnType<typeof setTimeout> | null = null
+
+function suggestionRecord(candidate: ReconciliationCandidate): SelectionRecord {
+  return {
+    id: candidate.id,
+    target_id: targetIdFromCandidateId(candidate.id),
+    type: props.entitySpec.remote.service_type ?? '',
+    name: candidate.name,
+    description: candidate.description ?? null,
+    fields: {},
+    score: candidate.score ?? null,
+  }
+}
+
+function stopSuggestTimer() {
+  if (suggestTimer !== null) clearTimeout(suggestTimer)
+  suggestTimer = null
+}
+
+async function runSuggest() {
+  stopSuggestTimer()
+  const query = searchQuery.value.trim()
+  const sequence = (suggestSequence += 1)
+  selectedSuggestion.value = null
+  suggestError.value = ''
+  if (query.length < SUGGEST_MIN_LENGTH) {
+    suggestions.value = []
+    suggestState.value = 'idle'
+    return
+  }
+  suggestState.value = 'loading'
+  try {
+    const found = await reconciliationStore.suggestEntities(
+      props.projectName,
+      props.entityName,
+      props.targetField,
+      query
+    )
+    if (sequence !== suggestSequence) return
+    suggestions.value = found.map(suggestionRecord)
+    suggestState.value = found.length ? 'ready' : 'empty'
+  } catch (error) {
+    if (sequence !== suggestSequence) return
+    suggestions.value = []
+    suggestState.value = 'error'
+    suggestError.value = reconciliationErrorMessage(error, 'The suggestions request failed.')
+  }
+}
+
+function onSuggestQueryChange() {
+  stopSuggestTimer()
+  // Earlier results belong to another query, so they are neither shown nor selectable.
+  suggestSequence += 1
+  suggestions.value = []
+  selectedSuggestion.value = null
+  suggestError.value = ''
+  const longEnough = searchQuery.value.trim().length >= SUGGEST_MIN_LENGTH
+  suggestState.value = longEnough ? 'loading' : 'idle'
+  if (longEnough) suggestTimer = setTimeout(() => void runSuggest(), SUGGEST_DEBOUNCE_MS)
+  props.drafts.setSelectionState(selection.draftState())
+}
+
+function onSuggestEnter(event: KeyboardEvent) {
+  if (event.altKey || event.isComposing) return
+  event.preventDefault()
+  void runSuggest()
+}
+
+function selectSuggestion(record: SelectionRecord) {
+  selectedSuggestion.value = record
+}
+
+// ---------- Tabs and the active row ----------
+
+const tab = ref<PaneTab>('candidates')
+const selectedCandidate = ref<ReconciliationCandidate | null>(null)
+const actionError = ref<string | null>(null)
+/** A search asked for while the capabilities were still loading. */
+let searchWhenReady = false
+
+function clearSelection() {
+  selectedCandidate.value = null
+  selectedSuggestion.value = null
+  selectedRecord.value = null
+  actionError.value = null
+}
+
+function showTab(next: PaneTab) {
+  tab.value = next
+  if (next !== 'candidates') selection.onModeChange(next)
+  clearSelection()
+}
+
+function onTabChange(value: unknown) {
+  showTab(value as PaneTab)
+}
+
+function defaultTab(): PaneTab {
+  if (candidates.value.length) return 'candidates'
+  return searchEnabled.value ? 'search' : 'browse'
+}
+
+watch(
+  () => [props.rowIndex, key.value],
+  () => {
+    searchWhenReady = false
+    selection.invalidateSelection()
+    clearSelection()
+    if (!props.row) return
+    const next = defaultTab()
+    if (next === 'candidates') tab.value = next
+    else showTab(next)
+    if (next === 'search') selection.restartPendingSearch()
+  },
+  { immediate: true }
+)
+
+// Reloaded candidates can leave the selected one out of the list.
+watch(candidates, (list) => {
+  const current = selectedCandidate.value
+  if (current) selectedCandidate.value = list.find((candidate) => candidate.id === current.id) ?? null
+})
+
+function runSearch() {
+  if (unavailableReason.value) void runSuggest()
+  else selection.submitSearch()
+}
+
+function searchForLabel() {
+  showTab('search')
+  searchQuery.value = label.value
+  props.drafts.setSelectionState(selection.draftState())
+  if (capabilitiesLoading.value) searchWhenReady = true
+  else runSearch()
+}
+
+watch(capabilityState, (state) => {
+  if (state === 'loading') return
+  if (tab.value === 'search' && !searchEnabled.value) showTab('browse')
+  if (searchWhenReady && tab.value === 'search') runSearch()
+  searchWhenReady = false
+})
+
+onMounted(() => void selection.loadCapabilities())
+onBeforeUnmount(stopSuggestTimer)
+
+function scoreColor(score: number | null | undefined): string {
+  if (score === null || score === undefined) return 'grey'
+  if (score >= props.entitySpec.auto_accept_threshold * 100) return 'success'
+  return score >= props.entitySpec.review_threshold * 100 ? 'warning' : 'error'
+}
+
+// ---------- Decisions ----------
+
+/** What Accept would stage from the tab that is open. */
+const selected = computed<{ candidate: ReconciliationCandidate } | { record: SelectionRecord } | null>(() => {
+  if (tab.value === 'candidates') return selectedCandidate.value ? { candidate: selectedCandidate.value } : null
+  const record = tab.value === 'search' && unavailableReason.value ? selectedSuggestion.value : selectedRecord.value
+  return record ? { record } : null
+})
+
+const curationDialog = ref(false)
+const pendingDiscard = ref<{ values: CuratedValues; run: () => void } | null>(null)
+
+const curationValues = computed(() => shownCurationValues(draft.value, props.row ?? undefined))
+const newFormValues = computed(() => initialCurationValues(draft.value, props.row ?? undefined))
+const newFormNotes = computed(() => initialCurationNotes(draft.value, props.row ?? undefined))
+const newNamesElsewhere = computed(() =>
+  otherNewNames(props.curationOptions?.columns ?? [], props.previewRows, props.drafts.rowDrafts.value, key.value)
+)
+
+/** Run `run` now, or after the reviewer confirms that these curated values are removed. */
+function confirmingDiscard(values: CuratedValues, run: () => void) {
+  if (Object.keys(values).length > 0) pendingDiscard.value = { values, run }
+  else run()
+}
+
+function confirmDiscard() {
+  const pending = pendingDiscard.value
+  pendingDiscard.value = null
+  pending?.run()
+}
+
+function replacingDecision(apply: (rowKey: string) => void) {
+  const current = key.value
+  if (!current) return
+  confirmingDiscard(curationValuesToDiscard(draft.value, props.row ?? undefined), () =>
+    emit('decide', () => apply(current))
+  )
+}
+
+function accept() {
+  const choice = selected.value
+  if (!key.value || !choice) return
+  const record = 'record' in choice ? choice.record : suggestionRecord(choice.candidate)
+  if (record.target_id === null) {
+    actionError.value = `Candidate ID is not a numeric target ID: ${record.id}`
+    return
+  }
+  actionError.value = null
+  replacingDecision((current) => props.drafts.stageAccepted(current, record))
+}
+
+function reject() {
+  replacingDecision((current) => props.drafts.stageRejected(current))
+}
+
+function openNew() {
+  if (key.value) curationDialog.value = true
+}
+
+function saveNew(value: { curated_values: CuratedValues; notes: string | null }) {
+  const current = key.value
+  curationDialog.value = false
+  if (current) emit('decide', () => props.drafts.stageNew(current, value.curated_values, value.notes))
+}
+
+function clearStaged() {
+  const current = key.value
+  if (!current) return
+  const decision = draft.value.decision
+  const values = decision?.status === 'local-only' ? (decision.curated_values ?? {}) : {}
+  confirmingDiscard(values, () => props.drafts.clearStaged(current))
+}
+
+function onNotes(notes: string) {
+  if (key.value) props.drafts.setNotes(key.value, notes)
+}
+
+defineExpose({ accept, openNew })
+</script>
+
+<style scoped>
+.decision-pane,
+.decision-pane-body,
+.decision-pane-mode {
+  display: flex;
+  flex-direction: column;
+}
+
+.decision-pane {
+  min-width: 0;
+}
+
+.decision-pane > *,
+.decision-pane-body > *,
+.decision-pane-mode > * {
+  flex: 0 0 auto;
+}
+
+/* The body scrolls, so the decision buttons stay in view. */
+.decision-pane > .decision-pane-body {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.decision-pane-body > .decision-pane-mode,
+.decision-pane-mode > .decision-pane-panel {
+  flex: 1 0 auto;
+}
+
+.decision-pane-mode > .decision-pane-grid {
+  position: relative;
+  flex: 1 0 0;
+  min-height: 220px;
+}
+
+.decision-pane-grid > :deep(.selection-browse-grid) {
+  position: absolute;
+  inset: 0;
+}
+
+.decision-pane-header {
+  background-color: rgba(var(--v-theme-on-surface), 0.08);
+}
+
+/* A fixed pale blue with dark text, so the reviewed row stands out in both themes. */
+.decision-pane-context {
+  padding: 4px 12px;
+  border-radius: 4px;
+  background-color: #bbdefb;
+  color: #102a43;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.decision-pane-actions {
+  gap: 4px;
+}
+
+@media (max-width: 960px) {
+  .decision-pane > .decision-pane-body {
+    flex: 1 0 auto;
+  }
+}
+</style>
