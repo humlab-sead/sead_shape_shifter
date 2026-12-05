@@ -97,6 +97,18 @@ function submitted(call = 0): DecisionDraftRequest[] {
   return mocks.saveDecisionBatch.mock.calls[call]![3].drafts
 }
 
+/** Holds back the next call of a mock until `release` is called, then answers as it would have. */
+function holdNext(mock: typeof mocks.get) {
+  const answer = mock.getMockImplementation()!
+  let release!: () => void
+  const released = new Promise<void>((resolve) => (release = resolve))
+  mock.mockImplementationOnce(async (...args: unknown[]) => {
+    await released
+    return answer(...args)
+  })
+  return release
+}
+
 describe('useReviewDrafts', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -188,6 +200,95 @@ describe('useReviewDrafts', () => {
     expect(mocks.saveDecisionBatch).not.toHaveBeenCalled()
     expect(drafts.saveError.value).toContain('catalog unavailable')
     expect(drafts.unsavedCount.value).toBe(1)
+  })
+
+  it.each([
+    ['without saved New values', undefined],
+    ['replacing saved New values', { site_name: 'Saved' }],
+  ])('expects the just saved New values in a decision restaged during a save %s', async (_case, saved) => {
+    const rows = previewRows()
+    if (saved) {
+      rows[0] = { ...rows[0]!, status: 'local-only', curated_values: saved }
+      catalog({ A: { status: 'local-only', curated_values: saved } })
+    }
+    const { drafts } = create(rows)
+    drafts.stageNew('A', { site_name: 'First' }, null)
+    const release = holdNext(mocks.saveDecisionBatch)
+
+    const saving = drafts.save()
+    await vi.waitFor(() => expect(mocks.saveDecisionBatch).toHaveBeenCalled())
+    drafts.stageNew('A', { site_name: 'Second' }, null)
+    release()
+    await saving
+
+    expect(drafts.decisions.value.A).toEqual({
+      status: 'local-only',
+      curated_values: { site_name: 'Second' },
+      expected_curated_values: { site_name: 'First' },
+    })
+  })
+
+  it('expects no New values in a decision restaged while New was replaced', async () => {
+    const rows = previewRows()
+    rows[0] = { ...rows[0]!, status: 'local-only', curated_values: { site_name: 'Saved' } }
+    catalog({ A: { status: 'local-only', curated_values: { site_name: 'Saved' } } })
+    const { drafts } = create(rows)
+    drafts.stageRejected('A')
+    const release = holdNext(mocks.saveDecisionBatch)
+
+    const saving = drafts.save()
+    await vi.waitFor(() => expect(mocks.saveDecisionBatch).toHaveBeenCalled())
+    drafts.stageAccepted('A', record)
+    release()
+    await saving
+
+    expect(drafts.decisions.value.A).toMatchObject({ status: 'accepted' })
+    expect(drafts.decisions.value.A).not.toHaveProperty('expected_curated_values')
+  })
+
+  it('submits only the rows that were checked when more are staged during the check', async () => {
+    const { drafts } = create()
+    drafts.stageRejected('A')
+    const release = holdNext(mocks.get)
+
+    const saving = drafts.save()
+    drafts.stageRejected('B')
+    release()
+    await expect(saving).resolves.toBe(true)
+
+    expect(submitted().map((draft) => draft.local_key_value)).toEqual(['A'])
+    expect(Object.keys(drafts.decisions.value)).toEqual(['B'])
+  })
+
+  it('submits only the checked rows after a conflict is confirmed', async () => {
+    catalog({ A: { status: 'rejected' } })
+    const { drafts } = create()
+    drafts.stageAccepted('A', record)
+    const release = holdNext(mocks.get)
+
+    const saving = drafts.save()
+    drafts.stageRejected('B')
+    release()
+    await expect(saving).resolves.toBe(false)
+    await expect(drafts.confirmConflict()).resolves.toBe(true)
+
+    expect(submitted().map((draft) => draft.local_key_value)).toEqual(['A'])
+    expect(Object.keys(drafts.decisions.value)).toEqual(['B'])
+  })
+
+  it('keeps a decision staged when its notes change during a save', async () => {
+    const { drafts } = create()
+    drafts.stageRejected('A')
+    const release = holdNext(mocks.get)
+
+    const saving = drafts.save()
+    drafts.setNotes('A', 'added late')
+    release()
+    await saving
+
+    expect(submitted()[0]!.notes).toBeNull()
+    expect(drafts.decisions.value.A).toEqual({ status: 'rejected' })
+    expect(drafts.rowDrafts.value.A!.notes).toBe('added late')
   })
 
   it('discards every staged decision', () => {

@@ -171,7 +171,7 @@
                     color="primary"
                     prepend-icon="mdi-export"
                     :loading="loading"
-                    :disabled="loading || !selectedEntityHasBusinessKeys"
+                    :disabled="loading || reviewSaving || !selectedEntityHasBusinessKeys"
                     @click="withoutStagedDrafts(handleExportToMapping)"
                   >
                     Export to Mapping
@@ -511,7 +511,7 @@
             data-testid="staged-drafts-discard"
             variant="tonal"
             color="error"
-            :disabled="savingDrafts"
+            :disabled="savingDrafts || reviewSaving"
             @click="discardAndContinue"
           >
             Discard and continue
@@ -520,8 +520,8 @@
             data-testid="staged-drafts-save"
             variant="tonal"
             color="primary"
-            :loading="savingDrafts"
-            :disabled="savingDrafts"
+            :loading="savingDrafts || reviewSaving"
+            :disabled="savingDrafts || reviewSaving"
             @click="saveAndContinue"
           >
             Save and continue
@@ -881,20 +881,26 @@ const review = ref<InstanceType<typeof ReconciliationReview> | null>(null)
 const pendingAction = ref<(() => Promise<void>) | null>(null)
 const savingDrafts = ref(false)
 const stagedCount = computed(() => review.value?.unsavedCount ?? 0)
+/** True while the review saves, including a save started from its own Save button. */
+const reviewSaving = computed(() => review.value?.saving ?? false)
 
-/** Run `action` now, or ask first when decisions are staged: it would work from the saved decisions only. */
+/**
+ * Run `action` now, or ask first when decisions are staged or being saved: it would work from the saved
+ * decisions only.
+ */
 function withoutStagedDrafts(action: () => Promise<void>) {
-  if (stagedCount.value > 0) pendingAction.value = action
+  if (stagedCount.value > 0 || reviewSaving.value) pendingAction.value = action
   else void action()
 }
 
 async function saveAndContinue() {
   const action = pendingAction.value
-  if (!action || savingDrafts.value) return
+  if (!action || savingDrafts.value || reviewSaving.value) return
   savingDrafts.value = true
   let saved = false
   try {
-    saved = Boolean(await review.value?.save())
+    // A save that finished while the dialog was open can have left nothing to save.
+    saved = stagedCount.value === 0 || Boolean(await review.value?.save())
   } finally {
     savingDrafts.value = false
     // A failed save or a conflict is reported by the view behind this dialog.
@@ -905,7 +911,7 @@ async function saveAndContinue() {
 
 async function discardAndContinue() {
   const action = pendingAction.value
-  if (!action) return
+  if (!action || reviewSaving.value) return
   pendingAction.value = null
   review.value?.discardAll()
   await action()
