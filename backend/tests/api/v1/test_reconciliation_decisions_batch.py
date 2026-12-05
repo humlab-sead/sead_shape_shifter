@@ -49,9 +49,9 @@ def _catalog_path(tmp_path):
     return tmp_path / "batch" / "shapeshifter.reconciliation.yml"
 
 
-def _write_catalog(tmp_path, mapping: list[dict] | None = None) -> None:
+def _write_catalog(tmp_path, mapping: list[dict] | None = None, version: str = "3.0") -> None:
     catalog = {
-        "version": "3.0",
+        "version": version,
         "service_url": "http://localhost:8000",
         "entities": {
             "site": {
@@ -107,6 +107,30 @@ def _local_only_draft(key: str = "B", **extra) -> dict:
     }
 
 
+def _rejected_draft(key: str = "B", **extra) -> dict:
+    return {
+        "local_key_value": key,
+        "displayed_values": {"site_name": "Same"},
+        "status": "rejected",
+        **extra,
+    }
+
+
+def _accepted_entry(key: str = "A", **extra) -> dict:
+    return {
+        "local_key_value": key,
+        "source_value": "Same",
+        "status": "accepted",
+        "target_id": 101,
+        "candidate_id": "https://w3id.org/sead/id/site/101",
+        "confidence": 0.9,
+        "notes": "Earlier note",
+        "created_at": "2024-01-01T00:00:00+00:00",
+        "created_by": "system",
+        **extra,
+    }
+
+
 def _read_decisions(tmp_path) -> dict[str, dict]:
     catalog = yaml.safe_load(_catalog_path(tmp_path).read_text(encoding="utf-8"))
     return {item["local_key_value"]: item for item in catalog["entities"]["site"]["site_name"]["mapping"]}
@@ -138,6 +162,7 @@ class TestDecisionBatchRoutes:
             "saved": 2,
             "accepted": 1,
             "local_only": 1,
+            "rejected": 0,
             "specification": {"accepted": 1, "local_only": 1, "proposed": 0, "rejected": 0, "total": 2},
         }
         decisions = _read_decisions(tmp_path)
@@ -331,3 +356,103 @@ class TestDecisionBatchRoutes:
 
         assert response.status_code == 200, response.text
         assert observed == [True]
+
+    async def test_batch_saves_rejected_with_accepted_and_local_only_decisions(self, authorized_client, tmp_path, monkeypatch) -> None:
+        await _create_project(authorized_client, tmp_path, monkeypatch)
+        _write_catalog(tmp_path, [_accepted_entry("A")])
+        path = "/api/v1/projects/batch/reconciliation/site/site_name/decisions"
+
+        response = await authorized_client.post(path, json={"drafts": [_rejected_draft("A")]})
+
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["saved"][0]["status"] == "rejected"
+        assert body["saved"][0]["target_id"] is None
+        assert body["saved"][0]["notes"] == "Earlier note"
+        assert body["counts"]["rejected"] == 1
+        assert body["counts"]["accepted"] == body["counts"]["local_only"] == 0
+        assert body["counts"]["specification"]["rejected"] == 1
+        decision = _read_decisions(tmp_path)["A"]
+        assert decision["status"] == "rejected"
+        assert decision.get("target_id") is None
+        assert decision.get("candidate_id") is None
+        assert decision.get("confidence") is None
+        assert decision["notes"] == "Earlier note"
+        assert decision["created_at"] == "2024-01-01T00:00:00+00:00"
+        assert decision["created_by"] == "system"
+
+    async def test_batch_saves_all_three_statuses_in_one_write(self, authorized_client, tmp_path, monkeypatch) -> None:
+        await _create_project(authorized_client, tmp_path, monkeypatch)
+        response = await authorized_client.put(
+            "/api/v1/projects/batch/entities/site",
+            json={
+                "entity_data": {
+                    "type": "fixed",
+                    "public_id": "site_id",
+                    "keys": ["site_code"],
+                    "columns": ["system_id", "site_id", "site_code", "site_name"],
+                    "values": [[1, None, "A", "Same"], [2, None, "B", "Same"], [3, None, "C", "Same"]],
+                }
+            },
+        )
+        assert response.status_code == 200, response.text
+        _write_catalog(tmp_path)
+        path = "/api/v1/projects/batch/reconciliation/site/site_name/decisions"
+
+        response = await authorized_client.post(
+            path, json={"drafts": [_rejected_draft("A", notes="Wrong place"), _accepted_draft("B"), _local_only_draft("C")]}
+        )
+
+        assert response.status_code == 200, response.text
+        counts = response.json()["counts"]
+        assert (counts["saved"], counts["accepted"], counts["local_only"], counts["rejected"]) == (3, 1, 1, 1)
+        decisions = _read_decisions(tmp_path)
+        assert [decisions[key]["status"] for key in "ABC"] == ["rejected", "accepted", "local-only"]
+        assert decisions["A"]["notes"] == "Wrong place"
+
+    @pytest.mark.parametrize(
+        "extra, field",
+        [
+            ({"target_id": 101}, "target_id"),
+            ({"candidate_id": "https://w3id.org/sead/id/site/101"}, "candidate_id"),
+            ({"curated_values": {"site_name": "New"}}, "curated_values"),
+        ],
+    )
+    async def test_batch_rejects_an_invalid_rejected_draft_and_saves_nothing(
+        self, extra, field, authorized_client, tmp_path, monkeypatch
+    ) -> None:
+        await _create_project(authorized_client, tmp_path, monkeypatch)
+        _write_catalog(tmp_path)
+        original = _catalog_path(tmp_path).read_bytes()
+        path = "/api/v1/projects/batch/reconciliation/site/site_name/decisions"
+
+        response = await authorized_client.post(path, json={"drafts": [_accepted_draft("A"), _rejected_draft("B", **extra)]})
+
+        assert response.status_code == 400, response.text
+        issues = response.json()["detail"]["issues"]
+        assert [(issue["local_key_value"], issue["field"], issue["code"]) for issue in issues] == [("B", field, "invalid_draft")]
+        assert _catalog_path(tmp_path).read_bytes() == original
+
+    async def test_batch_rejected_needs_confirmation_to_discard_curated_values(self, authorized_client, tmp_path, monkeypatch) -> None:
+        await _create_project(authorized_client, tmp_path, monkeypatch)
+        curated = {"site_name": "Curated"}
+        _write_catalog(
+            tmp_path,
+            [{"local_key_value": "A", "source_value": "Same", "status": "local-only", "curated_values": curated}],
+            version="3.1",
+        )
+        original = _catalog_path(tmp_path).read_bytes()
+        path = "/api/v1/projects/batch/reconciliation/site/site_name/decisions"
+
+        unconfirmed = await authorized_client.post(path, json={"drafts": [_rejected_draft("A")]})
+
+        assert unconfirmed.status_code == 400, unconfirmed.text
+        assert unconfirmed.json()["detail"]["issues"][0]["code"] == "confirmation_required"
+        assert _catalog_path(tmp_path).read_bytes() == original
+
+        confirmed = await authorized_client.post(path, json={"drafts": [_rejected_draft("A", expected_curated_values=curated)]})
+
+        assert confirmed.status_code == 200, confirmed.text
+        decision = _read_decisions(tmp_path)["A"]
+        assert decision["status"] == "rejected"
+        assert not decision.get("curated_values")

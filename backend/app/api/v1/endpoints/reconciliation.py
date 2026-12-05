@@ -556,7 +556,7 @@ async def save_decision_batch(
     authorized_project: Annotated[AuthorizedResource, Depends(require_project(Action.EDIT))],
     service: ReconciliationService = Depends(get_reconciliation_service),
 ) -> api.DecisionBatchResult:
-    """Save first-time accepted and local-only decisions for authorized, unchanged rows."""
+    """Save a batch of accepted, local-only (New) and rejected decisions, checking only the submitted source rows."""
     return await service.save_decision_batch(
         project_name=authorized_project.resource.locator,
         entity_name=entity_name,

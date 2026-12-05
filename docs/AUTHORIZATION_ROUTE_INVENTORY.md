@@ -210,7 +210,7 @@ Every row above except the health check requires an authenticated principal thro
 | `GET`    | `/api/v1/projects/{project_name}/reconciliation/available-fields/{entity_name}`                              | `project:read` |
 | `GET`    | `/api/v1/projects/{project_name}/reconciliation/mapping-registry/{entity_name}/{target_field}/mapping-count` | `project:read` |
 
-`POST /api/v1/projects/{project_name}/reconciliation/{entity_name}/{target_field}/decisions` saves a batch of first-time accepted and local-only review decisions for authorized, unchanged source rows under the project lock, so it declares `project:edit` like the other catalog-write routes.
+`POST /api/v1/projects/{project_name}/reconciliation/{entity_name}/{target_field}/decisions` saves a batch of accepted, New and rejected review decisions for authorized, unchanged source rows under the project lock, so it declares `project:edit` like the other catalog-write routes.
 
 `POST /api/v1/suggestions/analyze` and `POST /api/v1/suggestions/entity` analyze client-supplied entity configuration and an optional `data_source_name`, so they carry no stored resource; a follow-up should resolve the source server-side and require shared-source read, as with `POST /api/v1/data-sources/tables`. `GET /api/v1/reconciliation/health` and `GET /api/v1/reconciliation/manifest` report reconciliation service status and its manifest and expose no project or shared-source data; the health response includes the configured service URL.
 
