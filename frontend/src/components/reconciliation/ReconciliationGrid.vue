@@ -501,7 +501,6 @@ const columnDefs = computed<(ColDef | ColGroupDef)[]>(() => {
       headerName: 'Review status',
       headerTooltip: 'Review status',
       headerClass: 'review-status-header',
-      cellClass: 'review-status-cell',
       width: 56,
       pinned: 'left',
       filter: false,
@@ -891,12 +890,6 @@ function handleGridClick(event: MouseEvent) {
   line-height: 1;
 }
 
-:deep(.reconciliation-ag-grid .review-status-header),
-:deep(.reconciliation-ag-grid .review-status-cell) {
-  padding-left: 8px;
-  padding-right: 8px;
-}
-
 /* Hidden from view only, so that screen readers still announce the column name. */
 :deep(.review-status-header .ag-header-cell-text) {
   clip-path: inset(50%);
@@ -967,6 +960,8 @@ function handleGridClick(event: MouseEvent) {
 }
 
 :deep(.reconciliation-ag-grid) {
+  /* The material theme pads cells and headers more widely, which leaves less room for the values. */
+  --ag-cell-horizontal-padding: 8px;
   /* Fainter than the active row, which must stay the easiest one to find. */
   --ag-selected-row-background-color: rgba(var(--v-theme-primary), 0.08);
 }

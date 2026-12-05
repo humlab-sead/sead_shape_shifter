@@ -274,7 +274,6 @@ describe('ReconciliationGrid', () => {
 
     expect(status?.width).toBe(56)
     expect(status?.headerClass).toBe('review-status-header')
-    expect(status?.cellClass).toBe('review-status-cell')
     expect(status?.headerTooltip).toBe('Review status')
   })
 
