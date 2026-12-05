@@ -6,9 +6,8 @@ from pathlib import Path
 from typing import Annotated, Any
 
 import yaml as pyyaml
-from fastapi import APIRouter, Body, Depends
-from fastapi import Path as PathParam
-from fastapi import Query
+from fastapi import APIRouter, Body, Depends, Query
+from fastapi.params import Path as PathParam
 from fastapi.responses import StreamingResponse
 from loguru import logger
 from pydantic import ValidationError

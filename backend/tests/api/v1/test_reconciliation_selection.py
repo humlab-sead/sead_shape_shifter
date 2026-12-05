@@ -333,7 +333,7 @@ class TestSelectionRecordRoute:
             },
         }
         assert fake.value_calls == [("feature_type", 5112)]
-        assert fake.details_calls == [] and fake.capability_calls == []
+        assert not fake.details_calls and not fake.capability_calls
 
     @pytest.mark.parametrize("column", ["Place Name", "Region", "Title"])
     async def test_takes_the_name_from_the_first_name_column(self, authorized_client, tmp_path, monkeypatch, column) -> None:
@@ -381,7 +381,7 @@ class TestSelectionRecordRoute:
         response = await self._get(authorized_client, tmp_path, monkeypatch, fake, target_id=target_id)
 
         assert response.status_code == 422, response.text
-        assert fake.value_calls == []
+        assert not fake.value_calls
 
     async def test_requires_authentication(self, authorized_client, tmp_path, monkeypatch) -> None:
         await _create_project(authorized_client, tmp_path, monkeypatch)
