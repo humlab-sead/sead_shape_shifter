@@ -139,7 +139,14 @@ async function mountView() {
       stubs: {
         ReconciliationReview: {
           name: 'ReconciliationReview',
-          props: ['previewRows', 'selectionDescriptor', 'matchEligibility', 'checkName', 'toolbarTarget'],
+          props: [
+            'previewRows',
+            'selectionDescriptor',
+            'matchEligibility',
+            'checkName',
+            'toolbarTarget',
+            'paneToggleTarget',
+          ],
           emits: ['remove-saved-entry', 'manual-link', 'find-candidates'],
           setup(_props: unknown, { expose }: { expose: (value: Record<string, unknown>) => void }) {
             expose({
@@ -315,7 +322,18 @@ describe('ReconciliationView', () => {
       expect(toolbar.find(`[data-testid="${id}"]`).exists()).toBe(true)
     }
     const target = toolbar.get('[data-testid="reconcile-toolbar-save"]').element
-    expect(wrapper.findComponent({ name: 'ReconciliationReview' }).props('toolbarTarget')).toBe(target)
+    const toggle = toolbar.get('[data-testid="reconcile-toolbar-pane-toggle"]').element
+    const review = wrapper.findComponent({ name: 'ReconciliationReview' })
+    expect(review.props('toolbarTarget')).toBe(target)
+    expect(review.props('paneToggleTarget')).toBe(toggle)
+
+    // The toolbar follows the order of work: the save controls, then the export of what was saved.
+    const exportButton = toolbar.get('[data-testid="export-to-mapping-button"]').element
+    const follows = (first: Element, second: Element) =>
+      Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(follows(toolbar.get('[data-testid="manual-link-open"]').element, target)).toBe(true)
+    expect(follows(target, exportButton)).toBe(true)
+    expect(follows(exportButton, toggle)).toBe(true)
   })
 
   it('shows the thresholds of the specification in the matching settings', async () => {

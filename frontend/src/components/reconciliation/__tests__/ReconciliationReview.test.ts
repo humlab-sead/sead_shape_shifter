@@ -67,7 +67,8 @@ let mounted: VueWrapper<any> | null = null
 async function mountReview(
   rows = previewRows(),
   curationOptions: CurationOptionsResponse | null = null,
-  toolbarTarget: HTMLElement | null = null
+  toolbarTarget: HTMLElement | null = null,
+  paneToggleTarget: HTMLElement | null = null
 ) {
   const store = useReconciliationStore()
   store.previewData = { p: { site: { site_name: rows } } }
@@ -90,6 +91,7 @@ async function mountReview(
         },
         curationOptions,
         toolbarTarget,
+        paneToggleTarget,
         selectionDescriptor: null,
         matchEligibility: { status: 'supported', canMatch: true, message: null },
       }),
@@ -201,17 +203,21 @@ describe('ReconciliationReview', () => {
     document.body.innerHTML = ''
   })
 
-  it('renders the save controls in a given toolbar, where the shortcuts still work', async () => {
+  it('renders its controls in the given toolbar places, where the shortcuts still work', async () => {
     const toolbar = document.createElement('div')
-    document.body.appendChild(toolbar)
-    const wrapper = await mountReview(previewRows(), null, toolbar)
+    const toggle = document.createElement('div')
+    document.body.append(toolbar, toggle)
+    const wrapper = await mountReview(previewRows(), null, toolbar, toggle)
 
-    for (const id of ['review-save', 'review-discard', 'review-toggle-pane']) {
+    for (const id of ['review-save', 'review-discard']) {
       expect(toolbar.querySelector(`[data-testid="${id}"]`)).not.toBeNull()
     }
+    expect(toggle.querySelector('[data-testid="review-toggle-pane"]')).not.toBeNull()
 
-    await press('ArrowRight', toolbar.querySelector('[data-testid="review-toggle-pane"]')!)
+    await press('ArrowRight', toolbar.querySelector('[data-testid="review-discard"]')!)
     expect(activeLabel(wrapper)).toBe('Alpha')
+    await press('ArrowRight', toggle.querySelector('[data-testid="review-toggle-pane"]')!)
+    expect(activeLabel(wrapper)).toBe('Beta')
   })
 
   it('shows the clicked row in the pane, including one without a key', async () => {

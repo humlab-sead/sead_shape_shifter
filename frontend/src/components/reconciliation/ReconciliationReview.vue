@@ -1,49 +1,50 @@
 <template>
   <div class="reconciliation-review" data-testid="reconciliation-review" @keydown.capture="handleKeydown">
     <!--
-      Shown in the toolbar of the parent when it gives one. The row then lies outside the review element, so it
-      needs the shortcut handler of its own.
+      Shown in the toolbar of the parent when it gives places for them. They then lie outside the review element, so
+      each needs the shortcut handler of its own.
     -->
-    <Teleport :to="toolbarTarget ?? 'body'" :disabled="!toolbarTarget">
-      <div
-        class="review-save-row d-flex align-center flex-wrap"
-        :class="{ 'mb-2': !toolbarTarget }"
-        @keydown.capture="handleKeydown"
-      >
-        <!-- A disabled primary button keeps its fill in the dark theme, so it is plain until there is work to save. -->
-        <v-btn
-          data-testid="review-save"
-          :variant="unsavedCount ? 'elevated' : 'text'"
-          :color="unsavedCount ? 'primary' : undefined"
-          size="small"
-          :loading="saving"
-          :disabled="saving || unsavedCount === 0"
-          @click="drafts.save()"
-        >
-          Save ({{ unsavedCount }})
-        </v-btn>
-        <v-btn
-          data-testid="review-discard"
-          variant="text"
-          size="small"
-          :disabled="saving || unsavedCount === 0"
-          @click="discardDialog = true"
-        >
-          Discard
-        </v-btn>
-        <v-spacer />
-        <v-btn
-          data-testid="review-toggle-pane"
-          variant="text"
-          size="small"
-          :prepend-icon="collapsed ? 'mdi-chevron-left' : 'mdi-chevron-right'"
-          :aria-expanded="!collapsed"
-          @click="collapsed = !collapsed"
-        >
-          {{ collapsed ? 'Show decision pane' : 'Hide decision pane' }}
-        </v-btn>
-      </div>
-    </Teleport>
+    <div class="review-controls d-flex align-center justify-space-between" :class="{ 'mb-2': !toolbarTarget }">
+      <Teleport :to="toolbarTarget ?? 'body'" :disabled="!toolbarTarget">
+        <div class="review-save-row d-flex align-center flex-wrap" @keydown.capture="handleKeydown">
+          <!-- A disabled primary button keeps its fill in the dark theme, so it is plain until there is work to save. -->
+          <v-btn
+            data-testid="review-save"
+            :variant="unsavedCount ? 'elevated' : 'text'"
+            :color="unsavedCount ? 'primary' : undefined"
+            size="small"
+            :loading="saving"
+            :disabled="saving || unsavedCount === 0"
+            @click="drafts.save()"
+          >
+            Save ({{ unsavedCount }})
+          </v-btn>
+          <v-btn
+            data-testid="review-discard"
+            variant="text"
+            size="small"
+            :disabled="saving || unsavedCount === 0"
+            @click="discardDialog = true"
+          >
+            Discard
+          </v-btn>
+        </div>
+      </Teleport>
+      <Teleport :to="paneToggleTarget ?? 'body'" :disabled="!paneToggleTarget">
+        <div @keydown.capture="handleKeydown">
+          <v-btn
+            data-testid="review-toggle-pane"
+            variant="text"
+            size="small"
+            :prepend-icon="collapsed ? 'mdi-chevron-left' : 'mdi-chevron-right'"
+            :aria-expanded="!collapsed"
+            @click="collapsed = !collapsed"
+          >
+            {{ collapsed ? 'Show decision pane' : 'Hide decision pane' }}
+          </v-btn>
+        </div>
+      </Teleport>
+    </div>
 
     <v-alert v-if="saveError" type="error" variant="tonal" class="mb-2" data-testid="review-save-error">
       {{ saveError }}
@@ -251,6 +252,8 @@ interface Props {
   loading?: boolean
   /** Element of the parent's toolbar that shows the save controls. */
   toolbarTarget?: HTMLElement | null
+  /** Element of the parent's toolbar that shows the control hiding the decision pane. */
+  paneToggleTarget?: HTMLElement | null
   curationOptions?: CurationOptionsResponse | null
   curationOptionsError?: string | null
   checkName?: (
@@ -261,6 +264,7 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), {
   loading: false,
   toolbarTarget: null,
+  paneToggleTarget: null,
   curationOptions: null,
   curationOptionsError: null,
   checkName: undefined,
@@ -452,7 +456,6 @@ defineExpose({
 
 <style scoped>
 .review-save-row {
-  flex: 1 1 auto;
   gap: 8px;
 }
 

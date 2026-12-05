@@ -875,7 +875,7 @@ The decision pane beside the grid shows the selected row.
 | Manual link | Opens the manual-link form with the row's business key filled in. The saved ID is trusted and is not checked against SEAD. |
 | Notes | Saved with the row's decision. |
 
-The toolbar above the grid holds the entity name, **Find Candidates**, **Matching settings** (shows the review and high-score thresholds of the specification), **Add Manual Link**, **Export to Mapping**, **Save (n)**, where n is the number of unsaved decisions, **Discard**, and the control that hides the pane.
+The toolbar above the grid holds the entity name, **Find Candidates**, **Matching settings** (shows the review and high-score thresholds of the specification), **Add Manual Link**, **Save (n)**, where n is the number of unsaved decisions, **Discard**, **Export to Mapping**, and the control that hides the pane.
 
 - **Save** writes all staged decisions in one batch; **Discard** removes them. The save checks only the staged rows and refuses the whole batch when one of them is missing, repeated, changed in the source, or has a source error. The row is named; use **Clear staged** on it or correct the source data. Staged decisions are kept in the browser, so a reload restores them.
 - **Find Candidates** searches the normalized rows and creates or refreshes proposals. It does not accept candidates.

@@ -183,7 +183,13 @@
                   Add Manual Link
                 </v-btn>
 
-                <div v-if="selectedEntity && selectedTarget && entitySpec" class="d-flex align-center">
+                <!-- The review view puts its save controls here. -->
+                <div ref="saveToolbar" class="reconcile-toolbar-save d-flex" data-testid="reconcile-toolbar-save" />
+
+                <div
+                  v-if="selectedEntity && selectedTarget && entitySpec"
+                  class="reconcile-toolbar-export d-flex align-center"
+                >
                   <v-btn
                     data-testid="export-to-mapping-button"
                     size="small"
@@ -219,8 +225,8 @@
                   </v-tooltip>
                 </div>
 
-                <!-- The review view puts its save controls here. -->
-                <div ref="saveToolbar" class="reconcile-toolbar-save d-flex" data-testid="reconcile-toolbar-save" />
+                <!-- The review view puts the control that hides its decision pane here, next to that pane. -->
+                <div ref="paneToggleToolbar" class="d-flex ms-auto" data-testid="reconcile-toolbar-pane-toggle" />
               </div>
 
               <v-alert
@@ -292,6 +298,7 @@
                 "
                 ref="review"
                 :toolbar-target="saveToolbar"
+                :pane-toggle-target="paneToggleToolbar"
                 :key="workspaceKey"
                 :project-name="projectName"
                 :entity-name="selectedEntity"
@@ -907,6 +914,8 @@ async function handleExportToMapping() {
 const review = ref<InstanceType<typeof ReconciliationReview> | null>(null)
 /** The toolbar element that shows the save controls of the review view. */
 const saveToolbar = ref<HTMLElement | null>(null)
+/** The toolbar element that shows the control hiding the decision pane. */
+const paneToggleToolbar = ref<HTMLElement | null>(null)
 /** An action waiting for the reviewer to save or discard the staged decisions. */
 const pendingAction = ref<(() => Promise<void>) | null>(null)
 const savingDrafts = ref(false)
@@ -1433,12 +1442,9 @@ watch(
   gap: 8px;
 }
 
-.reconcile-toolbar-save {
-  flex: 1 1 auto;
-}
-
-/* A line between the entity actions and the save controls, once the review view has filled them in. */
-.reconcile-toolbar-save:not(:empty) {
+/* Lines around the save controls: before them once the review view has filled them in, and before the export. */
+.reconcile-toolbar-save:not(:empty),
+.reconcile-toolbar-export {
   border-left: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
   padding-left: 8px;
 }
