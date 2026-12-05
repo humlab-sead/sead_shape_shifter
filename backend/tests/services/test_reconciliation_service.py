@@ -1480,7 +1480,7 @@ class TestSpecificationManagement:
         reconciliation_service.project_service = project_service
         mock_core_project = MagicMock()
         mock_core_project.has_table.return_value = True
-        mock_core_project.get_table.return_value.safe_keys = ["site_code", "sample_code"]
+        mock_core_project.get_table = MagicMock(return_value=MagicMock(safe_keys=["site_code", "sample_code"]))
         mock_to_core.return_value = mock_core_project
 
         specs = reconciliation_service.catalog_manager.list_entity_mappings("test")
@@ -1525,7 +1525,7 @@ class TestSpecificationManagement:
         # Mock entity validation
         mock_core_project = MagicMock()
         mock_core_project.has_table.return_value = True
-        mock_core_project.get_table.return_value.safe_keys = ["sample_code"]
+        mock_core_project.get_table = MagicMock(return_value=MagicMock(safe_keys=["sample_code"]))
         mock_mapper.to_core.return_value = mock_core_project
 
         # Save initial config in nested structure
@@ -1569,7 +1569,7 @@ class TestSpecificationManagement:
 
         mock_core_project = MagicMock()
         mock_core_project.has_table.return_value = True
-        mock_core_project.get_table.return_value.safe_keys = ["site_code"]
+        mock_core_project.get_table = MagicMock(return_value=MagicMock(safe_keys=["site_code"]))
         mock_mapper.to_core.return_value = mock_core_project
 
         # Create config in nested structure
@@ -1655,7 +1655,7 @@ class TestSpecificationManagement:
         reconciliation_service.project_service = project_service
         mock_core_project = MagicMock()
         mock_core_project.has_table.return_value = True
-        mock_core_project.get_table.return_value.safe_keys = ["site_code"]
+        mock_core_project.get_table = MagicMock(return_value=MagicMock(safe_keys=["site_code"]))
         mock_to_core.return_value = mock_core_project
 
         # Update thresholds and property mappings
