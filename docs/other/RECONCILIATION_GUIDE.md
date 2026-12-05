@@ -365,9 +365,12 @@ Export stops without changing the sidecar when:
 
 For a manual-link conflict, delete the link or ungroup the row. A link saved later for a row that has an alias replaces the alias; the next export then reports the conflict.
 
-**Change requests do not bind grouped labels yet.** A change request made now uses the exported link of a grouped row under an accepted parent as an ordinary existing target ID. The row's business key is not bound to that ID in SIMS. Submissions made before Phase 6 of label grouping therefore do not bind grouped labels.
+**Groups in a change request.**
 
-**New groups cannot be submitted in a change request yet.** The change request does not read aliases, so grouped rows under a New parent have no approval and block submission, like other unapproved New rows. Support is planned as Phase 6 of [label grouping](../proposals/RECONCILIATION_LABEL_GROUPING/RECONCILIATION_LABEL_GROUPING.md).
+- A New group inserts one row, with the parent's curated values, and every grouped label's business key is bound in SIMS to its ID.
+- Grouped rows under an accepted parent are bound in SIMS to the parent's target.
+- A grouped row whose parent is missing or has no exported New approval blocks the change request.
+- For a New group, SIMS must support shared identity requests and allow new IDs for the entity type.
 
 ## Handling Unmatched Rows
 

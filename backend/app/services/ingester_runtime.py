@@ -250,6 +250,7 @@ class SeadChangeRequestSimsAdapter:
                         identity_value=self._build_identity_value(item.entity_name, item.row),
                     ),
                     approved_aggregate_id=item.approved_aggregate_id,
+                    shares_identity_with=item.shares_identity_with,
                 )
                 for item in items
             ],

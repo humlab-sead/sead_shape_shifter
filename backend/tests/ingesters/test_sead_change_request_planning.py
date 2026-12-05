@@ -634,3 +634,107 @@ class TestStagingPlanning:
         planned = plan_table("sample", frame, EntitySpec(role="fact", public_id="sample_id"), staging=True)
 
         assert not staging_scope_errors([planned])
+
+
+class TestGroupChildPlanning:
+    """Tests for planning grouped child rows under a New parent."""
+
+    @staticmethod
+    def _plan(
+        rows: list[tuple[str, int | None]],
+        *,
+        approved: tuple[str, ...] = ("P",),
+        aliases: dict[str, str] | None = None,
+        reconciliation: str = "reconcile-exact",
+        mutable_fields: list[str] | None = None,
+    ):
+        frame = pd.DataFrame(
+            {
+                "feature_type_id": pd.Series([public_id for _, public_id in rows], dtype="object"),
+                "feature_type_name": [name for name, _ in rows],
+            }
+        )
+        return plan_table(
+            "feature_type",
+            frame,
+            EntitySpec(role="classifier", public_id="feature_type_id", reconciliation=reconciliation),  # type: ignore[arg-type]
+            local_key_columns=("feature_type_name",),
+            approved_local_only_keys={encode_local_key("feature_type_name", name) for name in approved},
+            alias_parent_keys={"C1": "P", "C2": "P"} if aliases is None else aliases,
+            mutable_fields=mutable_fields,
+        )
+
+    def test_children_share_the_parent_row_identity(self):
+        plan = self._plan([("C1", None), ("P", None), ("C2", None)])
+
+        assert plan.planned_actions.tolist() == [
+            PlannedRowAction.SHARE_PARENT_IDENTITY,
+            PlannedRowAction.ALLOCATE,
+            PlannedRowAction.SHARE_PARENT_IDENTITY,
+        ]
+        assert plan.group_parent_rows == {0: 1, 2: 1}
+        assert not plan.blocked_row_reasons
+
+    @pytest.mark.parametrize(
+        ("rows", "approved", "reconciliation", "problem"),
+        [
+            ([("C1", None)], ("P",), "reconcile-exact", "has no current source row"),
+            ([("P", None), ("C1", None)], (), "reconcile-exact", "has no committed New approval"),
+            ([("P", 7), ("C1", None)], ("P",), "reconcile-exact", "is not planned for a new ID"),
+            ([("P", None), ("C1", None)], ("P",), "lookup-only", "is not planned for a new ID"),
+            ([("P", None), ("P", None), ("C1", None)], ("P",), "reconcile-exact", "matches more than one source row"),
+        ],
+    )
+    def test_child_is_blocked_with_both_keys_named(self, rows, approved, reconciliation, problem):
+        plan = self._plan(rows, approved=approved, reconciliation=reconciliation)
+        child_row = len(rows) - 1
+
+        assert plan.planned_actions.iloc[child_row] == PlannedRowAction.BLOCK_RECONCILIATION
+        assert plan.blocked_row_reasons[child_row] == f"Grouped row 'C1' cannot be submitted: its parent 'P' {problem}"
+        assert not plan.group_parent_rows
+
+    @pytest.mark.parametrize("mutable_fields", [None, ["feature_type_name"]])
+    def test_child_with_its_own_public_id_is_blocked(self, mutable_fields):
+        plan = self._plan([("P", None), ("C1", 9)], mutable_fields=mutable_fields)
+
+        assert plan.planned_actions.iloc[1] == PlannedRowAction.BLOCK_RECONCILIATION
+        assert plan.blocked_row_reasons[1] == "Grouped row 'C1' has its own public ID but is grouped under New parent 'P'"
+
+    def test_planning_without_aliases_is_unchanged(self):
+        plan = self._plan([("P", None), ("C1", None), ("C2", 9)], aliases={})
+
+        assert plan.planned_actions.tolist() == [
+            PlannedRowAction.ALLOCATE,
+            PlannedRowAction.BLOCK_RECONCILIATION,
+            PlannedRowAction.REFERENCE_EXISTING,
+        ]
+        assert plan.blocked_row_reasons == {1: "No exported local-only approval authorizes allocation for this business key"}
+        assert not plan.group_parent_rows
+        assert not plan.diagnostics
+
+    @pytest.mark.parametrize(
+        ("child_count", "expected"),
+        [
+            (1, "1 grouped New row shares the ID of its parent row; it will not be inserted"),
+            (2, "2 grouped New rows share the IDs of their parent rows; they will not be inserted"),
+        ],
+    )
+    def test_children_are_counted_separately_in_the_outcome_summary(self, child_count: int, expected: str):
+        plan = self._plan([("P", None), *[(f"C{number}", None) for number in range(1, child_count + 1)]])
+        states = [ChangeRowState.NEWLY_ALLOCATED_ENTITY, *[ChangeRowState.EXISTING_ENTITY] * child_count]
+        result = IdentityResolutionResult(
+            tables={
+                "feature_type": ResolvedIdentityTable(
+                    entity_name="feature_type",
+                    frame=plan.frame,
+                    row_states=pd.Series(states, index=plan.frame.index, dtype="object"),
+                    resolved_target_ids=pd.Series([501] * len(states), index=plan.frame.index, dtype="Int64"),
+                )
+            }
+        )
+
+        summary = classify_submission_outcomes([plan], result, has_pending_review=False)
+
+        assert expected in summary.diagnostics
+        assert not [line for line in summary.diagnostics if "reference existing SEAD rows" in line or "references an existing" in line]
+        assert "No existing-row references detected; no-op comparison skipped" not in summary.diagnostics

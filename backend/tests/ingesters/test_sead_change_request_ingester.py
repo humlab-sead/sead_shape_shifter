@@ -2,6 +2,7 @@
 
 import gzip
 import json
+from dataclasses import replace
 from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
@@ -64,9 +65,11 @@ class FakeSimsClient:
         self.resolve_items.append(list(items))
         self.scope_names.append(submission_context.scope_name)
         self.run_ids.append(submission_context.run_id)
-        outcomes = []
+        outcomes: list[dict] = []
         for item in items:
-            if item.approved_aggregate_id is not None:
+            if item.shares_identity_with is not None:
+                outcomes.append(dict(outcomes[item.shares_identity_with]))
+            elif item.approved_aggregate_id is not None:
                 self.approved_aggregate_ids.append(item.approved_aggregate_id)
                 outcomes.append({"target_id": item.approved_aggregate_id, "tracked_identity_uuid": None})
             else:
@@ -3417,3 +3420,289 @@ class TestSubmissionAfterEarlierAttempt:
 
         assert result.is_valid is True
         assert len([warning for warning in result.warnings if "referenced and not inserted" in warning]) == 1
+
+
+class SequentialSimsClient(FakeSimsClient):
+    """Fake SIMS client that gives every unshared, unapproved item of one entity its own target ID."""
+
+    FIRST_IDS = {"feature_type": 501, "feature": 901}
+
+    async def resolve_batch(self, items, submission_context) -> dict:
+        batch = await super().resolve_batch(items, submission_context)
+        next_ids = dict(self.FIRST_IDS)
+        for position, item in enumerate(items):
+            if item.shares_identity_with is not None:
+                batch["outcomes"][position] = dict(batch["outcomes"][item.shares_identity_with])
+            elif item.approved_aggregate_id is None:
+                batch["outcomes"][position]["target_id"] = next_ids[item.entity_name]
+                next_ids[item.entity_name] += 1
+        return batch
+
+
+class TestGroupChangeRequests:
+    """Tests change requests for grouped classifier labels with stubbed SIMS and target database."""
+
+    PARENT = "Hearth"
+    CHILDREN = ("Fire pit", "Fireplace")
+    CURATED = "Hearth (curated)"
+
+    @staticmethod
+    def _key(name: str) -> str:
+        return encode_local_key(["feature_type_name"], [name])
+
+    @classmethod
+    def _context(
+        cls,
+        *,
+        approved: tuple[str, ...] = (PARENT,),
+        aliases: dict[str, str] | None = None,
+        links: dict[str, int] | None = None,
+        curated_values: dict[str, str | int | float | bool | None] | None = None,
+    ) -> TrustedProjectContext:
+        owner = LinkOwner(entity_name="feature_type", target_field="feature_type_name")
+        approvals = {
+            cls._key(name): LocalOnlyApproval(
+                owner=owner,
+                committed_at=datetime.fromisoformat("2026-12-01T10:00:00+00:00"),
+                curated_values=curated_values,
+            )
+            for name in approved
+        }
+        child_parents = {child: cls.PARENT for child in cls.CHILDREN} if aliases is None else aliases
+        context = minimal_trusted_project_context(
+            business_keys={"feature_type": ("feature_type_name",), "feature": ("feature_name",)},
+            mapping_project_name="test-project",
+            local_key_columns_by_entity={"feature_type": ("feature_type_name",)},
+            local_only_approvals={"feature_type": approvals} if approvals else {},
+            verified_local_only_approval_owners={"feature_type": {key: owner for key in approvals}} if approvals else {},
+        )
+        return replace(
+            context,
+            verified_local_only_aliases=(
+                {"feature_type": {cls._key(child): cls._key(parent) for child, parent in child_parents.items()}} if child_parents else {}
+            ),
+            verified_reconciliation_links=({"feature_type": {cls._key(name): target for name, target in links.items()}} if links else {}),
+        )
+
+    @classmethod
+    def _ingester(
+        cls,
+        tmp_path: Path,
+        *,
+        names: tuple[str, ...] = (PARENT, *CHILDREN),
+        public_ids: tuple[int | None, ...] | None = None,
+        context: TrustedProjectContext | None = None,
+        sims_client: FakeSimsClient | None = None,
+        collision_checker: FakeCollisionChecker | None = None,
+    ) -> tuple[SeadChangeRequestIngester, FakeSimsClient]:
+        sims_client = sims_client or SequentialSimsClient()
+        local_ids = list(range(1, len(names) + 1))
+        tables = {
+            "feature_type": pd.DataFrame(
+                {
+                    "system_id": local_ids,
+                    "feature_type_id": pd.Series(public_ids or (None,) * len(names), dtype="object"),
+                    "feature_type_name": list(names),
+                }
+            ),
+            "feature": pd.DataFrame(
+                {
+                    "system_id": local_ids,
+                    "feature_id": [None] * len(names),
+                    "feature_type_id": local_ids,
+                    "feature_name": [f"feature {number}" for number in local_ids],
+                }
+            ),
+        }
+        ingester = SeadChangeRequestIngester(
+            IngesterConfig(
+                host="localhost",
+                port=5432,
+                dbname="test_db",
+                user="test_user",
+                output_folder=str(tmp_path),
+                extra={
+                    "tables": tables,
+                    "target_model": minimal_target_model(
+                        feature_type={
+                            "role": "classifier",
+                            "public_id": "feature_type_id",
+                            "target_table": "tbl_feature_types",
+                            "reconciliation": "reconcile-exact",
+                            "unique_sets": [["feature_type_name"]],
+                            "columns": {
+                                "feature_type_id": {"type": "integer"},
+                                "feature_type_name": {"type": "string", "required": True, "nullable": False},
+                            },
+                        },
+                        feature={
+                            "role": "fact",
+                            "public_id": "feature_id",
+                            "target_table": "tbl_features",
+                            "foreign_keys": [{"entity": "feature_type", "required": True}],
+                            "columns": {
+                                "feature_id": {"type": "integer"},
+                                "feature_type_id": {"type": "integer", "required": True, "nullable": False},
+                                "feature_name": {"type": "string"},
+                            },
+                        },
+                    ),
+                    "submission_context": minimal_submission_context(),
+                    "trusted_project_context": context or cls._context(curated_values={"feature_type_name": cls.CURATED}),
+                    "sims_client": sims_client,
+                    "collision_checker": collision_checker or FakeCollisionChecker(),
+                },
+            )
+        )
+        return ingester, sims_client
+
+    @staticmethod
+    def _inserts(deploy_sql: str, table: str) -> list[str]:
+        return [line for line in deploy_sql.splitlines() if line.startswith(f'INSERT INTO "{table}"')]
+
+    @pytest.mark.asyncio
+    async def test_new_group_inserts_one_row_and_shares_foreign_keys(self, tmp_path: Path):
+        ingester, sims_client = self._ingester(tmp_path)
+
+        result = await ingest_bundle(ingester)
+
+        assert result.success is True, result.error_details
+        assert result.deploy_artifact is not None
+        deploy_sql = result.deploy_artifact["deploy_sql"]
+        assert self._inserts(deploy_sql, "tbl_feature_types") == [
+            f'INSERT INTO "tbl_feature_types" ("feature_type_id", "feature_type_name") VALUES (501, \'{self.CURATED}\');'
+        ]
+        feature_inserts = self._inserts(deploy_sql, "tbl_features")
+        assert len(feature_inserts) == 3
+        assert all("501" in line for line in feature_inserts)
+        assert len(sims_client.resolve_items) == 1
+        feature_type_items = [item for item in sims_client.resolve_items[0] if item.entity_name == "feature_type"]
+        assert len(feature_type_items) == 3
+        parent_position = next(
+            position
+            for position, item in enumerate(sims_client.resolve_items[0])
+            if item.entity_name == "feature_type" and item.shares_identity_with is None
+        )
+        assert [item.shares_identity_with for item in feature_type_items] == [None, parent_position, parent_position]
+
+    @pytest.mark.asyncio
+    async def test_accepted_group_children_bind_to_parent_target(self, tmp_path: Path):
+        ingester, sims_client = self._ingester(
+            tmp_path,
+            names=("A", "D"),
+            public_ids=(42, 42),
+            context=self._context(approved=(), aliases={}, links={"A": 42, "D": 42}),
+            collision_checker=FakeCollisionChecker(target_ids={("tbl_feature_types", "feature_type_id", 42)}),
+        )
+
+        result = await ingest_bundle(ingester)
+
+        assert result.success is True, result.error_details
+        assert result.deploy_artifact is not None
+        assert not self._inserts(result.deploy_artifact["deploy_sql"], "tbl_feature_types")
+        assert len(sims_client.resolve_items) == 1
+        assert [item.approved_aggregate_id for item in sims_client.resolve_items[0] if item.entity_name == "feature_type"] == [42, 42]
+
+    @pytest.mark.asyncio
+    async def test_group_binding_conflict_blocks_and_names_keys(self, tmp_path: Path):
+        class ConflictingSimsClient(FakeSimsClient):
+            async def resolve_batch(self, items, submission_context):
+                return {"error": "SIMS rejected the batch (HTTP 409): source keys 'Fire pit' and 'Hearth' have different identities"}
+
+        ingester, _ = self._ingester(tmp_path, sims_client=ConflictingSimsClient())
+
+        result = await ingest_bundle(ingester)
+
+        assert result.success is False
+        assert "'Fire pit'" in (result.error_details or "")
+        assert "'Hearth'" in (result.error_details or "")
+
+    @pytest.mark.asyncio
+    async def test_group_repeated_before_deployment_inserts_parent_once(self, tmp_path: Path):
+        ingester, _ = self._ingester(tmp_path, sims_client=SequentialSimsClient(outcome="matched"))
+
+        result = await ingest_bundle(ingester)
+
+        assert result.success is True, result.error_details
+        assert result.deploy_artifact is not None
+        assert len(self._inserts(result.deploy_artifact["deploy_sql"], "tbl_feature_types")) == 1
+
+    @pytest.mark.asyncio
+    async def test_group_repeated_after_deployment_references_parent(self, tmp_path: Path):
+        ingester, _ = self._ingester(
+            tmp_path,
+            sims_client=SequentialSimsClient(outcome="matched"),
+            collision_checker=FakeCollisionChecker(target_ids={("tbl_feature_types", "feature_type_id", 501)}),
+        )
+
+        result = await ingest_bundle(ingester)
+
+        assert result.success is True, result.error_details
+        assert result.deploy_artifact is not None
+        deploy_sql = result.deploy_artifact["deploy_sql"]
+        assert not self._inserts(deploy_sql, "tbl_feature_types")
+        assert self.CURATED not in deploy_sql
+        referenced = result.deploy_artifact["metadata"]["referenced_existing_rows"]
+        assert referenced == [{"entity": "feature_type", "row": "0", "target_id": 501}]
+        feature_inserts = self._inserts(deploy_sql, "tbl_features")
+        assert len(feature_inserts) == 3
+        assert all("501" in line for line in feature_inserts)
+
+    @pytest.mark.asyncio
+    async def test_group_child_with_missing_parent_blocks(self, tmp_path: Path):
+        ingester, sims_client = self._ingester(tmp_path, names=self.CHILDREN)
+
+        result = await validate_bundle(ingester)
+
+        assert result.is_valid is False
+        for child in self.CHILDREN:
+            assert any(self._key(child) in error and self._key(self.PARENT) in error for error in result.errors), result.errors
+        assert not [item for batch in sims_client.resolve_items for item in batch if item.entity_name == "feature_type"]
+
+    @pytest.mark.asyncio
+    async def test_group_child_with_unapproved_parent_blocks(self, tmp_path: Path):
+        ingester, _ = self._ingester(tmp_path, context=self._context(approved=()))
+
+        result = await validate_bundle(ingester)
+
+        assert result.is_valid is False
+        for child in self.CHILDREN:
+            assert any(
+                self._key(child) in error and self._key(self.PARENT) in error and "no committed New approval" in error
+                for error in result.errors
+            ), result.errors
+
+    @pytest.mark.asyncio
+    async def test_new_group_curated_name_matching_existing_row_blocks(self, tmp_path: Path):
+        collision_checker = FakeCollisionChecker(rows={("tbl_feature_types", (("feature_type_name", self.CURATED),))})
+        ingester, _ = self._ingester(tmp_path, collision_checker=collision_checker)
+
+        result = await ingest_bundle(ingester)
+
+        assert result.success is False
+        details = result.error_details or ""
+        assert self.PARENT in details
+        assert not [child for child in self.CHILDREN if child in details]
+
+    @pytest.mark.asyncio
+    async def test_project_without_groups_is_unchanged(self, tmp_path: Path):
+        ingester, sims_client = self._ingester(
+            tmp_path,
+            names=(self.PARENT,),
+            context=self._context(aliases={}, curated_values={"feature_type_name": self.CURATED}),
+        )
+
+        result = await ingest_bundle(ingester)
+
+        assert result.success is True, result.error_details
+        assert result.deploy_artifact is not None
+        deploy_sql = result.deploy_artifact["deploy_sql"]
+        assert self._inserts(deploy_sql, "tbl_feature_types") == [
+            f'INSERT INTO "tbl_feature_types" ("feature_type_id", "feature_type_name") VALUES (501, \'{self.CURATED}\');'
+        ]
+        assert len(self._inserts(deploy_sql, "tbl_features")) == 1
+        assert len(sims_client.resolve_items) == 1
+        items = sims_client.resolve_items[0]
+        assert sorted(item.entity_name for item in items) == ["feature", "feature_type"]
+        assert all(item.shares_identity_with is None and item.approved_aggregate_id is None for item in items)
+        assert "referenced_existing_rows" not in result.deploy_artifact["metadata"]

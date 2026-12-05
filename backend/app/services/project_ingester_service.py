@@ -30,8 +30,8 @@ from backend.app.services.project_service import ProjectService, get_project_ser
 from backend.app.services.reconciliation.mapping_manager import EntityMappingManager
 from ingesters.sead_change_request.contracts import TrustedProjectContext
 from ingesters.sead_change_request.input_resolution import TRUSTED_PROJECT_CONTEXT_KEY
-from src.reconciliation.mapping_model import Link, LinkOwner, LinkSource, LocalOnlyApproval, MappingCatalog
-from src.reconciliation.model import DecisionStatus
+from src.reconciliation.mapping_model import Alias, Link, LinkOwner, LinkSource, LocalOnlyApproval, MappingCatalog
+from src.reconciliation.model import DecisionStatus, EntityResolutionCatalog
 from src.specifications import CompositeProjectSpecification
 from src.target_model.conformance import ConformanceIssue, ForeignKeyValueSourceConformanceValidator
 from src.target_model.models import TargetModel
@@ -325,7 +325,7 @@ class ProjectIngesterService:
         config: IngesterConfig,
         mapping_catalog: MappingCatalog | None,
     ) -> IngesterConfig:
-        """Verify and attach committed reconciliation links and local-only approvals."""
+        """Verify and attach committed reconciliation links, local-only approvals and group aliases."""
         if key != "sead_change_request" or mapping_catalog is None:
             return config
         if mapping_catalog.metadata.project != project_name:
@@ -341,16 +341,20 @@ class ProjectIngesterService:
         local_key_columns_by_entity: dict[str, tuple[str, ...]] = {}
         local_only_approvals: dict[str, dict[str, LocalOnlyApproval]] = {}
         candidate_reconciliation_links: dict[str, dict[str, Link]] = {}
+        committed_aliases: dict[str, dict[str, Alias]] = {}
         for entity_name, entity_mapping in mapping_catalog.entities.items():
             committed_links = mapping_catalog.committed_links_by_entity(entity_name)
             committed_approvals = mapping_catalog.committed_local_only_approvals_by_entity(entity_name)
-            if not committed_links and not committed_approvals:
+            entity_aliases = mapping_catalog.committed_aliases_by_entity(entity_name)
+            if not committed_links and not committed_approvals and not entity_aliases:
                 continue
             local_key_columns_by_entity[entity_name] = (
                 (entity_mapping.local_key,) if isinstance(entity_mapping.local_key, str) else tuple(entity_mapping.local_key)
             )
             if committed_approvals:
                 local_only_approvals[entity_name] = committed_approvals
+            if entity_aliases:
+                committed_aliases[entity_name] = entity_aliases
             eligible_links = {
                 encoded_key: link
                 for encoded_key, link in committed_links.items()
@@ -365,7 +369,8 @@ class ProjectIngesterService:
 
         verified_local_only_approval_owners: dict[str, dict[str, LinkOwner]] = {}
         verified_reconciliation_links: dict[str, dict[str, int]] = {}
-        if local_only_approvals or candidate_reconciliation_links:
+        verified_local_only_aliases: dict[str, dict[str, str]] = {}
+        if local_only_approvals or candidate_reconciliation_links or committed_aliases:
             try:
                 reconciliation_catalog = self.reconciliation_catalog_manager.load_catalog(project_name)
             except DomainValidationError as exc:
@@ -408,6 +413,10 @@ class ProjectIngesterService:
                     if resolution_set is None:
                         continue
                     decision = resolution_set.get(encoded_key)
+                    if decision is None:
+                        # A grouped child has no decision of its own; its parent's decision applies.
+                        parent_key = resolution_set.parent_of(encoded_key)
+                        decision = resolution_set.get(parent_key) if parent_key is not None else None
                     if (
                         decision is None
                         or link.target_id is None
@@ -417,6 +426,8 @@ class ProjectIngesterService:
                         continue
                     verified_reconciliation_links.setdefault(entity_name, {})[encoded_key] = link.target_id
 
+            verified_local_only_aliases = _verify_local_only_aliases(committed_aliases, reconciliation_catalog)
+
         updated_context = replace(
             trusted_context,
             mapping_project_name=mapping_catalog.metadata.project,
@@ -424,6 +435,7 @@ class ProjectIngesterService:
             local_only_approvals=local_only_approvals,
             verified_local_only_approval_owners=verified_local_only_approval_owners,
             verified_reconciliation_links=verified_reconciliation_links,
+            verified_local_only_aliases=verified_local_only_aliases,
         )
         config.extra = {**extra, TRUSTED_PROJECT_CONTEXT_KEY: updated_context}
         return config
@@ -479,6 +491,44 @@ class ProjectIngesterService:
 
 class ProjectIngesterConfigurationError(ValueError):
     """Raised when required backend-owned project-ingester settings or data are missing."""
+
+
+def _verify_local_only_aliases(
+    committed_aliases: dict[str, dict[str, Alias]],
+    reconciliation_catalog: EntityResolutionCatalog,
+) -> dict[str, dict[str, str]]:
+    """Return child-to-parent keys for aliases that still match a New group in the saved reconciliation catalog.
+
+    Raises ProjectIngesterConfigurationError naming every alias that no longer matches.
+    """
+    verified: dict[str, dict[str, str]] = {}
+    errors: list[str] = []
+    for entity_name, aliases in committed_aliases.items():
+        for child_key, alias in aliases.items():
+            owner = alias.owner
+            resolution_set = reconciliation_catalog.get(owner.entity_name, owner.target_field)
+            reason: str | None = None
+            if owner.entity_name != entity_name:
+                reason = "has an invalid owner entity"
+            elif resolution_set is None:
+                reason = f"references missing reconciliation specification '{owner.entity_name}.{owner.target_field}'"
+            elif resolution_set.parent_of(child_key) != alias.parent_key:
+                reason = "does not match a group in the saved reconciliation specification"
+            else:
+                decision = resolution_set.get(alias.parent_key)
+                if decision is None or decision.status != DecisionStatus.LOCAL_ONLY:
+                    reason = "has a parent without a New decision"
+            if reason is not None:
+                errors.append(
+                    f"Group alias for '{entity_name}' key '{child_key}' under parent '{alias.parent_key}' {reason}; "
+                    "re-export the reconciliation group before submitting"
+                )
+                continue
+            verified.setdefault(entity_name, {})[child_key] = alias.parent_key
+
+    if errors:
+        raise ProjectIngesterConfigurationError("; ".join(errors))
+    return verified
 
 
 def _same_curated_values(left: dict[str, Any] | None, right: dict[str, Any] | None) -> bool:

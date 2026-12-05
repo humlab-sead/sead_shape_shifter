@@ -48,6 +48,7 @@ def plan_table(
     existing_row_update_entities: set[str] | None = None,
     local_key_columns: tuple[str, ...] | None = None,
     approved_local_only_keys: set[str] | None = None,
+    alias_parent_keys: dict[str, str] | None = None,
     staging: bool = False,
 ) -> PlannedTable:
     """Plan row actions for one entity table in a deterministic way.
@@ -55,6 +56,10 @@ def plan_table(
     With ``staging`` enabled, an effective aggregate child is planned for
     ``DEFER_TO_DEPLOYMENT`` so no target ID is reserved during generation.
     Direct strategies keep their current actions.
+
+    ``alias_parent_keys`` maps grouped child keys of a reconciled entity to their
+    parent key. A child row is planned ``SHARE_PARENT_IDENTITY`` when its parent row
+    is planned ``ALLOCATE``, and blocked otherwise.
     """
     diagnostics: list[str] = []
     effective = resolve_effective_identity(entity_spec)
@@ -88,19 +93,26 @@ def plan_table(
     planned_actions = pd.Series(missing_action, index=frame.index, name="_planned_action")
     planned_actions.loc[existing_mask] = PlannedRowAction.REFERENCE_EXISTING
     blocked_row_reasons: dict[object, str] = {}
+    group_parent_rows: dict[object, object] = {}
 
     if effective.identity_tracking == "reconciled" and entity_spec.public_id_generation != "database_sequence":
         approved_keys = approved_local_only_keys or set()
         key_columns = tuple(local_key_columns or ())
         allocation_allowed = effective.reconciliation in {"reconcile-exact", "reconcile-fuzzy"}
 
+        aliases = alias_parent_keys or {}
+        row_keys: dict[object, str] = {}
+        if key_columns and all(column in frame.columns for column in key_columns):
+            row_keys = {
+                row_index: encode_local_key(list(key_columns), [frame.at[row_index, column] for column in key_columns])
+                for row_index in frame.index
+            }
+        child_rows = [row_index for row_index in frame.index if row_keys.get(row_index) in aliases]
+
         for row_index in frame.index[~existing_mask]:
-            encoded_key = None
-            if key_columns and all(column in frame.columns for column in key_columns):
-                encoded_key = encode_local_key(
-                    list(key_columns),
-                    [frame.at[row_index, column] for column in key_columns],
-                )
+            if row_index in child_rows:
+                continue
+            encoded_key = row_keys.get(row_index)
             if allocation_allowed and encoded_key in approved_keys:
                 planned_actions.at[row_index] = PlannedRowAction.ALLOCATE
                 continue
@@ -110,6 +122,36 @@ def plan_table(
                 blocked_row_reasons[row_index] = f"Local-only approval cannot allocate in reconciliation mode '{effective.reconciliation}'"
             else:
                 blocked_row_reasons[row_index] = "No exported local-only approval authorizes allocation for this business key"
+
+        # Children are planned after all other rows, because they depend on their parent row's action.
+        for row_index in child_rows:
+            child_key = row_keys[row_index]
+            parent_key = aliases[child_key]
+            if existing_mask.at[row_index]:
+                planned_actions.at[row_index] = PlannedRowAction.BLOCK_RECONCILIATION
+                blocked_row_reasons[row_index] = (
+                    f"Grouped row '{child_key}' has its own public ID but is grouped under New parent '{parent_key}'"
+                )
+                continue
+
+            parent_rows = [parent_row for parent_row, key in row_keys.items() if key == parent_key]
+            if not parent_rows:
+                problem = "has no current source row"
+            elif len(parent_rows) > 1:
+                problem = "matches more than one source row"
+            elif planned_actions.at[parent_rows[0]] == PlannedRowAction.ALLOCATE:
+                planned_actions.at[row_index] = PlannedRowAction.SHARE_PARENT_IDENTITY
+                group_parent_rows[row_index] = parent_rows[0]
+                continue
+            elif parent_key not in approved_keys:
+                problem = "has no committed New approval"
+            else:
+                problem = "is not planned for a new ID"
+            planned_actions.at[row_index] = PlannedRowAction.BLOCK_RECONCILIATION
+            blocked_row_reasons[row_index] = f"Grouped row '{child_key}' cannot be submitted: its parent '{parent_key}' {problem}"
+
+        # A blocked grouped row with a public ID must not be re-planned as an existing row below.
+        existing_mask = existing_mask & ~frame.index.isin(child_rows)
 
     if mutable_fields is not None and bool(existing_mask.any()):
         missing_requirements = _missing_mutable_field_requirements(frame, mutable_fields)
@@ -127,6 +169,7 @@ def plan_table(
                 mutable_fields=mutable_fields,
                 diagnostics=diagnostics,
                 blocked_row_reasons=blocked_row_reasons,
+                group_parent_rows=group_parent_rows,
             )
 
         baseline_pairs = [(field_name, f"{field_name}__existing") for field_name in mutable_fields if field_name]
@@ -162,6 +205,7 @@ def plan_table(
         mutable_fields=mutable_fields,
         diagnostics=diagnostics,
         blocked_row_reasons=blocked_row_reasons,
+        group_parent_rows=group_parent_rows,
     )
 
 
@@ -173,6 +217,7 @@ def plan_bundle(
     existing_row_update_entities: set[str] | None = None,
     local_key_columns_by_entity: dict[str, tuple[str, ...]] | None = None,
     approved_local_only_keys_by_entity: dict[str, set[str]] | None = None,
+    alias_parent_keys_by_entity: dict[str, dict[str, str]] | None = None,
     staging: bool = False,
 ) -> PlannedBundle:
     """Plan all source tables against the target model and collect diagnostics."""
@@ -196,6 +241,7 @@ def plan_bundle(
                 existing_row_update_entities=existing_row_update_entities,
                 local_key_columns=(local_key_columns_by_entity or {}).get(entity_name),
                 approved_local_only_keys=(approved_local_only_keys_by_entity or {}).get(entity_name),
+                alias_parent_keys=(alias_parent_keys_by_entity or {}).get(entity_name),
                 staging=staging,
             )
         except ValueError as exc:

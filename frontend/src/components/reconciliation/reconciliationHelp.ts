@@ -51,7 +51,7 @@ export const reconciliationHelp: ReconciliationHelpContent = {
     'Accepting a candidate does not change the current ID until you use Export to Mapping. Manual links are saved directly and are not checked against SEAD.',
     'Shortcuts: Alt+Right and Alt+Left move between rows, Alt+Down skips, Alt+Enter accepts the selected record, and Alt+Backspace opens New. Typing never triggers a decision.',
     'For classifier entities, rows that mean the same record can be selected and grouped under one parent row. They take its decision.',
-    'New groups cannot be submitted in a change request yet: the grouped rows have no approval of their own.',
+    'A New group inserts one row; every grouped label is bound to its ID.',
     'New curated values affect only an approved change-request insert, not normalized rows or identity keys.',
     'Use source is not an override; Set NULL is explicit. Without curation options, New still saves without overrides.',
     'Name checks are advisory: Browse can check a complete list, while ranked Search checks only bounded results. A Search miss is not proof of uniqueness.',

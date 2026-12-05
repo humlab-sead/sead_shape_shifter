@@ -15,6 +15,9 @@ from ingesters.sead_change_request.contracts import CapabilityPreflightResult, P
 from src.target_model.effective_identity import resolve_effective_identity
 from src.target_model.models import EntitySpec, TargetModel
 
+SHARED_IDENTITY_REQUESTS = "shared_identity_requests"
+"""Top-level capability flag, and required-operation name, for same-batch identity references."""
+
 
 class EntityCapability(Protocol):
     """Capability entry for one entity type published by SIMS."""
@@ -29,7 +32,9 @@ class CapabilitiesSource(Protocol):
 
     Members are read-only properties so callers may pass any object whose
     ``entities`` is a sequence of capability entries, including Pydantic
-    response models holding a mutable list.
+    response models holding a mutable list. The top-level
+    ``shared_identity_requests`` flag is read when grouped rows are planned; a
+    response without it counts as not supporting them.
     """
 
     @property
@@ -81,6 +86,11 @@ def preflight_capabilities(
             diagnostics.append(f"Operation 'allocate_new' is not supported for entity type '{entity_name}'")
         if "bind_existing" in required and not capability.bind_existing:
             diagnostics.append(f"Operation 'bind_existing' is not supported for entity type '{entity_name}'")
+        if SHARED_IDENTITY_REQUESTS in required and getattr(capabilities, SHARED_IDENTITY_REQUESTS, False) is not True:
+            diagnostics.append(
+                f"SIMS does not support shared identity requests ('{SHARED_IDENTITY_REQUESTS}'); "
+                f"grouped New rows of '{entity_name}' cannot be submitted"
+            )
 
     return CapabilityPreflightResult(
         model_name=target_model.model.name,
@@ -118,6 +128,9 @@ def _required_sims_operations(
         (planned_table.planned_actions == PlannedRowAction.ALLOCATE).any()
     ):
         required.add("allocate_new")
+
+    if bool((planned_table.planned_actions == PlannedRowAction.SHARE_PARENT_IDENTITY).any()):
+        required.update({"allocate_new", SHARED_IDENTITY_REQUESTS})
 
     existing_actions = {PlannedRowAction.REFERENCE_EXISTING, PlannedRowAction.UPDATE_EXISTING_CANDIDATE}
     if approved_existing_target_ids and any(

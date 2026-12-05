@@ -75,6 +75,7 @@ def build_validation_infos(preparation: PreparationResult) -> list[str]:
 def summarize_identity_work(preparation: PreparationResult) -> list[str]:
     """Summarize the planned identity work for validation reporting."""
     work_plan = preparation.planned.work_plan
+    group_children = f", {work_plan.total_group_child_rows} group_child" if work_plan.total_group_child_rows > 0 else ""
     return [
         (
             "Identity work queues: "
@@ -85,6 +86,7 @@ def summarize_identity_work(preparation: PreparationResult) -> list[str]:
             f"{work_plan.total_blocked_reconciliation_rows} blocked_reconciliation, "
             f"{work_plan.total_bridge_rows} bridge, "
             f"{work_plan.total_inherit_rows} inherit"
+            f"{group_children}"
         )
     ]
 
