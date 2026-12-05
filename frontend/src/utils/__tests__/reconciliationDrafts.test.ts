@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { buildDecisionDrafts, displayedValuesFor, expectedCuratedValuesFor } from '../reconciliationDrafts'
+import {
+  buildDecisionDrafts,
+  displayedValuesFor,
+  expectedCuratedValuesFor,
+  saveSummaryText,
+} from '../reconciliationDrafts'
 import type { ReconciliationPreviewRow, StagedDecision, WorkspaceRowDraft } from '@/types/reconciliation'
 
 function draft(decision: StagedDecision | null, notes = ''): WorkspaceRowDraft {
@@ -106,5 +111,31 @@ describe('preview fields that are not source columns', () => {
     })
 
     expect(requests[0]?.displayed_values).toEqual({ site_name: 'Label 1' })
+  })
+})
+
+describe('group changes', () => {
+  it('does not send group fields of a preview row as displayed values', () => {
+    expect(
+      displayedValuesFor({ local_key_value: 'A', site_name: 'A', parent_key: null, group_child_keys: [] })
+    ).toEqual({ site_name: 'A' })
+  })
+
+  it('adds the grouped counts and the rows whose notes were removed to the save summary', () => {
+    const text = saveSummaryText({
+      saved: [{ local_key_value: 'A', status: 'grouped', parent_key: 'P', dropped_notes: 'why' }],
+      counts: {
+        saved: 1,
+        accepted: 0,
+        local_only: 0,
+        rejected: 0,
+        grouped: 1,
+        ungrouped: 0,
+        specification: { accepted: 0, local_only: 0, proposed: 0, rejected: 0, total: 0 },
+      },
+    })
+
+    expect(text).toContain('Rows grouped: 1; rows ungrouped: 0.')
+    expect(text).toContain('Notes were removed from: A.')
   })
 })

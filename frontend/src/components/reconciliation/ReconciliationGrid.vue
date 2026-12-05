@@ -133,6 +133,19 @@
 
     <v-toolbar density="compact" color="transparent" flat class="mb-2">
       <v-chip size="small" variant="text">Showing {{ displayedRowCount }} of {{ previewData.length }} rows</v-chip>
+      <v-btn
+        v-if="groupingAvailable"
+        data-testid="group-under"
+        size="small"
+        variant="tonal"
+        :disabled="selectedKeys.length === 0"
+        @click="emit('group-under', selectedKeys)"
+      >
+        Group under… ({{ selectedKeys.length }})
+      </v-btn>
+      <span v-else-if="groupingUnavailableReason" class="text-caption ms-2" data-testid="grouping-unavailable">
+        {{ groupingUnavailableReason }}
+      </span>
       <v-spacer />
       <v-chip size="small" variant="text"
         >Review threshold: {{ thresholdPercent(entitySpec?.review_threshold) }}%</v-chip
@@ -152,7 +165,9 @@
         :rowHeight="32"
         :rowClassRules="rowClassRules"
         :rowSelection="rowSelection"
+        :selectionColumnDef="selectionColumnDef"
         :getRowId="getRowId"
+        :postSortRows="postSortRows"
         :animateRows="false"
         :quickFilterText="appliedSearchQuery"
         @grid-ready="onGridReady"
@@ -160,15 +175,15 @@
         @model-updated="onFilterChanged"
         @row-clicked="onRowClicked"
         @cell-key-down="onCellKeyDown"
+        @selection-changed="onSelectionChanged"
         :domLayout="'normal'"
       />
     </div>
-
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { AgGridVue } from 'ag-grid-vue3'
 import type {
   CellKeyDownEvent,
@@ -177,6 +192,7 @@ import type {
   GridApi,
   GridReadyEvent,
   ICellRendererParams,
+  PostSortRowsParams,
   RowClassParams,
   RowClickedEvent,
   RowSelectionOptions,
@@ -190,6 +206,7 @@ import type {
 } from '@/types'
 import { useFillViewportHeight } from '@/composables/useFillViewportHeight'
 import { hasCatalogEntry } from '@/utils/reconciliationDecision'
+import { buildGroupIndex, orderByGroup, rowLabel } from '@/utils/reconciliationGroups'
 import { isHiddenWhenReviewed, rowKey, topCandidateScore } from '@/utils/reconciliationReview'
 import { getReconciliationStatusPresentation, RECONCILIATION_STATUS_PRESENTATION } from './reconciliationHelp'
 
@@ -206,6 +223,9 @@ interface Props {
   stagedDecisions?: Record<string, StagedDecision>
   /** Position in the preview rows of the row being reviewed. */
   activeIndex?: number | null
+  /** True when rows can be selected and grouped. */
+  groupingAvailable?: boolean
+  groupingUnavailableReason?: string | null
 }
 
 interface CurrentIdSource {
@@ -220,18 +240,25 @@ const props = withDefaults(defineProps<Props>(), {
   loading: false,
   stagedDecisions: () => ({}),
   activeIndex: null,
+  groupingAvailable: false,
+  groupingUnavailableReason: null,
 })
 
 const emit = defineEmits<{
   select: [index: number]
   'order-changed': [indexes: number[]]
   'remove-saved-entry': [row: ReconciliationPreviewRow]
+  'group-under': [keys: string[]]
 }>()
 
 /** Below this height the grid is too small to use, and the page scrolls instead. */
 const MIN_GRID_HEIGHT = 240
 
-const STAGED_STATUS_LABELS: Record<StagedDecision['status'], string> = {
+/** The column that ag-Grid adds for the selection checkboxes. */
+const SELECTION_COLUMN_ID = 'ag-Grid-ControlsColumn'
+
+/** The staged changes that give a row a status. Staged group changes do not. */
+const STAGED_STATUS_LABELS: Partial<Record<StagedDecision['status'], string>> = {
   accepted: 'Accepted',
   'local-only': 'New',
   rejected: 'Rejected',
@@ -251,16 +278,31 @@ const defaultColDef: ColDef = {
   sortable: true,
   filter: true,
   editable: false,
-  // Alt shortcuts belong to the review view. Space would deselect the active row.
-  suppressKeyboardEvent: (params) => params.event.altKey || params.event.key === ' ',
+  // Alt shortcuts belong to the review view. Without grouping there is no selection, and Space reviews the row.
+  suppressKeyboardEvent: (params) => params.event.altKey || (!props.groupingAvailable && params.event.key === ' '),
 }
 
-/** The review view owns the selection, so a click only reports the row. */
-const rowSelection: RowSelectionOptions = {
-  mode: 'singleRow',
-  enableClickSelection: false,
-  checkboxes: false,
-}
+/** Rows are selected with checkboxes, to group them. A click on a row only reviews it. */
+const rowSelection = computed<RowSelectionOptions | undefined>(() =>
+  props.groupingAvailable
+    ? {
+        mode: 'multiRow',
+        checkboxes: true,
+        headerCheckbox: true,
+        selectAll: 'filtered',
+        enableClickSelection: false,
+        isRowSelectable: (node) => {
+          const row = node.data ? props.previewData[(node.data as GridRow).row_index] : undefined
+          return Boolean(row && groups.value.canSelect(row))
+        },
+      }
+    : undefined
+)
+
+/** Without this the checkbox column comes after the pinned columns, in the middle of the grid. */
+const selectionColumnDef: ColDef = { pinned: 'left' }
+
+const selectedKeys = shallowRef<string[]>([])
 
 function getCurrentIdSource(link: MappingLink | undefined, mappingAvailable: boolean): CurrentIdSource {
   if (!mappingAvailable) {
@@ -353,26 +395,94 @@ const baseRows = computed(() =>
   })
 )
 
-type GridRow = (typeof baseRows.value)[number]
+type BaseRow = (typeof baseRows.value)[number]
 
-/** Only rows with a staged decision get a new object, so that staging updates just that grid row. */
-const stagedCache = new WeakMap<GridRow, GridRow>()
+/** A preview row with its staged change and its place in a group. */
+type GridRow = BaseRow & {
+  staged: StagedDecision | null
+  /** The key of the parent of a child row. */
+  group_parent_key: string | null
+  /** The parent row of a child row, when it is in the source rows. */
+  parent: BaseRow | null
+  parent_staged: StagedDecision | null
+  parent_label: string | null
+  child_count: number
+}
 
-const gridRows = computed(() =>
-  baseRows.value.map((row) => {
+const groups = computed(() => buildGroupIndex(props.previewData, props.stagedDecisions))
+
+const baseRowsByKey = computed(() => {
+  const rows = new Map<string, BaseRow>()
+  for (const row of baseRows.value) {
+    if (row.row_id.startsWith('key:')) rows.set(row.row_id.slice('key:'.length), row)
+  }
+  return rows
+})
+
+const GROUP_FIELDS = ['staged', 'group_parent_key', 'parent', 'parent_staged', 'parent_label', 'child_count'] as const
+
+/** Only rows whose staged change or group changed get a new object, so that staging updates just those grid rows. */
+const rowCache = new WeakMap<BaseRow, GridRow>()
+
+const gridRows = computed(() => {
+  const index = groups.value
+  return baseRows.value.map((row): GridRow => {
     const key = rowKey(row)
-    const staged = key ? (props.stagedDecisions[key] ?? null) : null
-    if (!staged) return row
-    const cached = stagedCache.get(row)
-    if (cached?.staged === staged) return cached
-    const next = { ...row, staged }
-    stagedCache.set(row, next)
+    // A repeated key cannot identify a row, so such rows are never part of a group.
+    const grouped = Boolean(key && row.row_id === `key:${key}`)
+    const parentKey = grouped ? index.parentOf(key!) : null
+    const parent = parentKey ? (baseRowsByKey.value.get(parentKey) ?? null) : null
+    const next: GridRow = {
+      ...row,
+      staged: key ? (props.stagedDecisions[key] ?? null) : null,
+      group_parent_key: parentKey,
+      parent,
+      parent_staged: parentKey ? (props.stagedDecisions[parentKey] ?? null) : null,
+      parent_label: parentKey ? rowLabel(parent ?? undefined, props.targetField, parentKey) : null,
+      child_count: grouped ? index.children(key!).length : 0,
+    }
+    const cached = rowCache.get(row)
+    if (cached && GROUP_FIELDS.every((field) => cached[field] === next[field])) return cached
+    rowCache.set(row, next)
     return next
   })
-)
+})
+
+/** The row whose decision and status apply: the parent of a child, else the row itself. */
+function statusRow(row: GridRow): BaseRow {
+  return row.parent ?? row
+}
 
 function shownStatus(row: GridRow): string {
-  return row.staged ? STAGED_STATUS_LABELS[row.staged.status] : row.status_display
+  const staged = row.parent ? row.parent_staged : row.staged
+  return (staged ? STAGED_STATUS_LABELS[staged.status] : undefined) ?? statusRow(row).status_display
+}
+
+function hasUnsavedStatus(row: GridRow): boolean {
+  return Boolean(row.staged || (row.parent && row.parent_staged))
+}
+
+/** The search label, with the parent of a child row or the number of children of a parent row. */
+function renderLabel(params: ICellRendererParams<GridRow>): HTMLElement {
+  const cell = document.createElement('span')
+  const row = params.data
+  const label = document.createElement('span')
+  if (row?.group_parent_key) label.className = 'group-child-label'
+  label.textContent = params.value == null ? '' : String(params.value)
+  cell.append(label)
+  const note = row?.group_parent_key
+    ? `Grouped under ${row.parent_label}`
+    : row?.child_count
+      ? `${row.child_count} grouped`
+      : null
+  if (note) {
+    const detail = document.createElement('span')
+    detail.className = row?.group_parent_key ? 'group-note' : 'group-count'
+    detail.textContent = note
+    cell.append(detail)
+    cell.title = `${label.textContent} · ${note}`
+  }
+  return cell
 }
 
 function renderStatus(params: ICellRendererParams<GridRow>): HTMLElement | string {
@@ -380,7 +490,7 @@ function renderStatus(params: ICellRendererParams<GridRow>): HTMLElement | strin
   const presentation = getReconciliationStatusPresentation(label)
   if (!presentation) return label
 
-  const staged = Boolean(params.data?.staged)
+  const staged = Boolean(params.data && hasUnsavedStatus(params.data))
   const status = document.createElement('span')
   status.className = 'reconciliation-status-icon'
   status.setAttribute('role', 'img')
@@ -406,7 +516,10 @@ function renderActions(params: ICellRendererParams<GridRow>): HTMLElement | stri
   if (!row) return ''
   const key = rowKey(row)
   const hasSidecarEntry = Boolean(
-    key && (props.mappingData?.links[key] || props.mappingData?.local_only_approvals?.[key])
+    key &&
+    (props.mappingData?.links[key] ||
+      props.mappingData?.local_only_approvals?.[key] ||
+      props.mappingData?.aliases?.[key])
   )
   if (!hasCatalogEntry(row.status, row.notes) && !hasSidecarEntry) return ''
   const label = "Clear this row's saved decision or sidecar mapping"
@@ -437,7 +550,7 @@ const columnDefs = computed<(ColDef | ColGroupDef)[]>(() => {
       filter: false,
       valueGetter: (params) => (params.data ? shownStatus(params.data) : ''),
       // The text filter keeps matching the saved status while another one is staged.
-      getQuickFilterText: (params) => params.data?.status_display ?? '',
+      getQuickFilterText: (params) => (params.data ? statusRow(params.data).status_display : ''),
       // A staged status can read the same as the saved one, and the unsaved mark must still appear.
       equals: () => false,
       cellRenderer: renderStatus,
@@ -447,7 +560,10 @@ const columnDefs = computed<(ColDef | ColGroupDef)[]>(() => {
       field: props.targetField,
       headerName: `${props.targetField.replace(/_/g, ' ')} (Search label)`,
       pinned: 'left',
-      width: 200,
+      width: 260,
+      // The group text changes while the label does not.
+      equals: () => false,
+      cellRenderer: renderLabel,
     },
   ]
 
@@ -550,45 +666,94 @@ const columnDefs = computed<(ColDef | ColGroupDef)[]>(() => {
   return columns
 })
 
+/** The background class of a row: a child takes its parent's, unless the child itself has errors. */
+function backgroundClass(row: GridRow | undefined): string | undefined {
+  if (!row) return undefined
+  return row.errors?.length ? row.row_style_class : statusRow(row).row_style_class
+}
+
+const STATUS_ROW_CLASSES = [
+  'row-needs-attention',
+  'row-accepted',
+  'row-rejected',
+  'row-local-only',
+  'row-proposed',
+  'row-unresolved',
+]
+
 const rowClassRules: Record<string, (params: RowClassParams) => boolean> = {
-  'row-needs-attention': (params) => params.data?.row_style_class === 'row-needs-attention',
-  'row-accepted': (params) => params.data?.row_style_class === 'row-accepted',
-  'row-rejected': (params) => params.data?.row_style_class === 'row-rejected',
-  'row-local-only': (params) => params.data?.row_style_class === 'row-local-only',
-  'row-proposed': (params) => params.data?.row_style_class === 'row-proposed',
-  'row-unresolved': (params) => params.data?.row_style_class === 'row-unresolved',
+  ...Object.fromEntries(
+    STATUS_ROW_CLASSES.map((name) => [name, (params: RowClassParams) => backgroundClass(params.data) === name])
+  ),
+  'row-group-child': (params) => Boolean(params.data?.group_parent_key),
+  'row-active': (params) => props.activeIndex !== null && params.data?.row_index === props.activeIndex,
+}
+
+/** A child follows its parent, so both are filtered and sorted together. */
+function groupId(row: GridRow): string {
+  return row.parent?.row_id ?? row.row_id
 }
 
 /** "Hide reviewed" and the status filter. Text search is delegated to ag-Grid quick filtering. */
 const gridData = computed(() => {
-  const rows = hideReviewed.value
-    ? gridRows.value.filter((row) => !isHiddenWhenReviewed(row, Boolean(row.staged)))
-    : gridRows.value
-  if (statusFilter.value === 'errors') return rows.filter((row) => Boolean(row.errors?.length))
-  if (statusFilter.value === 'unresolved') {
-    return rows.filter(
-      (row) => !row.local_key_value || row.status == null || (row.status === 'proposed' && !row.candidates?.length)
+  let rows = gridRows.value
+  if (hideReviewed.value) {
+    // A group stays whole while one of its members has a staged change or a row error.
+    const open = new Set(rows.filter((row) => row.staged || row.errors?.length).map(groupId))
+    rows = rows.filter(
+      (row) =>
+        open.has(groupId(row)) ||
+        !isHiddenWhenReviewed(statusRow(row), Boolean(row.parent ? row.parent_staged : row.staged))
     )
   }
-  if (statusFilter.value !== 'all') return rows.filter((row) => row.status === statusFilter.value)
-  return rows
+  if (statusFilter.value === 'errors') rows = rows.filter((row) => Boolean(row.errors?.length))
+  else if (statusFilter.value === 'unresolved') rows = rows.filter((row) => isUnresolved(statusRow(row)))
+  else if (statusFilter.value !== 'all') rows = rows.filter((row) => statusRow(row).status === statusFilter.value)
+  return orderByGroup(
+    rows,
+    (row) => row.row_id,
+    (row) => row.parent?.row_id ?? null
+  )
 })
+
+function isUnresolved(row: ReconciliationPreviewRow): boolean {
+  return !row.local_key_value || row.status == null || (row.status === 'proposed' && !row.candidates?.length)
+}
 
 /** One pass over the rows instead of six separate filter passes. */
 const stats = computed(() => {
   const counts = { proposed: 0, accepted: 0, rejected: 0, localOnly: 0, unresolved: 0, errors: 0 }
-  for (const row of props.previewData) {
-    if (row.status === 'proposed') counts.proposed += 1
-    else if (row.status === 'accepted') counts.accepted += 1
-    else if (row.status === 'rejected') counts.rejected += 1
-    else if (row.status === 'local-only') counts.localOnly += 1
-    if (!row.local_key_value || row.status == null || (row.status === 'proposed' && !row.candidates?.length)) {
-      counts.unresolved += 1
-    }
+  for (const row of gridRows.value) {
+    const { status } = statusRow(row)
+    if (status === 'proposed') counts.proposed += 1
+    else if (status === 'accepted') counts.accepted += 1
+    else if (status === 'rejected') counts.rejected += 1
+    else if (status === 'local-only') counts.localOnly += 1
+    if (isUnresolved(statusRow(row))) counts.unresolved += 1
     if (row.errors?.length) counts.errors += 1
   }
   return counts
 })
+
+/** Keep each child directly after its parent when a column is sorted. */
+function postSortRows(params: PostSortRowsParams<GridRow>) {
+  const ordered = orderByGroup(
+    params.nodes,
+    (node) => node.data?.row_id ?? '',
+    (node) => node.data?.parent?.row_id ?? null
+  )
+  if (ordered !== params.nodes) params.nodes.splice(0, params.nodes.length, ...ordered)
+}
+
+function onSelectionChanged() {
+  const rows = (gridApi.value?.getSelectedRows() ?? []) as GridRow[]
+  selectedKeys.value = rows.map(rowKey).filter((key): key is string => key !== null)
+}
+
+function clearSelection() {
+  gridApi.value?.deselectAll()
+  selectedKeys.value = []
+}
 
 function onGridReady(event: GridReadyEvent) {
   gridApi.value = event.api
@@ -623,11 +788,13 @@ function focusRow(index: number) {
   api.setFocusedCell(node.rowIndex, 'local_key_value')
 }
 
-defineExpose({ displayedIndexes, focusRow })
+defineExpose({ displayedIndexes, focusRow, clearSelection })
 
 function getRowId(params: { data: GridRow }): string {
   return params.data.row_id
 }
+
+let highlightedId: string | undefined
 
 /** Highlight the active row, and scroll to it when `scroll` is set. */
 function showActiveRow(scroll = true) {
@@ -635,24 +802,26 @@ function showActiveRow(scroll = true) {
   if (!api?.getRowNode) return
   const id = props.activeIndex === null ? undefined : rowIds.value[props.activeIndex]
   const node = id ? api.getRowNode(id) : undefined
-  if (!node) {
-    api.deselectAll()
-    return
-  }
-  if (!node.isSelected()) node.setSelected(true, true)
-  if (scroll && node.displayed) api.ensureNodeVisible(node)
+  const previous = highlightedId && highlightedId !== id ? api.getRowNode(highlightedId) : undefined
+  // The row classes are read again when a row's data is set.
+  previous?.updateData(previous.data)
+  if (node && highlightedId !== id) node.updateData(node.data)
+  highlightedId = node ? id : undefined
+  if (node && scroll && node.displayed) api.ensureNodeVisible(node)
 }
 
 function onRowClicked(event: RowClickedEvent<GridRow>) {
-  // A click on the Clear button is not a request to review the row.
-  if ((event.event?.target as HTMLElement | null)?.closest('button')) return
+  // A click on the Clear button or on a selection checkbox is not a request to review the row.
+  const target = event.event?.target as HTMLElement | null
+  if (target?.closest(`button, .ag-selection-checkbox, [col-id="${SELECTION_COLUMN_ID}"]`)) return
   if (event.data) emit('select', event.data.row_index)
 }
 
 function onCellKeyDown(event: CellKeyDownEvent<GridRow>) {
   const key = event.event as KeyboardEvent | null | undefined
   if (!key || key.altKey || key.ctrlKey || key.metaKey) return
-  if (key.key !== 'Enter' && key.key !== ' ') return
+  // With grouping, Space selects the row, which the grid does itself.
+  if (key.key !== 'Enter' && !(key.key === ' ' && !props.groupingAvailable)) return
   if ((key.target as HTMLElement).closest('button')) return
   key.preventDefault()
   if (event.data) emit('select', event.data.row_index)
@@ -824,8 +993,20 @@ function handleGridClick(event: MouseEvent) {
 }
 
 /* The status colors would otherwise cover the active row. */
-:deep(.reconciliation-ag-grid .ag-row.ag-row-selected) {
+:deep(.reconciliation-ag-grid .ag-row.row-active) {
+  background-image: linear-gradient(rgba(var(--v-theme-primary), 0.24), rgba(var(--v-theme-primary), 0.24));
   box-shadow: inset 0 0 0 2px rgb(var(--v-theme-primary));
+}
+
+:deep(.group-child-label) {
+  margin-left: 20px;
+}
+
+:deep(.group-note),
+:deep(.group-count) {
+  font-size: 11px;
+  margin-left: 8px;
+  opacity: 0.75;
 }
 
 :deep(.remove-saved-entry-btn) {

@@ -25,7 +25,8 @@ _COMPOUND_NULL_MARKER = "<NULL>"
 
 MAPPING_SIDECAR_VERSION = "2.0"
 CURATED_MAPPING_SIDECAR_VERSION = "2.1"
-SUPPORTED_MAPPING_SIDECAR_VERSIONS = frozenset({"2.0", "2.1"})
+GROUPED_MAPPING_SIDECAR_VERSION = "2.2"
+SUPPORTED_MAPPING_SIDECAR_VERSIONS = frozenset({"2.0", "2.1", "2.2"})
 
 
 def encode_local_key(local_key: Union[str, list[str]], values: Any) -> str:
@@ -167,11 +168,19 @@ class LocalOnlyApproval(BaseModel):
         for column, item in value.items():
             if not isinstance(column, str) or not column.strip():
                 raise ValueError("Curated value columns must be non-empty strings")
-            if item is not None and type(item) not in {str, int, float, bool}:
+            if item is not None and not isinstance(item, (str, int, float, bool)):
                 raise ValueError(f"Curated value for column '{column}' must be a scalar")
-            if type(item) is float and not math.isfinite(item):
+            if isinstance(item, float) and not math.isfinite(item):
                 raise ValueError(f"Curated value for column '{column}' must be finite")
         return value or None
+
+
+class Alias(BaseModel):
+    """A committed group child that shares the new target ID of its parent business key."""
+
+    parent_key: str = Field(..., min_length=1)
+    owner: LinkOwner
+    committed_at: datetime | None = None
 
 
 class EntityType(str, Enum):
@@ -211,6 +220,17 @@ class EntityMapping(BaseModel):
     description: Optional[str] = None
     links: dict[str, Link] = Field(default_factory=dict)
     local_only_approvals: dict[str, LocalOnlyApproval] = Field(default_factory=dict)
+    aliases: dict[str, Alias] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_aliases(self) -> "EntityMapping":
+        """An alias key has no link or approval of its own, and does not name itself as parent."""
+        for key, alias in self.aliases.items():  # pylint: disable=no-member
+            if key in self.links or key in self.local_only_approvals:
+                raise ValueError(f"Mapping key {key!r} cannot be an alias and also have a link or a New approval")
+            if alias.parent_key == key:
+                raise ValueError(f"Mapping alias {key!r} cannot name itself as its parent")
+        return self
 
 
 class Metadata(BaseModel):
@@ -235,6 +255,21 @@ class MappingCatalog(BaseModel):
     def has_curated_values(self) -> bool:
         """Return whether any committed or draft local-only approval has overrides."""
         return any(bool(approval.curated_values) for entity in self.entities.values() for approval in entity.local_only_approvals.values())
+
+    def has_aliases(self) -> bool:
+        """Return whether any entity has an alias."""
+        return any(bool(entity.aliases) for entity in self.entities.values())
+
+    def remove_aliases_replaced_by_links(self) -> list[tuple[str, str]]:
+        """Removes the alias of every key that now has a link, and returns the affected (entity, key) pairs.
+
+        A key cannot hold both. A link written for a grouped row therefore replaces its alias, and the
+        next reconciliation export reports the link as a conflict with the group.
+        """
+        replaced = [(name, key) for name, entity in self.entities.items() for key in entity.aliases if key in entity.links]
+        for name, key in replaced:
+            del self.entities[name].aliases[key]
+        return replaced
 
     # -- Link accessors ---------------------------------------------------
 
@@ -278,3 +313,10 @@ class MappingCatalog(BaseModel):
         if entity is None:
             return {}
         return {key: approval for key, approval in entity.local_only_approvals.items() if approval.committed_at is not None}
+
+    def committed_aliases_by_entity(self, entity_name: str) -> dict[str, Alias]:
+        """Return committed aliases for *entity_name*."""
+        entity: EntityMapping | None = self.entities.get(entity_name)
+        if entity is None:
+            return {}
+        return {key: alias for key, alias in entity.aliases.items() if alias.committed_at is not None}

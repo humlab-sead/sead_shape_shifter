@@ -180,3 +180,67 @@ def test_save_removes_proposals_without_notes_and_keeps_everything_else(manager:
     saved = manager.load_catalog(PROJECT)
     assert [link.local_key_value for link in saved.entities["feature"]["name"].links] == kept
     assert saved.entities["feature"]["other"].links == []
+
+
+def _write_grouped_catalog(directory: Path, version: str) -> Path:
+    path = _write_catalog(directory)
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    data["version"] = version
+    data["entities"]["feature"]["name"]["groups"] = {"undecided-parent": ["B", "C"]}
+    path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    return path
+
+
+def test_groups_round_trip_in_catalog_version_3_2(manager: EntityMappingManager, tmp_path: Path):
+    path = _write_grouped_catalog(tmp_path, "3.2")
+
+    manager.save_catalog(PROJECT, manager.load_catalog(PROJECT))
+
+    assert yaml.safe_load(path.read_text(encoding="utf-8"))["version"] == "3.2"
+    reloaded = manager.load_catalog(PROJECT).entities["feature"]["name"]
+    assert reloaded.groups == {"undecided-parent": ["B", "C"]}
+    assert reloaded.parent_of("C") == "undecided-parent"
+    assert reloaded.get("undecided-parent") is None
+
+
+@pytest.mark.parametrize("curated, version", [(False, "3.0"), (True, "3.1")])
+def test_catalog_without_groups_keeps_the_earlier_versions(manager: EntityMappingManager, tmp_path: Path, curated: bool, version: str):
+    path = _write_grouped_catalog(tmp_path, "3.2")
+    catalog = manager.load_catalog(PROJECT)
+    resolution_set = catalog.entities["feature"]["name"]
+    for child in ["B", "C"]:
+        resolution_set.ungroup("undecided-parent", child)
+    if curated:
+        resolution_set.add(
+            core.ResolvedEntityPair(
+                local_key_value="new", source_value="x", status=core.DecisionStatus.LOCAL_ONLY, curated_values={"name": "x"}
+            )
+        )
+
+    manager.save_catalog(PROJECT, catalog)
+
+    saved = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert saved["version"] == version
+    assert "groups" not in saved["entities"]["feature"]["name"]
+
+
+@pytest.mark.parametrize("version", ["3.0", "3.1"])
+def test_groups_under_an_earlier_version_are_rejected(manager: EntityMappingManager, tmp_path: Path, version: str):
+    path = _write_grouped_catalog(tmp_path, version)
+    original = path.read_bytes()
+
+    with pytest.raises(ValidationError, match=f"groups but declares version '{version}'") as exc_info:
+        manager.load_catalog(PROJECT)
+
+    assert path.name in str(exc_info.value)
+    assert path.read_bytes() == original
+
+
+def test_invalid_group_shape_in_a_file_is_rejected(manager: EntityMappingManager, tmp_path: Path):
+    path = _write_grouped_catalog(tmp_path, "3.2")
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    data["entities"]["feature"]["name"]["groups"] = {"A": ["B"], "B": ["C"]}
+    path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+
+    with pytest.raises(ValidationError):
+        manager.load_catalog(PROJECT)

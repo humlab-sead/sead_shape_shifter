@@ -20,7 +20,7 @@ from backend.app.core.state_manager import get_app_state_manager
 from backend.app.mappers.reconciliation_mapper import ReconciliationMapper
 from backend.app.models import reconciliation as api
 from backend.app.services.reconciliation import ReconciliationService
-from backend.app.services.reconciliation.mapping_manager import has_catalog_curated_values, validate_catalog_version
+from backend.app.services.reconciliation.mapping_manager import has_catalog_curated_values, has_catalog_groups, validate_catalog_version
 from backend.app.utils.error_handlers import handle_endpoint_errors
 from backend.app.utils.exceptions import BadRequestError, NotFoundError
 from src.reconciliation import model as core
@@ -102,7 +102,8 @@ async def update_entity_mapping_registry(
     """
     # Map DTO to domain model
     try:
-        validate_catalog_version(recon_config.version, has_catalog_curated_values(recon_config.model_dump()))
+        payload = recon_config.model_dump()
+        validate_catalog_version(recon_config.version, has_catalog_curated_values(payload), has_catalog_groups(payload))
     except ValueError as exc:
         raise BadRequestError(str(exc)) from exc
 
@@ -133,7 +134,7 @@ async def update_entity_resolution_catalog_raw(
         if not isinstance(config_dict, dict):
             raise BadRequestError("Reconciliation catalog must be a YAML mapping")
         try:
-            validate_catalog_version(config_dict.get("version"), has_catalog_curated_values(config_dict))
+            validate_catalog_version(config_dict.get("version"), has_catalog_curated_values(config_dict), has_catalog_groups(config_dict))
         except ValueError as exc:
             raise BadRequestError(str(exc)) from exc
 

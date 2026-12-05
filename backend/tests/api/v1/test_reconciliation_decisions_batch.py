@@ -5,16 +5,20 @@ one save per batch, source-row change detection, local reference validation, and
 repairable legacy catalog entries.
 """
 
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 import yaml
 
+from backend.app.clients.reconciliation_client import ReconciliationClient
 from backend.app.core.config import settings
+from backend.app.models.reconciliation import ReconciliationCandidate
 from backend.app.services import project_service, validation_service, yaml_service
 from backend.app.services.reconciliation.candidate_cache import CandidateCache
 from backend.app.services.reconciliation.mapping_manager import EntityMappingManager
+from backend.app.services.reconciliation.service import ReconciliationService
 from src.reconciliation import model as core
+from src.target_model.models import TargetModel
 
 
 def _reset_services() -> None:
@@ -163,7 +167,9 @@ class TestDecisionBatchRoutes:
             "accepted": 1,
             "local_only": 1,
             "rejected": 0,
-            "specification": {"accepted": 1, "local_only": 1, "proposed": 0, "rejected": 0, "total": 2},
+            "grouped": 0,
+            "ungrouped": 0,
+            "specification": {"accepted": 1, "local_only": 1, "proposed": 0, "rejected": 0, "total": 2, "grouped": 0},
         }
         decisions = _read_decisions(tmp_path)
         assert decisions["A"]["status"] == "accepted"
@@ -456,3 +462,374 @@ class TestDecisionBatchRoutes:
         decision = _read_decisions(tmp_path)["A"]
         assert decision["status"] == "rejected"
         assert not decision.get("curated_values")
+
+
+_COLOUR_PATH = "/api/v1/projects/groups/reconciliation/colour/colour_name"
+
+
+def _colour_model(role: str = "classifier") -> TargetModel:
+    return TargetModel.model_validate(
+        {
+            "model": {"name": "test", "version": "1.0"},
+            "entities": {
+                "method": {"public_id": "method_id", "columns": {"method_id": {"type": "integer"}}},
+                "colour": {
+                    "role": role,
+                    "public_id": "colour_id",
+                    "columns": {"colour_name": {"type": "string"}, "method_id": {"type": "integer"}},
+                    "foreign_keys": [{"entity": "method"}],
+                },
+            },
+        }
+    )
+
+
+async def _create_colour_project(client, tmp_path, monkeypatch, values: list[list] | None = None) -> None:
+    """Creates a project whose colour rows A-C use method 1 and row D uses method 2."""
+    monkeypatch.setattr(settings, "PROJECTS_DIR", tmp_path)
+    rows = values or [[1, None, "A", "Red", 1], [2, None, "B", "Reddish", 1], [3, None, "C", "Rd", 1], [4, None, "D", "Red", 2]]
+    response = await client.post(
+        "/api/v1/projects",
+        json={
+            "name": "groups",
+            "data_provider_code": "test-provider",
+            "provider_schema": "schema-one",
+            "entities": {
+                "colour": {
+                    "type": "fixed",
+                    "public_id": "colour_id",
+                    "keys": ["colour_code"],
+                    "columns": ["system_id", "colour_id", "colour_code", "colour_name", "method_id"],
+                    "values": rows,
+                }
+            },
+        },
+    )
+    assert response.status_code == 201, response.text
+
+
+def _colour_catalog_path(tmp_path):
+    return tmp_path / "groups" / "shapeshifter.reconciliation.yml"
+
+
+def _write_colour_catalog(tmp_path, mapping: list[dict] | None = None, groups: dict | None = None) -> None:
+    spec = {"remote": {"service_type": "colour"}, "mapping": mapping or []}
+    if groups:
+        spec["groups"] = groups
+    curated = any(item.get("curated_values") for item in mapping or [])
+    catalog = {
+        "version": "3.2" if groups else "3.1" if curated else "3.0",
+        "service_url": "http://localhost:8000",
+        "entities": {"colour": {"colour_name": spec}},
+    }
+    _colour_catalog_path(tmp_path).write_text(yaml.safe_dump(catalog, sort_keys=False), encoding="utf-8")
+
+
+def _read_colour_spec(tmp_path) -> dict:
+    return yaml.safe_load(_colour_catalog_path(tmp_path).read_text(encoding="utf-8"))["entities"]["colour"]["colour_name"]
+
+
+def _entry(key: str, status: str, **extra) -> dict:
+    entry = {"local_key_value": key, "source_value": key, "status": status, **extra}
+    if status == "accepted":
+        entry |= {"target_id": 101, "candidate_id": "https://w3id.org/sead/id/colour/101"}
+    return entry
+
+
+def _grouped(key: str, parent: str = "A", **extra) -> dict:
+    return {"local_key_value": key, "status": "grouped", "parent_key": parent, "displayed_values": {"method_id": 1}, **extra}
+
+
+def _ungrouped(key: str, parent: str = "A") -> dict:
+    return {"local_key_value": key, "status": "ungrouped", "parent_key": parent}
+
+
+class TestDecisionBatchGroups:
+    """Grouping and ungrouping through the batch save."""
+
+    @pytest.fixture(autouse=True)
+    def colour_target_model(self):
+        _reset_services()
+        with patch.object(ReconciliationService, "_resolve_curation_target_model", return_value=_colour_model()):
+            yield
+        _reset_services()
+
+    async def _save(self, client, *drafts: dict):
+        return await client.post(f"{_COLOUR_PATH}/decisions", json={"drafts": list(drafts)})
+
+    @pytest.mark.parametrize("mapping", [[], [_entry("A", "accepted")], [_entry("A", "local-only")]])
+    async def test_groups_under_undecided_accepted_and_new_parents(self, authorized_client, tmp_path, monkeypatch, mapping) -> None:
+        await _create_colour_project(authorized_client, tmp_path, monkeypatch)
+        _write_colour_catalog(tmp_path, mapping)
+
+        response = await self._save(authorized_client, _grouped("B"), _grouped("C"))
+
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert [(item["local_key_value"], item["status"], item["parent_key"]) for item in body["saved"]] == [
+            ("B", "grouped", "A"),
+            ("C", "grouped", "A"),
+        ]
+        assert body["counts"]["grouped"] == 2
+        assert body["counts"]["specification"]["grouped"] == 2
+        assert body["counts"]["specification"]["total"] == len(mapping)
+        spec = _read_colour_spec(tmp_path)
+        assert spec["groups"] == {"A": ["B", "C"]}
+        assert [item["local_key_value"] for item in spec["mapping"]] == [item["local_key_value"] for item in mapping]
+
+        preview = await authorized_client.get(f"{_COLOUR_PATH}/preview")
+        rows = {row["local_key_value"]: row for row in preview.json()}
+        assert rows["A"]["group_child_keys"] == ["B", "C"]
+        assert rows["A"]["parent_key"] is None
+        assert (rows["B"]["parent_key"], rows["B"]["group_child_keys"], rows["B"]["status"]) == ("A", [], None)
+
+    async def test_grouping_removes_the_entry_and_reports_its_notes(self, authorized_client, tmp_path, monkeypatch) -> None:
+        await _create_colour_project(authorized_client, tmp_path, monkeypatch)
+        _write_colour_catalog(tmp_path, [_entry("B", "accepted", notes="Check the shade")])
+
+        response = await self._save(authorized_client, _grouped("B"))
+
+        assert response.status_code == 200, response.text
+        assert response.json()["saved"][0]["dropped_notes"] == "Check the shade"
+        assert _read_colour_spec(tmp_path)["mapping"] == []
+
+    async def test_ungroup_leaves_the_row_undecided_and_restores_the_old_version(self, authorized_client, tmp_path, monkeypatch) -> None:
+        await _create_colour_project(authorized_client, tmp_path, monkeypatch)
+        curated = {"colour_name": "Curated"}
+        _write_colour_catalog(tmp_path, [_entry("A", "local-only", curated_values=curated)], {"A": ["B", "gone"]})
+
+        response = await self._save(authorized_client, _ungrouped("B"), _ungrouped("gone"))
+
+        assert response.status_code == 200, response.text
+        assert response.json()["counts"]["ungrouped"] == 2
+        catalog = yaml.safe_load(_colour_catalog_path(tmp_path).read_text(encoding="utf-8"))
+        assert catalog["version"] == "3.1"
+        spec = catalog["entities"]["colour"]["colour_name"]
+        assert "groups" not in spec
+        assert [(item["local_key_value"], item["curated_values"]) for item in spec["mapping"]] == [("A", curated)]
+
+    async def test_ungroup_requires_the_current_parent(self, authorized_client, tmp_path, monkeypatch) -> None:
+        await _create_colour_project(authorized_client, tmp_path, monkeypatch)
+        _write_colour_catalog(tmp_path, groups={"A": ["B"]})
+        original = _colour_catalog_path(tmp_path).read_bytes()
+
+        response = await self._save(authorized_client, _ungrouped("B", "C"))
+
+        assert response.status_code == 400, response.text
+        assert response.json()["detail"]["issues"][0]["code"] == "not_grouped"
+        assert _colour_catalog_path(tmp_path).read_bytes() == original
+
+    @pytest.mark.parametrize("groups", [None, {"A": ["B"]}])
+    async def test_different_foreign_keys_cannot_be_grouped(self, authorized_client, tmp_path, monkeypatch, groups) -> None:
+        await _create_colour_project(authorized_client, tmp_path, monkeypatch)
+        _write_colour_catalog(tmp_path, groups=groups)
+        original = _colour_catalog_path(tmp_path).read_bytes()
+
+        response = await self._save(authorized_client, _grouped("D", displayed_values={"method_id": 2}))
+
+        assert response.status_code == 400, response.text
+        issue = response.json()["detail"]["issues"][0]
+        assert (issue["code"], issue["field"]) == ("foreign_key_mismatch", "method_id")
+        assert "'method_id'" in issue["message"] and "'D'" in issue["message"]
+        assert _colour_catalog_path(tmp_path).read_bytes() == original
+
+    async def test_existing_member_missing_from_the_source_blocks_more_children(self, authorized_client, tmp_path, monkeypatch) -> None:
+        await _create_colour_project(authorized_client, tmp_path, monkeypatch)
+        _write_colour_catalog(tmp_path, groups={"A": ["gone"]})
+        original = _colour_catalog_path(tmp_path).read_bytes()
+
+        response = await self._save(authorized_client, _grouped("B"))
+
+        assert response.status_code == 400, response.text
+        issue = response.json()["detail"]["issues"][0]
+        assert (issue["code"], issue["local_key_value"]) == ("group_member_unavailable", "gone")
+        assert _colour_catalog_path(tmp_path).read_bytes() == original
+        preview = await authorized_client.get(f"{_COLOUR_PATH}/preview")
+        parent = next(row for row in preview.json() if row["local_key_value"] == "A")
+        assert parent["group_child_keys"] == ["gone"]
+
+    @pytest.mark.parametrize(
+        "drafts, code",
+        [
+            ([_grouped("C", "B")], "group_conflict"),
+            ([_grouped("A", "C")], "group_conflict"),
+            ([_grouped("B", "C")], "group_conflict"),
+            ([_grouped("C", "C")], "group_conflict"),
+            ([_grouped("C", "D"), _grouped("D", "A", displayed_values={})], "group_conflict"),
+            ([_grouped("C", "missing")], "row_not_found"),
+            ([_grouped("missing", "A")], "row_not_found"),
+            ([_grouped("C", displayed_values={"method_id": 9})], "row_changed"),
+            ([_grouped("C", notes="x")], "invalid_draft"),
+            ([_grouped("C", target_id=1)], "invalid_draft"),
+            ([_grouped("C", parent_key=None)], "invalid_draft"),
+            ([{"local_key_value": "C", "status": "rejected", "parent_key": "A"}], "invalid_draft"),
+            ([{"local_key_value": "B", "status": "local-only"}], "group_conflict"),
+            ([{"local_key_value": "A", "status": "rejected"}], "group_conflict"),
+            ([_grouped("D", "C", displayed_values={}), {"local_key_value": "C", "status": "rejected"}], "group_conflict"),
+        ],
+    )
+    async def test_invalid_group_batches_change_nothing(self, authorized_client, tmp_path, monkeypatch, drafts, code) -> None:
+        await _create_colour_project(authorized_client, tmp_path, monkeypatch)
+        _write_colour_catalog(tmp_path, groups={"A": ["B"]})
+        original = _colour_catalog_path(tmp_path).read_bytes()
+
+        response = await self._save(authorized_client, *drafts)
+
+        assert response.status_code == 400, response.text
+        assert code in [issue["code"] for issue in response.json()["detail"]["issues"]]
+        assert _colour_catalog_path(tmp_path).read_bytes() == original
+
+    async def test_ungrouping_every_child_allows_rejecting_the_parent(self, authorized_client, tmp_path, monkeypatch) -> None:
+        await _create_colour_project(authorized_client, tmp_path, monkeypatch)
+        _write_colour_catalog(tmp_path, groups={"A": ["B"]})
+
+        response = await self._save(authorized_client, {"local_key_value": "A", "status": "rejected"}, _ungrouped("B"))
+
+        assert response.status_code == 200, response.text
+        assert [item["local_key_value"] for item in response.json()["saved"]] == ["A", "B"]
+
+    async def test_curated_child_needs_confirmation(self, authorized_client, tmp_path, monkeypatch) -> None:
+        await _create_colour_project(authorized_client, tmp_path, monkeypatch)
+        curated = {"colour_name": "Curated"}
+        _write_colour_catalog(tmp_path, [_entry("B", "local-only", curated_values=curated)])
+        original = _colour_catalog_path(tmp_path).read_bytes()
+
+        for draft, code in [
+            (_grouped("B"), "confirmation_required"),
+            (_grouped("B", expected_curated_values={"colour_name": "Older"}), "stale_confirmation"),
+        ]:
+            response = await self._save(authorized_client, draft)
+            assert response.status_code == 400, response.text
+            assert response.json()["detail"]["issues"][0]["code"] == code
+            assert _colour_catalog_path(tmp_path).read_bytes() == original
+
+        confirmed = await self._save(authorized_client, _grouped("B", expected_curated_values=curated))
+
+        assert confirmed.status_code == 200, confirmed.text
+        assert _read_colour_spec(tmp_path)["mapping"] == []
+
+    @pytest.mark.parametrize("model, reason", [(_colour_model("fact"), "role 'fact'"), (None, "target model")])
+    async def test_grouping_is_rejected_unless_the_entity_is_a_classifier(
+        self, authorized_client, tmp_path, monkeypatch, model, reason
+    ) -> None:
+        await _create_colour_project(authorized_client, tmp_path, monkeypatch)
+        _write_colour_catalog(tmp_path)
+        original = _colour_catalog_path(tmp_path).read_bytes()
+
+        with patch.object(ReconciliationService, "_resolve_curation_target_model", return_value=model):
+            response = await self._save(authorized_client, _grouped("B"))
+            options = await authorized_client.get(f"{_COLOUR_PATH}/curation-options")
+
+        assert response.status_code == 400, response.text
+        issue = response.json()["detail"]["issues"][0]
+        assert issue["code"] == "grouping_unavailable" and reason in issue["message"]
+        assert options.json()["grouping_available"] is False
+        assert reason in options.json()["grouping_unavailable_reason"]
+        assert options.json()["group_foreign_key_columns"] == []
+        assert _colour_catalog_path(tmp_path).read_bytes() == original
+
+    async def test_curation_options_report_grouping_for_a_classifier(self, authorized_client, tmp_path, monkeypatch) -> None:
+        await _create_colour_project(authorized_client, tmp_path, monkeypatch)
+        _write_colour_catalog(tmp_path)
+
+        options = (await authorized_client.get(f"{_COLOUR_PATH}/curation-options")).json()
+
+        assert options["grouping_available"] is True
+        assert options["grouping_unavailable_reason"] is None
+        assert options["group_foreign_key_columns"] == ["method_id"]
+
+    async def test_single_writes_cannot_break_a_group(self, authorized_client, tmp_path, monkeypatch) -> None:
+        await _create_colour_project(authorized_client, tmp_path, monkeypatch)
+        _write_colour_catalog(tmp_path, [_entry("A", "local-only")], {"A": ["B"]})
+        original = _colour_catalog_path(tmp_path).read_bytes()
+
+        child = await authorized_client.post(f"{_COLOUR_PATH}/mapping", json={"local_key_value": "B", "status": "local-only"})
+        parent = await authorized_client.post(f"{_COLOUR_PATH}/mapping", json={"local_key_value": "A", "status": "rejected"})
+        unmatched = await authorized_client.post(f"{_COLOUR_PATH}/mark-unmatched", params={"local_key_value": "B"})
+        deleted = await authorized_client.delete(f"{_COLOUR_PATH}/mapping", params={"local_key_value": "A"})
+        missing = await authorized_client.delete(f"{_COLOUR_PATH}/mapping", params={"local_key_value": "B"})
+
+        assert child.status_code == 400 and "ungroup this row first" in child.text
+        assert parent.status_code == 400 and "ungroup them" in parent.text
+        assert unmatched.status_code == 400, unmatched.text
+        assert deleted.status_code == 409 and "ungroup" in deleted.text, deleted.text
+        assert missing.status_code == 404, missing.text
+        assert _colour_catalog_path(tmp_path).read_bytes() == original
+
+    async def test_whole_catalog_writes_cannot_change_groups(self, authorized_client, tmp_path, monkeypatch) -> None:
+        await _create_colour_project(authorized_client, tmp_path, monkeypatch)
+        _write_colour_catalog(tmp_path, groups={"A": ["B"]})
+        original = _colour_catalog_path(tmp_path).read_bytes()
+        catalog = yaml.safe_load(original)
+        catalog["entities"]["colour"]["colour_name"]["groups"] = {"A": ["C"]}
+        base = "/api/v1/projects/groups/reconciliation"
+
+        replaced = await authorized_client.put(f"{base}/raw", content=yaml.safe_dump(catalog), headers={"content-type": "text/plain"})
+        created = await authorized_client.post(
+            f"{base}/mapping-registry",
+            json={
+                "entity_name": "colour",
+                "target_field": "colour_code",
+                "spec": {"remote": {"service_type": "colour"}, "groups": {"A": ["B"]}},
+            },
+        )
+
+        assert replaced.status_code == 400 and "groups" in replaced.text, replaced.text
+        assert created.status_code == 400 and "groups" in created.text, created.text
+        assert _colour_catalog_path(tmp_path).read_bytes() == original
+
+    async def test_candidate_search_leaves_children_alone(self, authorized_client, tmp_path, monkeypatch) -> None:
+        await _create_colour_project(authorized_client, tmp_path, monkeypatch)
+        _write_colour_catalog(tmp_path, [_entry("C", "proposed", notes="Keep")], {"A": ["B"]})
+        candidate = ReconciliationCandidate(id="https://w3id.org/sead/id/colour/7", name="Red", score=90)
+        cache = CandidateCache(tmp_path / "groups" / ".cache" / "candidates")
+        cache.replace("colour", "colour_name", {"B": [core.ResolutionCandidate(id=candidate.id, name="Red")]})
+        searched: list[str] = []
+
+        async def reconcile(queries):
+            searched.extend(query.query for query in queries.values())
+            return {query_id: [candidate] for query_id in queries}
+
+        with patch.object(ReconciliationClient, "reconcile_batch", new=AsyncMock(side_effect=reconcile)):
+            with patch.object(ReconciliationService, "ensure_reconciliation_eligibility", new=AsyncMock()):
+                response = await authorized_client.post(f"{_COLOUR_PATH}/auto-reconcile-sync")
+
+        assert response.status_code == 200, response.text
+        assert sorted(searched) == ["Rd", "Red", "Red"]
+        assert response.json()["proposed"] == 3
+        assert "B" not in response.json()["candidates"]
+        spec = _read_colour_spec(tmp_path)
+        assert spec["groups"] == {"A": ["B"]}
+        assert [(item["local_key_value"], item["notes"]) for item in spec["mapping"]] == [("C", "Keep")]
+        preview = (await authorized_client.get(f"{_COLOUR_PATH}/preview")).json()
+        child = next(row for row in preview if row["local_key_value"] == "B")
+        assert (child["status"], child["target_id"], child["candidate_id"]) == (None, None, None)
+        assert [item["id"] for item in child["candidates"]] == [candidate.id]
+
+    async def test_deleting_a_specification_removes_its_aliases(self, authorized_client, tmp_path, monkeypatch) -> None:
+        await _create_colour_project(authorized_client, tmp_path, monkeypatch)
+        _write_colour_catalog(tmp_path, groups={"A": ["B"]})
+        sidecar_path = tmp_path / "groups" / "shapeshifter.mapping.yml"
+        owner = {"entity_name": "colour", "target_field": "colour_name"}
+        other = {"entity_name": "colour", "target_field": "colour_code"}
+        sidecar_path.write_text(
+            yaml.safe_dump(
+                {
+                    "version": "2.2",
+                    "metadata": {"project": "groups", "created_at": "2026-06-15T00:00:00Z", "updated_at": "2026-06-15T00:00:00Z"},
+                    "entities": {
+                        "colour": {
+                            "local_key": "colour_code",
+                            "public_id": "colour_id",
+                            "aliases": {"B": {"parent_key": "A", "owner": owner}, "D": {"parent_key": "A", "owner": other}},
+                        }
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        response = await authorized_client.delete("/api/v1/projects/groups/reconciliation/mapping-registry/colour/colour_name?force=true")
+
+        assert response.status_code == 200, response.text
+        assert list(yaml.safe_load(sidecar_path.read_text(encoding="utf-8"))["entities"]["colour"]["aliases"]) == ["D"]

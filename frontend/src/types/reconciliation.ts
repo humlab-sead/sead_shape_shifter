@@ -74,6 +74,10 @@ export interface CurationColumnOption {
 export interface CurationOptionsResponse {
   available: boolean
   columns: CurationColumnOption[]
+  grouping_available?: boolean
+  grouping_unavailable_reason?: string | null
+  /** Columns whose values must be equal for rows in one group. */
+  group_foreign_key_columns?: string[]
 }
 
 export interface DecisionUpdateRequest {
@@ -93,10 +97,12 @@ export interface EntityResolutionSet {
   auto_accept_threshold: number
   review_threshold: number
   mapping: ResolvedEntityPair[]
+  /** Parent key to the keys of the rows grouped under it. A grouped row has no entry in `mapping`. */
+  groups?: Record<string, string[]>
 }
 
 export interface EntityResolutionCatalog {
-  version: '3.0' | '3.1'
+  version: '3.0' | '3.1' | '3.2'
   service_url: string
   entities: Record<string, Record<string, EntityResolutionSet>> // entity_name -> target_field -> spec
 }
@@ -129,6 +135,9 @@ export interface ExportToMappingResult {
   exported_local_only_approvals: number
   removed_local_only_approvals: number
   skipped_manual: number
+  exported_child_links?: number
+  exported_aliases?: number
+  removed_aliases?: number
   entity: string
   field: string
   outcomes: ExportToMappingOutcome[]
@@ -155,6 +164,10 @@ export interface ReconciliationPreviewRow {
   notes?: string | null
   curated_values?: CuratedValues | null
   curation_source_values?: Record<string, unknown>
+  /** The saved parent of a grouped row. */
+  parent_key?: string | null
+  /** The saved children of a parent row, including keys that are no longer in the source rows. */
+  group_child_keys?: string[]
   candidates?: ReconciliationCandidate[]
   errors?: string[]
 }
@@ -186,10 +199,19 @@ export interface MappingEntityResponse {
   description?: string | null
   links: Record<string, MappingLink>
   local_only_approvals?: Record<string, MappingLocalOnlyApproval>
+  aliases?: Record<string, MappingAlias>
   protection_target_field?: string | null
 }
 
 export interface MappingLocalOnlyApproval {
+  owner: MappingLinkOwner
+  committed_at?: string | null
+  protected?: boolean | null
+}
+
+/** A row grouped under a New row, recorded in the mapping sidecar by export. */
+export interface MappingAlias {
+  parent_key: string
   owner: MappingLinkOwner
   committed_at?: string | null
   protected?: boolean | null
@@ -213,6 +235,7 @@ export interface MappingEntryDeleteResponse {
   local_key_value: string
   deleted_link: boolean
   deleted_local_only_approval: boolean
+  deleted_alias?: boolean
 }
 
 // Specification management types
@@ -319,11 +342,16 @@ export type StagedDecision =
   | { status: 'accepted'; id: string; target_id: number; name: string; expected_curated_values?: CuratedValues }
   | { status: 'local-only'; curated_values?: CuratedValues; expected_curated_values?: CuratedValues }
   | { status: 'rejected'; expected_curated_values?: CuratedValues }
+  | { status: 'grouped'; parent_key: string; expected_curated_values?: CuratedValues }
+  | { status: 'ungrouped'; parent_key: string; expected_curated_values?: CuratedValues }
+
+export type DraftStatus = StagedDecision['status']
 
 export interface DecisionDraftRequest {
   local_key_value: string
   displayed_values: Record<string, unknown>
-  status: 'accepted' | 'local-only' | 'rejected'
+  status: DraftStatus
+  parent_key?: string
   target_id?: number | null
   candidate_id?: string | null
   notes?: string | null
@@ -337,7 +365,10 @@ export interface DecisionBatchRequest {
 
 export interface SavedDecision {
   local_key_value: string
-  status: 'accepted' | 'local-only' | 'rejected'
+  status: DraftStatus
+  parent_key?: string | null
+  /** The saved notes that were removed when the row was grouped. */
+  dropped_notes?: string | null
   target_id?: number | null
   candidate_id?: string | null
   notes?: string | null
@@ -350,6 +381,8 @@ export interface SpecificationDecisionCounts {
   local_only: number
   proposed: number
   rejected: number
+  /** Rows grouped under a parent. */
+  grouped?: number
   total: number
 }
 
@@ -358,6 +391,8 @@ export interface DecisionBatchCounts {
   accepted: number
   local_only: number
   rejected: number
+  grouped?: number
+  ungrouped?: number
   specification: SpecificationDecisionCounts
 }
 

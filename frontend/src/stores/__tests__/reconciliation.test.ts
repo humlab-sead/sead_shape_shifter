@@ -239,6 +239,42 @@ describe('reconciliation store', () => {
     expect(store.error).toBe('rejected')
   })
 
+  it('patches grouped and ungrouped rows and the children of their parent', async () => {
+    const store = useReconciliationStore()
+    store.previewData = {
+      project: {
+        site: {
+          site_name: [
+            { local_key_value: 'P', status: 'rejected' as const, group_child_keys: ['C', 'gone'] },
+            { local_key_value: 'C', status: null, parent_key: 'P', candidates: [{ id: 'uri/1', name: 'One' }] },
+            { local_key_value: 'A', status: 'accepted' as const, target_id: 5, notes: 'why' },
+          ],
+        },
+      },
+    }
+    mocks.reconciliationServiceApi.saveDecisionBatch.mockResolvedValue({
+      saved: [
+        { local_key_value: 'C', status: 'ungrouped', parent_key: 'P' },
+        { local_key_value: 'gone', status: 'ungrouped', parent_key: 'P' },
+        { local_key_value: 'A', status: 'grouped', parent_key: 'P' },
+      ],
+      counts: {
+        saved: 3,
+        accepted: 0,
+        local_only: 0,
+        rejected: 0,
+        specification: { accepted: 0, local_only: 0, proposed: 0, rejected: 1, total: 1 },
+      },
+    })
+
+    await store.saveDecisionBatch('project', 'site', 'site_name', [])
+
+    const [parent, ungrouped, grouped] = store.previewData.project!.site!.site_name!
+    expect(parent).toMatchObject({ status: 'rejected', group_child_keys: ['A'] })
+    expect(ungrouped).toMatchObject({ parent_key: null, status: 'proposed' })
+    expect(grouped).toMatchObject({ parent_key: 'P', status: null, target_id: null, notes: '' })
+  })
+
   it('compares only the drafted keys against the loaded decision state', () => {
     const store = useReconciliationStore()
     const loaded = {

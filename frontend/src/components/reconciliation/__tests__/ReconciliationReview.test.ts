@@ -11,7 +11,7 @@ import ReconciliationDecisionPane from '../ReconciliationDecisionPane.vue'
 import ReconciliationGrid from '../ReconciliationGrid.vue'
 import NewDecisionCurationDialog from '../NewDecisionCurationDialog.vue'
 import { useReconciliationStore } from '@/stores/reconciliation'
-import type { DecisionDraftRequest, ReconciliationPreviewRow } from '@/types/reconciliation'
+import type { CurationOptionsResponse, DecisionDraftRequest, ReconciliationPreviewRow } from '@/types/reconciliation'
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
@@ -64,7 +64,7 @@ function previewRows(): ReconciliationPreviewRow[] {
 let mounted: VueWrapper<any> | null = null
 
 /** The real ag-Grid is used so sorting, filtering, selection and key handling are the library's own. */
-async function mountReview(rows = previewRows()) {
+async function mountReview(rows = previewRows(), curationOptions: CurationOptionsResponse | null = null) {
   const store = useReconciliationStore()
   store.previewData = { p: { site: { site_name: rows } } }
   // As in the tab, the view gets the preview rows from the store, so a save updates them.
@@ -84,6 +84,7 @@ async function mountReview(rows = previewRows()) {
           review_threshold: 0.7,
           mapping: [],
         },
+        curationOptions,
         selectionDescriptor: null,
         matchEligibility: { status: 'supported', canMatch: true, message: null },
       }),
@@ -183,7 +184,7 @@ describe('ReconciliationReview', () => {
 
     await clickRow('B')
     expect(activeLabel(wrapper)).toBe('Beta')
-    expect(rowElement('key:B')!.getAttribute('aria-selected')).toBe('true')
+    expect(rowElement('key:B')!.classList).toContain('row-active')
 
     rowElement('row:2')!.querySelector<HTMLElement>('.ag-cell')!.click()
     await settle()
@@ -364,5 +365,182 @@ describe('ReconciliationReview', () => {
     expect(storage.get('shapeshifter.reconciliation.paneWidth')).toBe('520')
     expect(wrapper.get('.review-layout').classes()).toContain('review-layout--collapsed')
     expect(pane(wrapper).exists()).toBe(true)
+  })
+})
+
+describe('ReconciliationReview groups', () => {
+  const grouping: CurationOptionsResponse = {
+    available: true,
+    columns: [],
+    grouping_available: true,
+    grouping_unavailable_reason: null,
+    group_foreign_key_columns: [],
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    storage.clear()
+    setActivePinia(createPinia())
+    mocks.get.mockResolvedValue({ data: { version: '3.0', service_url: '', entities: {} } })
+    mocks.saveDecisionBatch.mockImplementation(async (_p, _e, _f, request: { drafts: DecisionDraftRequest[] }) => ({
+      saved: request.drafts.map((draft) => ({
+        local_key_value: draft.local_key_value,
+        status: draft.status,
+        parent_key: draft.parent_key,
+      })),
+      counts: {
+        saved: request.drafts.length,
+        accepted: 0,
+        local_only: 0,
+        rejected: 0,
+        grouped: request.drafts.length,
+        specification: { accepted: 0, local_only: 0, proposed: 0, rejected: 0, total: 0 },
+      },
+    }))
+  })
+
+  afterEach(() => {
+    mounted?.unmount()
+    mounted = null
+    document.body.innerHTML = ''
+  })
+
+  function groupedRows(): ReconciliationPreviewRow[] {
+    return [
+      { local_key_value: 'C1', site_name: 'Zulu', status: null, parent_key: 'P' },
+      { local_key_value: 'A', site_name: 'Alpha', status: null },
+      { local_key_value: 'P', site_name: 'Mike', status: 'accepted', target_id: 4, group_child_keys: ['C1', 'C2'] },
+      { local_key_value: 'C2', site_name: 'Bravo', status: null, parent_key: 'P' },
+    ]
+  }
+
+  function checkbox(id: string): HTMLInputElement | null {
+    return document.body.querySelector<HTMLInputElement>(`.ag-row[row-id="${id}"] .ag-selection-checkbox input`)
+  }
+
+  async function showReviewed(wrapper: VueWrapper<any>) {
+    await wrapper.get('[data-testid="hide-reviewed"] input').setValue(false)
+    await settle()
+  }
+
+  async function sortByLabel() {
+    document.body.querySelector<HTMLElement>('.ag-header-cell[col-id="site_name"] .ag-header-cell-label')!.click()
+    await settle()
+  }
+
+  async function cellKey(id: string, key: string) {
+    const cell = rowElement(id) ?? document.body.querySelector<HTMLElement>(`.ag-row[row-id="${id}"]`)!
+    const target = document.body.querySelector<HTMLElement>(
+      `.ag-row[row-id="${id}"] .ag-cell[col-id="local_key_value"]`
+    )
+    ;(target ?? cell).focus()
+    ;(target ?? cell).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+    await settle()
+  }
+
+  it('shows children directly after their parent, also after a column sort', async () => {
+    const wrapper = await mountReview(groupedRows(), grouping)
+    await showReviewed(wrapper)
+
+    expect(shownIds()).toEqual(['key:A', 'key:P', 'key:C1', 'key:C2'])
+
+    await sortByLabel()
+    // Sorted by label, the parent rows are Alpha and Mike, and each group is sorted within itself.
+    expect(shownIds()).toEqual(['key:A', 'key:P', 'key:C2', 'key:C1'])
+    expect(rowElement('key:C1')!.classList).toContain('row-group-child')
+    expect(document.body.textContent).toContain('Grouped under Mike')
+    expect(document.body.textContent).toContain('2 grouped')
+  })
+
+  it('keeps a group whole under Hide reviewed and the status filter', async () => {
+    const wrapper = await mountReview(groupedRows(), grouping)
+    expect(shownIds()).toEqual(['key:A'])
+
+    await showReviewed(wrapper)
+    await click(wrapper, 'status-filter-accepted')
+    expect(shownIds()).toEqual(['key:P', 'key:C1', 'key:C2'])
+    expect(wrapper.get('[data-testid="status-filter-accepted"]').text()).toContain('(3)')
+  })
+
+  it('skips child rows when moving', async () => {
+    const wrapper = await mountReview(groupedRows(), grouping)
+    await showReviewed(wrapper)
+
+    await clickRow('A')
+    await press('ArrowRight')
+    expect(activeLabel(wrapper)).toBe('Mike')
+    await press('ArrowRight')
+    expect(activeLabel(wrapper)).toBe('Mike')
+  })
+
+  it('selects with Space and reviews with Enter; a checkbox click does not change the active row', async () => {
+    const wrapper = await mountReview(previewRows(), grouping)
+    await clickRow('A')
+
+    // The checkbox column comes before the pinned business key.
+    expect(document.body.querySelector('.ag-pinned-left-cols-container .ag-selection-checkbox')).not.toBeNull()
+
+    checkbox('key:B')!.click()
+    await settle()
+    expect(activeLabel(wrapper)).toBe('Alpha')
+    expect(wrapper.get('[data-testid="group-under"]').text()).toContain('(1)')
+
+    await cellKey('key:C', ' ')
+    expect(activeLabel(wrapper)).toBe('Alpha')
+    expect(wrapper.get('[data-testid="group-under"]').text()).toContain('(2)')
+
+    await cellKey('key:C', 'Enter')
+    expect(activeLabel(wrapper)).toBe('Gamma')
+    expect(checkbox('row:2')?.disabled ?? true).toBe(true)
+  })
+
+  it('offers no selection when grouping is unavailable, and Space reviews the row', async () => {
+    const wrapper = await mountReview(previewRows(), {
+      ...grouping,
+      grouping_available: false,
+      grouping_unavailable_reason: 'Grouping is available only for classifier entities.',
+    })
+
+    expect(document.body.querySelector('.ag-selection-checkbox')).toBeNull()
+    expect(wrapper.find('[data-testid="group-under"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="grouping-unavailable"]').text()).toContain('classifier')
+
+    await cellKey('key:C', ' ')
+    expect(activeLabel(wrapper)).toBe('Gamma')
+  })
+
+  it('groups 300 selected rows under a parent chosen from the keyboard and saves them in one request', async () => {
+    const rows: ReconciliationPreviewRow[] = Array.from({ length: 301 }, (_, index) => ({
+      local_key_value: `K${index}`,
+      site_name: index === 0 ? 'Parent' : `Row ${index}`,
+      status: null,
+    }))
+    const wrapper = await mountReview(rows, grouping)
+
+    document.body.querySelector<HTMLInputElement>('.ag-header-select-all:not(.ag-hidden) input')!.click()
+    await settle()
+    checkbox('key:K0')!.click()
+    await settle()
+    expect(wrapper.get('[data-testid="group-under"]').text()).toContain('(300)')
+
+    await click(wrapper, 'group-under')
+    const search = inDialog('group-parent-search')!.querySelector('input')!
+    search.value = 'parent'
+    search.dispatchEvent(new Event('input'))
+    await settle()
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    await settle()
+
+    expect(inDialog('group-under-dialog')).toBeNull()
+    expect(wrapper.get('[data-testid="review-unsaved"]').text()).toContain('300 unsaved')
+    expect(wrapper.get('[data-testid="group-under"]').text()).toContain('(0)')
+    expect(document.body.textContent).toContain('Grouped under Parent')
+
+    await click(wrapper, 'review-save')
+
+    expect(mocks.saveDecisionBatch).toHaveBeenCalledTimes(1)
+    const drafts: DecisionDraftRequest[] = mocks.saveDecisionBatch.mock.calls[0]![3].drafts
+    expect(drafts).toHaveLength(300)
+    expect(drafts[0]).toMatchObject({ status: 'grouped', parent_key: 'K0' })
   })
 })

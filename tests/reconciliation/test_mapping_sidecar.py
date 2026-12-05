@@ -13,6 +13,7 @@ from src.reconciliation.mapping_manager import (
     UnsupportedMappingVersionError,
 )
 from src.reconciliation.mapping_model import (
+    Alias,
     EntityMapping,
     EntityType,
     Link,
@@ -443,3 +444,71 @@ def test_replace_entity_manual_links_replaces_only_manual_links() -> None:
     assert encode_local_key(["site_code", "sample_code"], ["SEAD", "S2"]) in entity_links
     assert entity_links[encode_local_key(["site_code", "sample_code"], ["SEAD", "S2"])].source == LinkSource.RECONCILIATION
     assert entity_links[encode_local_key(["site_code", "sample_code"], ["SEAD", "S3"])].target_id == 300
+
+
+def make_alias_catalog() -> MappingCatalog:
+    catalog = make_catalog()
+    catalog.entities["samples"].aliases["child"] = Alias(
+        parent_key="parent",
+        owner=LinkOwner(entity_name="samples", target_field="sample_code"),
+        committed_at=datetime(2026, 1, 2, tzinfo=timezone.utc),
+    )
+    return catalog
+
+
+def test_mapping_manager_round_trips_aliases_as_version_2_2(tmp_path) -> None:
+    project_dir = tmp_path / "demo-project"
+    project_dir.mkdir()
+    manager = MappingManager()
+
+    manager.save(make_alias_catalog(), project_dir)
+
+    reloaded = MappingManager().load(project_dir)
+    assert reloaded.version == "2.2"
+    assert reloaded.committed_aliases_by_entity("samples")["child"].parent_key == "parent"
+    assert reloaded.committed_aliases_by_entity("missing") == {}
+    assert reloaded.entities["samples"].links.keys() == make_catalog().entities["samples"].links.keys()
+
+
+@pytest.mark.parametrize("curated, version", [(False, "2.0"), (True, "2.1")])
+def test_mapping_manager_keeps_earlier_versions_without_aliases(tmp_path, curated: bool, version: str) -> None:
+    project_dir = tmp_path / "demo-project"
+    project_dir.mkdir()
+    catalog = make_alias_catalog()
+    catalog.version = "2.2"
+    catalog.entities["samples"].aliases.clear()
+    if curated:
+        catalog.entities["samples"].local_only_approvals["new"] = LocalOnlyApproval(
+            owner=LinkOwner(entity_name="samples", target_field="sample_code"), curated_values={"sample_name": "x"}
+        )
+
+    MappingManager().save(catalog, project_dir)
+
+    saved = yaml.safe_load((project_dir / "shapeshifter.mapping.yml").read_text(encoding="utf-8"))
+    assert saved["version"] == version
+    assert "aliases" not in saved["entities"]["samples"]
+
+
+def test_mapping_manager_rejects_aliases_under_an_earlier_version(tmp_path) -> None:
+    project_dir = tmp_path / "demo-project"
+    project_dir.mkdir()
+    MappingManager().save(make_alias_catalog(), project_dir)
+    sidecar = project_dir / "shapeshifter.mapping.yml"
+    sidecar.write_text(sidecar.read_text(encoding="utf-8").replace("version: '2.2'", "version: '2.1'"), encoding="utf-8")
+
+    with pytest.raises(UnsupportedMappingVersionError, match="aliases"):
+        MappingManager().load(project_dir)
+
+
+@pytest.mark.parametrize("key, parent", [("SEAD|S1", "parent"), ("new", "parent"), ("child", "child")])
+def test_entity_mapping_rejects_conflicting_aliases(key: str, parent: str) -> None:
+    owner = LinkOwner(entity_name="samples", target_field="sample_code")
+
+    with pytest.raises(ValueError):
+        EntityMapping(
+            local_key="sample_code",
+            public_id="sample_id",
+            links={"SEAD|S1": make_link(target_id=1, source=LinkSource.MANUAL)},
+            local_only_approvals={"new": LocalOnlyApproval(owner=owner)},
+            aliases={key: Alias(parent_key=parent, owner=owner)},
+        )
