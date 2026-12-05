@@ -109,6 +109,7 @@ vi.mock('@/stores/reconciliation', () => ({
 
 /** The staged decisions of the stubbed single view. */
 const stagedCount = ref(0)
+const reviewSaving = ref(false)
 const reviewMocks = {
   save: vi.fn(async () => true),
   discardAll: vi.fn(),
@@ -141,7 +142,11 @@ async function mountView() {
           props: ['previewRows', 'selectionDescriptor', 'matchEligibility', 'checkName'],
           emits: ['remove-saved-entry', 'manual-link', 'find-candidates'],
           setup(_props: unknown, { expose }: { expose: (value: Record<string, unknown>) => void }) {
-            expose({ unsavedCount: computed(() => stagedCount.value), ...reviewMocks })
+            expose({
+              unsavedCount: computed(() => stagedCount.value),
+              saving: computed(() => reviewSaving.value),
+              ...reviewMocks,
+            })
           },
           template:
             '<div data-testid="review-stub">' +
@@ -234,6 +239,7 @@ describe('ReconciliationView', () => {
     }))
     reconciliationStore.putManualMapping = vi.fn(async () => ({}))
     stagedCount.value = 0
+    reviewSaving.value = false
     reviewMocks.save.mockReset().mockResolvedValue(true)
     reviewMocks.discardAll.mockReset()
     reviewMocks.decisionCleared.mockReset()
@@ -1047,6 +1053,37 @@ describe('ReconciliationView', () => {
 
         expect(action()).not.toHaveBeenCalled()
         expect(wrapper.find('[data-testid="staged-drafts-dialog"]').exists()).toBe(false)
+      })
+
+      it('waits for a save in progress before continuing', async () => {
+        const wrapper = await openReconcile()
+        stagedCount.value = 1
+        reviewSaving.value = true
+        await flushPromises()
+        if (button === 'export-to-mapping-button') {
+          expect(wrapper.get(`[data-testid="${button}"]`).attributes('disabled')).toBeDefined()
+          reviewSaving.value = false
+          await flushPromises()
+          await wrapper.get(`[data-testid="${button}"]`).trigger('click')
+          reviewSaving.value = true
+        } else {
+          await wrapper.get(`[data-testid="${button}"]`).trigger('click')
+        }
+        await flushPromises()
+
+        for (const choice of ['save', 'discard']) {
+          expect(wrapper.get(`[data-testid="staged-drafts-${choice}"]`).attributes('disabled')).toBeDefined()
+        }
+        expect(action()).not.toHaveBeenCalled()
+
+        // The save in progress succeeds, so nothing is left to save.
+        stagedCount.value = 0
+        reviewSaving.value = false
+        reviewMocks.save.mockResolvedValue(false)
+        await flushPromises()
+        await choose(wrapper, 'save')
+
+        expect(action()).toHaveBeenCalledTimes(1)
       })
 
       it('runs after discarding', async () => {

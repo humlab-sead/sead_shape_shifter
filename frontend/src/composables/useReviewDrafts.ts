@@ -70,7 +70,12 @@ export function useReviewDrafts(options: ReviewDraftOptions) {
   const saveSummary = ref<string | null>(null)
   const restoreNotice = ref<string | null>(null)
   const storageError = ref<string | null>(null)
-  const conflict = ref<{ keys: string[]; current: Record<string, DecisionState> } | null>(null)
+  /** Changed saved decisions found before a save, with the row drafts that were compared. */
+  const conflict = shallowRef<{
+    keys: string[]
+    current: Record<string, DecisionState>
+    checked: Record<string, WorkspaceRowDraft>
+  } | null>(null)
 
   /** The saved decisions as last seen, compared with the catalog before a save. */
   let baseline = savedStates(options.previewRows())
@@ -233,8 +238,13 @@ export function useReviewDrafts(options: ReviewDraftOptions) {
     update(key, { decision: kept })
   }
 
-  /** Save every staged decision. Resolves to true only when the batch was saved. */
+  /**
+   * Saves the decisions staged when called; rows staged afterwards stay staged. Resolves to true only
+   * when the batch was saved.
+   */
   async function save(): Promise<boolean> {
+    // `rowDrafts` is replaced on every change, so this object stays as it is now.
+    const checked = rowDrafts.value
     const keys = Object.keys(decisions.value)
     if (saving.value || keys.length === 0) return false
     saveError.value = null
@@ -246,7 +256,7 @@ export function useReviewDrafts(options: ReviewDraftOptions) {
       const current = await store.fetchSavedDecisionStates(projectName, entityName, targetField)
       const changed = store.changedDecisionKeys(baseline, current, keys)
       if (changed.length > 0) {
-        conflict.value = { keys: changed, current }
+        conflict.value = { keys: changed, current, checked }
         return false
       }
     } catch (error) {
@@ -258,13 +268,12 @@ export function useReviewDrafts(options: ReviewDraftOptions) {
       saving.value = false
     }
 
-    return submitBatch()
+    return submitBatch(checked)
   }
 
-  async function submitBatch(): Promise<boolean> {
+  async function submitBatch(checked: Record<string, WorkspaceRowDraft>): Promise<boolean> {
     if (saving.value) return false
-    const submitted = { ...decisions.value }
-    const requests = buildDecisionDrafts(rowDrafts.value)
+    const requests = buildDecisionDrafts(checked)
     if (requests.length === 0) {
       conflict.value = null
       return false
@@ -273,7 +282,7 @@ export function useReviewDrafts(options: ReviewDraftOptions) {
     saving.value = true
     try {
       const result = await store.saveDecisionBatch(projectName, entityName, targetField, requests)
-      applySavedResult(result, submitted)
+      applySavedResult(result, checked)
       conflict.value = null
       return true
     } catch (error) {
@@ -287,14 +296,26 @@ export function useReviewDrafts(options: ReviewDraftOptions) {
     }
   }
 
-  function applySavedResult(result: DecisionBatchResult, submitted: Record<string, StagedDecision>) {
+  /** The decision with the New values it now expects to replace: those of the decision just saved. */
+  function afterSave(decision: StagedDecision, saved: DecisionBatchResult['saved'][number]): StagedDecision {
+    const kept = { ...decision }
+    delete kept.expected_curated_values
+    return saved.status === 'local-only' ? { ...kept, expected_curated_values: saved.curated_values ?? {} } : kept
+  }
+
+  function applySavedResult(result: DecisionBatchResult, submitted: Record<string, WorkspaceRowDraft>) {
     const next = { ...rowDrafts.value }
     for (const saved of result.saved) {
       const key = saved.local_key_value
       const draft = next[key]
-      // A decision staged while the batch was being saved stays staged.
-      if (draft && draft.decision === submitted[key]) {
-        next[key] = { ...draft, decision: null, ...(saved.status === 'grouped' ? { notes: '' } : {}) }
+      const sent = submitted[key]
+      if (draft?.decision) {
+        // A decision or notes changed while the batch was being saved stay staged.
+        const unchanged =
+          draft.decision === sent?.decision && (saved.status === 'grouped' || draft.notes === sent.notes)
+        next[key] = unchanged
+          ? { ...draft, decision: null, ...(saved.status === 'grouped' ? { notes: '' } : {}) }
+          : { ...draft, decision: afterSave(draft.decision, saved) }
       }
       // A grouped or ungrouped row has no saved decision of its own.
       if (saved.status === 'grouped' || saved.status === 'ungrouped') {
@@ -320,8 +341,9 @@ export function useReviewDrafts(options: ReviewDraftOptions) {
     conflict.value = null
   }
 
-  function confirmConflict(): Promise<boolean> {
-    return submitBatch()
+  /** Saves the drafts that were compared when the conflict was found. */
+  async function confirmConflict(): Promise<boolean> {
+    return conflict.value ? submitBatch(conflict.value.checked) : false
   }
 
   function restore() {

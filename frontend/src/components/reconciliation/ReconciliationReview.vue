@@ -426,6 +426,7 @@ function describeState(state: DecisionState | null): string {
 
 defineExpose({
   unsavedCount,
+  saving,
   save: drafts.save,
   discardAll: drafts.discardAll,
   decisionCleared: drafts.decisionCleared,
