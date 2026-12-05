@@ -158,13 +158,7 @@ import type {
   RowClickedEvent,
   RowSelectionOptions,
 } from 'ag-grid-community'
-import type {
-  EntityResolutionSet,
-  MappingLink,
-  MappingEntityResponse,
-  ReconciliationPreviewRow,
-  StagedDecision,
-} from '@/types'
+import type { EntityResolutionSet, MappingEntityResponse, ReconciliationPreviewRow, StagedDecision } from '@/types'
 import { useFillViewportHeight } from '@/composables/useFillViewportHeight'
 import { useAgGridTheme } from '@/composables/useAgGridTheme'
 import {
@@ -176,6 +170,7 @@ import {
   SEARCH_LABEL_LIMITS,
   type ColumnWidths,
 } from '@/utils/reconciliationColumnWidths'
+import { currentIdOf } from '@/utils/reconciliationCurrentId'
 import { buildGroupIndex, orderByGroup, rowLabel } from '@/utils/reconciliationGroups'
 import { isHiddenWhenReviewed, rowKey, topCandidateScore } from '@/utils/reconciliationReview'
 import { getReconciliationStatusPresentation, RECONCILIATION_STATUS_PRESENTATION } from './reconciliationHelp'
@@ -200,14 +195,6 @@ interface Props {
   /** True when rows can be selected and grouped. */
   groupingAvailable?: boolean
   groupingUnavailableReason?: string | null
-}
-
-interface CurrentIdSource {
-  label: string
-  description: string
-  icon: string
-  verificationIcon?: string
-  verificationColor?: 'success' | 'warning'
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -284,52 +271,6 @@ const selectionColumnDef: ColDef = { pinned: 'left' }
 
 const selectedKeys = shallowRef<string[]>([])
 
-function getCurrentIdSource(link: MappingLink | undefined, mappingAvailable: boolean): CurrentIdSource {
-  if (!mappingAvailable) {
-    return {
-      label: 'Unavailable',
-      description: 'The mapping sidecar could not be loaded, so the current ID cannot be confirmed.',
-      icon: 'mdi-database-off-outline',
-    }
-  }
-  if (!link?.committed_at) {
-    return {
-      label: 'Normalized',
-      description: 'No committed mapping link overrides the normalized row ID.',
-      icon: 'mdi-table-row',
-    }
-  }
-  if (link.source === 'manual') {
-    return {
-      label: 'Manual',
-      description: 'This trusted manual link was not checked.',
-      icon: 'mdi-pencil-outline',
-    }
-  }
-  if (link.source === 'reconciliation') {
-    return link.verified_at
-      ? {
-          label: 'Reconciled · verified',
-          description: `Verified at ${link.verified_at}.`,
-          icon: 'mdi-link-variant',
-          verificationIcon: 'mdi-check-circle-outline',
-          verificationColor: 'success',
-        }
-      : {
-          label: 'Reconciled · unverified',
-          description: 'This reconciled link has not been verified.',
-          icon: 'mdi-link-variant',
-          verificationIcon: 'mdi-help-circle-outline',
-          verificationColor: 'warning',
-        }
-  }
-  return {
-    label: 'Imported',
-    description: 'This imported mapping was not checked.',
-    icon: 'mdi-database-import-outline',
-  }
-}
-
 function hasDisplayableId(value: unknown): boolean {
   return value != null && String(value).trim() !== ''
 }
@@ -349,11 +290,7 @@ const rowIds = computed(() => {
 
 const baseRows = computed(() =>
   props.previewData.map((row, index) => {
-    const sidecarLink = row.local_key_value ? props.mappingData?.links[row.local_key_value] : undefined
-    const committedLink = sidecarLink?.committed_at ? sidecarLink : undefined
-    const savedRowId = props.mappingData ? row[props.mappingData.public_id] : null
-    const currentId = props.mappingData ? (committedLink?.target_id ?? savedRowId) : null
-    const currentIdSource = getCurrentIdSource(committedLink, Boolean(props.mappingData))
+    const { id: currentId, source: currentIdSource } = currentIdOf(row, props.mappingData)
     const hasCurrentId = hasDisplayableId(currentId)
     const showCurrentIdSource = hasCurrentId || !props.mappingData
     return {
