@@ -1499,8 +1499,11 @@ class ReconciliationService:
         entity_name: str,
         target_field: str,
         force: bool = False,
-    ) -> tuple[core.EntityResolutionCatalog, int, int]:
-        """Delete a specification after removing only its owned sidecar entries."""
+    ) -> tuple[core.EntityResolutionCatalog, int, int, int]:
+        """Deletes a specification and the sidecar entries it owns.
+
+        Returns the updated catalog and the number of removed links, approvals and aliases.
+        """
         with self.project_service._get_lock(project_name):
             catalog = self.catalog_manager.load_catalog(project_name)
             resolution_set = catalog.get(entity_name, target_field)
@@ -1532,7 +1535,7 @@ class ReconciliationService:
                     ) from exc
                 raise
             self.catalog_manager.candidate_cache(project_name).delete(entity_name, target_field)
-            return catalog, removed_links, removed_approvals
+            return catalog, removed_links, removed_approvals, removed_aliases
 
     @staticmethod
     def _groups_by_specification(catalog: core.EntityResolutionCatalog) -> dict[tuple[str, str], dict[str, list[str]]]:

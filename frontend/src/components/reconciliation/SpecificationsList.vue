@@ -192,13 +192,22 @@
             >?
           </p>
 
-          <v-alert v-if="specToDelete && specToDelete.mapping_count > 0" type="warning" variant="tonal" class="mt-4">
+          <v-alert
+            v-if="specToDelete && (specToDelete.mapping_count > 0 || specToDelete.grouped_row_count > 0)"
+            type="warning"
+            variant="tonal"
+            class="mt-4"
+          >
             <div class="font-weight-bold">
-              Warning: This specification has {{ specToDelete.mapping_count }} existing mappings
+              Warning: This specification has {{ specToDelete.mapping_count }} existing mappings<template
+                v-if="specToDelete.grouped_row_count > 0"
+              >
+                and {{ specToDelete.grouped_row_count }} grouped rows</template
+              >
             </div>
             <div class="text-caption mt-1">
-              Reconciliation decisions and links owned by this specification will be removed. Manual and unowned links
-              are kept.
+              Reconciliation decisions, groups, and the links and aliases owned by this specification will be removed.
+              Manual and unowned links are kept.
             </div>
           </v-alert>
 
@@ -338,9 +347,11 @@ async function performDelete() {
     )
     deleteDialog.value = false
     specToDelete.value = null
+    const { removedOwnedLinks: links, removedOwnedApprovals: approvals, removedOwnedAliases: aliases } = removedEntries
+    const aliasMessage = aliases ? ` ${aliases} alias${aliases === 1 ? '' : 'es'} removed.` : ''
     success(
-      `Specification deleted. ${removedEntries.removedOwnedLinks} owned mapping link(s) and ` +
-        `${removedEntries.removedOwnedApprovals} New-row approval${removedEntries.removedOwnedApprovals === 1 ? '' : 's'} removed.`
+      `Specification deleted. ${links} owned mapping link(s) and ` +
+        `${approvals} New-row approval${approvals === 1 ? '' : 's'} removed.${aliasMessage}`
     )
   } catch (err: any) {
     console.error('Failed to delete specification:', err)

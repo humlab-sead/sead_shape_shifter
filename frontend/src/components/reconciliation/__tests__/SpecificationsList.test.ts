@@ -38,6 +38,7 @@ const specification = {
   auto_accept_threshold: 0.95,
   review_threshold: 0.7,
   mapping_count: 2,
+  grouped_row_count: 0,
   property_mapping_count: 0,
 }
 
@@ -157,6 +158,27 @@ describe('SpecificationsList', () => {
     )
     expect(notificationMocks.error).not.toHaveBeenCalled()
     expect(wrapper.find('[data-testid="delete-dialog"]').exists()).toBe(false)
+  })
+
+  it('warns about grouped rows and reports removed aliases', async () => {
+    reconciliationStore.specifications = [{ ...specification, mapping_count: 0, grouped_row_count: 50 }]
+    reconciliationStore.deleteSpecification = vi.fn(async () => ({
+      removedOwnedLinks: 0,
+      removedOwnedApprovals: 1,
+      removedOwnedAliases: 50,
+    }))
+    const wrapper = await mountList()
+
+    await wrapper.get('[data-testid="delete-specification-button"]').trigger('click')
+    expect(wrapper.get('[data-testid="delete-dialog"]').text()).toContain(
+      'Warning: This specification has 0 existing mappings and 50 grouped rows'
+    )
+    await wrapper.get('[data-testid="confirm-delete-specification"]').trigger('click')
+    await flushPromises()
+
+    expect(notificationMocks.success).toHaveBeenCalledWith(
+      'Specification deleted. 0 owned mapping link(s) and 1 New-row approval removed. 50 aliases removed.'
+    )
   })
 
   it('shows deletion failures without reporting success', async () => {
@@ -324,12 +346,13 @@ describe('reconciliation store deletion result', () => {
       ...updatedCatalog,
       removed_owned_links: 2,
       removed_owned_approvals: 1,
+      removed_owned_aliases: 3,
     })
     apiMocks.listSpecifications.mockResolvedValue([])
 
     const removedEntries = await store.deleteSpecification('test_project', 'site', 'site_code', true)
 
-    expect(removedEntries).toEqual({ removedOwnedLinks: 2, removedOwnedApprovals: 1 })
+    expect(removedEntries).toEqual({ removedOwnedLinks: 2, removedOwnedApprovals: 1, removedOwnedAliases: 3 })
     expect(store.reconciliationConfig).toEqual(updatedCatalog)
     expect(store.specifications).toEqual([])
   })

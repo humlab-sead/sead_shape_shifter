@@ -305,6 +305,7 @@ class EntityMappingManager:
                         auto_accept_threshold=mapping_dto.auto_accept_threshold,
                         review_threshold=mapping_dto.review_threshold,
                         mapping_count=len(mapping_dto.mapping),
+                        grouped_row_count=sum(len(child_keys) for child_keys in mapping_domain.groups.values()),
                         property_mapping_count=len(mapping_dto.property_mappings),
                     )
                 )

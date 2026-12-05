@@ -1712,13 +1712,14 @@ class TestSpecificationManagement:
         mock_project = MagicMock()
         mock_project.filename = None
         with patch.object(reconciliation_service.project_service, "load_project", return_value=mock_project):
-            updated_config, removed_links, removed_approvals = reconciliation_service.delete_specification(
+            updated_config, removed_links, removed_approvals, removed_aliases = reconciliation_service.delete_specification(
                 "test", "site", "site_code", force=False
             )
 
         assert "site_code" not in updated_config.entities.get("site", {})
         assert removed_links == 0
         assert removed_approvals == 0
+        assert removed_aliases == 0
 
     def test_delete_specification_with_mappings_no_force(self, reconciliation_service: ReconciliationService, tmp_path, catalog):
         """Test deleting specification with mappings raises error without force."""
@@ -1786,13 +1787,14 @@ class TestSpecificationManagement:
         mock_project = MagicMock()
         mock_project.filename = None
         with patch.object(reconciliation_service.project_service, "load_project", return_value=mock_project):
-            updated_config, removed_links, removed_approvals = reconciliation_service.delete_specification(
+            updated_config, removed_links, removed_approvals, removed_aliases = reconciliation_service.delete_specification(
                 "test", "site", "site_code", force=True
             )
 
         assert "site_code" not in updated_config.entities.get("site", {})
         assert removed_links == 0
         assert removed_approvals == 0
+        assert removed_aliases == 0
 
     def test_delete_specification_not_found(self, reconciliation_service: ReconciliationService, tmp_path, catalog):
         """Test deleting non-existent specification raises error."""
@@ -1821,7 +1823,7 @@ class TestSpecificationManagement:
         mock_project = MagicMock()
         mock_project.filename = None
         with patch.object(reconciliation_service.project_service, "load_project", return_value=mock_project):
-            updated_config, _, _ = reconciliation_service.delete_specification("test", "site", "site_code")
+            updated_config, _, _, _ = reconciliation_service.delete_specification("test", "site", "site_code")
 
         # Entity should be removed entirely
         assert "site" not in updated_config.entities

@@ -258,12 +258,12 @@ class EntityResolutionSet:
         return None
 
     def is_empty(self) -> bool:
-        """Check if this mapping has any items."""
-        return len(self.links) == 0
+        """Returns True when the specification has no decision entries and no groups."""
+        return not self.links and not self.groups
 
     def count(self) -> int:
-        """Get count of mapping items."""
-        return len(self.links)
+        """Returns the number of decision entries plus the number of grouped rows."""
+        return len(self.links) + len(self._parents)
 
 
 @dataclass

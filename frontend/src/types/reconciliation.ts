@@ -152,6 +152,7 @@ export interface ExportToMappingOutcome {
 export interface DeleteSpecificationResult extends EntityResolutionCatalog {
   removed_owned_links: number
   removed_owned_approvals: number
+  removed_owned_aliases: number
 }
 
 export interface ReconciliationPreviewRow {
@@ -250,6 +251,7 @@ export interface EntityResolutionListItem {
   auto_accept_threshold: number
   review_threshold: number
   mapping_count: number
+  grouped_row_count: number
   property_mapping_count: number
 }
 

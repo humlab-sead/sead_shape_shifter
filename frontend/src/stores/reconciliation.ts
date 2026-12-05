@@ -974,7 +974,7 @@ export const useReconciliationStore = defineStore('reconciliation', () => {
     entityName: string,
     targetField: string,
     force: boolean = false
-  ): Promise<{ removedOwnedLinks: number; removedOwnedApprovals: number }> {
+  ): Promise<{ removedOwnedLinks: number; removedOwnedApprovals: number; removedOwnedAliases: number }> {
     loadingSpecs.value = true
     specsError.value = null
     try {
@@ -987,6 +987,7 @@ export const useReconciliationStore = defineStore('reconciliation', () => {
       const {
         removed_owned_links: removedOwnedLinks,
         removed_owned_approvals: removedOwnedApprovals,
+        removed_owned_aliases: removedOwnedAliases,
         ...updatedConfig
       } = result
       reconciliationConfig.value = updatedConfig
@@ -996,7 +997,7 @@ export const useReconciliationStore = defineStore('reconciliation', () => {
       if (selectedSpec.value?.entity_name === entityName && selectedSpec.value?.target_field === targetField) {
         selectedSpec.value = null
       }
-      return { removedOwnedLinks, removedOwnedApprovals }
+      return { removedOwnedLinks, removedOwnedApprovals, removedOwnedAliases }
     } catch (e: any) {
       specsError.value = e.response?.data?.detail || 'Failed to delete specification'
       console.error('Failed to delete specification:', e)

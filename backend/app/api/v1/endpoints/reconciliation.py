@@ -787,7 +787,7 @@ async def delete_catalog(
         BadRequestError: If catalog has mappings and force=False
     """
     # Service returns domain model
-    catalog, removed_owned_links, removed_owned_approvals = service.delete_specification(
+    catalog, removed_owned_links, removed_owned_approvals, removed_owned_aliases = service.delete_specification(
         project_name=authorized_project.resource.locator,
         entity_name=entity_name,
         target_field=target_field,
@@ -800,6 +800,7 @@ async def delete_catalog(
         **catalog_dto.model_dump(),
         removed_owned_links=removed_owned_links,
         removed_owned_approvals=removed_owned_approvals,
+        removed_owned_aliases=removed_owned_aliases,
     )
 
 

@@ -152,3 +152,14 @@ def test_removing_empty_proposals_keeps_groups():
 
     assert resolution_set.links == []
     assert resolution_set.groups == {"a": ["b"]}
+
+
+def test_groups_count_as_specification_content():
+    resolution_set = _set(a=["b", "c"])
+
+    assert not resolution_set.is_empty()
+    assert resolution_set.count() == 2
+
+    resolution_set.add(_decision("a", core.DecisionStatus.LOCAL_ONLY))
+
+    assert resolution_set.count() == 3

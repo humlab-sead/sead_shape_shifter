@@ -131,6 +131,7 @@ class EntityResolutionCatalogDeleteResult(EntityResolutionCatalog):
 
     removed_owned_links: int = Field(..., ge=0, description="Count of owned mapping links removed with the specification.")
     removed_owned_approvals: int = Field(0, ge=0, description="Count of owned local-only approvals removed with the specification.")
+    removed_owned_aliases: int = Field(0, ge=0, description="Count of owned aliases removed with the specification.")
 
 
 class EntityResolutionListItem(BaseModel):
@@ -145,6 +146,7 @@ class EntityResolutionListItem(BaseModel):
     auto_accept_threshold: float = Field(..., description="Auto-accept threshold")
     review_threshold: float = Field(..., description="Review threshold")
     mapping_count: int = Field(..., description="Number of mappings")
+    grouped_row_count: int = Field(0, ge=0, description="Number of rows grouped under a parent row")
     property_mapping_count: int = Field(..., description="Number of property mappings")
 
 
