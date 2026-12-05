@@ -111,7 +111,7 @@
       </div>
     </div>
 
-    <div ref="gridContainer" @click="handleGridClick">
+    <div ref="gridContainer">
       <ag-grid-vue
         :class="['reconciliation-ag-grid', themeClass]"
         :style="gridHeight === null ? undefined : { height: `${gridHeight}px` }"
@@ -176,7 +176,6 @@ import {
   SEARCH_LABEL_LIMITS,
   type ColumnWidths,
 } from '@/utils/reconciliationColumnWidths'
-import { hasCatalogEntry } from '@/utils/reconciliationDecision'
 import { buildGroupIndex, orderByGroup, rowLabel } from '@/utils/reconciliationGroups'
 import { isHiddenWhenReviewed, rowKey, topCandidateScore } from '@/utils/reconciliationReview'
 import { getReconciliationStatusPresentation, RECONCILIATION_STATUS_PRESENTATION } from './reconciliationHelp'
@@ -227,7 +226,6 @@ const emit = defineEmits<{
   next: []
   select: [index: number]
   'order-changed': [indexes: number[]]
-  'remove-saved-entry': [row: ReconciliationPreviewRow]
   'group-under': [keys: string[]]
 }>()
 
@@ -492,33 +490,6 @@ function renderStatus(params: ICellRendererParams<GridRow>): HTMLElement | strin
   return status
 }
 
-function renderActions(params: ICellRendererParams<GridRow>): HTMLElement | string {
-  const row = params.data
-  if (!row) return ''
-  const key = rowKey(row)
-  const hasSidecarEntry = Boolean(
-    key &&
-    (props.mappingData?.links[key] ||
-      props.mappingData?.local_only_approvals?.[key] ||
-      props.mappingData?.aliases?.[key])
-  )
-  if (!hasCatalogEntry(row.status, row.notes) && !hasSidecarEntry) return ''
-  const label = "Clear this row's saved decision or sidecar mapping"
-  const button = document.createElement('button')
-  button.type = 'button'
-  button.className = 'remove-saved-entry-btn'
-  button.dataset.action = 'remove-saved-entry'
-  button.dataset.index = String(row.row_index)
-  button.setAttribute('aria-label', label)
-  button.title = label
-  button.disabled = !key || props.loading
-  const icon = document.createElement('span')
-  icon.className = 'mdi mdi-delete-outline row-action-icon'
-  icon.setAttribute('aria-hidden', 'true')
-  button.append(icon)
-  return button
-}
-
 function cellTooltip(params: { value?: unknown }): string {
   return params.value == null ? '' : String(params.value)
 }
@@ -663,19 +634,6 @@ const columnDefs = computed<(ColDef | ColGroupDef)[]>(() => {
       initialWidth: 240,
       hide: !hasRowErrors.value,
       tooltipValueGetter: cellTooltip,
-    },
-    {
-      colId: 'actions',
-      headerName: 'Actions',
-      headerTooltip: 'Actions',
-      headerClass: 'hidden-title-header',
-      initialWidth: 48,
-      pinned: 'right',
-      sortable: false,
-      filter: false,
-      // The button depends on the saved decision and the sidecar, which are not the cell value.
-      equals: () => false,
-      cellRenderer: renderActions,
     }
   )
 
@@ -882,9 +840,9 @@ function showActiveRow(scroll = true) {
 }
 
 function onRowClicked(event: RowClickedEvent<GridRow>) {
-  // A click on the Clear button or on a selection checkbox is not a request to review the row.
+  // A click on a selection checkbox is not a request to review the row.
   const target = event.event?.target as HTMLElement | null
-  if (target?.closest(`button, .ag-selection-checkbox, [col-id="${SELECTION_COLUMN_ID}"]`)) return
+  if (target?.closest(`.ag-selection-checkbox, [col-id="${SELECTION_COLUMN_ID}"]`)) return
   if (event.data) emit('select', event.data.row_index)
 }
 
@@ -893,7 +851,6 @@ function onCellKeyDown(event: CellKeyDownEvent<GridRow>) {
   if (!key || key.altKey || key.ctrlKey || key.metaKey) return
   // With grouping, Space selects the row, which the grid does itself.
   if (key.key !== 'Enter' && !(key.key === ' ' && !props.groupingAvailable)) return
-  if ((key.target as HTMLElement).closest('button')) return
   key.preventDefault()
   if (event.data) emit('select', event.data.row_index)
 }
@@ -908,11 +865,6 @@ watch(gridData, async () => {
   await nextTick()
   showActiveRow(false)
 })
-
-watch(
-  () => props.loading,
-  () => gridApi.value?.refreshCells({ columns: ['actions'], force: true })
-)
 
 // Debounce typed search so each keystroke does not start a filter pass.
 let searchTimer: ReturnType<typeof setTimeout> | undefined
@@ -942,13 +894,6 @@ function formatStatus(row: ReconciliationPreviewRow | undefined): string {
     return row.status.charAt(0).toUpperCase() + row.status.slice(1)
   }
   return 'Unreviewable'
-}
-
-function handleGridClick(event: MouseEvent) {
-  const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-action="remove-saved-entry"]')
-  if (!button || button.disabled) return
-  const row = props.previewData[Number(button.dataset.index)]
-  if (row) emit('remove-saved-entry', row)
 }
 </script>
 
@@ -1103,32 +1048,5 @@ function handleGridClick(event: MouseEvent) {
   font-size: 11px;
   margin-left: 8px;
   opacity: 0.75;
-}
-
-:deep(.remove-saved-entry-btn) {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  border-radius: 4px;
-  cursor: pointer;
-  min-width: 30px;
-  min-height: 26px;
-  background: rgba(var(--v-theme-on-surface), 0.08);
-  color: rgb(var(--v-theme-on-surface));
-}
-
-:deep(.row-action-icon) {
-  font-size: 16px;
-  line-height: 1;
-}
-
-:deep(.reconciliation-ag-grid .ag-cell[col-id='actions']) {
-  background-color: var(--ag-header-background-color);
-}
-
-:deep(button:disabled) {
-  cursor: not-allowed;
-  opacity: 0.5;
 }
 </style>

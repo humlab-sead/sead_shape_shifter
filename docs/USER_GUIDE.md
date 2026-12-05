@@ -858,7 +858,6 @@ The grid shows each normalized row, its review status, any selected target ID, a
 | Score | The highest score among the cached candidates of the row, as a percentage. Blank when no cached candidate has a score. A score does not accept a candidate. |
 | Current ID | The ID currently used by normalization. Its icons show whether it comes from the normalized row or a committed mapping, and whether a reconciliation mapping was verified; point at them for the explanation. |
 | Row errors | Shown only when a row has an error. Problems reported for this row. A decision can be staged, but the save refuses a row with a source error. |
-| Actions | The **Clear** button, shown for rows that have a saved decision, saved notes, or a sidecar mapping. |
 
 Point at a column header or a cut-off value to read it. Columns are sized to their content when the rows first appear. A width that you drag is saved in the browser for that entity and target field; **Reset column widths**, above the grid, removes the saved widths.
 
@@ -873,8 +872,8 @@ The decision pane beside the grid shows the selected row.
 | New… / Edit New values | Records that the row has no mapping to an existing target and sets any insert overrides. The ingester handles it as a new record according to its mode. |
 | Reject | Stages a rejection and moves to the next row. |
 | Skip | Moves to the next row without staging anything. **Previous** and **Next**, above the grid next to the row search, do the same in either direction. |
-| Clear staged | Removes the unsaved decision of the row. |
-| Manual link | Opens the manual-link form with the row's business key filled in. The saved ID is trusted and is not checked against SEAD. |
+| Clear staged | Shown when a decision is staged for the row; removes it. |
+| More → Manual link | Opens the manual-link form with the row's business key filled in. The saved ID is trusted and is not checked against SEAD. |
 | Notes | Saved with the row's decision. |
 
 The toolbar above the grid holds the entity name, **Find Candidates**, **Matching settings** (shows the review and high-score thresholds of the specification), **Add Manual Link**, **Save (n)**, where n is the number of unsaved decisions, **Discard**, **Export to Mapping**, and the control that hides the pane.
@@ -884,7 +883,7 @@ The toolbar above the grid holds the entity name, **Find Candidates**, **Matchin
 - **Add Manual Link** saves a trusted link for an encoded business key and target ID immediately. It does not check the ID against SEAD.
 - **Export to Mapping** checks accepted candidates against SEAD and adds valid links to the mapping sidecar. New approvals are exported separately; manual and unowned links are protected.
 - With staged decisions, **Find Candidates** and **Export to Mapping** first ask you to **Save and continue**, **Discard and continue**, or **Cancel**.
-- **Clear**, the only button in a grid row, clears the saved decision, deletes the sidecar mapping, or both. It writes immediately.
+- **More → Remove saved data…**, shown for rows that have a saved decision, saved notes, or a sidecar mapping, opens a dialog that clears the saved decision, deletes the sidecar mapping, or both. The dialog writes immediately.
 - **Preview** is temporarily unavailable while the preview is updated to show the source labels and values used to find each candidate.
 - **Status filters and row search** narrow the grid to review statuses or errors, chosen in a dropdown, or find matching text. When a row has an error, an **Errors** button beside the dropdown lists those rows. The same row shows how many rows are listed, **Previous** and **Next**, and **Group under…** while rows are selected.
 

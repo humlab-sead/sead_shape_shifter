@@ -21,7 +21,6 @@ vi.mock('ag-grid-vue3', () => ({
           <span data-testid="row-errors">{{ row.errors_display || '—' }}</span>
           <span data-testid="current-id" :data-key="row.local_key_value">{{ row.current_id ?? '' }}</span>
           <span data-testid="current-id-source" :data-key="row.local_key_value">{{ row.current_id_source_label }}</span>
-          <button :data-index="row.row_index" data-action="remove-saved-entry">Clear</button>
         </div>
       </div>
     `,
@@ -162,11 +161,6 @@ function column(wrapper: Wrapper, id: string) {
   return found
 }
 
-function actionsCell(wrapper: Wrapper, index = 0): HTMLElement | string {
-  const renderer = column(wrapper, 'actions').cellRenderer as (params: unknown) => HTMLElement | string
-  return renderer({ data: gridData(wrapper)[index] })
-}
-
 function statusCell(wrapper: Wrapper, index = 0): HTMLElement {
   const definition = column(wrapper, 'status_display')
   const data = gridData(wrapper)[index]
@@ -190,51 +184,11 @@ describe('ReconciliationGrid', () => {
     expect(wrapper.find('[data-testid="preview-reconciliation"]').exists()).toBe(false)
   })
 
-  it('has no search, reject, New or review buttons', () => {
+  it('has no action column and no buttons in its rows', () => {
     const { wrapper } = mountGrid([{ ...makeRow('A'), notes: 'saved' }])
 
-    const cell = actionsCell(wrapper) as HTMLElement
-    expect(cell.matches('button')).toBe(true)
-    expect(cell.dataset.action).toBe('remove-saved-entry')
-    expect(cell.getAttribute('aria-label')).toBe("Clear this row's saved decision or sidecar mapping")
-    expect(cell.querySelector('.mdi.mdi-delete-outline')).not.toBeNull()
-    expect(columns(wrapper).filter((item) => item.pinned === 'right')).toHaveLength(1)
+    expect(columns(wrapper).filter((item) => item.colId === 'actions' || item.pinned === 'right')).toEqual([])
     expect(wrapper.findComponent({ name: 'VDialog' }).exists()).toBe(false)
-  })
-
-  it('emits the preview row when its saved data is requested for removal', async () => {
-    const { wrapper, row } = mountGrid()
-
-    await wrapper.get('button[data-action="remove-saved-entry"]').trigger('click')
-
-    expect(wrapper.emitted('remove-saved-entry')?.[0]?.[0]).toEqual(row)
-  })
-
-  it.each([
-    ['no status', { status: null }, false],
-    ['a proposed row without notes', { status: 'proposed' as const, notes: '' }, false],
-    ['a proposed row with notes', { status: 'proposed' as const, notes: 'check spelling' }, true],
-    ['a rejected row', { status: 'rejected' as const }, true],
-  ])('offers Clear only for saved data: %s', async (_name, change, offered) => {
-    const { wrapper } = mountGrid([{ ...makeRow('A'), ...change }])
-    await showReviewed(wrapper)
-
-    expect(actionsCell(wrapper) !== '').toBe(offered)
-  })
-
-  it('offers Clear for a row with a sidecar entry and disables it while loading', async () => {
-    const mappingData: MappingEntityResponse = {
-      entity_name: 'site',
-      local_key: 'site_code',
-      public_id: 'site_id',
-      entity_type: 'primary',
-      links: { A: { target_id: 1, source: 'manual', created_at: '2026-10-30T00:00:00Z', created_by: 'user' } },
-    }
-    const { wrapper } = mountGrid([{ ...makeRow('A'), status: null }], mappingData)
-
-    expect((actionsCell(wrapper) as HTMLButtonElement).disabled).toBe(false)
-    await wrapper.setProps({ loading: true })
-    expect((actionsCell(wrapper) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('shows the top candidate score and leaves rows without candidates blank', () => {
@@ -655,16 +609,9 @@ describe('ReconciliationGrid columns', () => {
     const { wrapper } = mountGrid(undefined, undefined, { place_name: 'place_name' })
 
     expect(
-      [
-        'status_display',
-        'local_key_value',
-        'site_name',
-        'place_name',
-        'target_id',
-        'top_score',
-        'current_id',
-        'actions',
-      ].map((id) => [id, byName(wrapper, id).initialWidth])
+      ['status_display', 'local_key_value', 'site_name', 'place_name', 'target_id', 'top_score', 'current_id'].map(
+        (id) => [id, byName(wrapper, id).initialWidth]
+      )
     ).toEqual([
       ['status_display', 56],
       ['local_key_value', 130],
@@ -673,7 +620,6 @@ describe('ReconciliationGrid columns', () => {
       ['target_id', 100],
       ['top_score', 80],
       ['current_id', 110],
-      ['actions', 48],
     ])
     expect(allColumns(wrapper).filter((item) => item.width !== undefined)).toEqual([])
   })
@@ -688,7 +634,6 @@ describe('ReconciliationGrid columns', () => {
     expect(label.headerTooltip).toContain('Search label')
     expect(byName(wrapper, 'target_id').headerName).toBe('Selected ID')
     expect(byName(wrapper, 'target_id').filter).toBe(false)
-    expect(byName(wrapper, 'actions').headerClass).toBe('hidden-title-header')
   })
 
   it('shows Row errors only when a row has an error', async () => {
@@ -702,7 +647,7 @@ describe('ReconciliationGrid columns', () => {
   /** The parts of the ag-Grid API that sizing uses. Auto-sizing gives every column the measured width. */
   function fakeApi(measured: number) {
     const widths: Record<string, number> = {}
-    const ids = ['status_display', 'local_key_value', 'site_name', 'target_id', 'top_score', 'current_id', 'actions']
+    const ids = ['status_display', 'local_key_value', 'site_name', 'target_id', 'top_score', 'current_id']
     const column = (id: string) => ({ getColId: () => id, getActualWidth: () => widths[id] ?? 100 })
     return {
       widths,

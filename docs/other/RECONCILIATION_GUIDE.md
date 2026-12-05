@@ -210,8 +210,9 @@ Select a row to show it in the decision pane. Drag the divider, or focus it and 
 | New… / Edit New values | Opens the New-value form, stages a New decision and moves to the next row. This approves later new-record handling; it does not create a record. An empty search result never stages New on its own. |
 | Reject | Stages a rejection and moves to the next row. |
 | Skip | Moves to the next row without staging anything. A decision already staged for the row is kept. |
-| Clear staged | Removes the unsaved decision of the row. It does not change anything already saved. |
-| Manual link | Opens **Add Manual Link** with the row's key filled in. |
+| Clear staged | Shown when a decision is staged; removes the unsaved decision of the row. It does not change anything already saved. |
+| More → Manual link | Opens **Add Manual Link** with the row's key filled in. |
+| More → Remove saved data… | Opens the dialog that clears the saved decision, the sidecar mapping, or both. Shown when the row has something to remove. |
 | Notes | Kept per row and saved with the row's decision. |
 | Group under… / Ungroup | Groups selected rows under one parent row, or takes a row out of its group. See [3.6 Group Rows](#36-group-rows). |
 
@@ -236,7 +237,7 @@ In the grid, **Enter** reviews the focused row. **Space** selects it when groupi
 
 Unsaved decisions are stored in this browser for the same project, entity, and target field, so a reload keeps them. Another specification never inherits them, and neither a result list nor a selected target is restored.
 
-**Save** writes all staged decisions in one batch and **Discard** removes them after confirmation. **Find Candidates** and **Export to Mapping** first ask you to **Save and continue**, **Discard and continue**, or **Cancel** when decisions are staged. While a save is running, **Export to Mapping** is disabled and neither continue choice can be selected. A save stores the decisions staged when you selected **Save**; anything staged or noted after that stays staged for the next save. **Add Manual Link** and **Clear** write immediately and are not staged.
+**Save** writes all staged decisions in one batch and **Discard** removes them after confirmation. **Find Candidates** and **Export to Mapping** first ask you to **Save and continue**, **Discard and continue**, or **Cancel** when decisions are staged. While a save is running, **Export to Mapping** is disabled and neither continue choice can be selected. A save stores the decisions staged when you selected **Save**; anything staged or noted after that stays staged for the next save. **Add Manual Link** and **Remove saved data…** write immediately and are not staged.
 
 The New-value form offers **Use source**, **Set a value**, and, for nullable columns, **Set NULL**. It saves only explicit overrides. Its editable columns come from the resolved target model; public IDs, foreign keys, generated columns, and `system_id` are not editable. Requiredness, nullability, type, and allowed-value rules are checked before saving. Without curation options, the usual New action remains available and saves no overrides. Choose **Edit New values** to change a saved or staged New decision; use the **New** filter to find saved ones.
 

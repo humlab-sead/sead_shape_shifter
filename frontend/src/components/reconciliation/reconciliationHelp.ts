@@ -117,10 +117,6 @@ export const reconciliationHelp: ReconciliationHelpContent = {
       description:
         'Problems reported for this row. A decision can still be staged, but the save refuses a batch that includes a row with a source error.',
     },
-    {
-      label: 'Actions',
-      description: 'The Clear button, shown for rows that have a saved decision, saved notes or a sidecar mapping.',
-    },
   ],
   controls: [
     {
@@ -146,7 +142,7 @@ export const reconciliationHelp: ReconciliationHelpContent = {
     {
       label: 'Accept, Reject, Skip and Clear staged',
       description:
-        'Accept stages the selected record and Reject stages a rejection; both move to the next row. Skip moves on without staging. Clear staged removes the unsaved decision of the row.',
+        'Accept stages the selected record and Reject stages a rejection; both move to the next row. Skip moves on without staging. Clear staged, shown when a decision is staged, removes it.',
     },
     {
       label: 'New insert values',
@@ -169,9 +165,14 @@ export const reconciliationHelp: ReconciliationHelpContent = {
         'A grouped row follows its parent, shows its status and is skipped by movement. Ungroup, on the row or in the parent pane, takes it out of the group when saved; it is then undecided. A parent cannot be rejected, and its decision cannot be cleared, while rows are grouped under it.',
     },
     {
+      label: 'Remove saved data',
+      description:
+        'In the More menu of the decision pane, for rows that have a saved decision, saved notes or a sidecar mapping. It opens a dialog that clears the saved decision, deletes the sidecar mapping, or both.',
+    },
+    {
       label: 'Manual link and Add Manual Link',
       description:
-        'Enter an encoded business key and positive target ID. This saves a trusted manual link directly, without checking the ID against SEAD.',
+        'Manual link is in the More menu of the decision pane. Enter an encoded business key and positive target ID. This saves a trusted manual link directly, without checking the ID against SEAD.',
     },
     {
       label: 'Export to Mapping',

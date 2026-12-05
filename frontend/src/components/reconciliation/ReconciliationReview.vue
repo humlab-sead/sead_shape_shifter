@@ -114,7 +114,6 @@
           @group-under="groupKeys = $event"
           @select="activate"
           @order-changed="order = $event"
-          @remove-saved-entry="emit('remove-saved-entry', $event)"
         />
       </div>
       <PaneDivider
@@ -142,12 +141,15 @@
         :selection-descriptor="selectionDescriptor"
         :match-eligibility="matchEligibility"
         :can-go-next="nextIndex !== null"
+        :can-remove-saved="activeRow !== null && hasRemovableData(activeRow, mappingData)"
+        :remove-disabled="loading"
         :curation-options="curationOptions"
         :curation-options-error="curationOptionsError"
         :check-name="checkName"
         @next="move(nextIndex)"
         @decide="decide"
         @manual-link="emit('manual-link', $event)"
+        @remove-saved-entry="emit('remove-saved-entry', $event)"
         @find-candidates="emit('find-candidates')"
       />
     </div>
@@ -225,6 +227,7 @@
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { useFillViewportHeight } from '@/composables/useFillViewportHeight'
 import { useReviewDrafts } from '@/composables/useReviewDrafts'
+import { hasRemovableData } from '@/utils/reconciliationDecision'
 import { buildGroupIndex } from '@/utils/reconciliationGroups'
 import { rowKey } from '@/utils/reconciliationReview'
 import type {

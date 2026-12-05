@@ -11,7 +11,12 @@ import ReconciliationDecisionPane from '../ReconciliationDecisionPane.vue'
 import ReconciliationGrid from '../ReconciliationGrid.vue'
 import NewDecisionCurationDialog from '../NewDecisionCurationDialog.vue'
 import { useReconciliationStore } from '@/stores/reconciliation'
-import type { CurationOptionsResponse, DecisionDraftRequest, ReconciliationPreviewRow } from '@/types/reconciliation'
+import type {
+  CurationOptionsResponse,
+  DecisionDraftRequest,
+  MappingEntityResponse,
+  ReconciliationPreviewRow,
+} from '@/types/reconciliation'
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
@@ -68,7 +73,8 @@ async function mountReview(
   rows = previewRows(),
   curationOptions: CurationOptionsResponse | null = null,
   toolbarTarget: HTMLElement | null = null,
-  paneToggleTarget: HTMLElement | null = null
+  paneToggleTarget: HTMLElement | null = null,
+  mappingData: MappingEntityResponse | null = null
 ) {
   const store = useReconciliationStore()
   store.previewData = { p: { site: { site_name: rows } } }
@@ -80,7 +86,7 @@ async function mountReview(
         entityName: 'site',
         targetField: 'site_name',
         previewRows: store.previewData.p!.site!.site_name!,
-        mappingData: null,
+        mappingData,
         entitySpec: {
           source: null,
           property_mappings: {},
@@ -364,6 +370,34 @@ describe('ReconciliationReview', () => {
 
     expect(width('errors_display')).toBeUndefined()
     expect(width('local_key_value')).toBe('177px')
+  })
+
+  it.each([
+    ['no status', { status: null }, null, false],
+    ['a proposed row without notes', { status: 'proposed' as const, notes: '' }, null, false],
+    ['a proposed row with notes', { status: 'proposed' as const, notes: 'check spelling' }, null, true],
+    ['a rejected row', { status: 'rejected' as const }, null, true],
+    ['a row with only a sidecar link', { status: null }, 'A', true],
+  ])('offers removal of saved data in the pane: %s', async (_name, change, linked, offered) => {
+    const rows = [{ ...previewRows()[0]!, ...change }]
+    const mapping = linked
+      ? {
+          entity_name: 'site',
+          local_key: 'site_code',
+          public_id: 'site_id',
+          entity_type: 'primary',
+          links: {
+            [linked]: { target_id: 1, source: 'manual', created_at: '2026-10-30T00:00:00Z', created_by: 'user' },
+          },
+        }
+      : null
+    const wrapper = await mountReview(rows, null, null, null, mapping as MappingEntityResponse | null)
+    await chooseFilter(wrapper, 'all')
+    await clickRow('A')
+
+    expect(pane(wrapper).props('canRemoveSaved')).toBe(offered)
+    pane(wrapper).vm.$emit('remove-saved-entry', rows[0])
+    expect(wrapper.findComponent(ReconciliationReview).emitted('remove-saved-entry')).toHaveLength(1)
   })
 
   it('moves with Previous and Next in the row above the grid, not in the pane', async () => {

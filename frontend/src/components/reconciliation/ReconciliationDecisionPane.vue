@@ -243,18 +243,39 @@
           Reject
         </v-btn>
         <v-btn data-testid="pane-skip" variant="text" :disabled="!canGoNext" @click="emit('next')">Skip</v-btn>
-        <v-btn data-testid="pane-clear-staged" variant="text" :disabled="!draft.decision" @click="clearStaged">
+        <v-btn v-if="draft.decision" data-testid="pane-clear-staged" variant="text" @click="clearStaged">
           Clear staged
         </v-btn>
-        <v-btn
-          data-testid="pane-manual-link"
-          variant="text"
-          prepend-icon="mdi-link-variant"
-          :disabled="!key"
-          @click="row && emit('manual-link', row)"
-        >
-          Manual link
-        </v-btn>
+        <v-spacer />
+        <v-menu location="top end">
+          <template #activator="{ props: moreProps }">
+            <v-btn
+              v-bind="moreProps"
+              data-testid="pane-more"
+              variant="text"
+              append-icon="mdi-menu-down"
+              :disabled="!key"
+            >
+              More
+            </v-btn>
+          </template>
+          <v-list density="compact">
+            <v-list-item
+              data-testid="pane-manual-link"
+              prepend-icon="mdi-link-variant"
+              title="Manual link"
+              @click="row && emit('manual-link', row)"
+            />
+            <v-list-item
+              v-if="canRemoveSaved"
+              data-testid="pane-remove-saved"
+              prepend-icon="mdi-delete-outline"
+              title="Remove saved data…"
+              :disabled="removeDisabled"
+              @click="row && emit('remove-saved-entry', row)"
+            />
+          </v-list>
+        </v-menu>
       </v-card-actions>
     </template>
 
@@ -345,6 +366,9 @@ interface Props {
   selectionDescriptor: ReconciliationSelectionDescriptor | null
   matchEligibility: ReconciliationCompatibility
   canGoNext: boolean
+  /** True when the row has a saved decision, saved notes or a sidecar entry. */
+  canRemoveSaved?: boolean
+  removeDisabled?: boolean
   curationOptions?: CurationOptionsResponse | null
   curationOptionsError?: string | null
   checkName?: (
@@ -353,6 +377,8 @@ interface Props {
 }
 
 const props = withDefaults(defineProps<Props>(), {
+  canRemoveSaved: false,
+  removeDisabled: false,
   curationOptions: null,
   curationOptionsError: null,
   checkName: undefined,
@@ -363,6 +389,7 @@ const emit = defineEmits<{
   /** A decision is ready to be staged; the view calls `apply` and moves to the next row. */
   decide: [apply: () => void]
   'manual-link': [row: ReconciliationPreviewRow]
+  'remove-saved-entry': [row: ReconciliationPreviewRow]
   'find-candidates': []
 }>()
 
