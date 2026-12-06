@@ -88,7 +88,7 @@ const statusLines = computed(() => {
   const lines = [
     { testid: 'info-saved', label: 'Saved', value: props.saved },
     { testid: 'info-unsaved', label: 'Unsaved', value: props.unsaved },
-    { testid: 'info-current-id', label: 'Current ID', value: currentIdText.value },
+    { testid: 'info-current-id', label: 'Active ID', value: currentIdText.value },
     { testid: 'info-saved-notes', label: 'Notes', value: formatInfoValue(props.row.notes) },
   ]
   if (props.parentLabel !== null) lines.push({ testid: 'info-parent', label: 'Parent', value: props.parentLabel })

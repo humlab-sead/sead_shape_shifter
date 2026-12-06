@@ -712,7 +712,7 @@ describe('ReconciliationReview groups', () => {
   })
 })
 
-describe('ReconciliationReview current ID', () => {
+describe('ReconciliationReview active ID', () => {
   beforeEach(() => setActivePinia(createPinia()))
   afterEach(() => {
     mounted?.unmount()
@@ -720,7 +720,7 @@ describe('ReconciliationReview current ID', () => {
     document.body.innerHTML = ''
   })
 
-  it('gives the pane the current ID of the active row', async () => {
+  it('gives the pane the active ID of the active row', async () => {
     const wrapper = await mountReview(previewRows(), null, null, null, {
       entity_name: 'site',
       local_key: 'site_code',

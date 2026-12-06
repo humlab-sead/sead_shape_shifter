@@ -1,6 +1,6 @@
 import type { MappingEntityResponse, MappingLink, ReconciliationPreviewRow } from '@/types'
 
-/** How a row got its current ID, as shown to the reviewer. */
+/** How a row got its active ID, as shown to the reviewer. */
 export interface CurrentIdSource {
   label: string
   description: string
@@ -13,7 +13,7 @@ function currentIdSource(link: MappingLink | undefined, mappingAvailable: boolea
   if (!mappingAvailable) {
     return {
       label: 'Unavailable',
-      description: 'The mapping sidecar could not be loaded, so the current ID cannot be confirmed.',
+      description: 'The mapping sidecar could not be loaded, so the active ID cannot be confirmed.',
       icon: 'mdi-database-off-outline',
     }
   }

@@ -501,7 +501,7 @@ const columnDefs = computed<(ColDef | ColGroupDef)[]>(() => {
     {
       colId: 'target_id',
       headerName: 'Selected ID',
-      headerTooltip: 'Selected ID: the staged or saved target ID. It does not become the current ID until exported.',
+      headerTooltip: 'Selected ID: the staged or saved target ID. It does not become the active ID until exported.',
       initialWidth: 100,
       filter: false,
       valueGetter: (params) =>
@@ -517,8 +517,8 @@ const columnDefs = computed<(ColDef | ColGroupDef)[]>(() => {
     },
     {
       field: 'current_id',
-      headerName: 'Current ID',
-      headerTooltip: 'Current ID: the ID that normalization uses now. The icons show where it comes from.',
+      headerName: 'Active ID',
+      headerTooltip: 'Active ID: the ID that normalization uses now. The icons show where it comes from.',
       filter: false,
       initialWidth: 110,
       cellRenderer: (params: ICellRendererParams) => {

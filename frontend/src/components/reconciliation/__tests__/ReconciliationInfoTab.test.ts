@@ -54,7 +54,7 @@ describe('ReconciliationInfoTab', () => {
     ['selected record', 'selected record'],
     ['staged', 'staged target'],
     ['saved', 'saved target'],
-    ['current', 'current ID'],
+    ['current', 'active ID'],
   ])('names the record shown for %s', (origin, shownAs) => {
     expect(mountTab({ origin }).text('info-heading')).toBe(`SEAD: Birka (5112), ${shownAs}`)
   })
@@ -81,7 +81,7 @@ describe('ReconciliationInfoTab', () => {
 
     expect(text('info-saved')).toBe('Saved:Proposed')
     expect(text('info-unsaved')).toBe('Unsaved:Accept Birka (5112)')
-    expect(text('info-current-id')).toBe('Current ID:5112 (Reconciled · verified)')
+    expect(text('info-current-id')).toBe('Active ID:5112 (Reconciled · verified)')
     expect(text('info-saved-notes')).toBe('Notes:Saved note')
     expect(find('info-parent').exists()).toBe(false)
   })
@@ -90,8 +90,8 @@ describe('ReconciliationInfoTab', () => {
     [{ id: null, source: { label: 'Normalized', description: '', icon: '' } }, '—'],
     [{ id: null, source: { label: 'Unavailable', description: '', icon: '' } }, 'Unavailable'],
     [null, '—'],
-  ])('shows a missing current ID', (currentId, shown) => {
-    expect(mountTab({ currentId }).text('info-current-id')).toBe(`Current ID:${shown}`)
+  ])('shows a missing active ID', (currentId, shown) => {
+    expect(mountTab({ currentId }).text('info-current-id')).toBe(`Active ID:${shown}`)
   })
 
   it('names the parent of a grouped row', () => {

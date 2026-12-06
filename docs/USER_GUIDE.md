@@ -846,7 +846,7 @@ Old reconciliation catalogs are ignored with a warning; recreate their specifica
 
 ### Understand the review grid
 
-The grid shows each normalized row, its review status, any selected target ID, and the current ID used by normalization. Additional mapped property columns vary by specification. The **To review** filter is selected when the view opens and leaves out rows saved as accepted or rejected that have nothing staged. **All** lists every row.
+The grid shows each normalized row, its review status, any selected target ID, and the active ID used by normalization. Additional mapped property columns vary by specification. The **To review** filter is selected when the view opens and leaves out rows saved as accepted or rejected that have nothing staged. **All** lists every row.
 
 | Column | Meaning |
 |---|---|
@@ -854,9 +854,9 @@ The grid shows each normalized row, its review status, any selected target ID, a
 | Search label | The configured field value used to find candidates, marked with the **Find Candidates** icon in its header. It is not the row identity. |
 | Business key | The encoded key built from the entity keys. Your review choice is saved against this key. |
 | Other mapped columns | Additional normalized values used by the reconciliation specification. |
-| Selected ID | The target ID of the staged accepted record, otherwise of the saved decision. It does not become the current ID until exported. |
+| Selected ID | The target ID of the staged accepted record, otherwise of the saved decision. It does not become the active ID until exported. |
 | Score | The highest score among the cached candidates of the row, as a percentage. Blank when no cached candidate has a score. A score does not accept a candidate. |
-| Current ID | The ID currently used by normalization. Its icons show whether it comes from the normalized row or a committed mapping, and whether a reconciliation mapping was verified; point at them for the explanation. |
+| Active ID | The ID currently used by normalization. Its icons show whether it comes from the normalized row or a committed mapping, and whether a reconciliation mapping was verified; point at them for the explanation. |
 | Row errors | Shown only when a row has an error. Problems reported for this row. A decision can be staged, but the save refuses a row with a source error. |
 
 Point at a column header or a cut-off value to read it. Columns are sized to their content when the rows first appear. A width that you drag is saved in the browser for that entity and target field; **Reset column widths**, above the grid, removes the saved widths.
@@ -867,7 +867,7 @@ The decision pane beside the grid shows the selected row. Its header shows the r
 
 | Control | What it does |
 |---|---|
-| Info | Tab that compares the source row with one SEAD record: the selected one, else the staged, saved or current target ID; the column heading says which. It lists the mapped values side by side and the distance when both sides have coordinates, then the saved and unsaved decision, the current ID, saved notes, the parent of a grouped row, and every source column. Opening it keeps the selection, and **Accept** stages that selection. Record values need a reconciliation service that provides them; without them the tab says why, and deciding works as before. |
+| Info | Tab that compares the source row with one SEAD record: the selected one, else the staged, saved or active target ID; the column heading says which. It lists the mapped values side by side and the distance when both sides have coordinates, then the saved and unsaved decision, the active ID, saved notes, the parent of a grouped row, and every source column. Opening it keeps the selection, and **Accept** stages that selection. Record values need a reconciliation service that provides them; without them the tab says why, and deciding works as before. |
 | Candidates, Search, Browse | Tabs for choosing a target record in a table, by clicking a row or pressing Enter or Space on it: the cached matches, with the score coloured by the two thresholds, a search by text or `id: <number>`, or the complete target list. When record search is unavailable, the pane states the reason, **Search** shows up to ten suggestions for at least two characters, and **Browse** is disabled. |
 | Accept | Stages the selected record and moves to the next row. On **Info** it is off unless a record is selected. |
 | New… / Edit New values | Records that the row has no mapping to an existing target and sets any insert overrides. The ingester handles it as a new record according to its mode. |

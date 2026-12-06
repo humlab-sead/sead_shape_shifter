@@ -26,7 +26,7 @@
         </ol>
 
         <v-alert type="info" variant="tonal" class="mt-4">
-          Accepting a candidate does not change the current ID until you use Export to Mapping. Manual links are saved
+          Accepting a candidate does not change the active ID until you use Export to Mapping. Manual links are saved
           directly and are trusted, but are not checked against SEAD.
         </v-alert>
 

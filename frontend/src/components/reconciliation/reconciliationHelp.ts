@@ -48,7 +48,7 @@ export const reconciliationHelp: ReconciliationHelpContent = {
     'The search label finds candidates. The encoded business key identifies the row and stores your review choice.',
     'The To review filter is selected when the view opens. It leaves out rows saved as accepted or rejected that have nothing staged. A group is left out or listed as a whole.',
     'Accept, New and Reject stage a decision. Nothing is written to the catalog until you select Save.',
-    'Accepting a candidate does not change the current ID until you use Export to Mapping. Manual links are saved directly and are not checked against SEAD.',
+    'Accepting a candidate does not change the active ID until you use Export to Mapping. Manual links are saved directly and are not checked against SEAD.',
     'Shortcuts: Alt+Right and Alt+Left move between rows, Alt+Down skips, Alt+Enter accepts the selected record, and Alt+Backspace opens New. Typing never triggers a decision.',
     'For classifier entities, rows that mean the same record can be selected and grouped under one parent row. They take its decision.',
     'A New group inserts one row; every grouped label is bound to its ID.',
@@ -95,7 +95,7 @@ export const reconciliationHelp: ReconciliationHelpContent = {
     {
       label: 'Selected ID',
       description:
-        'The target ID of the staged accepted record, otherwise of the saved decision. It does not become the current ID until exported.',
+        'The target ID of the staged accepted record, otherwise of the saved decision. It does not become the active ID until exported.',
     },
     {
       label: 'Score',
@@ -108,7 +108,7 @@ export const reconciliationHelp: ReconciliationHelpContent = {
         'Proposed, Accepted, Rejected, or New, or the staged decision with an unsaved marker. New means the row has no mapping to an existing target. Unresolved, Needs attention, and Unreviewable indicate missing candidates or review choices, row errors, or a missing business key.',
     },
     {
-      label: 'Current ID',
+      label: 'Active ID',
       description:
         'The ID currently used by normalization. Its badge shows whether it comes from the normalized row or a committed mapping, and whether a reconciliation mapping was verified.',
     },
