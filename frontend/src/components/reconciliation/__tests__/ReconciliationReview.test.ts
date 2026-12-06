@@ -515,6 +515,9 @@ describe('ReconciliationReview', () => {
 
     expect(restored.get('[data-testid="review-save"]').text()).toBe('Save (3)')
     expect(restored.get('[data-testid="review-restore-notice"]').text()).toContain('Restored 3')
+    await restored.get('[data-testid="review-restore-notice"] .v-alert__close button').trigger('click')
+    await settle()
+    expect(restored.find('[data-testid="review-restore-notice"]').exists()).toBe(false)
     expect(activeLabel(restored)).toBe('Gamma')
     const staged = restored.findComponent(ReconciliationGrid).props('stagedDecisions')!
     expect(Object.values(staged).map((decision) => decision.status)).toEqual(['accepted', 'rejected', 'local-only'])

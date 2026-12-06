@@ -60,7 +60,9 @@
       variant="tonal"
       density="compact"
       class="mb-2"
+      closable
       data-testid="review-restore-notice"
+      @click:close="drafts.restoreNotice.value = null"
     >
       {{ restoreNotice }}
     </v-alert>
