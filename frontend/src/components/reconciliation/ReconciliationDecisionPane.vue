@@ -128,6 +128,7 @@
             :unsaved="unsavedText"
             :current-id="currentId"
             :parent-label="parentKey ? keyLabel(parentKey) : null"
+            :curated-values="curationValues"
           />
         </div>
 
@@ -141,6 +142,23 @@
               :selected-id="selectedCandidate?.id ?? null"
               @select="selectCandidate"
             />
+          </div>
+          <div v-if="candidates.length" class="decision-pane-compare mt-2" data-testid="pane-candidate-compare">
+            <ReconciliationCompareTable
+              v-if="selectedCandidate"
+              :row="row"
+              :target-field="targetField"
+              :property-mappings="entitySpec.property_mappings"
+              :target-id="infoTarget.targetId"
+              :origin="infoTarget.origin"
+              :no-record-reason="infoTarget.reason"
+              :record="details.record.value"
+              :state="details.state.value"
+              :error="details.error.value"
+            />
+            <p v-else class="text-body-2 text-medium-emphasis" data-testid="pane-compare-hint">
+              Select a candidate to compare it with the source row.
+            </p>
           </div>
           <div v-else class="text-center py-6" data-testid="pane-no-candidates">
             <p class="mb-3">No cached candidates.</p>
@@ -233,12 +251,6 @@
           :disabled="!decidable"
           @update:model-value="onNotes"
         />
-        <div v-if="Object.keys(curationValues).length" class="mt-3" data-testid="pane-curated-values">
-          <div class="text-caption font-weight-medium">Saved or staged New insert values</div>
-          <div v-for="(value, column) in curationValues" :key="column" class="text-caption">
-            {{ column }}: {{ formatCurationValue(value) }}
-          </div>
-        </div>
       </v-card-text>
 
       <v-card-actions class="flex-wrap px-4 pb-4 decision-pane-actions">
@@ -370,6 +382,7 @@ import type {
   SelectionRecord,
 } from '@/types/reconciliation'
 import NewDecisionCurationDialog from './NewDecisionCurationDialog.vue'
+import ReconciliationCompareTable from './ReconciliationCompareTable.vue'
 import ReconciliationInfoTab from './ReconciliationInfoTab.vue'
 import RecordBrowsePanel from './RecordBrowsePanel.vue'
 import RecordSearchPanel from './RecordSearchPanel.vue'
@@ -777,18 +790,15 @@ const infoTarget = computed<InfoTarget>(() => {
   if (current !== null && current !== undefined && String(current).trim() !== '') {
     return target(current, 'current', `The current ID is not a positive integer: ${String(current)}`)
   }
-  return {
-    targetId: null,
-    origin: null,
-    reason: 'There is no selected, staged, saved or current target ID to compare with.',
-  }
+  return { targetId: null, origin: null, reason: '' }
 })
 
 // Kept here, not in the Info tab, so records already loaded survive tab changes.
 const details = useRecordDetails({
   scope: () => [props.projectName, props.entityName, props.targetField],
   targetId: () => infoTarget.value.targetId,
-  active: () => tab.value === 'info' && props.row !== null,
+  active: () =>
+    props.row !== null && (tab.value === 'info' || (tab.value === 'candidates' && selectedCandidate.value !== null)),
 })
 
 const curationDialog = ref(false)
@@ -897,6 +907,13 @@ defineExpose({ accept, openNew })
   position: relative;
   flex: 1 0 0;
   min-height: 220px;
+}
+
+/* Candidates tab: the table takes the upper part and the comparison the lower part. */
+.decision-pane-mode > .decision-pane-compare {
+  flex: 0.8 1 0;
+  min-height: 160px;
+  overflow: auto;
 }
 
 .decision-pane-grid > :deep(.selection-browse-grid) {

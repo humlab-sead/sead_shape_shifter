@@ -425,7 +425,9 @@ describe('ReconciliationDecisionPane', () => {
 
   it('confirms before replacing saved curated New values, and Cancel keeps them', async () => {
     await mountPane(4)
-    expect(byId('pane-curated-values').text()).toContain('site_name: Curated')
+    await click('pane-tab-info')
+    expect(byId('info-curated-values').text()).toContain('site_name')
+    expect(byId('info-curated-values').text()).toContain('Curated')
 
     await click('pane-reject')
     await settleOverlay()
@@ -946,14 +948,22 @@ describe('ReconciliationDecisionPane Info tab', () => {
     expect(store.loadRecordDetails).toHaveBeenCalledTimes(1)
   })
 
-  it('requests the selected candidate only once Info is open', async () => {
+  it('compares the selected candidate below the candidate table, and again on Info without a second request', async () => {
     await mountPane(0, { rows: list })
-    await candidateRows()[1]!.trigger('click')
+    expect(byId('pane-compare-hint').exists()).toBe(true)
     expect(store.loadRecordDetails).not.toHaveBeenCalled()
+
+    await candidateRows()[1]!.trigger('click')
+    await flushPromises()
+
+    expect(store.loadRecordDetails).toHaveBeenCalledExactlyOnceWith('p', 'site', 'site_name', 102)
+    expect(byId('pane-candidate-compare').find('[data-testid="info-heading"]').text()).toBe(
+      'SEAD: Record 102 (102), selected candidate'
+    )
 
     await click('pane-tab-info')
 
-    expect(store.loadRecordDetails).toHaveBeenCalledExactlyOnceWith('p', 'site', 'site_name', 102)
+    expect(store.loadRecordDetails).toHaveBeenCalledTimes(1)
     expect(byId('info-heading').text()).toBe('SEAD: Record 102 (102), selected candidate')
   })
 
@@ -987,13 +997,20 @@ describe('ReconciliationDecisionPane Info tab', () => {
     ['abc', 'abc'],
     [0, '0'],
     [1.5, '1.5'],
-    [null, 'no selected, staged, saved or current target ID'],
   ])('gives a reason instead of requesting the current ID %j', async (currentId, reason) => {
     await mountPane(1, { rows: list, currentId })
     await click('pane-tab-info')
 
     expect(store.loadRecordDetails).not.toHaveBeenCalled()
     expect(byId('info-no-record').text()).toContain(reason)
+  })
+
+  it('shows no explanation when the row has no target ID at all', async () => {
+    await mountPane(1, { rows: list, currentId: null })
+    await click('pane-tab-info')
+
+    expect(store.loadRecordDetails).not.toHaveBeenCalled()
+    expect(pane.find('[data-testid="info-no-record"]').exists()).toBe(false)
   })
 
   it('accepts the selected candidate from Info', async () => {

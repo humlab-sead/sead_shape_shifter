@@ -460,7 +460,7 @@ describe('ReconciliationReview', () => {
     expect(mocks.saveDecisionBatch).toHaveBeenCalledTimes(1)
     expect(rowElement('key:C')).toBeNull()
     expect(activeLabel(wrapper)).toBe('Alpha')
-    expect(wrapper.get('[data-testid="review-save-summary"]').text()).toContain('1 rejected')
+    expect(document.body.querySelector('[data-testid="review-save-summary"]')?.textContent).toContain('1 rejected')
   })
 
   it('asks before discarding, and Cancel keeps the staged decisions', async () => {
