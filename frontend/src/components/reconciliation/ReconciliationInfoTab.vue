@@ -86,6 +86,7 @@ const currentIdText = computed(() => {
 
 const statusLines = computed(() => {
   const lines = [
+    { testid: 'info-key', label: 'Key', value: formatInfoValue(props.row.local_key_value) },
     { testid: 'info-saved', label: 'Saved', value: props.saved },
     { testid: 'info-unsaved', label: 'Unsaved', value: props.unsaved },
     { testid: 'info-current-id', label: 'Active ID', value: currentIdText.value },
