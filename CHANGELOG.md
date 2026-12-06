@@ -1,3 +1,58 @@
+# [2.10.0](https://github.com/humlab-sead/sead_shape_shifter/compare/v2.9.0...v2.10.0) (2026-12-06)
+
+
+### Bug Fixes
+
+* **core:** accept empty formula results and show invalid id values ([7f7d6df](https://github.com/humlab-sead/sead_shape_shifter/commit/7f7d6df0b8db218522d0831e0078ef631dedfe9b))
+* **settings:** add attribution section to settings.json ([97738f4](https://github.com/humlab-sead/sead_shape_shifter/commit/97738f44c0848c6065c17895d7d9e081da18263c))
+* **backend:** apply the file path check to all file loader settings ([4db57d7](https://github.com/humlab-sead/sead_shape_shifter/commit/4db57d73995505f83a970a4ff5a162ef11325c56)), closes [#842](https://github.com/humlab-sead/sead_shape_shifter/issues/842)
+* **graphify:** detect LLM runs from .graphify_analysis.json in status ([de9001a](https://github.com/humlab-sead/sead_shape_shifter/commit/de9001ac3a9dc790519c683efebd901cdf18c2cc))
+* **frontend:** fit reconciliation grid to window and trim pane heading ([8336344](https://github.com/humlab-sead/sead_shape_shifter/commit/8336344972cf8607f90810c4d23f9a8cdfd8d903)), closes [#874](https://github.com/humlab-sead/sead_shape_shifter/issues/874) [#875](https://github.com/humlab-sead/sead_shape_shifter/issues/875)
+* **frontend:** fit review panes to window and name entity in heading ([bdb08bf](https://github.com/humlab-sead/sead_shape_shifter/commit/bdb08bf323be83afc380b25b18abbd9c549fc162)), closes [#878](https://github.com/humlab-sead/sead_shape_shifter/issues/878) [#879](https://github.com/humlab-sead/sead_shape_shifter/issues/879)
+* **ingesters:** handle repeated matched identities ([dedc53f](https://github.com/humlab-sead/sead_shape_shifter/commit/dedc53f707afc8b1f619110571cdc7f3dd2554e2)), closes [#888](https://github.com/humlab-sead/sead_shape_shifter/issues/888)
+* **reconciliation:** keep catalog loadable and avoid reloads on single-row save ([2a65630](https://github.com/humlab-sead/sead_shape_shifter/commit/2a65630bbbecc7913cf3d839bada2927cde4968f))
+* **reconciliation:** keep confidence on re-save without a candidate cache ([334873c](https://github.com/humlab-sead/sead_shape_shifter/commit/334873c50cb37cbf1f39ddcba0ecfa189d634039))
+* **core:** keep stored ids of fixed entities after backend saves ([5808222](https://github.com/humlab-sead/sead_shape_shifter/commit/580822206c5a51792d750cab72d18ec5a61cc1e6))
+* **frontend:** keep the search results grid visible while searching ([85b9b44](https://github.com/humlab-sead/sead_shape_shifter/commit/85b9b44abc402ec4642675746dee6c72a44dbaf2)), closes [#877](https://github.com/humlab-sead/sead_shape_shifter/issues/877)
+* **core:** load fixed entity IDs stored as whole-number floats ([b626226](https://github.com/humlab-sead/sead_shape_shifter/commit/b626226536a6f72d0bc2bf2cb261741326ecea20)), closes [#846](https://github.com/humlab-sead/sead_shape_shifter/issues/846)
+* **backend:** log errors shown with a correlation ID ([78b3728](https://github.com/humlab-sead/sead_shape_shifter/commit/78b37287c5b12490b6128e419cf555c0b43b67fa)), closes [#837](https://github.com/humlab-sead/sead_shape_shifter/issues/837)
+* **append:** preserve incoming extra columns ([715cf4f](https://github.com/humlab-sead/sead_shape_shifter/commit/715cf4f2369cb60bf9eec20620c1ef3ddc326c31)), closes [#767](https://github.com/humlab-sead/sead_shape_shifter/issues/767)
+* **validation:** remove conditional foreign key info message ([00d58df](https://github.com/humlab-sead/sead_shape_shifter/commit/00d58df27bb6a76ab0154341e467bae6c574488e))
+* **validation:** report a data validation run that did not complete ([a768004](https://github.com/humlab-sead/sead_shape_shifter/commit/a768004e7cfe5a9ddbe60c675eb2d9ccfc2b721f)), closes [#847](https://github.com/humlab-sead/sead_shape_shifter/issues/847)
+* **auth:** require a proxy secret before trusting sign-in headers ([7d08d27](https://github.com/humlab-sead/sead_shape_shifter/commit/7d08d27370854cf8c13fad6ee64675b8c3df755a)), closes [#843](https://github.com/humlab-sead/sead_shape_shifter/issues/843)
+* **auth:** restrict application log access to administrators ([f8812c1](https://github.com/humlab-sead/sead_shape_shifter/commit/f8812c112b5c8ea3684ed463c80484e8a2ec1c04)), closes [#839](https://github.com/humlab-sead/sead_shape_shifter/issues/839)
+* **codex:** run graphify hook from PATH instead of a missing venv path ([f7eb371](https://github.com/humlab-sead/sead_shape_shifter/commit/f7eb371f939b076b7ba9d8b41a77d9f665c1e0e2))
+* **build:** set the app folder permission explicitly in the image ([cac06b3](https://github.com/humlab-sead/sead_shape_shifter/commit/cac06b35e6332216c34bdee67bd115410d7af490)), closes [#841](https://github.com/humlab-sead/sead_shape_shifter/issues/841)
+* **claude:** update instruction files and rewrite cross-references in rules ([b3080c6](https://github.com/humlab-sead/sead_shape_shifter/commit/b3080c6af77982f2d59e86f0746133acc5a92dcf))
+* **db:** validate PostgreSQL connection values ([ed35486](https://github.com/humlab-sead/sead_shape_shifter/commit/ed354860a2cc8bdd6b7832c3d37813f09106d727))
+
+
+### Features
+
+* **core:** add blocking checks for excel project bootstrap ([28500e7](https://github.com/humlab-sead/sead_shape_shifter/commit/28500e7fe75df4cecc8a1d28c44b788f047026b2))
+* **reconciliation:** add curated values and uniqueness checks ([307e27f](https://github.com/humlab-sead/sead_shape_shifter/commit/307e27f41fc59527f1b12c05c7d2a155628f7316))
+* **target-model:** add dendro_date entity ([4751858](https://github.com/humlab-sead/sead_shape_shifter/commit/4751858b3d9297e015a520f56b514c64e32bcfdf))
+* **target-model:** add dendro_lookup entity ([9bf2b61](https://github.com/humlab-sead/sead_shape_shifter/commit/9bf2b61637b24033ca8c08edf80dbbed70848df6))
+* **dev:** add make status to show setup checks and needed actions ([b387c44](https://github.com/humlab-sead/sead_shape_shifter/commit/b387c4427f1b6c666aa446f8a216825ba59d25f5))
+* **sims:** add shared identity request support ([9f339b1](https://github.com/humlab-sead/sead_shape_shifter/commit/9f339b1ddd527459927b975966339b9d0aeae715))
+* **core:** create projects from curated excel workbooks ([c87944f](https://github.com/humlab-sead/sead_shape_shifter/commit/c87944f2801cf8572035199416c118ab85906a69))
+* **claude:** generate .claude/rules from .github/instructions ([a27d81a](https://github.com/humlab-sead/sead_shape_shifter/commit/a27d81a2bacb29dd8c3b992cd8bfe96fc84fb2cd))
+* **reconciliation:** handle repeated change submissions ([306817c](https://github.com/humlab-sead/sead_shape_shifter/commit/306817cbfb44daaf678eeb77edfad47bc1f3c91b))
+* **reconciliation:** improve review workspace grids and layout ([1b135f5](https://github.com/humlab-sead/sead_shape_shifter/commit/1b135f54b9d1b7137af6dc518c8d2b20f2d2139d)), closes [#870](https://github.com/humlab-sead/sead_shape_shifter/issues/870) [#871](https://github.com/humlab-sead/sead_shape_shifter/issues/871) [#872](https://github.com/humlab-sead/sead_shape_shifter/issues/872)
+* **reconciliation:** keep only decisions and notes in the catalog ([ebb876f](https://github.com/humlab-sead/sead_shape_shifter/commit/ebb876f74d8f2afa1eaf8b7ae1924298bbacd82e))
+* **reconciliation:** reject unsupported mapping sidecar versions ([7468db5](https://github.com/humlab-sead/sead_shape_shifter/commit/7468db5cb6ef754d3d66d3b53a97bf6de8ce676c))
+* **frontend:** show reconciliation status beside the tabs ([3ddd514](https://github.com/humlab-sead/sead_shape_shifter/commit/3ddd514cbe272fb45563197d1a9118e59466c0c2))
+* **workflow:** write promotion PR descriptions straight to GitHub ([af0c947](https://github.com/humlab-sead/sead_shape_shifter/commit/af0c947dd64c5d7913977798d1a129111e9223e6))
+
+
+### Performance Improvements
+
+* **backend:** cache entity field names for reconciliation checks ([55ab86a](https://github.com/humlab-sead/sead_shape_shifter/commit/55ab86adcf355e528d2cc432b29a7a636b375a6e)), closes [#857](https://github.com/humlab-sead/sead_shape_shifter/issues/857)
+* **backend:** cache parsed reconciliation catalogs to speed up search ([239495e](https://github.com/humlab-sead/sead_shape_shifter/commit/239495e69aa1681f90568e3b3c98e3b5e74ff798)), closes [#861](https://github.com/humlab-sead/sead_shape_shifter/issues/861)
+* **frontend:** load reconciliation specifications once on tab open ([87d4a8f](https://github.com/humlab-sead/sead_shape_shifter/commit/87d4a8f0f9f0288f8d9e2e8f12433e9d6a5e0c10))
+* **reconciliation:** move candidates from the catalog to cache files ([4e5bff5](https://github.com/humlab-sead/sead_shape_shifter/commit/4e5bff545c4df89bb7e6e7ce27b97744143d46d4))
+* **reconciliation:** stop storing candidate type in the catalog ([1472be5](https://github.com/humlab-sead/sead_shape_shifter/commit/1472be56ea06db28fa25d4f32f1371a35b0f682f)), closes [#864](https://github.com/humlab-sead/sead_shape_shifter/issues/864)
+
 # [2.9.0](https://github.com/humlab-sead/sead_shape_shifter/compare/v2.8.0...v2.9.0) (2026-11-24)
 
 
