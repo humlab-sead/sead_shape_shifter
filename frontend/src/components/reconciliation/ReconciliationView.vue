@@ -1,47 +1,42 @@
 <template>
   <div class="reconciliation-view">
     <v-card>
-      <v-card-title>
-        <div class="d-flex align-center justify-space-between">
-          <span>Entity Reconciliation</span>
-          <div class="d-flex align-center gap-2">
-            <!-- Service Status with Entity Count -->
-            <v-chip
-              v-if="serviceStatus"
-              :color="serviceStatus.status === 'online' ? 'success' : 'error'"
-              size="small"
-              variant="flat"
-              :prepend-icon="serviceStatus.status === 'online' ? 'mdi-check-circle' : 'mdi-alert-circle'"
-            >
-              {{
-                serviceStatus.status === 'online' ? `Online (${availableEntityTypes} reconciliation types)` : 'Offline'
-              }}
-            </v-chip>
+      <div class="d-flex align-center gap-2 flex-wrap px-4 py-2" data-testid="reconciliation-tabs-row">
+        <v-tabs v-model="activeTab" bg-color="transparent" color="primary" grow class="reconciliation-tabs">
+          <v-tab value="configuration">
+            <v-icon start>mdi-file-document-edit</v-icon>
+            Configuration
+          </v-tab>
+          <v-tab value="yaml">
+            <v-icon start>mdi-code-braces</v-icon>
+            YAML
+          </v-tab>
+          <v-tab value="reconcile" :disabled="!selectedEntity">
+            <v-icon start>mdi-auto-fix</v-icon>
+            Reconcile & Review
+          </v-tab>
+        </v-tabs>
+        <div class="d-flex align-center gap-2 reconciliation-status">
+          <v-chip
+            v-if="serviceStatus"
+            :color="serviceStatus.status === 'online' ? 'success' : 'error'"
+            size="small"
+            variant="flat"
+            :prepend-icon="serviceStatus.status === 'online' ? 'mdi-check-circle' : 'mdi-alert-circle'"
+          >
+            {{
+              serviceStatus.status === 'online'
+                ? `Online (${availableEntityTypes} ${availableEntityTypes === 1 ? 'type' : 'types'})`
+                : 'Offline'
+            }}
+          </v-chip>
 
-            <!-- Configured Specifications Count -->
-            <v-chip v-if="specifications.length > 0" size="small" variant="tonal" color="primary">
-              {{ specifications.length }}
-              {{ specifications.length === 1 ? 'specification' : 'specifications' }} configured
-            </v-chip>
-          </div>
+          <v-chip size="small" variant="tonal" color="primary">
+            {{ specifications.length }}
+            {{ specifications.length === 1 ? 'specification' : 'specifications' }}
+          </v-chip>
         </div>
-      </v-card-title>
-
-      <!-- Tabs -->
-      <v-tabs v-model="activeTab" bg-color="transparent" color="primary" grow>
-        <v-tab value="configuration">
-          <v-icon start>mdi-file-document-edit</v-icon>
-          Configuration
-        </v-tab>
-        <v-tab value="yaml">
-          <v-icon start>mdi-code-braces</v-icon>
-          YAML
-        </v-tab>
-        <v-tab value="reconcile" :disabled="!selectedEntity">
-          <v-icon start>mdi-auto-fix</v-icon>
-          Reconcile & Review
-        </v-tab>
-      </v-tabs>
+      </div>
 
       <v-divider />
 
@@ -124,9 +119,9 @@
             <div class="py-4">
               <div class="d-flex justify-space-between align-center mb-4">
                 <div class="d-flex align-center">
-                  <h3 class="text-h6">
+                  <h3 class="text-h6" data-testid="reconcile-entity-heading">
                     <v-icon start>mdi-auto-fix</v-icon>
-                    Reconcile & Review
+                    {{ entityHeading }}
                   </h3>
                   <v-tooltip location="top">
                     <template #activator="{ props: tooltipProps }">
@@ -274,6 +269,9 @@
                 :service-type="entitySpec?.remote?.service_type ?? null"
                 :preview-rows="entityPreviewData"
                 :selection-descriptor="manifestResult?.status === 'valid' ? manifestResult.manifest.selection : null"
+                :curation-options="curationOptions"
+                :curation-options-error="curationOptionsError"
+                :check-name="checkCurationName"
                 @fallback="reviewMode = false"
                 @help="reconciliationHelpDialog = true"
               />
@@ -295,6 +293,9 @@
                 :entity-name="selectedEntity"
                 :target-field="selectedTarget"
                 :submit-decision="handleUpdateMapping"
+                :curation-options="curationOptions"
+                :curation-options-error="curationOptionsError"
+                :check-name="checkCurationName"
                 @manual-link="openManualLinkDialog"
                 @remove-saved-entry="openRemoveSavedEntryDialog"
               />
@@ -392,6 +393,14 @@
               <span v-if="removeSavedEntryRow.candidate_id"> · {{ removeSavedEntryRow.candidate_id }}</span>
             </div>
             <div v-else>No decision is saved for this key.</div>
+            <div v-if="removeSavedEntryRow.curated_values && Object.keys(removeSavedEntryRow.curated_values).length">
+              <strong>New insert values that clearing this decision will remove</strong>
+              <ul>
+                <li v-for="(value, column) in removeSavedEntryRow.curated_values" :key="column">
+                  {{ column }}: {{ value === null ? 'NULL' : value }}
+                </li>
+              </ul>
+            </div>
           </div>
           <div class="mb-3" data-testid="remove-sidecar-details">
             <strong>Mapping sidecar (`shapeshifter.mapping.yml`)</strong>
@@ -500,14 +509,17 @@ import YamlEditor from '@/components/common/YamlEditor.vue'
 import type {
   AutoReconcileResult,
   DecisionUpdateRequest,
+  CurationOptionsResponse,
   MappingEntityResponse,
   MappingLink,
   MappingLocalOnlyApproval,
   ReconciliationManifestResult,
   ReconciliationPreviewRow,
+  SelectionRecord,
 } from '@/types/reconciliation'
 import { getReconciliationCompatibility, parseReconciliationManifest } from '@/utils/reconciliationManifest'
 import { useReviewWorkspaceHelpState } from '@/composables/useReviewWorkspaceHelp'
+import { hasCatalogEntry } from '@/utils/reconciliationDecision'
 import yaml from 'js-yaml'
 
 interface Props {
@@ -535,10 +547,14 @@ const {
 const activeTab = ref<string>('configuration') // Tab state: configuration, reconcile
 const selectedEntity = ref<string | null>(null)
 const selectedTarget = ref<string | null>(null) // Selected target field
+/** The selected entity name as a heading, for example `feature_type` becomes "FEATURE TYPE". */
+const entityHeading = computed(() => (selectedEntity.value ?? '').replace(/_/g, ' ').toUpperCase())
 const autoAcceptThreshold = ref<number>(95) // User-adjustable threshold (percentage)
 const showResultSnackbar = ref(false)
 const resultMessage = ref('')
 const resultColor = ref('success')
+const curationOptions = ref<CurationOptionsResponse | null>(null)
+const curationOptionsError = ref<string | null>(null)
 const serviceStatus = ref<{ status: string; service_name?: string; error?: string } | null>(null)
 const manifestResult = ref<ReconciliationManifestResult | null>(null)
 const availableEntityTypes = ref<number>(0)
@@ -675,7 +691,9 @@ const mappingIsLoading = computed(() => {
   return mappingLoading.value[props.projectName]?.[selectedEntity.value] ?? false
 })
 
-const removeDecisionExists = computed(() => removeSavedEntryRow.value?.status != null)
+const removeDecisionExists = computed(() =>
+  hasCatalogEntry(removeSavedEntryRow.value?.status, removeSavedEntryRow.value?.notes)
+)
 
 const removeSidecarLink = computed<MappingLink | undefined>(() => {
   const key = removeSavedEntryRow.value?.local_key_value
@@ -863,7 +881,17 @@ async function removeSavedEntry(action: SavedEntryRemoval) {
   try {
     if (removeDecision) {
       try {
-        await reconciliationStore.deleteReviewDecision(props.projectName, entityName, targetField, key)
+        if (row.status === 'local-only') {
+          await reconciliationStore.deleteReviewDecision(
+            props.projectName,
+            entityName,
+            targetField,
+            key,
+            row.curated_values ?? {}
+          )
+        } else {
+          await reconciliationStore.deleteReviewDecision(props.projectName, entityName, targetField, key)
+        }
         decisionDeleted = true
       } catch (error) {
         failures.push(`Decision remains: ${getApiErrorMessage(error, 'the decision could not be cleared')}`)
@@ -1032,12 +1060,15 @@ onMounted(async () => {
   try {
     console.log('[ReconciliationView] Mounted with project:', props.projectName)
 
-    // Check service health and load manifest
-    await checkServiceHealth()
+    // The health check and manifest come from the reconciliation service and can be slow.
+    // Start them without holding back the specification list; checkServiceHealth handles its own errors.
+    const serviceCheck = checkServiceHealth()
 
-    // Load config and specifications
-    await reconciliationStore.loadEntityResolutionCatalog(props.projectName)
-    await reconciliationStore.loadSpecifications(props.projectName)
+    // This is the only place the specification list is loaded when the tab opens.
+    await Promise.all([
+      reconciliationStore.loadEntityResolutionCatalog(props.projectName),
+      reconciliationStore.loadSpecifications(props.projectName),
+    ])
 
     // Load YAML content
     await loadYamlContent()
@@ -1048,6 +1079,8 @@ onMounted(async () => {
     } else {
       console.warn('[ReconciliationView] No reconcilable entities found')
     }
+
+    await serviceCheck
   } catch (e: any) {
     console.error('[ReconciliationView] Failed to load reconciliation config:', e)
     resultMessage.value = `Failed to load reconciliation config: ${e.message || e.response?.data?.detail || 'Unknown error'}`
@@ -1062,7 +1095,10 @@ watch(
   async (newProjectName) => {
     if (newProjectName) {
       selectedEntity.value = null
-      await reconciliationStore.loadEntityResolutionCatalog(newProjectName)
+      await Promise.all([
+        reconciliationStore.loadEntityResolutionCatalog(newProjectName),
+        reconciliationStore.loadSpecifications(newProjectName),
+      ])
       await loadYamlContent()
     }
   }
@@ -1123,6 +1159,69 @@ function reportPreviewFailure(e: any) {
   showResultSnackbar.value = true
 }
 
+async function checkCurationName(
+  name: string
+): Promise<{ coverage: 'complete' | 'limited' | 'unavailable'; duplicate: boolean; message: string }> {
+  const entityName = selectedEntity.value
+  const targetField = selectedTarget.value
+  if (!entityName || !targetField) {
+    return { coverage: 'unavailable', duplicate: false, message: 'Select a specification to check this name.' }
+  }
+
+  try {
+    const capabilities = await reconciliationStore.loadSelectionCapabilities(props.projectName, entityName, targetField)
+    if (capabilities.type.browse_supported) {
+      try {
+        const browse = await reconciliationStore.browseSelection(props.projectName, entityName, targetField)
+        const duplicate = browse.items.some((record: SelectionRecord) => record.name === name)
+        return {
+          coverage: 'complete',
+          duplicate,
+          message: duplicate
+            ? 'An exact name was found in the complete Authority Service list.'
+            : 'No exact name was found in the complete Authority Service list.',
+        }
+      } catch {
+        // A bounded ranked search can still provide an advisory match when full browse is too large.
+      }
+    }
+
+    if (name.trim().toLowerCase().startsWith('id:')) {
+      return {
+        coverage: 'unavailable',
+        duplicate: false,
+        message: 'The name check was skipped because id: uses identifier-search syntax, not a literal-name query.',
+      }
+    }
+    if (!capabilities.type.search_supported) {
+      return {
+        coverage: 'unavailable',
+        duplicate: false,
+        message: 'The Authority Service does not support a name search for this target type.',
+      }
+    }
+    const limit = Math.min(capabilities.type.interactive_search_max_results ?? 20, 50)
+    if (limit < 1) {
+      return { coverage: 'unavailable', duplicate: false, message: 'The Authority Service advertises no search results.' }
+    }
+    const search = await reconciliationStore.searchSelection(props.projectName, entityName, targetField, { query: name, limit })
+    const duplicate = search.items.some((record: SelectionRecord) => record.name === name)
+    return {
+      coverage: 'limited',
+      duplicate,
+      message: duplicate
+        ? `An exact name was found among the first ${limit} ranked results.`
+        : `No exact name was found among the first ${limit} ranked results; coverage is limited.`,
+    }
+  } catch (error) {
+    return {
+      coverage: 'unavailable',
+      duplicate: false,
+      message: `The Authority Service name check is unavailable: ${getApiErrorMessage(error, 'request failed')}`,
+    }
+  }
+}
+
 /** Request the preview once per selection, and only for the review tab. */
 async function ensurePreviewLoaded() {
   if (activeTab.value !== 'reconcile') return
@@ -1134,8 +1233,24 @@ async function ensurePreviewLoaded() {
 
   previewInFlightKey = key
   previewLoadingKey.value = key
+  curationOptions.value = reconciliationStore.getCurationOptions(props.projectName, selectedEntity.value, selectedTarget.value)
+  curationOptionsError.value = null
   try {
-    await reconciliationStore.loadPreviewData(props.projectName, selectedEntity.value, selectedTarget.value)
+    await Promise.all([
+      reconciliationStore.loadPreviewData(props.projectName, selectedEntity.value, selectedTarget.value),
+      reconciliationStore
+        .loadCurationOptions(props.projectName, selectedEntity.value, selectedTarget.value)
+        .then((options) => {
+          if (key === currentPreviewKey()) curationOptions.value = options
+        })
+        .catch((error: unknown) => {
+          if (key !== currentPreviewKey()) return
+          curationOptionsError.value = getApiErrorMessage(error, 'the curation options could not be loaded')
+          resultMessage.value = `New-value curation controls could not be loaded: ${curationOptionsError.value}`
+          resultColor.value = 'error'
+          showResultSnackbar.value = true
+        }),
+    ])
     // A newer selection may have started while this request ran; only record the
     // loaded key if the operator is still looking at the same selection.
     if (key === currentPreviewKey()) previewLoadedKey = key
@@ -1175,6 +1290,8 @@ watch(
     previewLoadedKey = ''
     previewInFlightKey = null
     previewLoadingKey.value = null
+    curationOptions.value = null
+    curationOptionsError.value = null
   }
 )
 </script>
@@ -1182,5 +1299,14 @@ watch(
 <style scoped>
 .gap-2 {
   gap: 0.5rem;
+}
+
+.reconciliation-tabs {
+  flex: 1 1 32rem;
+  min-width: 0;
+}
+
+.reconciliation-status {
+  flex: 0 0 auto;
 }
 </style>

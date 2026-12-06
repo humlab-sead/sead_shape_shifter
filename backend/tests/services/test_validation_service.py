@@ -18,7 +18,7 @@ from backend.app.models.validation import (
 from backend.app.services import validation_service as validation_service_module
 from backend.app.services.validation_service import ValidationService, get_validation_service
 from src.model import ShapeShiftProject
-from src.validators.data_validators import ValidationIssue
+from src.validators.data_validators import DataValidationIssue
 
 # pylint: disable=redefined-outer-name, unused-argument
 
@@ -541,11 +541,15 @@ class TestDataValidation:
                 captured["validators"] = validators
                 # Return domain ValidationIssues (not API models)
                 return [
-                    ValidationIssue(severity="error", entity="a", field=None, message="err", code="E1", category="data", priority="high"),
-                    ValidationIssue(
+                    DataValidationIssue(
+                        severity="error", entity="a", field=None, message="err", code="E1", category="data", priority="high"
+                    ),
+                    DataValidationIssue(
                         severity="warning", entity="b", field=None, message="warn", code="W1", category="data", priority="medium"
                     ),
-                    ValidationIssue(severity="info", entity="c", field=None, message="info", code="I1", category="data", priority="low"),
+                    DataValidationIssue(
+                        severity="info", entity="c", field=None, message="info", code="I1", category="data", priority="low"
+                    ),
                 ]
 
         # Create factory that returns our mock orchestrator
@@ -596,6 +600,67 @@ class TestDataValidation:
         assert captured["args"][2] == ["entity1"]  # entity_names # type: ignore
         assert captured["validators"] is None
         assert isinstance(captured["orchestrator"], DummyDataValidationOrchestrator)
+
+    @staticmethod
+    async def _run_with_orchestrator_outcome(status, status_reason, entity_statuses):
+        """Runs data validation with an orchestrator that returns no issues and the given outcome."""
+
+        class Orchestrator:
+            def __init__(self) -> None:
+                self.status, self.status_reason, self.entity_statuses = status, status_reason, entity_statuses
+
+            async def validate_all_entities(self, core_project, project_name, entity_names=None, validators=None):
+                return []
+
+        project_service = Mock()
+        project_service.load_project.return_value = Project(
+            metadata=ProjectMetadata(name="p", type="shapeshifter-project", entity_count=1),
+            entities={"feature_type": {"type": "fixed", "public_id": "feature_type_id", "columns": ["a"], "values": [["x"]]}},
+        )
+        service = ValidationService(data_orchestrator_factory=Orchestrator)  # type: ignore[arg-type]
+        with (
+            patch("backend.app.services.validation_service.get_project_service", return_value=project_service),
+            patch("backend.app.services.validation_service.ProjectMapper.to_core"),
+            patch.object(ValidationService, "validate_project", return_value=ValidationResult(is_valid=True)),
+        ):
+            return await service.validate_project_data("p")
+
+    @pytest.mark.asyncio
+    async def test_failed_entity_is_reported_as_an_error(self):
+        result = await self._run_with_orchestrator_outcome(
+            DataValidationStatus.FAILED,
+            "19 invalid typed value(s)",
+            {
+                "feature_type": EntityDataValidationResult(status=EntityDataValidationStatus.FAILED, reason="19 invalid typed value(s)"),
+                "feature": EntityDataValidationResult(status=EntityDataValidationStatus.SKIPPED, reason="Skipped"),
+            },
+        )
+
+        assert not result.is_valid
+        assert result.error_count == 1
+        error = result.errors[0]
+        assert (error.severity, error.entity, error.code) == ("error", "feature_type", "DATA_VALIDATION_NOT_RUN")
+        assert error.category == ValidationCategory.DATA
+        assert "19 invalid typed value(s)" in error.message
+
+    @pytest.mark.asyncio
+    async def test_incomplete_run_without_a_failed_entity_is_reported_as_an_error(self):
+        result = await self._run_with_orchestrator_outcome(DataValidationStatus.FAILED, "Normalization stopped", {})
+
+        assert result.error_count == 1
+        assert result.errors[0].entity is None
+        assert "Normalization stopped" in result.errors[0].message
+
+    @pytest.mark.asyncio
+    async def test_completed_run_without_issues_has_no_errors(self):
+        result = await self._run_with_orchestrator_outcome(
+            DataValidationStatus.COMPLETED,
+            None,
+            {"feature_type": EntityDataValidationResult(status=EntityDataValidationStatus.COMPLETED)},
+        )
+
+        assert result.is_valid
+        assert result.error_count == 0
 
     def test_get_validation_service_singleton(self, reset_validation_singleton):
         """Test get_validation_service returns a singleton instance."""
@@ -701,7 +766,7 @@ class TestValidateTargetModel:
         assert result.errors[0].suggestion
 
     @pytest.mark.parametrize("include_static_error", [False, True])
-    def test_conditional_foreign_key_is_returned_as_info(self, validation_service: ValidationService, include_static_error: bool):
+    def test_conditional_foreign_key_adds_no_findings(self, validation_service: ValidationService, include_static_error: bool):
         target_model_data = {
             "model": {"name": "Test Model", "version": "1.0.0"},
             "entities": {
@@ -731,7 +796,6 @@ class TestValidateTargetModel:
                         "columns": ["location_name"],
                     }
                 },
-                "options": {"validation": {"severity_overrides": {"conditional_foreign_key": "error"}}},
             },
             filename="test.yml",
         )
@@ -747,7 +811,7 @@ class TestValidateTargetModel:
         assert result.is_valid is (not include_static_error)
         assert [issue.code for issue in result.errors] == (["MISSING_REQUIRED_ENTITY"] if include_static_error else [])
         assert result.warnings == []
-        assert [issue.code for issue in result.info] == ["CONDITIONAL_FK_AWAITING_RECONCILIATION"]
+        assert result.info == []
 
     def test_target_model_validation_groups_warnings_by_severity(self, validation_service: ValidationService):
         """Target-model validation should keep conformance warnings out of the error bucket."""

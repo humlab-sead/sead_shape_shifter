@@ -52,20 +52,38 @@ export interface ResolvedEntityPair {
   candidate_id?: string | null
   confidence?: number | null
   notes?: string | null
-  candidates: ReconciliationCandidate[]
   created_at?: string | null
   created_by?: string | null
   last_modified?: string | null
+  curated_values?: CuratedValues | null
 }
 
 export type ReconciliationDecisionStatus = 'proposed' | 'accepted' | 'rejected' | 'local-only'
+export type CuratedScalar = string | number | boolean | null
+export type CuratedValues = Record<string, CuratedScalar>
+
+export interface CurationColumnOption {
+  name: string
+  required: boolean
+  nullable: boolean | null
+  type: string | null
+  allowed_values: Array<string | number | boolean>
+  is_name: boolean
+}
+
+export interface CurationOptionsResponse {
+  available: boolean
+  columns: CurationColumnOption[]
+}
 
 export interface DecisionUpdateRequest {
   local_key_value: string
   status: Exclude<ReconciliationDecisionStatus, 'proposed'>
   target_id?: number
   candidate_id?: string
-  notes?: string
+  notes?: string | null
+  curated_values?: CuratedValues
+  expected_curated_values?: CuratedValues
 }
 
 export interface EntityResolutionSet {
@@ -78,7 +96,7 @@ export interface EntityResolutionSet {
 }
 
 export interface EntityResolutionCatalog {
-  version: '3.0'
+  version: '3.0' | '3.1'
   service_url: string
   entities: Record<string, Record<string, EntityResolutionSet>> // entity_name -> target_field -> spec
 }
@@ -88,7 +106,6 @@ export interface ReconciliationCandidate {
   name: string
   score?: number | null
   match?: boolean
-  type: { id: string; name: string }[]
   description?: string
 }
 
@@ -136,6 +153,8 @@ export interface ReconciliationPreviewRow {
   candidate_id?: string | null
   confidence?: number | null
   notes?: string | null
+  curated_values?: CuratedValues | null
+  curation_source_values?: Record<string, unknown>
   candidates?: ReconciliationCandidate[]
   errors?: string[]
 }
@@ -297,8 +316,8 @@ export type SelectionMode = 'search' | 'browse'
 
 /** A decision staged in the browser but not yet saved. */
 export type StagedDecision =
-  | { status: 'accepted'; id: string; target_id: number; name: string }
-  | { status: 'local-only' }
+  | { status: 'accepted'; id: string; target_id: number; name: string; expected_curated_values?: CuratedValues }
+  | { status: 'local-only'; curated_values?: CuratedValues; expected_curated_values?: CuratedValues }
 
 export interface DecisionDraftRequest {
   local_key_value: string
@@ -307,6 +326,8 @@ export interface DecisionDraftRequest {
   target_id?: number | null
   candidate_id?: string | null
   notes?: string | null
+  curated_values?: CuratedValues | null
+  expected_curated_values?: CuratedValues | null
 }
 
 export interface DecisionBatchRequest {
@@ -320,6 +341,7 @@ export interface SavedDecision {
   candidate_id?: string | null
   notes?: string | null
   last_modified?: string | null
+  curated_values?: CuratedValues | null
 }
 
 export interface SpecificationDecisionCounts {
@@ -356,6 +378,7 @@ export interface DecisionState {
   target_id: number | null
   candidate_id: string | null
   notes: string | null
+  curated_values?: CuratedValues | null
 }
 
 /** One row's unsaved workspace state. */

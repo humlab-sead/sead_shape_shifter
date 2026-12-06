@@ -1,5 +1,6 @@
 import hashlib
 import time
+import weakref
 from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -302,6 +303,40 @@ class ShapeShiftCache:
             project_name,
             len(keys_to_remove),
         )
+
+
+class EntityFieldsCache:
+    """Stores the output column names of entities, per loaded project.
+
+    Entries are keyed on the `ShapeShiftProject` object that `ShapeShiftProjectCache.get_project()`
+    returns. That object is replaced when the project configuration changes or its file is edited on
+    disk, so entries for an outdated configuration are never returned. They are dropped when the old
+    project object is garbage collected.
+
+    Entries also expire after `ttl_seconds`, because an entity's columns can change in its source data
+    (for example a renamed spreadsheet header) without a configuration change.
+
+    The cache does not compute fields; callers store the result of their own lookup.
+    """
+
+    def __init__(self, ttl_seconds: int):
+        self._ttl: int = ttl_seconds
+        self._entries: weakref.WeakKeyDictionary[ShapeShiftProject, dict[str, tuple[float, list[str]]]] = weakref.WeakKeyDictionary()
+
+    def get(self, project: ShapeShiftProject, entity_name: str) -> list[str] | None:
+        """Returns a copy of the stored fields, or None when nothing is stored or the entry has expired."""
+        entry: tuple[float, list[str]] | None = self._entries.get(project, {}).get(entity_name)
+        if entry is None:
+            return None
+        stored_at, fields = entry
+        if time.time() - stored_at >= self._ttl:
+            del self._entries[project][entity_name]
+            return None
+        return list(fields)
+
+    def set(self, project: ShapeShiftProject, entity_name: str, fields: list[str]) -> None:
+        """Stores a copy of the fields for an entity of the given project object."""
+        self._entries.setdefault(project, {})[entity_name] = (time.time(), list(fields))
 
 
 class ShapeShiftProjectCache:

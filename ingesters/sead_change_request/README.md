@@ -236,6 +236,8 @@ Optional injected collaborators include:
 
 Reconciled rows are allocated only when the authorized project service supplies a committed local-only approval for the row's business key and the effective mode is `reconcile-exact` or `reconcile-fuzzy`. Other missing reconciled IDs are blocked without candidate selection.
 
+When SIMS returns `matched` for a New row, the ingester checks whether the target ID exists in SEAD. If it exists, the ingester references the row without inserting it and lists it in the validation warnings and the returned ingest result's `deploy_artifact.metadata["referenced_existing_rows"]`. If it does not exist, the ingester inserts the row with the matched ID. A `new` outcome whose ID already exists still fails the collision check.
+
 ## Artifact Output
 
 The ingester writes each bundle into an exclusive run folder under `IngesterConfig.output_folder`, then

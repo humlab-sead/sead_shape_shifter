@@ -12,7 +12,11 @@ from loguru import logger
 
 from src.configuration import find_unresolved_directives, is_yaml_file, load_resolved_yaml, resolve_directives
 from src.sidecars import LayoutOptions, TaskList
-from src.types.fixed_entity_types import FixedEntityTypeConvention, normalize_fixed_entity_type_conventions
+from src.types.fixed_entity_types import (
+    FixedEntityTypeConvention,
+    include_stored_fixed_identity_columns,
+    normalize_fixed_entity_type_conventions,
+)
 from src.utility import dotget, unique
 
 
@@ -320,12 +324,22 @@ class MaterializationConfig:
 class TableConfig:
     """Configuration for a database table. Read-Only. Wraps table setting from entities config."""
 
-    def __init__(self, *, entities_cfg: dict[str, dict[str, Any]], entity_name: str, project_options: dict[str, Any] | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        entities_cfg: dict[str, dict[str, Any]],
+        entity_name: str,
+        project_options: dict[str, Any] | None = None,
+        inherited_extra_columns: frozenset[str] = frozenset(),
+        is_append_item: bool = False,
+    ) -> None:
 
         self.entities_cfg: dict[str, dict[str, Any]] = entities_cfg
         self.entity_name: str = entity_name
         self.entity_cfg: dict[str, Any] = entities_cfg[entity_name]
         self._project_options: dict[str, Any] = project_options or {}
+        self.inherited_extra_columns: frozenset[str] = inherited_extra_columns
+        self.is_append_item: bool = is_append_item
 
         assert self.entity_cfg, f"No configuration found for entity '{entity_name}'"
 
@@ -414,7 +428,16 @@ class TableConfig:
 
     @property
     def columns(self) -> list[str]:
-        return unique(self.entity_cfg.get("columns"))
+        """Return the configured columns.
+
+        For a fixed entity, identity columns that its stored rows hold are included even when not configured.
+        Entities with `append`, and append items, return only the configured columns, because their appended rows
+        may not hold identity values.
+        """
+        columns: list[str] = unique(self.entity_cfg.get("columns"))
+        if self.type != "fixed" or self.is_append_item or self.has_append or not isinstance(self.entity_cfg.get("columns"), list):
+            return columns
+        return include_stored_fixed_identity_columns(columns, self.public_id, self.values)
 
     @property
     def column_types(self) -> dict[str, str]:
@@ -1046,7 +1069,7 @@ class TableConfig:
                 # Get the source entity's configuration
                 source_cfg: dict[str, Any] = self.entities_cfg.get(branch_source, {})
 
-                # Include the source entity's system_id column so _process_merged_branch
+                # Include the source entity's system_id column so process_merged_branch
                 # can use it as the FK value for this branch's rows.
                 source_system_id: str = source_cfg.get("system_id", "system_id")
 
@@ -1072,7 +1095,15 @@ class TableConfig:
             for idx, append_data in enumerate(self.append_configs):
                 append_entity_name: str = f"{self.entity_name}__append_{idx}"
                 self.entities_cfg[append_entity_name] = self.create_append_config(append_data)
-                yield TableConfig(entities_cfg=self.entities_cfg, entity_name=append_entity_name)
+                inherited_extra_columns = (
+                    frozenset(self.extra_columns) if append_data.get("source") and "extra_columns" not in append_data else frozenset()
+                )
+                yield TableConfig(
+                    entities_cfg=self.entities_cfg,
+                    entity_name=append_entity_name,
+                    inherited_extra_columns=inherited_extra_columns,
+                    is_append_item=True,
+                )
                 del self.entities_cfg[append_entity_name]
 
     def get_key_columns(self) -> set[str]:
@@ -1125,13 +1156,15 @@ class Metadata:
 class ShapeShiftProject:
     """Project configuration for database tables. Read-Only. Wraps overall project configuration."""
 
-    def __init__(self, *, cfg: dict[str, dict[str, Any]], filename: str | None = None) -> None:
+    def __init__(self, *, cfg: dict[str, dict[str, Any]], filename: str | None = None, file_roots: tuple[Path, ...] | None = None) -> None:
 
         if "entities" not in cfg or not isinstance(cfg["entities"], dict):
             raise ValueError("Invalid project configuration: 'entities' section is missing or not a dictionary.")
 
         self.cfg: dict[str, dict[str, Any]] = cfg
         self.filename: str = filename or "in-memory-config.yml"
+        # Folders that loaders may read from. None means no limit, as in the command-line tool.
+        self.file_roots: tuple[Path, ...] | None = file_roots
 
     @cached_property
     def tables(self) -> dict[str, TableConfig]:
@@ -1201,7 +1234,7 @@ class ShapeShiftProject:
 
     def clone(self) -> "ShapeShiftProject":
         """Create a deep copy of the ShapeShiftProject."""
-        return ShapeShiftProject(cfg=copy.deepcopy(self.cfg), filename=self.filename)
+        return ShapeShiftProject(cfg=copy.deepcopy(self.cfg), filename=self.filename, file_roots=self.file_roots)
 
     def resolve(self, strict: bool = False, **context) -> "ShapeShiftProject":
         """Resolve and return a new ShapeShiftProject instance."""
@@ -1219,6 +1252,7 @@ class ShapeShiftProject:
                 strict=strict,
             ),
             filename=context.get("filename") or self.filename,
+            file_roots=self.file_roots,
         )
 
     def is_resolved(self) -> bool:

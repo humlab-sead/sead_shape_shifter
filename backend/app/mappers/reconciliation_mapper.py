@@ -47,12 +47,12 @@ class ReconciliationMapper:
 
     @staticmethod
     def candidate_to_domain(dto: api.ReconciliationCandidate) -> core.ResolutionCandidate:
-        """Convert a matching-service candidate to a persisted domain value."""
+        """Convert a matching-service candidate to a domain value."""
         return core.ResolutionCandidate(**dto.model_dump())
 
     @staticmethod
     def candidate_to_dto(domain: core.ResolutionCandidate) -> api.ReconciliationCandidate:
-        """Convert a persisted candidate to the API model."""
+        """Convert a domain candidate to the API model."""
         return api.ReconciliationCandidate(**vars(domain))
 
     @staticmethod
@@ -66,10 +66,10 @@ class ReconciliationMapper:
             candidate_id=dto.candidate_id,
             confidence=dto.confidence,
             notes=dto.notes,
-            candidates=[ReconciliationMapper.candidate_to_domain(candidate) for candidate in dto.candidates],
             created_at=dto.created_at,
             created_by=dto.created_by,
             last_modified=dto.last_modified,
+            curated_values=dict(dto.curated_values) if dto.curated_values else None,
         )
 
     @staticmethod
@@ -83,10 +83,10 @@ class ReconciliationMapper:
             candidate_id=domain.candidate_id,
             confidence=domain.confidence,
             notes=domain.notes,
-            candidates=[ReconciliationMapper.candidate_to_dto(candidate) for candidate in domain.candidates],
             created_at=domain.created_at,
             created_by=domain.created_by,
             last_modified=domain.last_modified,
+            curated_values=dict(domain.curated_values) if domain.curated_values else None,
         )
 
     @staticmethod

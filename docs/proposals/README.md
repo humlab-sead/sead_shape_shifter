@@ -6,6 +6,7 @@ This index covers proposals and initiative records that need attention or provid
 
 | Proposal | Status | Decision or scope |
 |---|---|---|
+| [Bootstrap A Project From A Curated Excel Workbook](BOOTSTRAP_PROJECT_FROM_EXCEL/BOOTSTRAP_PROJECT_FROM_EXCEL.md) | Accepted feature | Add a command that creates a project of fixed entities from a reconciled workbook. It blocks only when it cannot create a loadable project or would silently lose data or invent IDs, and logs other problems as warnings. |
 | [Linked Art Export from Shape Shifter](LINKED_ART_EXPORT/LINKED_ART_EXPORT.md) | Proposed change request — draft for review | Evaluate SEAD-to-Linked Art output through relational transformations and a registered output dispatcher before deciding on production support. |
 | [Report Target Model Coverage Against SEAD](SEAD_TARGET_MODEL_COVERAGE_BOUNDARY.md) | Proposed change request | Let each target model declare its SEAD coverage source and measure coverage with a CLI against the pinned snapshot or live SEAD; no separate manifest. |
 | [Publish Container Images From CI To GHCR And Deploy By Pull](GHCR_IMAGE_RELEASE.md) | Proposed change request | Build images in GitHub Actions, publish to GHCR, and deploy by digest-pinned pull instead of host-side builds and release archives. |
@@ -17,7 +18,9 @@ This index covers proposals and initiative records that need attention or provid
 | [Security Hardening Follow-up](SECURITY_HARDENING_FOLLOWUP/SECURITY_HARDENING_FOLLOWUP.md) | Proposed change request | Remediate unresolved application, authorization, deployment, and verification issues, including safeguards for future generic ingester routes. |
 | [AI Project Advisor](SHAPESHIFTER_PROJECT_AI_ADVISOR/SHAPESHIFTER_PROJECT_AI_ADVISOR.md) | Feature proposal | Provide project-scoped advice grounded in project state, SEAD knowledge, and source-level investigation. |
 | [Git-Backed Project Backups](GIT_BACKED_PROJECT_BACKUP.md) | Proposed feature — draft for review | Add an opt-in per-project git repository backend that commits project source files at the operation boundary, keeping the file-copy backend as default. |
+| [Store Reconciliation Candidates In A Cache Outside The Catalog](RECONCILIATION_CANDIDATE_CACHE/RECONCILIATION_CANDIDATE_CACHE.md) | Accepted change request | Move candidate search results into one Feather file per specification and keep only specifications, decisions, and notes in the reconciliation catalog. |
 | [Output Expectations Sidecar File](OUTPUT_EXPECTATIONS_SIDECAR/OUTPUT_EXPECTATIONS_SIDECAR.md) | Proposed change request | Move output expectation declarations from `options.output_expectations` into a fixed-name `shapeshifter.expectations.yml` project file and deprecate the options key. |
+| [Group Variant Labels And Curate New Entities During Reconciliation](RECONCILIATION_LABEL_GROUPING/RECONCILIATION_LABEL_GROUPING.md) | Proposed feature — draft for review | Group variant classifier labels under a parent row, curate values when marking New, and mint one SEAD ID per new group with every source key bound to it in SIMS; drag and drop and suggestions follow later. |
 
 ## Current Initiatives
 

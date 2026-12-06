@@ -12,7 +12,9 @@ import yaml
 
 from backend.app.core.config import settings
 from backend.app.services import project_service, validation_service, yaml_service
+from backend.app.services.reconciliation.candidate_cache import CandidateCache
 from backend.app.services.reconciliation.mapping_manager import EntityMappingManager
+from src.reconciliation import model as core
 
 
 def _reset_services() -> None:
@@ -238,17 +240,11 @@ class TestDecisionBatchRoutes:
                     "status": "proposed",
                     "created_at": "2024-01-01T00:00:00+00:00",
                     "created_by": "system",
-                    "candidates": [
-                        {
-                            "id": "https://w3id.org/sead/id/site/101",
-                            "name": "Same",
-                            "score": 90,
-                            "type": [],
-                        }
-                    ],
                 }
             ],
         )
+        cache = CandidateCache(tmp_path / "batch" / ".cache" / "candidates")
+        cache.replace("site", "site_name", {"A": [core.ResolutionCandidate(id="https://w3id.org/sead/id/site/101", name="Same", score=90)]})
         path = "/api/v1/projects/batch/reconciliation/site/site_name/decisions"
 
         response = await authorized_client.post(path, json={"drafts": [_accepted_draft("A")]})
@@ -257,9 +253,22 @@ class TestDecisionBatchRoutes:
         decision = _read_decisions(tmp_path)["A"]
         assert decision["created_at"] == "2024-01-01T00:00:00+00:00"
         assert decision["created_by"] == "system"
-        assert decision["candidates"][0]["id"] == "https://w3id.org/sead/id/site/101"
+        assert "candidates" not in decision
         assert decision["confidence"] == pytest.approx(0.9)
         assert decision["last_modified"]
+
+    async def test_batch_takes_confidence_from_the_cache_for_a_row_without_an_entry(self, authorized_client, tmp_path, monkeypatch) -> None:
+        await _create_project(authorized_client, tmp_path, monkeypatch)
+        _write_catalog(tmp_path)
+        cache = CandidateCache(tmp_path / "batch" / ".cache" / "candidates")
+        cache.replace("site", "site_name", {"A": [core.ResolutionCandidate(id="https://w3id.org/sead/id/site/101", name="Same", score=90)]})
+        path = "/api/v1/projects/batch/reconciliation/site/site_name/decisions"
+
+        response = await authorized_client.post(path, json={"drafts": [_accepted_draft("A")]})
+
+        assert response.status_code == 200, response.text
+        assert _read_decisions(tmp_path)["A"]["confidence"] == pytest.approx(0.9)
+        assert _read_decisions(tmp_path)["A"]["source_value"] == "Same"
 
     async def test_batch_rejects_local_only_over_a_protected_manual_link(self, authorized_client, tmp_path, monkeypatch) -> None:
         await _create_project(authorized_client, tmp_path, monkeypatch)

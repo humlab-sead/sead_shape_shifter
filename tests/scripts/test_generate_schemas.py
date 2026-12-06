@@ -1,6 +1,11 @@
 import pytest
 
-from backend.app.models.reconciliation import EntityResolutionCatalog, EntityResolutionSet, ReconciliationSource
+from backend.app.models.reconciliation import (
+    EntityResolutionCatalog,
+    EntityResolutionSet,
+    ReconciliationSource,
+    ResolvedEntityPair,
+)
 from scripts.project.generate_schemas import generate_schemas
 
 RECONCILIATION_SCHEMA = generate_schemas()["reconciliationSchema.json"]
@@ -79,4 +84,28 @@ def test_reconciliation_schema_covers_nested_catalog_specifications() -> None:
         "data_source": "sead",
         "type": "sql",
         "query": "SELECT site_name FROM site",
+    }
+
+
+def test_reconciliation_schema_covers_optional_curated_scalar_maps() -> None:
+    decision_schema = RECONCILIATION_SCHEMA["$defs"]["ResolvedEntityPair"]
+    curated_values_schema = decision_schema["properties"]["curated_values"]
+    map_schema = next(schema for schema in curated_values_schema["anyOf"] if schema.get("type") == "object")
+    scalar_types = {schema["type"] for schema in map_schema["additionalProperties"]["anyOf"]}
+
+    assert {"type": "null"} in curated_values_schema["anyOf"]
+    assert curated_values_schema["default"] is None
+    assert scalar_types == {"string", "integer", "number", "boolean", "null"}
+    decision = ResolvedEntityPair.model_validate(
+        {
+            "local_key_value": "Example",
+            "status": "local-only",
+            "curated_values": {"site_name": "Curated name", "site_id": 0, "active": False, "description": None},
+        }
+    )
+    assert decision.curated_values == {
+        "site_name": "Curated name",
+        "site_id": 0,
+        "active": False,
+        "description": None,
     }

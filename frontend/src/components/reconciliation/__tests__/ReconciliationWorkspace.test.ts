@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createVuetify } from 'vuetify'
 import * as components from 'vuetify/components'
@@ -7,6 +7,7 @@ import { nextTick, reactive, toRefs } from 'vue'
 import type {
   DecisionBatchIssue,
   DecisionState,
+  CurationOptionsResponse,
   ReconciliationPreviewRow,
   SelectionCapabilities,
   SelectionRecord,
@@ -16,6 +17,8 @@ import type {
 } from '@/types/reconciliation'
 
 import ReconciliationWorkspace from '../ReconciliationWorkspace.vue'
+import ReviewQueueGrid from '../ReviewQueueGrid.vue'
+import NewDecisionCurationDialog from '../NewDecisionCurationDialog.vue'
 import { clearReviewWorkspaceNotices, useReviewWorkspaceHelpState } from '@/composables/useReviewWorkspaceHelp'
 
 vi.mock('pinia', async () => {
@@ -32,7 +35,7 @@ vi.mock('ag-grid-vue3', () => ({
   AgGridVue: {
     name: 'AgGridVue',
     props: ['rowData', 'columnDefs'],
-    emits: ['row-clicked', 'grid-ready'],
+    emits: ['row-clicked', 'grid-ready', 'cell-key-down'],
     template: `
       <div data-testid="selection-browse-grid-stub">
         <div data-testid="workspace-browse-columns">
@@ -40,11 +43,11 @@ vi.mock('ag-grid-vue3', () => ({
         </div>
         <div
           v-for="row in rowData"
-          :key="row.id"
-          :data-testid="'workspace-result-' + row.target_id"
+          :key="row.id ?? 'queue-' + row.index"
+          :data-testid="row.id ? 'workspace-result-' + row.target_id : 'workspace-row-' + row.index"
           @click="$emit('row-clicked', { data: row })"
         >
-          {{ row.name }} {{ row.description ?? '' }}
+          {{ row.name ?? row.label }} {{ row.description ?? row.key ?? row.reason ?? '' }}
         </div>
       </div>
     `,
@@ -128,6 +131,15 @@ class ResizeObserverMock {
 
 vi.stubGlobal('ResizeObserver', ResizeObserverMock)
 
+// Node's own localStorage hides jsdom's, so tests provide one.
+const storage = new Map<string, string>()
+vi.stubGlobal('localStorage', {
+  getItem: (key: string) => storage.get(key) ?? null,
+  setItem: (key: string, value: string) => void storage.set(key, value),
+  removeItem: (key: string) => void storage.delete(key),
+  clear: () => storage.clear(),
+})
+
 function record(targetId: number, name: string, fields: Record<string, unknown> = {}): SelectionRecord {
   return {
     id: `https://w3id.org/sead/id/feature_type/${targetId}`,
@@ -170,6 +182,8 @@ function batchResult(keys: string[]) {
 interface MountOptions {
   rows?: ReconciliationPreviewRow[]
   descriptor?: { version: number; typesPath: string } | null
+  curationOptions?: CurationOptionsResponse | null
+  curationOptionsError?: string | null
   attachTo?: Element
   projectName?: string
 }
@@ -205,6 +219,8 @@ async function mountWorkspace(options: MountOptions = {}) {
       previewRows: options.rows ?? previewRows(),
       selectionDescriptor:
         options.descriptor === undefined ? { version: 1, typesPath: '/records/types' } : options.descriptor,
+      curationOptions: options.curationOptions ?? null,
+      curationOptionsError: options.curationOptionsError ?? null,
     },
   })
 
@@ -317,9 +333,15 @@ describe('ReconciliationWorkspace', () => {
     const header = wrapper.get('[data-testid="workspace-pane-header"]')
     const heading = header.get('.workspace-pane-heading')
 
-    expect(heading.get('.workspace-pane-label').classes()).toContain('workspace-pane-label')
+    const context = heading.get('.workspace-pane-context')
+    expect(context.find('.workspace-pane-label').exists()).toBe(true)
+    expect(context.text()).toContain('nothing staged')
     expect(heading.text()).toContain('Label 1')
-    expect(heading.text()).toContain('site.site_name')
+    expect(heading.text()).not.toContain('site.site_name')
+    expect(context.find('.workspace-pane-label').attributes('tabindex')).toBe('0')
+    expect(wrapper.find('[data-testid="workspace-target-tooltip"]').exists()).toBe(false)
+    await context.get('.workspace-pane-label').trigger('focus')
+    await vi.waitFor(() => expect(document.body.textContent).toContain('site.site_name'))
     expect(heading.text()).toContain('key: K1')
     expect(heading.text()).toContain('no saved decision')
   })
@@ -350,7 +372,7 @@ describe('ReconciliationWorkspace', () => {
 
     const heading = wrapper.get('.workspace-pane-heading')
     const navigation = heading.get('.workspace-pane-navigation')
-    expect(heading.find('.workspace-pane-navigation + .workspace-pane-label').exists()).toBe(true)
+    expect(heading.find('.workspace-pane-navigation + .workspace-pane-context').exists()).toBe(true)
     expect(navigation.find('[data-testid="workspace-previous"]').exists()).toBe(true)
     expect(navigation.find('[data-testid="workspace-next"]').exists()).toBe(true)
 
@@ -369,25 +391,86 @@ describe('ReconciliationWorkspace', () => {
     expect(wrapper.find('[data-testid="workspace-save"]').text()).toContain('1')
   })
 
-  it('moves visible focus with the active row during keyboard navigation', async () => {
-    const wrapper = await mountWorkspace({ rows: previewRows(3), attachTo: document.body })
-    try {
-      const firstRow = wrapper.find<HTMLElement>('[data-testid="workspace-row-0"]')
-      await firstRow.trigger('click')
-      await nextTick()
-      expect(document.activeElement).toBe(firstRow.element)
+  it('moves the Needs review selection with the active row during keyboard navigation', async () => {
+    const wrapper = await mountWorkspace({ rows: previewRows(3) })
+    await wrapper.find('[data-testid="workspace-row-0"]').trigger('click')
+    const queue = wrapper.findComponent(ReviewQueueGrid)
+    const setFocusedCell = vi.fn()
+    queue.findComponent({ name: 'AgGridVue' }).vm.$emit('grid-ready', {
+      api: {
+        getRowNode: (key: string) => ({ rowIndex: Number(key.slice(1)) - 1, isSelected: () => true }),
+        ensureNodeVisible: vi.fn(),
+        ensureIndexVisible: vi.fn(),
+        setFocusedCell,
+      },
+    })
 
-      await wrapper
-        .find('[data-testid="reconciliation-workspace"]')
-        .trigger('keydown', { key: 'ArrowRight', altKey: true })
-      await nextTick()
+    await wrapper
+      .find('[data-testid="reconciliation-workspace"]')
+      .trigger('keydown', { key: 'ArrowRight', altKey: true })
+    await flushPromises()
 
-      const secondRow = wrapper.find<HTMLElement>('[data-testid="workspace-row-1"]')
-      expect(wrapper.text()).toContain('key: K2')
-      expect(document.activeElement).toBe(secondRow.element)
-    } finally {
-      wrapper.unmount()
-    }
+    expect(queue.props('activeKey')).toBe('K2')
+    expect(setFocusedCell).toHaveBeenCalledWith(1, 'label')
+  })
+
+  it('shows search results in a grid with the service columns and a score', async () => {
+    const wrapper = await mountWorkspace({ rows: previewRows(1) })
+    await wrapper.find('[data-testid="workspace-row-0"]').trigger('click')
+    await searchAndSelect(wrapper)
+
+    const results = wrapper.get('[data-testid="workspace-search-results"]')
+    expect(results.get('[data-testid="workspace-browse-columns"]').text()).toBe('Name|ID|Score')
+  })
+
+  it('shows the staged decision in the pane header, apart from the saved status', async () => {
+    const wrapper = await mountWorkspace({ rows: previewRows(1) })
+    await wrapper.find('[data-testid="workspace-row-0"]').trigger('click')
+    await searchAndSelect(wrapper)
+    await wrapper.find('[data-testid="workspace-stage-next"]').trigger('click')
+    await nextTick()
+
+    const header = wrapper.get('[data-testid="workspace-pane-header"]')
+    expect(header.text()).toContain('no saved decision')
+    expect(header.get('[data-testid="workspace-selection"]').text()).toContain(
+      'Staged target Bronze Age (https://w3id.org/sead/id/feature_type/101)'
+    )
+    expect(wrapper.findAll('[data-testid="workspace-selection"]')).toHaveLength(1)
+  })
+
+  it('keeps Save decisions on the action row, with or without an active row', async () => {
+    const wrapper = await mountWorkspace({ rows: previewRows(2) })
+    const actions = () => wrapper.get('[data-testid="workspace-actions"]')
+
+    expect(actions().find('[data-testid="workspace-save"]').exists()).toBe(true)
+    expect(actions().find('[data-testid="workspace-stage-next"]').exists()).toBe(false)
+
+    await wrapper.find('[data-testid="workspace-row-0"]').trigger('click')
+
+    expect(actions().find('[data-testid="workspace-stage-next"]').exists()).toBe(true)
+    expect(actions().find('[data-testid="workspace-save"]').exists()).toBe(true)
+  })
+
+  it('remembers the Needs review width chosen with the divider', async () => {
+    localStorage.clear()
+    const wrapper = await mountWorkspace({ rows: previewRows(1) })
+    await wrapper.get('[data-testid="workspace-divider"]').trigger('keydown', { key: 'ArrowRight' })
+
+    expect(wrapper.get('.workspace-layout').attributes('style')).toContain('--queue-width: 376px')
+    wrapper.unmount()
+
+    const again = await mountWorkspace({ rows: previewRows(1) })
+    expect(again.get('.workspace-layout').attributes('style')).toContain('--queue-width: 376px')
+    again.unmount()
+    localStorage.clear()
+  })
+
+  it('uses the default width when the stored width cannot be used', async () => {
+    localStorage.setItem('shapeshifter.reconciliation.queueWidth', 'wide')
+    const wrapper = await mountWorkspace({ rows: previewRows(1) })
+
+    expect(wrapper.get('.workspace-layout').attributes('style')).toContain('--queue-width: 360px')
+    localStorage.clear()
   })
 
   it('stages the selected result with Alt+Enter from search and result focus', async () => {
@@ -443,6 +526,140 @@ describe('ReconciliationWorkspace', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  describe('pane layout', () => {
+    afterEach(() => vi.restoreAllMocks())
+
+    it('gives both panes the height left in the browser window', async () => {
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+        () => ({ top: 300, width: 1200 }) as DOMRect
+      )
+      window.innerHeight = 1000
+
+      const wrapper = await mountWorkspace({ attachTo: document.body })
+
+      expect(wrapper.get<HTMLElement>('.workspace-layout').element.style.getPropertyValue('--workspace-height')).toBe(
+        '700px'
+      )
+      wrapper.unmount()
+    })
+
+    it('lets each grid fill the rest of its pane, in both modes', async () => {
+      const wrapper = await mountWorkspace({ rows: previewRows(2) })
+      await wrapper.find('[data-testid="workspace-row-0"]').trigger('click')
+      expect(wrapper.find('.workspace-queue .workspace-grid-fill .review-queue-grid').exists()).toBe(true)
+      expect(wrapper.find('.workspace-pane .workspace-grid-fill .selection-browse-grid').exists()).toBe(true)
+
+      reconciliationStore.browseSelection.mockResolvedValueOnce({ completeness: 'complete', items: [record(1, 'A')] })
+      await wrapper.find('[data-testid="workspace-mode-browse"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('[data-testid="workspace-browse-results"].workspace-grid-fill').exists()).toBe(true)
+    })
+
+    it('shows save results above the panes, so that nothing is pushed below the window', async () => {
+      reconciliationStore.saveDecisionBatch.mockImplementation(async (_project, _entity, _field, drafts) =>
+        batchResult(drafts.map((draft: { local_key_value: string }) => draft.local_key_value))
+      )
+      const wrapper = await mountWorkspace({ rows: previewRows(2) })
+      await wrapper.find('[data-testid="workspace-row-0"]').trigger('click')
+      await searchAndSelect(wrapper)
+      await wrapper.find('[data-testid="workspace-stage-next"]').trigger('click')
+      await wrapper.find('[data-testid="workspace-save"]').trigger('click')
+      await flushPromises()
+
+      const summary = wrapper.get('[data-testid="workspace-save-summary"]').element
+      const layout = wrapper.get('.workspace-layout').element
+      expect(summary.compareDocumentPosition(layout) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+  })
+
+  describe('search results grid', () => {
+    const grid = '[data-testid="workspace-search-results"] [data-testid="selection-browse-grid-stub"]'
+    const indicator = '[data-testid="workspace-search-loading"]'
+
+    async function mountSearch() {
+      const wrapper = await mountWorkspace({ rows: previewRows(2) })
+      await wrapper.find('[data-testid="workspace-row-0"]').trigger('click')
+      const input = wrapper.find('[data-testid="workspace-search-input"] input')
+      const search = async (query: string) => {
+        await input.setValue(query)
+        await input.trigger('keydown', { key: 'Enter' })
+        await flushPromises()
+      }
+      return { wrapper, input, search }
+    }
+
+    it('is shown before the first search, without a status notice', async () => {
+      const { wrapper } = await mountSearch()
+
+      expect(wrapper.find(grid).exists()).toBe(true)
+      expect(wrapper.find(indicator).exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('Search is not running yet')
+    })
+
+    it('keeps the earlier rows, unselectable, with an indicator while the query changes', async () => {
+      const { wrapper, input } = await mountSearch()
+      await searchAndSelect(wrapper)
+
+      await input.setValue('bronzes')
+
+      expect(wrapper.find(grid).exists()).toBe(true)
+      expect(wrapper.get(indicator).text()).toContain('Searching')
+      await wrapper.get('[data-testid="workspace-result-101"]').trigger('click')
+      expect(wrapper.get('[data-testid="workspace-stage-next"]').attributes('disabled')).toBeDefined()
+    })
+
+    it('removes the earlier rows when the new search matches nothing or fails', async () => {
+      const { wrapper, search } = await mountSearch()
+      await search('bronze')
+
+      reconciliationStore.searchSelection.mockResolvedValueOnce({ mode: 'ranked', items: [] })
+      await search('zzz')
+      expect(wrapper.find(grid).exists()).toBe(true)
+      expect(wrapper.find('[data-testid="workspace-result-101"]').exists()).toBe(false)
+      expect(wrapper.get('[data-testid="workspace-search-empty"]').text()).toContain('No targets matched')
+
+      await search('bronze')
+      reconciliationStore.searchSelection.mockRejectedValueOnce(new Error('boom'))
+      await search('bronz')
+      expect(wrapper.find(grid).exists()).toBe(true)
+      expect(wrapper.find('[data-testid="workspace-result-101"]').exists()).toBe(false)
+      expect(wrapper.get('[data-testid="workspace-search-error"]').text()).toContain('boom')
+    })
+
+    it('empties the grid when the query is cleared', async () => {
+      const { wrapper, input, search } = await mountSearch()
+      await search('bronze')
+
+      await input.setValue('')
+
+      expect(wrapper.find(grid).exists()).toBe(true)
+      expect(wrapper.find('[data-testid="workspace-result-101"]').exists()).toBe(false)
+      expect(wrapper.find(indicator).exists()).toBe(false)
+    })
+
+    it.each(['row', 'mode'])('restarts a pending search without earlier rows after a %s change', async (change) => {
+      const { wrapper, input, search } = await mountSearch()
+      await search('bronze')
+      reconciliationStore.searchSelection.mockImplementationOnce(() => new Promise<SelectionSearchResult>(() => {}))
+      await input.setValue('iron')
+      await input.trigger('keydown', { key: 'Enter' })
+      reconciliationStore.searchSelection.mockResolvedValueOnce({ mode: 'ranked', items: [record(202, 'Iron Age')] })
+
+      if (change === 'row') {
+        await wrapper.find('[data-testid="workspace-next"]').trigger('click')
+      } else {
+        await wrapper.find('[data-testid="workspace-mode-browse"]').trigger('click')
+        await flushPromises()
+        await wrapper.find('[data-testid="workspace-mode-search"]').trigger('click')
+      }
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="workspace-result-101"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="workspace-result-202"]').exists()).toBe(true)
+      expect(wrapper.find(indicator).exists()).toBe(false)
+    })
   })
 
   it('discards a stale success and a stale failure from an earlier request', async () => {
@@ -505,7 +722,7 @@ describe('ReconciliationWorkspace', () => {
     expect(invalidMessage.text()).toContain('Enter a whole number.')
     expect(invalidMessage.text()).not.toContain('Request failed with status code 400')
     expect(wrapper.find('[data-testid="workspace-search-error"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="workspace-search-results"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid^="workspace-result-"]').exists()).toBe(false)
 
     reconciliationStore.searchSelection.mockResolvedValueOnce({ mode: 'exact', items: [] })
     await input.setValue('id: 987654')
@@ -626,8 +843,12 @@ describe('ReconciliationWorkspace', () => {
     await wrapper.find('[data-testid="workspace-mode-browse"]').trigger('click')
     await flushPromises()
 
-    expect(wrapper.find('[data-testid="workspace-browse-columns"]').text()).toBe('Name|ID|Description')
-    const gridProps = wrapper.findComponent({ name: 'AgGridVue' }).props() as {
+    const browse = wrapper.get('[data-testid="workspace-browse-results"]')
+    expect(browse.get('[data-testid="workspace-browse-columns"]').text()).toBe('Name|ID|Description')
+    const gridProps = wrapper
+      .findComponent({ name: 'SelectionBrowseGrid' })
+      .findComponent({ name: 'AgGridVue' })
+      .props() as {
       columnDefs: { colId: string }[]
       rowData: SelectionRecord[]
     }
@@ -656,6 +877,85 @@ describe('ReconciliationWorkspace', () => {
     expect(wrapper.find('[data-testid="workspace-save-error"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="workspace-save-issues"]').text()).toContain('K1')
     expect(wrapper.find('[data-testid="workspace-save"]').text()).toContain('1')
+  })
+
+  it('keeps curated New values after a rejected batch and confirms clearing the staged decision', async () => {
+    reconciliationStore.saveDecisionBatch.mockRejectedValueOnce({
+      response: { data: { detail: { message: 'The decision batch was rejected', issues: [] } } },
+    })
+    reconciliationStore.getDecisionBatchIssues.mockReturnValueOnce([
+      { local_key_value: 'K1', code: 'row_changed', message: 'Column changed since it was displayed.' },
+    ])
+    const rows = previewRows(2)
+    rows[0] = { ...rows[0]!, curation_source_values: { site_name: 'Source name' } }
+    const curationOptions: CurationOptionsResponse = {
+      available: true,
+      columns: [
+        {
+          name: 'site_name',
+          required: true,
+          nullable: false,
+          type: 'string',
+          allowed_values: [],
+          is_name: true,
+        },
+      ],
+    }
+    const wrapper = await mountWorkspace({ rows, curationOptions })
+
+    await wrapper.find('[data-testid="workspace-row-0"]').trigger('click')
+    await wrapper.get('[data-testid="workspace-stage-new"]').trigger('click')
+    const dialog = wrapper.findComponent(NewDecisionCurationDialog)
+    expect(dialog.props('sourceValues')).toEqual({ site_name: 'Source name' })
+    dialog.vm.$emit('save', { curated_values: { site_name: 'Curated name' }, notes: 'Reviewed' })
+    await nextTick()
+    await wrapper.find('[data-testid="workspace-row-0"]').trigger('click')
+
+    await wrapper.get('[data-testid="workspace-save"]').trigger('click')
+    await flushPromises()
+
+    expect(reconciliationStore.saveDecisionBatch).toHaveBeenCalledWith(
+      'project',
+      'site',
+      'site_name',
+      expect.arrayContaining([
+        expect.objectContaining({
+          local_key_value: 'K1',
+          status: 'local-only',
+          curated_values: { site_name: 'Curated name' },
+        }),
+      ])
+    )
+    expect(wrapper.find('[data-testid="workspace-save-error"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="workspace-curated-values"]').text()).toContain('site_name: Curated name')
+
+    await wrapper.get('[data-testid="workspace-clear-draft"]').trigger('click')
+    await settleOverlay()
+    expect(document.body.textContent).toContain('site_name: Curated name')
+    clickDialog('workspace-discard-cancel')
+    await settleOverlay()
+    expect(wrapper.get('[data-testid="workspace-curated-values"]').text()).toContain('site_name: Curated name')
+    expect(wrapper.get('[data-testid="workspace-save"]').text()).toContain('1')
+
+    await wrapper.get('[data-testid="workspace-clear-draft"]').trigger('click')
+    await settleOverlay()
+    clickDialog('workspace-discard-confirm')
+    await settleOverlay()
+    expect(wrapper.find('[data-testid="workspace-curated-values"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="workspace-save"]').text()).toContain('0')
+  })
+
+  it('keeps Stage New available when curation options are unavailable', async () => {
+    const wrapper = await mountWorkspace({ rows: previewRows(1) })
+
+    await wrapper.find('[data-testid="workspace-row-0"]').trigger('click')
+    await wrapper.get('[data-testid="workspace-stage-new"]').trigger('click')
+    const dialog = wrapper.findComponent(NewDecisionCurationDialog)
+
+    expect(dialog.props('available')).toBe(false)
+    dialog.vm.$emit('save', { curated_values: {}, notes: null })
+    await nextTick()
+    expect(wrapper.get('[data-testid="workspace-save"]').text()).toContain('1')
   })
 
   it('warns before replacing a changed decision and saves once only after confirmation', async () => {
@@ -784,7 +1084,7 @@ describe('ReconciliationWorkspace', () => {
     expect(workspaceHelp.reviewWorkspaceNotices.value.restoreNotice).toContain('Restored 1 unsaved')
     expect(wrapper.find('[data-testid="workspace-save"]').text()).toContain('1')
     expect(wrapper.text()).toContain('key: K2')
-    expect(wrapper.find('[data-testid="workspace-search-results"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid^="workspace-result-"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="workspace-selection"]').text()).toContain('Staged New')
   })
 
@@ -811,7 +1111,7 @@ describe('ReconciliationWorkspace', () => {
 
     expect(wrapper.find('[data-testid="workspace-no-active-row"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('key: K3')
-    expect(wrapper.find('[data-testid="workspace-row-2"]').classes()).toContain('v-list-item--active')
+    expect(wrapper.findComponent(ReviewQueueGrid).props('activeKey')).toBe('K3')
     expect(wrapper.find('[data-testid="workspace-save"]').text()).toContain('1')
   })
 

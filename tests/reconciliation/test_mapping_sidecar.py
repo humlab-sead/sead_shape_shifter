@@ -6,7 +6,12 @@ import yaml
 from loguru import logger
 
 from src.model import TableConfig
-from src.reconciliation.mapping_manager import MISSING_CONTENT_VERSION, MappingManager, MappingVersionConflictError
+from src.reconciliation.mapping_manager import (
+    MISSING_CONTENT_VERSION,
+    MappingManager,
+    MappingVersionConflictError,
+    UnsupportedMappingVersionError,
+)
 from src.reconciliation.mapping_model import (
     EntityMapping,
     EntityType,
@@ -161,6 +166,47 @@ def test_mapping_manager_load_save_round_trip_preserves_catalog_fields(tmp_path)
     reloaded = MappingManager().load(project_dir)
 
     assert reloaded.model_dump(mode="json") == catalog.model_dump(mode="json")
+
+
+def write_sidecar_with_version(project_dir, version_line: str):
+    project_dir.mkdir()
+    sidecar = project_dir / "shapeshifter.mapping.yml"
+    sidecar.write_text(
+        f"{version_line}"
+        "metadata: {project: demo-project, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z'}\n"
+        "entities: {}\n",
+        encoding="utf-8",
+    )
+    return sidecar
+
+
+def test_mapping_manager_rejects_newer_sidecar_version_without_changing_file(tmp_path) -> None:
+    project_dir = tmp_path / "demo-project"
+    sidecar = write_sidecar_with_version(project_dir, "version: '3.0'\n")
+    original = sidecar.read_bytes()
+
+    for load in (MappingManager().load, MappingManager().load_snapshot):
+        with pytest.raises(UnsupportedMappingVersionError) as exc_info:
+            load(project_dir)
+        assert str(sidecar) in str(exc_info.value)
+        assert "'3.0'" in str(exc_info.value)
+
+    assert sidecar.read_bytes() == original
+
+
+def test_mapping_manager_rejects_non_string_sidecar_version(tmp_path) -> None:
+    project_dir = tmp_path / "demo-project"
+    write_sidecar_with_version(project_dir, "version: 2.0\n")
+
+    with pytest.raises(UnsupportedMappingVersionError):
+        MappingManager().load(project_dir)
+
+
+def test_mapping_manager_treats_missing_sidecar_version_as_current(tmp_path) -> None:
+    project_dir = tmp_path / "demo-project"
+    write_sidecar_with_version(project_dir, "")
+
+    assert MappingManager().load(project_dir).version == "2.0"
 
 
 def test_mapping_manager_persists_owner_and_null_verification_without_changing_legacy_links(tmp_path) -> None:

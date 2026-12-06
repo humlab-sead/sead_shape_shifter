@@ -110,3 +110,33 @@ describe('SelectionBrowseGrid row selection', () => {
     expect(wrapper.findComponent(SelectionBrowseGrid).emitted('select')).toEqual([[record]])
   })
 })
+
+describe('SelectionBrowseGrid search results', () => {
+  type Column = { colId: string; headerName: string; valueGetter: (params: { data: SelectionRecord }) => unknown }
+
+  function columnDefs(matchMode?: 'ranked' | 'exact') {
+    const wrapper = mount(SelectionBrowseGrid, {
+      global: { plugins: [createVuetify({ components, directives })] },
+      props: { items: [record(1, 'Bronze Age')], columns, selectedId: null, matchMode },
+    })
+    return wrapper.findComponent({ name: 'AgGridVue' }).props('columnDefs') as Column[]
+  }
+
+  it('adds no match column to a browse list', () => {
+    expect(columnDefs().map((column) => column.colId)).toEqual(['name', 'target_id'])
+  })
+
+  it('adds the score of a ranked search result', () => {
+    const match = columnDefs('ranked').at(-1)!
+
+    expect(match.headerName).toBe('Score')
+    expect(match.valueGetter({ data: { ...record(1, 'Bronze Age'), score: 87.5 } })).toBe(87.5)
+  })
+
+  it('marks identifier lookups as exact matches', () => {
+    const match = columnDefs('exact').at(-1)!
+
+    expect(match.headerName).toBe('Match')
+    expect(match.valueGetter({ data: record(1, 'Bronze Age') })).toBe('exact match')
+  })
+})

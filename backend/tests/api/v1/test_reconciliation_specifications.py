@@ -9,7 +9,10 @@ from backend.app import models as dto
 from backend.app.core.config import settings
 from backend.app.models.reconciliation import ReconciliationRemote
 from backend.app.services import project_service, validation_service, yaml_service
+from backend.app.services.reconciliation.candidate_cache import CandidateCache
 from backend.app.services.reconciliation.mapping_manager import EntityMappingManager
+from src.model import ShapeShiftProject
+from src.reconciliation import model as core
 from src.reconciliation.mapping_manager import MappingManager, MappingVersionConflictError
 
 # pylint: disable=redefined-outer-name, unused-argument
@@ -167,6 +170,14 @@ def _owned_approval(owner: str, field: str) -> dict:
         "owner": {"entity_name": owner, "target_field": field},
         "committed_at": "2026-06-15T00:00:00Z",
     }
+
+
+def _cache_candidates(tmp_path) -> CandidateCache:
+    """Caches one candidate for each of the two sample specifications."""
+    cache = CandidateCache(tmp_path / "test_project" / ".cache" / "candidates")
+    for target_field in ("site_code", "site_name"):
+        cache.replace("site", target_field, {"site-1": [core.ResolutionCandidate(id="https://w3id.org/sead/id/site/1", name="One")]})
+    return cache
 
 
 class TestListSpecifications:
@@ -559,6 +570,18 @@ class TestDeleteSpecification:
         config = response.json()
         assert "site_name" not in config["entities"]["site"]
 
+    async def test_delete_removes_only_the_candidate_cache_of_the_specification(
+        self, tmp_path, monkeypatch, reset_services, sample_project, sample_recon_config, authorized_client
+    ):
+        monkeypatch.setattr(settings, "PROJECTS_DIR", tmp_path)
+        cache = _cache_candidates(tmp_path)
+
+        response = await authorized_client.delete("/api/v1/projects/test_project/reconciliation/mapping-registry/site/site_name?force=true")
+
+        assert response.status_code == 200, response.text
+        assert not cache.path("site", "site_name").exists()
+        assert cache.path("site", "site_code").exists()
+
     async def test_delete_removes_only_links_owned_by_the_specification(
         self, tmp_path, monkeypatch, reset_services, sample_project, sample_recon_config, authorized_client
     ):
@@ -678,11 +701,13 @@ class TestDeleteSpecification:
             raise OSError("catalog write failed")
 
         monkeypatch.setattr(EntityMappingManager, "save_catalog", fail_save_catalog)
+        cache = _cache_candidates(tmp_path)
         response = await authorized_client.delete("/api/v1/projects/test_project/reconciliation/mapping-registry/site/site_code")
 
         assert response.status_code == 500
         assert "still present" in response.json()["detail"]["message"]
         assert "1 owned mapping link(s) and 1 local-only approval(s) were already removed" in response.json()["detail"]["message"]
+        assert cache.path("site", "site_code").exists()
         catalog = yaml.safe_load((tmp_path / "test_project" / "shapeshifter.reconciliation.yml").read_text(encoding="utf-8"))
         assert "site_code" in catalog["entities"]["site"]
         sidecar = yaml.safe_load((tmp_path / "test_project" / "shapeshifter.mapping.yml").read_text(encoding="utf-8"))
@@ -804,6 +829,7 @@ async def test_whole_catalog_update_cleans_removed_spec_owned_links(
         },
         {"owned-name": _owned_approval("site", "site_name"), "owned-code": _owned_approval("site", "site_code")},
     )
+    cache = _cache_candidates(tmp_path)
     config_path = sample_recon_config
     catalog = yaml.safe_load(config_path.read_text(encoding="utf-8"))
     del catalog["entities"]["site"]["site_name"]
@@ -827,6 +853,8 @@ async def test_whole_catalog_update_cleans_removed_spec_owned_links(
     approvals = sidecar["entities"]["site"]["local_only_approvals"]
     assert "owned-name" not in approvals
     assert "owned-code" in approvals
+    assert not cache.path("site", "site_name").exists()
+    assert cache.path("site", "site_code").exists()
 
 
 def test_catalog_save_uses_atomic_replace_and_preserves_old_file_on_failure(tmp_path, monkeypatch, sample_project, sample_recon_config):
@@ -866,6 +894,7 @@ class TestGetAvailableFields:
 
         mock_service_instance = MagicMock()
         mock_service_instance.preview_entity = AsyncMock(return_value=mock_preview_result)
+        mock_service_instance.project_cache.get_project = AsyncMock(return_value=ShapeShiftProject(cfg={"entities": {}}))
         mock_get_shapeshift_service.return_value = mock_service_instance
 
         response = await authorized_client.get("/api/v1/projects/test_project/reconciliation/available-fields/site")

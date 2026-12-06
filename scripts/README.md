@@ -13,7 +13,7 @@ Scripts are grouped by who runs them and when:
 | Folder | Purpose | Examples |
 | --- | --- | --- |
 | `_shared/` | Import bootstrap and environment-file helpers used by the scripts below | `paths.py`, `env.py` |
-| `ci/` | Checks run by `make` and CI | `check_doc_links.sh`, `verify_promotion_provenance.sh` |
+| `ci/` | Checks run by `make` and CI | `check_doc_links.sh`, `check_instruction_references.py`, `check_layer_imports.py`, `verify_promotion_provenance.sh` |
 | `workflow/` | Pull request, promotion, and release automation | `create_change_pr.py`, `update_pr_descriptions.py`, `generate_whats_new.py` |
 | `project/` | Shape Shifter project configuration and data tooling | `validate_project.py`, `sort_project_yaml.py`, `auto_reconcile.py` |
 | `target_model/` | Target-model generation, export, and audits | `print_target_model_entity.py`, `export_target_tables.py` |
@@ -78,6 +78,8 @@ worked examples.
 | Script | Purpose |
 | --- | --- |
 | `check_doc_links.sh` | Report relative Markdown links that no longer resolve inside `README.md`, `docs/*.md`, and `deployment/container/*.md`. |
+| `check_instruction_references.py` | Report links and backticked paths in the AI instruction files that point at missing files. |
+| `check_layer_imports.py` | Report `backend` imports in `src/`. |
 | `verify_promotion_provenance.sh` | Fail a promotion when a commit on a protected path reached the source branch without its own pull request. |
 
 ### `workflow/`
@@ -90,13 +92,14 @@ worked examples.
 | `generate_whats_new.py` | Build a versioned What's New note and the rolling `PENDING.md` snapshot from merged pull requests. |
 | `generate_user_release_notes.py` | Build a release-note draft from `CHANGELOG.md` entries. |
 | `prepare_copilot_release_notes.py` | Produce a heuristic release-note draft plus a ready-to-paste Copilot CLI prompt. |
-| `promote_dev_to_staging.sh` | Verify provenance, open a draft promotion pull request, and prepare its description. |
+| `promote_dev_to_staging.sh` | Verify provenance, open a draft promotion pull request, and write its description to GitHub. |
 
 ### `project/`
 
 | Script | Purpose |
 | --- | --- |
 | `validate_project.py` | Run structural, data, and target-model conformance validation for one project file. |
+| `bootstrap_project_from_excel.py` | Create a new project from a curated workbook with one sheet per table. |
 | `sort_project_yaml.py` | Re-order entity keys the way a full project save does, to remove key-order noise from diffs. |
 | `generate_schemas.py` | Generate the frontend Monaco JSON schemas from the backend Pydantic models. |
 | `auto_reconcile.py` | Run the entity reconciliation workflow from the command line. |
@@ -127,6 +130,7 @@ worked examples.
 | `spinup_disposable_postgres.py` | Start, inspect, and remove a loopback disposable PostgreSQL container for integration tests. |
 | `install-uncanccess.sh` | Download the UCanAccess JDBC package into `lib/ucanaccess/`. |
 | `archie` | Archive a directory to `archive/<name>_<timestamp>.tar.gz`. |
+| `status.sh` | Show the status of graphify, repository hooks, branch promotion and the SEAD schema reference, with the command for each action (`make status`). Read-only and offline. |
 | `graphify-to-wiki.py` | Convert `graphify-out/graph.json` into graphify wiki pages. |
 
 ### `postgres/`
@@ -154,6 +158,25 @@ scripts/ci/check_doc_links.sh
 Broken links print to standard error as `Broken link: <document> -> <link>` and
 the script exits 1. `make lint` runs it, so a broken link fails the standard
 quality gate.
+
+## Instruction File Reference Checking
+
+`scripts/ci/check_instruction_references.py` checks links and backticked paths in
+the AI instruction files: every `AGENTS.md`, `RTK.md`, `.clinerules/`,
+`.agents/skills/` and the instruction, agent and prompt files under `.github/`.
+The script docstring lists what counts as a path and what is skipped. It runs in
+`make lint`, in pre-commit and in CI.
+
+```bash
+make check-instruction-refs
+```
+
+When it reports a path, correct the path in the instruction file. Write the path
+from the repository root when a shorter form is reported. If the text is an
+invented example, add it to `EXAMPLES` in the script, under the file that uses
+it. The script also reports `EXAMPLES` entries that no longer match any text.
+For rules generated into `.claude/rules/`, edit the source in
+`.github/instructions/` and run `make claude-rules`.
 
 ## Read-Only PostgreSQL Role
 
@@ -352,6 +375,127 @@ The script reformats only; it runs no project validation. The `sort-project` com
 exists only after installing the project in editable mode (`make install`), so rerun
 that after changing `[project.scripts]` in `pyproject.toml`.
 
+## Creating a Project From a Curated Workbook
+
+`bootstrap_project_from_excel.py` creates a new project of `fixed` entities from a
+workbook with one sheet per table. It bootstraps a project that loads and normalizes.
+It does not certify the data or make it ready for ingestion. The rules are decided in the
+[proposal](../docs/proposals/BOOTSTRAP_PROJECT_FROM_EXCEL/BOOTSTRAP_PROJECT_FROM_EXCEL.md).
+
+```bash
+uv run python scripts/project/bootstrap_project_from_excel.py WORKBOOK OUTPUT_DIRECTORY \
+    --name NAME --data-provider-code CODE --provider-schema SCHEMA [--options FILE] \
+    > errors.txt 2> warnings.txt
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `WORKBOOK` | The `.xlsx` file. It is not changed. |
+| `OUTPUT_DIRECTORY` | The new project directory. It must not exist, or be an empty directory that is not a symbolic link. Its parent must exist. |
+| `--name` | Project name. |
+| `--data-provider-code`, `--provider-schema` | Written to `metadata`. The command does not check that they are a registered pair; project validation does. |
+| `--options` | Optional YAML file that maps sheet names. |
+
+The three option values must not be blank or contain a directive such as `${...}` or `@value:`.
+
+The command writes `shapeshifter.yml` and one `materialized/<entity>.parquet` file per entity.
+
+### Options file
+
+```yaml
+sheets:                       # sheet name: target model table or entity name
+  tbl_s_g_descriptions: tbl_sample_group_descriptions
+  tbl_genera: tbl_taxa_tree_genera
+```
+
+`sheets` is the only key. An entry for a sheet that is not in the workbook blocks the run.
+The file cannot exclude sheets or change which findings block.
+
+### Target model
+
+The command checks the workbook against `resources/target_models/sead_standard_model.yml`
+in the repository. The created project refers to
+`@load: ${GLOBAL_TARGET_MODEL_DIR}/sead_standard_model.yml`, so set
+`SHAPE_SHIFTER_GLOBAL_TARGET_MODEL_DIR` to a directory whose copy matches the repository
+model. An older copy changes validation results and can lack entities that the project names.
+A `GLOBAL_TARGET_MODEL_DIR` variable without the prefix takes precedence when it is set.
+
+### What is loaded
+
+- A sheet is loaded if its name, or its mapped name, is a target model entity name or table
+  name. Other sheets are skipped.
+- Surrounding whitespace is removed from headers. A column is loaded if its name starts with
+  a letter or `_` and continues with letters, `_` or the digits 0-9. Other named columns are
+  ignored. For example, the header `dataset name` drops the column.
+- A skipped sheet or ignored column is not checked or loaded. Only a warning reports it.
+- A missing public ID column is added. When every row of a sheet has a public ID, missing
+  required columns are added too. Added columns are empty.
+- A missing `submission` or `data_provider` entity is created without rows.
+- Columns that the target model types as text, and columns with mixed types, are stored as
+  text with every value in full. A date cell in such a column keeps its time, for example
+  `2024-11-05 00:00:00`, which can look different from Excel. Other columns that hold only
+  dates lose the time of day.
+- A column of numbers is also stored as text when no number type can hold every value
+  exactly: an integer outside the signed 64-bit range, or a column with decimals that has a
+  whole number beyond ±2^53. The text form of a large decimal number can use scientific
+  notation, for example `1e+20`. No warning reports this.
+- `system_id` values are kept as they are, including gaps. Nothing is renumbered.
+
+### Output and exit status
+
+| Result | Exit status | Standard output |
+| --- | ---: | --- |
+| Project created, with or without warnings | 0 | Nothing |
+| Blocked by the workbook or the options file | 1 | One `CODE: message` line per blocking error |
+| Output path cannot be used, or writing fails | 1 | Nothing |
+| Missing or invalid argument | 2 | Nothing |
+
+Redirect standard output to save the error report. Warnings and all other messages go to
+standard error. The command writes no log file, so redirect standard error to keep the
+warnings. A run that does not create a project writes no project files.
+
+### Blocking errors and warnings
+
+A finding blocks the run only when no loadable project can be created, or data would be lost
+or IDs invented without notice.
+
+| Blocks the run |
+| --- |
+| The workbook cannot be read, or the options file is invalid or names a missing sheet. |
+| Two columns of a sheet have the same name, or two sheets have the same entity or public ID name. |
+| A matched target model entity has no usable public ID name. |
+| A `system_id`, public ID or reference value is not an integer from -2^53 to 2^53. Loading would round a larger one. |
+| A sheet with rows has no `system_id` column. |
+| A sheet has no header row, has data without a header or after an empty row, or has a formula without a saved result. |
+
+| Warning | Reported later by Shape Shifter validation |
+| --- | --- |
+| A blank, zero, negative or repeated `system_id` | Structural validation reports an error. |
+| A reference that matches no `system_id` in the referenced sheet | Data validation warns for a declared link, without row numbers. References without a declared link are not checked. |
+| A repeated public ID | None found. The command's warning may be the only report. |
+| A skipped sheet or ignored column | No. |
+
+### After creating a project
+
+- A reference to an entity that is not in the workbook is treated as a SEAD ID, also when its
+  sheet was skipped, missing or wrongly mapped. Review these assumptions under
+  `foreign_key_value_sources` in the project file. A database check cannot show that an
+  existing ID names the intended row.
+- Validation errors are expected, for example for required tables and links that the workbook
+  does not hold.
+- Normalizing a project with circular links fails. The command creates the project and does
+  not report the cycle.
+- Do not add `append` to a bootstrapped entity and save it through the backend: loading then
+  numbers `system_id` from 1 and drops the stored public IDs.
+- The `system_id` auto-fixes assign new values without updating references in other
+  entities. Review such rows by hand.
+- Before ingestion, business keys must be added and the remaining validation errors
+  resolved. See
+  [Needed Before Ingestion](../docs/proposals/BOOTSTRAP_PROJECT_FROM_EXCEL/BOOTSTRAP_PROJECT_FROM_EXCEL.md#needed-before-ingestion),
+  [#829](https://github.com/humlab-sead/sead_shape_shifter/issues/829) (unlisted columns) and
+  [#830](https://github.com/humlab-sead/sead_shape_shifter/issues/830) (`submission` and
+  `data_provider`).
+
 ## Printing a Target Model Entity
 
 `print_target_model_entity.py` prints one entity specification from a target model YAML file:
@@ -376,7 +520,7 @@ models.
 # Regenerate and write into frontend/src/schemas/
 make generate-schemas
 
-# Fail when a committed schema is out of date (CI, and part of `make lint`)
+# Fail when a committed schema is out of date
 make check-schemas
 ```
 
@@ -563,8 +707,11 @@ python3 scripts/workflow/prepare_copilot_release_notes.py --version X.Y.Z
 # Draft into docs/whats-new/PRs/PR_<number>.txt
 python3 scripts/workflow/update_pr_descriptions.py 620-634 --draft
 
-# Override the detected included pull requests for a promotion
-python3 scripts/workflow/update_pr_descriptions.py 627 --draft --included-prs 621,626
+# Write a promotion PR's description straight to GitHub (no draft file)
+python3 scripts/workflow/update_pr_descriptions.py 627 --update-promotion
+
+# Same, but list these included pull requests instead of detecting them
+python3 scripts/workflow/update_pr_descriptions.py 627 --update-promotion --included-prs 621,626
 
 # Record commits that reached the base branch without a pull request
 python3 scripts/workflow/update_pr_descriptions.py 620-634 --draft --include-orphaned
@@ -578,6 +725,8 @@ python3 scripts/workflow/update_pr_descriptions.py 620-634 --draft --include-orp
 # Publish the reviewed files
 python3 scripts/workflow/update_pr_descriptions.py 620-634 --publish
 ```
+
+Use `--update-promotion` for promotion pull requests. It writes the description to the pull request on GitHub and stores nothing under `docs/whats-new/PRs/`; review or edit the description on GitHub. It refuses pull requests that are not promotions. `--draft` still writes draft files for promotions too, so the bulk backfill in `draft_all_pr_descriptions.py` never changes GitHub.
 
 Promotion pull requests (`dev` into `staging`, or `staging` into `main`) are drafted from branch history without a model, listing the pull requests merged into the source branch and absent from the target branch. Issues resolved by those pull requests are listed as `Closes #<issue>` lines in `Summary`, so merging the promotion into `main` closes them; they are kept out of `Included PRs`, which the release generator reads as pull request numbers. GitHub records no closing reference for a pull request into `dev`, so the issues come from `Closes` lines at the start of a line in each included pull request's `Summary`, with any recorded reference used as well. A keyword quoted inside a sentence is ignored.
 
@@ -826,15 +975,30 @@ commit provenance, create a draft promotion pull request, and prepare its
 description from branch history:
 
 ```bash
-# Create the draft PR and generate its local description
+# Create the draft PR and write its description to GitHub
 make promote-dev-to-staging
 
 # Or run the script directly
 scripts/workflow/promote_dev_to_staging.sh prepare
 
-# Review or edit docs/whats-new/PRs/PR_<number>.txt, then publish it
+# Review or edit the description on GitHub, then mark the PR ready for review
 scripts/workflow/promote_dev_to_staging.sh publish <pull-request-number>
 ```
+
+No draft file is written. `publish` checks commit provenance again and keeps the
+description as it is on GitHub, including your edits.
+
+For `staging` into `main`, open a draft pull request and write its description
+the same way:
+
+```bash
+gh pr create --draft --base main --head staging --title "chore: promote staging into main" --body "<!-- promotion-pr -->"
+.venv/bin/python scripts/workflow/update_pr_descriptions.py <pull-request-number> --update-promotion
+```
+
+Until promotions are expanded automatically (#793), a `staging` into `main` draft
+lists the `dev` into `staging` promotions; add `--included-prs` with the change
+pull requests they carried.
 
 The script requires authenticated `gh` access, the repository `.venv`, and an
 `origin` remote pointing to `humlab-sead/sead_shape_shifter`. It does not merge
@@ -877,12 +1041,15 @@ deployment/container-host/deploy/deploy_environment.sh shapeshifter-prod --branc
 
 Install an NGINX vhost for HTTPS traffic to the Podman service. A TLS
 certificate must exist first; until then install the HTTP-only bootstrap
-vhost and obtain the certificate with it:
+vhost and obtain the certificate with it. The HTTPS template also includes the
+file that `bootstrap-proxy-secret.sh` creates; see
+[Create the proxy secret](../deployment/container-host/README.md#create-the-proxy-secret).
 
 ```bash
 # Run as root
 sudo deployment/container-host/deploy/install_nginx_reverse_proxy.sh --bootstrap shapeshifter.example.com
 sudo certbot certonly --webroot -w /var/www/html -d shapeshifter.example.com
+sudo deployment/container-host/deploy/bootstrap-proxy-secret.sh shapeshifter.example.com <DEPLOY_USER>
 sudo deployment/container-host/deploy/install_nginx_reverse_proxy.sh shapeshifter.example.com 8012
 ```
 

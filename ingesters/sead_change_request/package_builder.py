@@ -14,6 +14,7 @@ from ingesters.sead_change_request.contracts import (
     ResolvedIdentityTable,
     TargetProjectionResult,
 )
+from src.reconciliation.mapping_model import LocalOnlyApproval, encode_local_key
 from src.target_model.models import TargetModel
 
 INSERTABLE_ROW_STATES: set[ChangeRowState] = {
@@ -39,6 +40,8 @@ def build_change_request_package(
     planned_tables: list[PlannedTable] | None = None,
     foreign_key_value_sources: dict[str, dict[str, str]] | None = None,
     target_model: TargetModel | None = None,
+    local_key_columns_by_entity: dict[str, tuple[str, ...]] | None = None,
+    local_only_approvals: dict[str, dict[str, LocalOnlyApproval]] | None = None,
 ) -> ChangeRequestPackage:
     """Build the in-memory change package from projected tables."""
     if target_model is None and any(
@@ -73,6 +76,15 @@ def build_change_request_package(
         package_planned_actions: pd.Series | None = None
         if planned_table is not None:
             package_planned_actions = planned_table.planned_actions.loc[package_mask].copy()
+        row_column_presence = _apply_local_only_curation(
+            entity_name,
+            package_frame,
+            package_row_states,
+            planned_table.frame if planned_table is not None else package_frame,
+            (local_key_columns_by_entity or {}).get(entity_name, ()),
+            (local_only_approvals or {}).get(entity_name, {}),
+            {ChangeRowState.NEWLY_ALLOCATED_ENTITY},
+        )
 
         tables[entity_name] = ChangeRequestTable(
             name=entity_name,
@@ -80,6 +92,7 @@ def build_change_request_package(
             row_states=package_row_states,
             planned_actions=package_planned_actions,
             mutable_fields=planned_table.mutable_fields,
+            row_column_presence=row_column_presence,
         )
 
         insert_row_count = int(insert_mask.loc[package_mask].sum())
@@ -111,6 +124,8 @@ def build_staging_package(
     target_model: TargetModel,
     target_schema: str,
     foreign_key_value_sources: dict[str, dict[str, str]] | None = None,
+    local_key_columns_by_entity: dict[str, tuple[str, ...]] | None = None,
+    local_only_approvals: dict[str, dict[str, LocalOnlyApproval]] | None = None,
 ) -> ChangeRequestPackage:
     """Build the inline-staging package from pre-projection resolved rows.
 
@@ -138,11 +153,22 @@ def build_staging_package(
         if entity_spec is not None and entity_spec.public_id:
             staged_frame[entity_spec.public_id] = resolved_table.resolved_target_ids.loc[insert_mask].astype("Int64")
 
+        staged_row_states = resolved_table.row_states.loc[insert_mask].copy()
+        row_column_presence = _apply_local_only_curation(
+            planned_table.entity_name,
+            staged_frame,
+            staged_row_states,
+            planned_table.frame,
+            (local_key_columns_by_entity or {}).get(planned_table.entity_name, ()),
+            (local_only_approvals or {}).get(planned_table.entity_name, {}),
+            {ChangeRowState.NEWLY_ALLOCATED_ENTITY, ChangeRowState.PENDING_DEPLOYMENT_ID},
+        )
         tables[planned_table.entity_name] = ChangeRequestTable(
             name=planned_table.entity_name,
             frame=staged_frame,
-            row_states=resolved_table.row_states.loc[insert_mask].copy(),
+            row_states=staged_row_states,
             planned_actions=planned_table.planned_actions.loc[insert_mask].copy(),
+            row_column_presence=row_column_presence,
         )
         infos.append(f"Staged {int(insert_mask.sum())} row(s) for '{planned_table.entity_name}'")
 
@@ -200,6 +226,50 @@ def _collect_known_id_mappings(
             mappings.append(KnownIdMapping(entity_name=entity_name, system_id=int(local_value), target_id=int(target_id)))
 
     return mappings
+
+
+def _apply_local_only_curation(
+    entity_name: str,
+    insert_frame: pd.DataFrame,
+    row_states: pd.Series,
+    source_frame: pd.DataFrame,
+    local_key_columns: tuple[str, ...],
+    approvals: dict[str, LocalOnlyApproval],
+    insert_states: set[ChangeRowState],
+) -> dict[object, frozenset[str]] | None:
+    """Apply committed New-value overrides to insert copies and retain omitted columns."""
+    if not approvals or not local_key_columns:
+        return None
+
+    original_columns = set(insert_frame.columns)
+    column_presence = {row_index: set(original_columns) for row_index in insert_frame.index}
+    applied = False
+    for row_index in insert_frame.index:
+        if row_states.at[row_index] not in insert_states:
+            continue
+        if row_index not in source_frame.index:
+            raise ValueError(f"Cannot apply local-only values for '{entity_name}' row '{row_index}': source row is missing")
+        missing_key_columns = [column for column in local_key_columns if column not in source_frame.columns]
+        if missing_key_columns:
+            raise ValueError(f"Cannot apply local-only values for '{entity_name}': source key columns are missing: {missing_key_columns}")
+        encoded_key = encode_local_key(
+            list(local_key_columns),
+            [source_frame.at[row_index, column] for column in local_key_columns],
+        )
+        approval = approvals.get(encoded_key)
+        if approval is None or not approval.curated_values:
+            continue
+
+        applied = True
+        for column, value in approval.curated_values.items():
+            if column not in insert_frame.columns:
+                insert_frame[column] = None
+            insert_frame.at[row_index, column] = value
+            column_presence[row_index].add(column)
+
+    if not applied:
+        return None
+    return {row_index: frozenset(columns) for row_index, columns in column_presence.items()}
 
 
 def _select_direct_foreign_keys(

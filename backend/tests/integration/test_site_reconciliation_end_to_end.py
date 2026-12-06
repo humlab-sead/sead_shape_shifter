@@ -400,7 +400,6 @@ async def test_review_export_offline_normalization_and_transitions(authorized_cl
         "accepted": "accepted",
         "local": "local-only",
         "rejected": "rejected",
-        "undecided": "proposed",
     }
     unchanged = await _export(authorized_client, path)
     assert unchanged["exported"] == unchanged["removed"] == unchanged["exported_local_only_approvals"] == 0

@@ -30,7 +30,26 @@
     </v-alert>
 
     <template v-else>
-      <div class="workspace-layout">
+      <v-alert v-if="saveError" type="error" variant="tonal" class="mb-4" data-testid="workspace-save-error">
+        {{ saveError }}
+      </v-alert>
+      <div v-if="saveIssues.length" class="mb-4" data-testid="workspace-save-issues">
+        <div v-for="(issue, index) in saveIssues" :key="index" class="text-caption text-error">
+          {{ issue.local_key_value ? `${issue.local_key_value}: ` : '' }}{{ issue.message }}
+        </div>
+      </div>
+      <v-alert v-if="saveSummary" type="success" variant="tonal" class="mb-4" data-testid="workspace-save-summary">
+        {{ saveSummary }}
+      </v-alert>
+
+      <div
+        ref="workspaceLayout"
+        class="workspace-layout"
+        :style="{
+          '--queue-width': `${queueWidth}px`,
+          '--workspace-height': workspaceHeight === null ? undefined : `${workspaceHeight}px`,
+        }"
+      >
         <v-card variant="outlined" class="workspace-queue">
           <v-card-title class="text-subtitle-1 d-flex align-center justify-space-between">
             <span>Needs review</span>
@@ -40,32 +59,19 @@
             {{ unsavedCount }} unsaved {{ unsavedCount === 1 ? 'decision' : 'decisions' }} staged
           </v-card-subtitle>
           <v-divider />
-          <v-list density="compact" nav class="workspace-queue-list">
-            <v-list-item
-              v-for="entry in queueRows"
-              :key="entry.key ?? `row-${entry.index}`"
-              :data-testid="`workspace-row-${entry.index}`"
-              :active="entry.key === activeKey"
-              :disabled="entry.unreviewable"
-              @click="focusRow(entry)"
-            >
-              <v-list-item-title>
-                {{ entry.label || '(no label)' }}
-                <v-icon v-if="hasDraft(entry.key)" size="x-small" color="primary" class="ml-1" title="Unsaved decision">
-                  mdi-circle-edit-outline
-                </v-icon>
-              </v-list-item-title>
-              <v-list-item-subtitle>
-                <span class="text-caption">{{ entry.key ?? 'No business key' }}</span>
-                <span v-if="entry.unreviewable" class="text-caption text-warning"> · {{ entry.reason }}</span>
-                <span v-else-if="entry.savedStatus" class="text-caption"> · saved {{ entry.savedStatus }}</span>
-              </v-list-item-subtitle>
-            </v-list-item>
-            <v-list-item v-if="!queueRows.length">
-              <v-list-item-title class="text-caption text-medium-emphasis">No rows need review.</v-list-item-title>
-            </v-list-item>
-          </v-list>
+          <div class="workspace-grid-fill">
+            <ReviewQueueGrid ref="queueGrid" :rows="queueRows" :active-key="activeKey" @select="focusRow" />
+          </div>
         </v-card>
+
+        <PaneDivider
+          v-model="queueWidth"
+          class="workspace-divider"
+          data-testid="workspace-divider"
+          label="Resize the Needs review pane"
+          :min="QUEUE_WIDTH.min"
+          :max="QUEUE_WIDTH.max"
+        />
 
         <v-card variant="outlined" class="workspace-pane">
           <v-card-title
@@ -79,11 +85,30 @@
                 </v-btn>
                 <v-btn data-testid="workspace-next" variant="text" :disabled="!canGoNext" @click="nextRow">Next</v-btn>
               </div>
-              <span class="workspace-pane-label font-weight-medium">{{ activeEntry?.label || 'Select a row' }}</span>
-              <span v-if="activeEntry" class="text-caption text-medium-emphasis">
-                {{ entityName }}.{{ targetField }} · key: {{ activeEntry.key ?? 'none' }} ·
-                {{ activeEntry.savedStatus ? `saved ${activeEntry.savedStatus}` : 'no saved decision' }}
-              </span>
+              <div class="workspace-pane-context">
+                <span class="workspace-pane-label font-weight-medium" :tabindex="activeEntry ? 0 : undefined">
+                  {{ activeEntry?.label || 'Select a row' }}
+                  <v-tooltip v-if="activeEntry" activator="parent" location="bottom">
+                    <span data-testid="workspace-target-tooltip">{{ entityName }}.{{ targetField }}</span>
+                  </v-tooltip>
+                </span>
+                <template v-if="activeEntry">
+                  <span class="text-caption">
+                    key: {{ activeEntry.key ?? 'none' }} ·
+                    {{ activeEntry.savedStatus ? `saved ${activeEntry.savedStatus}` : 'no saved decision' }}
+                  </span>
+                  <span class="text-caption" data-testid="workspace-selection">
+                    <template v-if="activeDraft.decision">
+                      <v-icon size="x-small" class="mr-1">mdi-circle-edit-outline</v-icon>
+                      <strong v-if="activeDraft.decision.status === 'accepted'">
+                        Staged target {{ activeDraft.decision.name }} ({{ activeDraft.decision.id }})
+                      </strong>
+                      <strong v-else>Staged New (local-only) decision</strong>
+                    </template>
+                    <template v-else>nothing staged</template>
+                  </span>
+                </template>
+              </div>
             </div>
             <v-tooltip location="bottom">
               <template #activator="{ props: helpButtonProps }">
@@ -101,7 +126,7 @@
             </v-tooltip>
           </v-card-title>
 
-          <v-card-text>
+          <v-card-text class="workspace-pane-body">
             <v-alert v-if="!activeEntry" type="info" variant="tonal" data-testid="workspace-no-active-row">
               Choose a row in Needs review to search or browse targets.
             </v-alert>
@@ -170,7 +195,7 @@
                 {{ modeAvailabilityHint }}
               </div>
 
-              <div v-if="mode === 'search'">
+              <div v-if="mode === 'search'" class="workspace-mode-body">
                 <v-text-field
                   v-model="searchQuery"
                   data-testid="workspace-search-input"
@@ -178,93 +203,71 @@
                   variant="outlined"
                   density="compact"
                   hide-details
+                  :loading="searchState === 'loading'"
                   @update:model-value="onQueryChange"
                   @keydown.enter="handleSearchKeydown"
                   @compositionstart="composing = true"
                   @compositionend="composing = false"
                 />
 
-                <v-alert
-                  v-if="searchState === 'loading'"
-                  type="info"
-                  variant="tonal"
-                  class="mt-3"
-                  data-testid="workspace-search-loading"
-                >
-                  Searching...
-                </v-alert>
-                <v-alert
-                  v-else-if="searchState === 'invalid'"
-                  type="error"
-                  variant="tonal"
-                  class="mt-3"
-                  data-testid="workspace-search-invalid"
-                >
-                  {{ searchError }}
-                </v-alert>
-                <v-alert
-                  v-else-if="searchState === 'unsupported'"
-                  type="warning"
-                  variant="tonal"
-                  class="mt-3"
-                  data-testid="workspace-search-unsupported"
-                >
-                  {{ searchError }}
-                </v-alert>
-                <v-alert
-                  v-else-if="searchState === 'error'"
-                  type="error"
-                  variant="tonal"
-                  class="mt-3"
-                  data-testid="workspace-search-error"
-                >
-                  {{ searchError }}
-                </v-alert>
-                <v-alert
-                  v-else-if="searchState === 'empty'"
-                  type="info"
-                  variant="tonal"
-                  class="mt-3"
-                  data-testid="workspace-search-empty"
-                >
-                  No targets matched. A miss does not mean this row is new.
-                </v-alert>
-                <v-alert
-                  v-else-if="searchState === 'idle'"
-                  type="info"
-                  variant="tonal"
-                  class="mt-3"
-                  data-testid="workspace-search-idle"
-                >
-                  Search is not running yet.
-                </v-alert>
+                <!-- Status messages are laid over the grid, so that they never move it. -->
+                <div class="workspace-search-results workspace-grid-fill mt-2" data-testid="workspace-search-results">
+                  <SelectionBrowseGrid
+                    :class="{ 'workspace-search-stale': searchState === 'loading' }"
+                    :items="searchResults"
+                    :columns="browseColumns"
+                    :match-mode="searchMode"
+                    :selected-id="selectedRecord?.id ?? null"
+                    @select="selectRecord"
+                  />
 
-                <v-list
-                  v-if="searchState === 'ready'"
-                  density="compact"
-                  data-testid="workspace-search-results"
-                  class="mt-2"
-                >
-                  <v-list-item
-                    v-for="record in searchResults"
-                    :key="record.id"
-                    :data-testid="`workspace-result-${record.target_id}`"
-                    :active="selectedRecord?.id === record.id"
-                    @click="selectRecord(record)"
-                  >
-                    <v-list-item-title>{{ record.name }}</v-list-item-title>
-                    <v-list-item-subtitle class="text-caption">
-                      {{ record.id }}
-                      <span v-if="record.score !== null && record.score !== undefined">
-                        · score {{ record.score }}</span
-                      >
-                      <span v-if="searchMode === 'exact'"> · exact match</span>
-                    </v-list-item-subtitle>
-                  </v-list-item>
-                </v-list>
+                  <div class="workspace-search-status" role="status">
+                    <v-chip
+                      v-if="searchState === 'loading'"
+                      color="info"
+                      variant="flat"
+                      data-testid="workspace-search-loading"
+                    >
+                      <v-progress-circular indeterminate size="16" width="2" class="mr-2" />
+                      Searching...
+                    </v-chip>
+                    <v-alert
+                      v-else-if="searchState === 'invalid'"
+                      type="error"
+                      variant="tonal"
+                      data-testid="workspace-search-invalid"
+                    >
+                      {{ searchError }}
+                    </v-alert>
+                    <v-alert
+                      v-else-if="searchState === 'unsupported'"
+                      type="warning"
+                      variant="tonal"
+                      data-testid="workspace-search-unsupported"
+                    >
+                      {{ searchError }}
+                    </v-alert>
+                    <v-alert
+                      v-else-if="searchState === 'error'"
+                      type="error"
+                      variant="tonal"
+                      data-testid="workspace-search-error"
+                    >
+                      {{ searchError }}
+                    </v-alert>
+                    <v-alert
+                      v-else-if="searchState === 'empty'"
+                      type="info"
+                      variant="tonal"
+                      data-testid="workspace-search-empty"
+                    >
+                      No targets matched. A miss does not mean this row is new.
+                    </v-alert>
+                  </div>
+                </div>
               </div>
 
-              <div v-else>
+              <div v-else class="workspace-mode-body">
                 <v-alert
                   v-if="browseState === 'too-large'"
                   type="warning"
@@ -319,7 +322,11 @@
                     }}
                   </div>
 
-                  <div v-if="visibleBrowseItems.length" data-testid="workspace-browse-results">
+                  <div
+                    v-if="visibleBrowseItems.length"
+                    class="workspace-grid-fill"
+                    data-testid="workspace-browse-results"
+                  >
                     <SelectionBrowseGrid
                       :items="visibleBrowseItems"
                       :columns="browseColumns"
@@ -344,70 +351,63 @@
                 rows="2"
                 density="compact"
                 variant="outlined"
-                class="mt-4"
+                class="mt-2"
                 hide-details
                 @update:model-value="updateActiveDraft({ notes: $event })"
               />
-
-              <div class="mt-4" data-testid="workspace-selection">
-                <div v-if="activeDraft.decision" class="d-flex align-center">
-                  <v-icon start size="small" color="primary">mdi-check-circle-outline</v-icon>
-                  <span v-if="activeDraft.decision.status === 'accepted'">
-                    Staged target {{ activeDraft.decision.name }} ({{ activeDraft.decision.id }})
-                  </span>
-                  <span v-else>Staged New (local-only) decision</span>
+              <div v-if="Object.keys(displayedCurationValues).length" class="mt-3" data-testid="workspace-curated-values">
+                <div class="text-caption font-weight-medium">Saved or staged New insert values</div>
+                <div v-for="(value, column) in displayedCurationValues" :key="column" class="text-caption">
+                  {{ column }}: {{ formatCurationValue(value) }}
                 </div>
-                <div v-else class="text-caption text-medium-emphasis">Nothing staged for this row.</div>
-              </div>
-
-              <div class="d-flex flex-wrap align-center mt-4 workspace-gap" data-testid="workspace-actions">
-                <v-tooltip location="top" max-width="280">
-                  <template #activator="{ props: stageProps }">
-                    <v-btn
-                      v-bind="stageProps"
-                      data-testid="workspace-stage-next"
-                      variant="elevated"
-                      color="primary"
-                      :disabled="!selectedRecord || selectedRecord.target_id === null"
-                      @click="stageSelected"
-                    >
-                      Stage selected
-                    </v-btn>
-                  </template>
-                  Stages the selected target and moves to the next row. Saving is separate.
-                </v-tooltip>
-                <v-tooltip location="top" max-width="280">
-                  <template #activator="{ props: newProps }">
-                    <v-btn
-                      v-bind="newProps"
-                      data-testid="workspace-stage-new"
-                      variant="tonal"
-                      color="primary"
-                      @click="stageNew"
-                    >
-                      Stage New
-                    </v-btn>
-                  </template>
-                  Approves later new-record handling for this row and moves to the next row. It does not create a
-                  record.
-                </v-tooltip>
-                <v-btn data-testid="workspace-skip" variant="text" @click="skipRow">Skip for now</v-btn>
-                <v-btn
-                  data-testid="workspace-clear-draft"
-                  variant="text"
-                  :disabled="!activeDraft.decision"
-                  @click="clearDraft"
-                >
-                  Clear staged
-                </v-btn>
               </div>
             </template>
           </v-card-text>
 
-          <v-divider />
-          <v-card-actions class="flex-wrap">
-            <v-spacer />
+          <v-card-actions class="flex-wrap px-4 pb-4 workspace-gap" data-testid="workspace-actions">
+            <template v-if="activeEntry">
+              <v-tooltip location="top" max-width="280">
+                <template #activator="{ props: stageProps }">
+                  <v-btn
+                    v-bind="stageProps"
+                    data-testid="workspace-stage-next"
+                    variant="elevated"
+                    color="primary"
+                    :disabled="!selectedRecord || selectedRecord.target_id === null"
+                    @click="stageSelected"
+                  >
+                    Stage selected
+                  </v-btn>
+                </template>
+                Stages the selected target and moves to the next row. Saving is separate.
+              </v-tooltip>
+              <v-tooltip location="top" max-width="280">
+                <template #activator="{ props: newProps }">
+                  <v-btn
+                    v-bind="newProps"
+                    data-testid="workspace-stage-new"
+                    variant="tonal"
+                    color="primary"
+                    @click="stageNew"
+                  >
+                    {{ activeEntry.savedStatus === 'local-only' || activeDraft.decision?.status === 'local-only' ? 'Edit New values' : 'Stage New' }}
+                  </v-btn>
+                </template>
+                Approves later new-record handling for this row and moves to the next row. It does not create a record.
+              </v-tooltip>
+              <v-btn data-testid="workspace-skip" variant="text" @click="skipRow">Skip for now</v-btn>
+              <v-btn
+                data-testid="workspace-clear-draft"
+                variant="text"
+                :disabled="!activeDraft.decision"
+                @click="clearDraft"
+              >
+                Clear staged
+              </v-btn>
+            </template>
+            <!-- An auto margin keeps Save on the right when the row wraps. -->
             <v-btn
+              class="ms-auto"
               data-testid="workspace-save"
               variant="elevated"
               color="primary"
@@ -420,18 +420,6 @@
           </v-card-actions>
         </v-card>
       </div>
-
-      <v-alert v-if="saveError" type="error" variant="tonal" class="mt-4" data-testid="workspace-save-error">
-        {{ saveError }}
-      </v-alert>
-      <div v-if="saveIssues.length" class="mt-2" data-testid="workspace-save-issues">
-        <div v-for="(issue, index) in saveIssues" :key="index" class="text-caption text-error">
-          {{ issue.local_key_value ? `${issue.local_key_value}: ` : '' }}{{ issue.message }}
-        </div>
-      </div>
-      <v-alert v-if="saveSummary" type="success" variant="tonal" class="mt-4" data-testid="workspace-save-summary">
-        {{ saveSummary }}
-      </v-alert>
 
       <v-dialog :model-value="conflict !== null" max-width="640" persistent data-testid="workspace-conflict-dialog">
         <v-card>
@@ -479,6 +467,41 @@
           </v-card-actions>
         </v-card>
       </v-dialog>
+
+      <NewDecisionCurationDialog
+        v-model="curationDialog"
+        :available="Boolean(props.curationOptions?.available)"
+        :unavailable-message="props.curationOptionsError"
+        :columns="props.curationOptions?.columns ?? []"
+        :source-values="activeEntry?.row.curation_source_values ?? {}"
+        :initial-values="initialCurationValues"
+        :initial-notes="initialCurationNotes"
+        :original-label="activeEntry?.label ?? ''"
+        :other-new-names="otherNewNames"
+        :check-name="props.checkName"
+        @save="saveCuratedNew"
+      />
+
+      <v-dialog v-model="discardCurationDialog" max-width="640" persistent data-testid="workspace-discard-curation">
+        <v-card>
+          <v-card-title>Discard New values?</v-card-title>
+          <v-card-text>
+            <p class="mb-2">This action replaces the New decision. These curated insert values will be removed:</p>
+            <ul>
+              <li v-for="(value, column) in pendingDiscard?.values" :key="column">
+                {{ column }}: {{ formatCurationValue(value) }}
+              </li>
+            </ul>
+          </v-card-text>
+          <v-card-actions>
+            <v-btn data-testid="workspace-discard-cancel" variant="text" @click="cancelDiscardCuration">Cancel</v-btn>
+            <v-spacer />
+            <v-btn data-testid="workspace-discard-confirm" color="error" variant="tonal" @click="confirmDiscardCuration">
+              Replace New decision
+            </v-btn>
+          </v-card-actions>
+        </v-card>
+      </v-dialog>
     </template>
   </div>
 </template>
@@ -493,13 +516,19 @@ import {
   setReviewWorkspaceNotices,
 } from '@/composables/useReviewWorkspaceHelp'
 import { reconciliationWorkspaceHelp } from './reconciliationHelp'
+import { useFillViewportHeight } from '@/composables/useFillViewportHeight'
+import PaneDivider from './PaneDivider.vue'
+import ReviewQueueGrid from './ReviewQueueGrid.vue'
 import SelectionBrowseGrid from './SelectionBrowseGrid.vue'
+import { QUEUE_WIDTH, readQueueWidth, storeQueueWidth, type ReviewQueueEntry } from './reviewQueue'
 import { displayedSelectionFields, selectionFieldValue } from '@/utils/selectionRecord'
 import type {
   DecisionBatchIssue,
   DecisionBatchResult,
   DecisionDraftRequest,
   DecisionState,
+  CurationOptionsResponse,
+  CuratedValues,
   ReconciliationPreviewRow,
   ReconciliationSelectionDescriptor,
   SelectionCapabilities,
@@ -508,6 +537,7 @@ import type {
   WorkspaceDraft,
   WorkspaceRowDraft,
 } from '@/types/reconciliation'
+import NewDecisionCurationDialog from './NewDecisionCurationDialog.vue'
 
 interface Props {
   projectName: string
@@ -516,18 +546,16 @@ interface Props {
   serviceType: string | null
   previewRows: ReconciliationPreviewRow[]
   selectionDescriptor: ReconciliationSelectionDescriptor | null
-}
-
-interface QueueEntry {
-  key: string | null
-  index: number
-  label: string
-  unreviewable: boolean
-  reason: string | null
-  savedStatus: string | null
+  curationOptions?: CurationOptionsResponse | null
+  curationOptionsError?: string | null
+  checkName?: (name: string) => Promise<{ coverage: 'complete' | 'limited' | 'unavailable'; duplicate: boolean; message: string }>
 }
 
 const props = defineProps<Props>()
+
+type PendingDiscardAction =
+  | { kind: 'stage-selected'; record: SelectionRecord; values: CuratedValues }
+  | { kind: 'clear-draft'; values: CuratedValues }
 
 const emit = defineEmits<{
   fallback: []
@@ -536,7 +564,13 @@ const emit = defineEmits<{
 }>()
 
 const reconciliationStore = useReconciliationStore()
+const workspaceLayout = ref<HTMLElement | null>(null)
+// The grids set their own minimum heights, so the layout needs none.
+const workspaceHeight = useFillViewportHeight(workspaceLayout, 0)
 const workspaceRoot = ref<HTMLDivElement | null>(null)
+const queueGrid = ref<InstanceType<typeof ReviewQueueGrid> | null>(null)
+const queueWidth = ref(readQueueWidth())
+watch(queueWidth, storeQueueWidth)
 
 /** Preview columns that carry reconciliation state rather than source data. */
 const STATUS_FIELDS = new Set([
@@ -601,6 +635,9 @@ const conflict = ref<{ keys: string[]; current: Record<string, DecisionState> } 
 
 const rowsByKey = ref<Record<string, WorkspaceRowDraft>>({})
 const loadedStates = ref<Record<string, DecisionState>>({})
+const curationDialog = ref(false)
+const discardCurationDialog = ref(false)
+const pendingDiscard = ref<PendingDiscardAction | null>(null)
 
 let searchSequence = 0
 let browseSequence = 0
@@ -639,7 +676,7 @@ function rowLabel(row: ReconciliationPreviewRow): string {
 
 const activeRowErrors = computed(() => (activeEntry.value ? rowErrors(activeEntry.value.row) : []))
 
-const queueRows = computed<QueueEntry[]>(() => {
+const queueRows = computed<ReviewQueueEntry[]>(() => {
   return props.previewRows
     .map((row, index) => {
       const key = typeof row.local_key_value === 'string' && row.local_key_value ? row.local_key_value : null
@@ -652,17 +689,17 @@ const queueRows = computed<QueueEntry[]>(() => {
         unreviewable: key === null || errors.length > 0,
         reason: key === null ? 'No business key' : errors.length ? (errors[0] ?? 'Row has errors') : null,
         savedStatus: status && status !== 'proposed' ? status : null,
+        staged: Boolean(key && rowsByKey.value[key]?.decision),
       }
     })
     .filter((entry) => {
       if (entry.unreviewable) return true
       if (!entry.savedStatus) return true
-      const draft = entry.key ? rowsByKey.value[entry.key] : undefined
-      return Boolean(draft?.decision)
+      return entry.savedStatus === 'local-only' || entry.staged
     })
 })
 
-interface ActiveEntry extends QueueEntry {
+interface ActiveEntry extends ReviewQueueEntry {
   row: ReconciliationPreviewRow
 }
 
@@ -674,6 +711,56 @@ const activeEntry = computed<ActiveEntry | null>(() => {
   if (!entry || !row) return null
   return { ...entry, row }
 })
+
+const initialCurationValues = computed<CuratedValues | null>(() => {
+  if (activeDraft.value.decision?.status === 'local-only' && activeDraft.value.decision.curated_values) {
+    return activeDraft.value.decision.curated_values
+  }
+  return activeEntry.value?.row.status === 'local-only' ? activeEntry.value.row.curated_values ?? null : null
+})
+
+const initialCurationNotes = computed(() => {
+  if (activeDraft.value.decision?.status === 'local-only') return activeDraft.value.notes
+  return activeEntry.value?.row.status === 'local-only' ? activeEntry.value.row.notes ?? null : null
+})
+
+const displayedCurationValues = computed<CuratedValues>(() => {
+  if (activeDraft.value.decision?.status === 'local-only') return activeDraft.value.decision.curated_values ?? {}
+  return activeEntry.value?.row.status === 'local-only' ? activeEntry.value.row.curated_values ?? {} : {}
+})
+
+const otherNewNames = computed(() => {
+  const nameColumn = props.curationOptions?.columns.find((column) => column.is_name)
+  if (!nameColumn) return []
+  const names: string[] = []
+  for (const row of props.previewRows) {
+    const key = row.local_key_value
+    if (!key || key === activeKey.value) continue
+    const draft = rowsByKey.value[key]
+    const isNew = draft?.decision
+      ? draft.decision.status === 'local-only'
+      : row.status === 'local-only'
+    if (!isNew) continue
+    const values = draft?.decision?.status === 'local-only' ? draft.decision.curated_values : row.curated_values
+    const value = values && Object.prototype.hasOwnProperty.call(values, nameColumn.name)
+      ? values[nameColumn.name]
+      : draft?.decision?.status === 'local-only'
+        ? draft.displayedValues[nameColumn.name]
+        : row.curation_source_values?.[nameColumn.name] ?? row[nameColumn.name]
+    if (typeof value === 'string' && value !== '') names.push(value)
+  }
+  for (const [key, draft] of Object.entries(rowsByKey.value)) {
+    if (key === activeKey.value || !draft.decision || draft.decision.status !== 'local-only') continue
+    if (props.previewRows.some((row) => row.local_key_value === key)) continue
+    const value = draft.decision.curated_values?.[nameColumn.name] ?? draft.displayedValues[nameColumn.name]
+    if (typeof value === 'string' && value !== '') names.push(value)
+  }
+  return names
+})
+
+function formatCurationValue(value: unknown): string {
+  return value === null ? 'NULL' : String(value)
+}
 
 const reviewableQueue = computed(() => queueRows.value.filter((entry) => !entry.unreviewable && entry.key !== null))
 
@@ -691,20 +778,16 @@ const stagedKeys = computed(() =>
     .map(([key]) => key)
 )
 
-function hasDraft(key: string | null): boolean {
-  return Boolean(key && rowsByKey.value[key]?.decision)
-}
-
-function focusRow(entry: QueueEntry) {
+function focusRow(entry: ReviewQueueEntry) {
   if (entry.unreviewable || !entry.key) return
   if (entry.key !== activeKey.value) {
     activeKey.value = entry.key
     invalidateSelection()
+    if (mode.value === 'search') restartPendingSearch()
   }
   persistDraft()
   void nextTick(() => {
-    if (activeKey.value !== entry.key) return
-    workspaceRoot.value?.querySelector<HTMLElement>(`[data-testid="workspace-row-${entry.index}"]`)?.focus()
+    if (entry.key && activeKey.value === entry.key) queueGrid.value?.focusRow(entry.key)
   })
 }
 
@@ -739,8 +822,32 @@ function stageSelected() {
   if (!entry || entry.unreviewable) return
   const record = selectedRecord.value
   if (!record || record.target_id === null) return
+  const values = curationValuesToDiscard()
+  if (Object.keys(values).length > 0) {
+    pendingDiscard.value = { kind: 'stage-selected', record, values }
+    discardCurationDialog.value = true
+    return
+  }
+  stageSelectedNow(record)
+}
+
+function stageSelectedNow(record: SelectionRecord) {
+  const entry = activeEntry.value
+  if (!entry || entry.unreviewable || record.target_id === null) return
+  const expectedValues =
+    activeDraft.value.decision?.status === 'local-only'
+      ? activeDraft.value.decision.expected_curated_values
+      : entry.row.status === 'local-only'
+        ? entry.row.curated_values ?? {}
+        : undefined
   updateActiveDraft({
-    decision: { status: 'accepted', id: record.id, target_id: record.target_id, name: record.name },
+    decision: {
+      status: 'accepted',
+      id: record.id,
+      target_id: record.target_id,
+      name: record.name,
+      ...(expectedValues === undefined ? {} : { expected_curated_values: expectedValues }),
+    },
     displayedValues: displayedValuesFor(entry.row),
   })
   nextRow()
@@ -749,12 +856,67 @@ function stageSelected() {
 function stageNew() {
   const entry = activeEntry.value
   if (!entry || entry.unreviewable) return
-  updateActiveDraft({ decision: { status: 'local-only' }, displayedValues: displayedValuesFor(entry.row) })
+  curationDialog.value = true
+}
+
+function saveCuratedNew(value: { curated_values: CuratedValues; notes: string | null }) {
+  const entry = activeEntry.value
+  if (!entry || entry.unreviewable) return
+  const expectedValues =
+    activeDraft.value.decision?.status === 'local-only'
+      ? activeDraft.value.decision.expected_curated_values
+      : entry.row.status === 'local-only'
+        ? entry.row.curated_values ?? {}
+        : undefined
+  updateActiveDraft({
+    decision: {
+      status: 'local-only',
+      curated_values: value.curated_values,
+      ...(expectedValues === undefined ? {} : { expected_curated_values: expectedValues }),
+    },
+    notes: value.notes ?? '',
+    displayedValues: displayedValuesFor(entry.row),
+  })
+  curationDialog.value = false
   nextRow()
 }
 
 function clearDraft() {
+  const values = activeDraft.value.decision?.status === 'local-only' ? activeDraft.value.decision.curated_values ?? {} : {}
+  if (Object.keys(values).length > 0) {
+    pendingDiscard.value = { kind: 'clear-draft', values }
+    discardCurationDialog.value = true
+    return
+  }
+  clearDraftNow()
+}
+
+function clearDraftNow() {
   updateActiveDraft({ decision: null })
+}
+
+function curationValuesToDiscard(): CuratedValues {
+  if (
+    activeDraft.value.decision?.status === 'local-only' &&
+    Object.keys(activeDraft.value.decision.curated_values ?? {}).length > 0
+  ) {
+    return activeDraft.value.decision.curated_values ?? {}
+  }
+  return activeEntry.value?.row.status === 'local-only' ? activeEntry.value.row.curated_values ?? {} : {}
+}
+
+function cancelDiscardCuration() {
+  discardCurationDialog.value = false
+  pendingDiscard.value = null
+}
+
+function confirmDiscardCuration() {
+  const pending = pendingDiscard.value
+  if (!pending) return
+  discardCurationDialog.value = false
+  pendingDiscard.value = null
+  if (pending.kind === 'stage-selected') stageSelectedNow(pending.record)
+  else clearDraftNow()
 }
 
 // ---------- Draft persistence ----------
@@ -898,13 +1060,32 @@ function invalidateSelection() {
   selectedRecord.value = null
 }
 
-function onQueryChange() {
-  invalidateSelection()
+function clearSearchResults() {
   searchResults.value = []
   searchState.value = 'idle'
-  if (composing.value) return
-  scheduleSearch()
+}
+
+/** Keeps the earlier rows in the grid, marked as searching, until the new result arrives. */
+function onQueryChange() {
+  invalidateSelection()
+  if (composing.value) {
+    clearSearchResults()
+    return
+  }
+  if (searchQuery.value?.trim() && activeKey.value && capabilities.value) {
+    searchState.value = 'loading'
+    scheduleSearch()
+  } else {
+    clearSearchResults()
+  }
   persistDraft()
+}
+
+/** Sends a pending search again after its request was discarded by a row or mode change. */
+function restartPendingSearch() {
+  if (searchState.value !== 'loading') return
+  clearSearchResults()
+  submitSearch()
 }
 
 function scheduleSearch() {
@@ -967,6 +1148,8 @@ async function runSearch() {
 }
 
 function selectRecord(record: SelectionRecord) {
+  // While a search is pending, the rows in the Search grid belong to an earlier query.
+  if (mode.value === 'search' && searchState.value === 'loading') return
   selectedRecord.value = record
 }
 
@@ -1089,6 +1272,7 @@ function onModeChange(value: SelectionMode) {
   }
 
   if (value === 'browse' && browseState.value === 'idle') void loadBrowse()
+  if (value === 'search') restartPendingSearch()
   persistDraft()
 }
 
@@ -1116,6 +1300,9 @@ function buildDrafts(): DecisionDraftRequest[] {
         target_id: draft.decision.target_id,
         candidate_id: draft.decision.id,
         notes: notes || null,
+        ...(draft.decision.expected_curated_values === undefined
+          ? {}
+          : { expected_curated_values: draft.decision.expected_curated_values }),
       })
     } else {
       drafts.push({
@@ -1125,6 +1312,10 @@ function buildDrafts(): DecisionDraftRequest[] {
         target_id: null,
         candidate_id: null,
         notes: notes || null,
+        curated_values: draft.decision.curated_values ?? {},
+        ...(draft.decision.expected_curated_values === undefined
+          ? {}
+          : { expected_curated_values: draft.decision.expected_curated_values }),
       })
     }
   }
@@ -1277,8 +1468,7 @@ watch(
     loadedStates.value = reconciliationStore.decisionStatesFromPreview(props.previewRows)
     activeKey.value = null
     invalidateSelection()
-    searchResults.value = []
-    searchState.value = 'idle'
+    clearSearchResults()
     browseItems.value = []
     browseState.value = 'idle'
     void loadCapabilities()
@@ -1292,10 +1482,53 @@ watch(
 }
 
 .workspace-layout {
+  /* A minimum, not a fixed height: in a short window the grids keep their own minimum and the page scrolls. */
+  min-height: var(--workspace-height, 600px);
   display: grid;
-  grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
+  /* The second limit keeps room for the target pane in a narrow window. */
+  grid-template-columns: max(220px, min(var(--queue-width), calc(100% - 436px))) 16px minmax(0, 1fr);
+  align-items: stretch;
+}
+
+.workspace-queue,
+.workspace-pane,
+.workspace-pane-body,
+.workspace-mode-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.workspace-queue > *,
+.workspace-pane > *,
+.workspace-pane-body > *,
+.workspace-mode-body > * {
+  flex: 0 0 auto;
+}
+
+.workspace-pane > .workspace-pane-body,
+.workspace-pane-body > .workspace-mode-body {
+  flex: 1 0 auto;
+}
+
+/*
+ * Takes the height left in its pane. The grid inside is positioned absolutely, so its number of rows does not
+ * affect the pane height.
+ */
+.workspace-queue > .workspace-grid-fill,
+.workspace-mode-body > .workspace-grid-fill {
+  position: relative;
+  flex: 1 0 0;
+  min-height: 180px;
+}
+
+.workspace-grid-fill > :deep(.review-queue-grid),
+.workspace-grid-fill > :deep(.selection-browse-grid) {
+  position: absolute;
+  inset: 0;
+}
+
+.workspace-divider {
+  align-self: stretch;
 }
 
 .workspace-pane-heading {
@@ -1314,14 +1547,47 @@ watch(
   align-items: center;
 }
 
+/* A fixed pale blue with dark text, so the reviewed row stands out in both themes. */
+.workspace-pane-context {
+  display: flex;
+  flex: 1 1 0;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 12px;
+  min-width: 0;
+  padding: 4px 12px;
+  border-radius: 4px;
+  background-color: #bbdefb;
+  color: #102a43;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .workspace-pane-label {
   font-size: 1.125rem;
   line-height: 1.5;
 }
 
-.workspace-queue-list {
-  max-height: 520px;
-  overflow-y: auto;
+.workspace-search-stale {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.workspace-search-status {
+  position: absolute;
+  /* Starts below the column headers. */
+  inset: 36px 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow: auto;
+  pointer-events: none;
+}
+
+.workspace-search-status > * {
+  flex: 0 1 auto;
+  pointer-events: auto;
 }
 
 /* Keep the mode tabs compact instead of stretching across the pane. */
@@ -1336,8 +1602,19 @@ watch(
 }
 
 @media (max-width: 960px) {
+  .workspace-queue > .workspace-grid-fill,
+  .workspace-mode-body > .workspace-grid-fill {
+    min-height: 320px;
+  }
+
   .workspace-layout {
+    min-height: 0;
     grid-template-columns: minmax(0, 1fr);
+    row-gap: 16px;
+  }
+
+  .workspace-divider {
+    display: none;
   }
 }
 </style>

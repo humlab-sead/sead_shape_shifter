@@ -73,90 +73,6 @@
       "title": "EntityResolutionSet",
       "type": "object"
     },
-    "ReconciliationCandidate": {
-      "description": "Candidate entity returned by reconciliation service.",
-      "properties": {
-        "id": {
-          "description": "Unique identifier URI",
-          "title": "Id",
-          "type": "string"
-        },
-        "name": {
-          "description": "Display name",
-          "title": "Name",
-          "type": "string"
-        },
-        "score": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Match confidence score (0-100)",
-          "title": "Score"
-        },
-        "match": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "High-confidence match flag",
-          "title": "Match"
-        },
-        "type": {
-          "description": "Entity type info",
-          "items": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "type": "object"
-          },
-          "title": "Type",
-          "type": "array"
-        },
-        "distance_km": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Geographic distance (for sites)",
-          "title": "Distance Km"
-        },
-        "description": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Additional context",
-          "title": "Description"
-        }
-      },
-      "required": [
-        "id",
-        "name"
-      ],
-      "title": "ReconciliationCandidate",
-      "type": "object"
-    },
     "ReconciliationRemote": {
       "description": "Specification for target system for entity resolution.",
       "properties": {
@@ -222,7 +138,8 @@
           "type": "string"
         },
         "source_value": {
-          "description": "Search label (not row identity)",
+          "default": null,
+          "description": "Search label (not row identity); omitted from the file when null",
           "title": "Source Value"
         },
         "status": {
@@ -290,13 +207,6 @@
           "description": "Operator notes",
           "title": "Notes"
         },
-        "candidates": {
-          "items": {
-            "$ref": "#/$defs/ReconciliationCandidate"
-          },
-          "title": "Candidates",
-          "type": "array"
-        },
         "created_at": {
           "anyOf": [
             {
@@ -335,11 +245,42 @@
           "default": null,
           "description": "Last modification timestamp",
           "title": "Last Modified"
+        },
+        "curated_values": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Values to use only when inserting a New row",
+          "title": "Curated Values"
         }
       },
       "required": [
-        "local_key_value",
-        "source_value"
+        "local_key_value"
       ],
       "title": "ResolvedEntityPair",
       "type": "object"

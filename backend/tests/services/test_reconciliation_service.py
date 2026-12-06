@@ -10,7 +10,7 @@ import yaml
 from backend.app import models as dto
 from backend.app.exceptions import DependencyError, ResourceConflictError, ResourceNotFoundError, ValidationError
 from backend.app.mappers.reconciliation_mapper import ReconciliationMapper
-from backend.app.models.reconciliation import DecisionDraft
+from backend.app.models.reconciliation import DecisionDraft, ReconciliationRowError
 from backend.app.models.shapeshift import PreviewResult
 from backend.app.services.project_service import ProjectService
 from backend.app.services.reconciliation import ReconciliationQueryService, ReconciliationService
@@ -27,8 +27,9 @@ from backend.app.services.reconciliation.resolvers import (
     TargetEntityReconciliationSourceResolver,
 )
 from backend.app.services.reconciliation.service import ResolvedSourceRows, _canonical_value
-from backend.app.utils.exceptions import NotFoundError
+from backend.app.utils.exceptions import BadRequestError, NotFoundError
 from backend.tests.test_reconciliation_client import RECONCILIATION_SERVICE_URL
+from src.model import ShapeShiftProject
 from src.reconciliation import model as core
 from src.reconciliation.source_strategy import ReconciliationSourceStrategy, SourceStrategyType
 
@@ -713,15 +714,12 @@ class TestReconciliationService:
             assert result.unmatched == 0
             assert result.total == 1
 
-            # Check mapping was created by loading from the nested location
-            loaded_config = reconciliation_service.catalog_manager.load_catalog("test")
-            assert len(loaded_config.entities["site"]["site_code"].links) == 1
-            mapping = loaded_config.entities["site"]["site_code"].links[0]
-            assert mapping.target_id is None
-            assert mapping.status == core.DecisionStatus.PROPOSED
-            assert mapping.candidates[0].id == "https://w3id.org/sead/id/site/123"
-            assert mapping.local_key_value == "SITE001"
-            assert mapping.source_value == "SITE001"
+            # A searched row without a decision or notes has no catalog entry; only the cache holds it.
+            assert reconciliation_service.catalog_manager.load_catalog("test").get("site", "site_code").links == []
+            saved = yaml.safe_load(config_file.read_text(encoding="utf-8"))["entities"]["site"]["site_code"]
+            assert saved["mapping"] == []
+            cached = reconciliation_service.catalog_manager.candidate_cache("test").read("site", "site_code")
+            assert [candidate.id for candidate in cached["SITE001"]] == ["https://w3id.org/sead/id/site/123"]
 
     @pytest.mark.asyncio
     async def test_auto_reconcile_entity_marks_needs_review(
@@ -861,7 +859,8 @@ class TestReconciliationService:
             assert result.unmatched == 1
             assert result.total == 1
 
-    def test_update_mapping_adds_new_mapping(self, reconciliation_service: ReconciliationService, tmp_path, catalog):
+    @pytest.mark.asyncio
+    async def test_update_mapping_adds_new_mapping(self, reconciliation_service: ReconciliationService, tmp_path, catalog):
         """Test accepting a proposed entry by encoded key."""
         catalog.entities["site"]["site_code"].mapping = [dto.ResolvedEntityPair(local_key_value="SITE001", source_value="Same")]
         # Create config in nested structure
@@ -871,7 +870,7 @@ class TestReconciliationService:
         with open(config_file, "w", encoding="utf-8") as f:
             yaml.dump(catalog.model_dump(exclude_none=True), f)
 
-        updated: core.EntityResolutionCatalog = reconciliation_service.update_mapping(
+        updated: core.EntityResolutionCatalog = await reconciliation_service.update_mapping(
             "test",
             "site",
             "site_code",
@@ -889,7 +888,8 @@ class TestReconciliationService:
         assert links.notes == "Manual link"
         assert links.confidence is None
 
-    def test_update_mapping_updates_existing(self, reconciliation_service: ReconciliationService, tmp_path, catalog):
+    @pytest.mark.asyncio
+    async def test_update_mapping_updates_existing(self, reconciliation_service: ReconciliationService, tmp_path, catalog):
         """Test update_mapping updates existing mapping."""
         # Add existing mapping
         existing_mapping = dto.ResolvedEntityPair(
@@ -912,7 +912,7 @@ class TestReconciliationService:
         with open(config_file, "w", encoding="utf-8") as f:
             yaml.dump(catalog.model_dump(exclude_none=True), f)
 
-        updated: core.EntityResolutionCatalog = reconciliation_service.update_mapping(
+        updated: core.EntityResolutionCatalog = await reconciliation_service.update_mapping(
             "test",
             "site",
             "site_code",
@@ -956,7 +956,8 @@ class TestReconciliationService:
 
         assert len(updated.entities["site"]["site_code"].links) == 0
 
-    def test_update_mapping_raises_for_missing_entity(self, reconciliation_service: ReconciliationService, tmp_path):
+    @pytest.mark.asyncio
+    async def test_update_mapping_raises_for_missing_entity(self, reconciliation_service: ReconciliationService, tmp_path):
         """Test update_mapping raises if entity not in registry."""
         # Create config in nested structure
         project_dir = tmp_path / "test"
@@ -965,11 +966,12 @@ class TestReconciliationService:
         config_file.write_text(yaml.dump({"version": "3.0", "service_url": RECONCILIATION_SERVICE_URL, "entities": {}}))
 
         with pytest.raises(NotFoundError, match="Entity mapping for entity 'nonexistent' and target field 'field' not found"):
-            reconciliation_service.update_mapping(
+            await reconciliation_service.update_mapping(
                 "test", "nonexistent", "field", local_key_value="KEY", status=core.DecisionStatus.ACCEPTED, target_id=123
             )
 
-    def test_mark_as_unmatched(self, reconciliation_service, tmp_path, catalog):
+    @pytest.mark.asyncio
+    async def test_mark_as_unmatched(self, reconciliation_service, tmp_path, catalog):
         """Test mark_as_unmatched changes an existing row to local-only."""
         catalog.entities["site"]["site_code"].mapping = [dto.ResolvedEntityPair(local_key_value="LOCAL_SITE", source_value="Same")]
         # Create config in nested structure
@@ -979,7 +981,7 @@ class TestReconciliationService:
         with open(config_file, "w", encoding="utf-8") as f:
             yaml.dump(catalog.model_dump(exclude_none=True), f)
 
-        updated = reconciliation_service.mark_as_unmatched(
+        updated = await reconciliation_service.mark_as_unmatched(
             "test",
             "site",
             "site_code",
@@ -997,7 +999,8 @@ class TestReconciliationService:
         assert link.confidence is None
         assert link.last_modified is not None
 
-    def test_mark_as_unmatched_updates_existing(self, reconciliation_service: ReconciliationService, tmp_path, catalog):
+    @pytest.mark.asyncio
+    async def test_mark_as_unmatched_updates_existing(self, reconciliation_service: ReconciliationService, tmp_path, catalog):
         """Test mark_as_unmatched can convert existing mapping to unmatched."""
         # Add existing matched mapping
         existing_mapping = dto.ResolvedEntityPair(
@@ -1020,7 +1023,7 @@ class TestReconciliationService:
         with open(config_file, "w", encoding="utf-8") as f:
             yaml.dump(catalog.model_dump(exclude_none=True), f)
 
-        updated: core.EntityResolutionCatalog = reconciliation_service.mark_as_unmatched(
+        updated: core.EntityResolutionCatalog = await reconciliation_service.mark_as_unmatched(
             "test",
             "site",
             "site_code",
@@ -1062,9 +1065,8 @@ class TestReconciliationService:
         assert result.candidates["K1000"][0].score == 100.0
         assert mock_recon_client.reconcile_batch.call_count == 21
         assert any(call.kwargs.get("current") == 1001 for call in progress.call_args_list)
-        decisions = reconciliation_service.catalog_manager.load_catalog("rows").get("site", "site_name").links
-        assert len(decisions) == 1001
-        assert all(decision.status == core.DecisionStatus.PROPOSED and decision.target_id is None for decision in decisions)
+        assert reconciliation_service.catalog_manager.load_catalog("rows").get("site", "site_name").links == []
+        assert len(reconciliation_service.catalog_manager.candidate_cache("rows").read("site", "site_name")) == 1001
 
     @pytest.mark.asyncio
     async def test_rerun_retains_operator_decisions(self, reconciliation_service, sample_entity_spec, mock_recon_client):
@@ -1075,7 +1077,6 @@ class TestReconciliationService:
                 status=status,
                 target_id=target_id,
                 notes="operator",
-                candidates=[core.ResolutionCandidate(id="old", name="Original", score=70.0)],
             )
             for key, status, target_id in (
                 ("A", core.DecisionStatus.ACCEPTED, 101),
@@ -1088,6 +1089,8 @@ class TestReconciliationService:
             version="3.0", service_url="http://localhost:8000", entities={"site": {"site_name": sample_entity_spec}}
         )
         reconciliation_service.catalog_manager.save_catalog("rerun", registry)
+        cache = reconciliation_service.catalog_manager.candidate_cache("rerun")
+        cache.replace("site", "site_name", {key: [core.ResolutionCandidate(id="old", name="Original", score=70.0)] for key in "ABCD"})
         source = ResolvedSourceRows(
             local_key="site_code",
             rows=[{"site_code": key, "site_name": "Same"} for key in ("A", "B", "C", "D")],
@@ -1103,35 +1106,35 @@ class TestReconciliationService:
             item.local_key_value: item
             for item in reconciliation_service.catalog_manager.load_catalog("rerun").get("site", "site_name").links
         }
-        assert [
-            (decisions[key].status, decisions[key].target_id, decisions[key].notes, decisions[key].candidates[0].id)
-            for key in ("A", "B", "C")
-        ] == [
-            (core.DecisionStatus.ACCEPTED, 101, "operator", "old"),
-            (core.DecisionStatus.REJECTED, None, "operator", "old"),
-            (core.DecisionStatus.LOCAL_ONLY, None, "operator", "old"),
+        assert [(decisions[key].status, decisions[key].target_id, decisions[key].notes) for key in ("A", "B", "C")] == [
+            (core.DecisionStatus.ACCEPTED, 101, "operator"),
+            (core.DecisionStatus.REJECTED, None, "operator"),
+            (core.DecisionStatus.LOCAL_ONLY, None, "operator"),
         ]
-        assert decisions["D"].status == core.DecisionStatus.PROPOSED
-        assert decisions["D"].candidates[0].id == "new"
+        assert "D" not in decisions
+        cached = cache.read("site", "site_name")
+        assert {key: [candidate.id for candidate in found] for key, found in cached.items()} == {
+            "A": ["old"],
+            "B": ["old"],
+            "C": ["old"],
+            "D": ["new"],
+        }
+        assert result.candidates["A"][0].id == "old"
 
     @pytest.mark.asyncio
     async def test_decision_saved_during_matching_is_not_overwritten(self, reconciliation_service, sample_entity_spec, mock_recon_client):
-        sample_entity_spec.links = [
-            core.ResolvedEntityPair(
-                local_key_value="A",
-                source_value="Same",
-                candidates=[core.ResolutionCandidate(id="old", name="Original", score=70.0)],
-            )
-        ]
+        sample_entity_spec.links = [core.ResolvedEntityPair(local_key_value="A", source_value="Same")]
         reconciliation_service.catalog_manager.save_catalog(
             "editing",
             core.EntityResolutionCatalog(
                 version="3.0", service_url="http://localhost:8000", entities={"site": {"site_name": sample_entity_spec}}
             ),
         )
+        cache = reconciliation_service.catalog_manager.candidate_cache("editing")
+        cache.replace("site", "site_name", {"A": [core.ResolutionCandidate(id="old", name="Original", score=70.0)]})
 
         async def respond(queries):
-            reconciliation_service.update_mapping(
+            await reconciliation_service.update_mapping(
                 "editing",
                 "site",
                 "site_name",
@@ -1151,12 +1154,96 @@ class TestReconciliationService:
         decision = reconciliation_service.catalog_manager.load_catalog("editing").get("site", "site_name").links[0]
         assert result.proposed == 0
         assert result.candidates["A"][0].id == "old"
-        assert (decision.status, decision.target_id, decision.notes, decision.candidates[0].id) == (
-            core.DecisionStatus.ACCEPTED,
-            101,
-            "reviewed",
-            "old",
+        assert (decision.status, decision.target_id, decision.notes) == (core.DecisionStatus.ACCEPTED, 101, "reviewed")
+        assert [candidate.id for candidate in cache.read("site", "site_name")["A"]] == ["old"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("damage", ["deleted", "unreadable"])
+    async def test_preview_and_search_work_without_a_usable_candidate_cache(
+        self, damage, reconciliation_service, sample_entity_spec, mock_recon_client
+    ):
+        sample_entity_spec.links = [
+            core.ResolvedEntityPair(local_key_value="A", source_value="Same", status=core.DecisionStatus.REJECTED, notes="operator")
+        ]
+        manager = reconciliation_service.catalog_manager
+        manager.save_catalog(
+            "damaged",
+            core.EntityResolutionCatalog(
+                version="3.0", service_url="http://localhost:8000", entities={"site": {"site_name": sample_entity_spec}}
+            ),
         )
+        mock_recon_client.reconcile_batch.return_value = {"q1": [dto.ReconciliationCandidate(id="new", name="New", score=100.0)]}
+        source = ResolvedSourceRows(local_key="site_code", rows=[{"site_code": key, "site_name": "Same"} for key in ("A", "B")])
+        with patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock(return_value=source)):
+            await reconciliation_service.auto_reconcile_entity("damaged", "site", "site_name", sample_entity_spec)
+            with patch.object(reconciliation_service, "_resolve_curation_target_model", return_value=None):
+                searched = await reconciliation_service.get_reconciliation_preview("damaged", "site", "site_name")
+                assert [(row["status"], [candidate["id"] for candidate in row["candidates"]]) for row in searched] == [
+                    ("rejected", []),
+                    ("proposed", ["new"]),
+                ]
+
+                path = manager.candidate_cache("damaged").path("site", "site_name")
+                if damage == "deleted":
+                    path.unlink()
+                else:
+                    path.write_bytes(b"not a feather file")
+                preview = await reconciliation_service.get_reconciliation_preview("damaged", "site", "site_name")
+
+                assert [(row["status"], row["notes"], row["candidates"]) for row in preview] == [
+                    ("rejected", "operator", []),
+                    (None, "", []),
+                ]
+
+            await reconciliation_service.auto_reconcile_entity("damaged", "site", "site_name", sample_entity_spec)
+
+        rebuilt = manager.candidate_cache("damaged").read("site", "site_name")
+        assert {key: [candidate.id for candidate in found] for key, found in rebuilt.items()} == {"B": ["new"]}
+        decision = manager.load_catalog("damaged").get("site", "site_name").get("A")
+        assert (decision.status, decision.notes) == (core.DecisionStatus.REJECTED, "operator")
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("save", ["single", "batch"])
+    @pytest.mark.parametrize(("target_id", "expected"), [(101, 0.7), (102, None)])
+    async def test_resave_without_candidate_cache_keeps_confidence_only_for_the_same_candidate(
+        self, save, target_id, expected, reconciliation_service, sample_entity_spec
+    ):
+        sample_entity_spec.links = [
+            core.ResolvedEntityPair(
+                local_key_value="A",
+                source_value="Same",
+                status=core.DecisionStatus.ACCEPTED,
+                target_id=101,
+                candidate_id="https://w3id.org/sead/id/site/101",
+                confidence=0.7,
+            )
+        ]
+        manager = reconciliation_service.catalog_manager
+        manager.save_catalog(
+            "resave",
+            core.EntityResolutionCatalog(
+                version="3.0", service_url="http://localhost:8000", entities={"site": {"site_name": sample_entity_spec}}
+            ),
+        )
+        candidate_id = f"https://w3id.org/sead/id/site/{target_id}"
+
+        if save == "single":
+            await reconciliation_service.update_mapping(
+                "resave", "site", "site_name", "A", core.DecisionStatus.ACCEPTED, target_id, candidate_id=candidate_id
+            )
+        else:
+            source = ResolvedSourceRows(local_key="site_code", rows=[{"site_code": "A", "site_name": "Same"}])
+            draft = DecisionDraft(
+                local_key_value="A",
+                displayed_values={"site_name": "Same"},
+                status="accepted",
+                target_id=target_id,
+                candidate_id=candidate_id,
+            )
+            with patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock(return_value=source)):
+                await reconciliation_service.save_decision_batch("resave", "site", "site_name", [draft])
+
+        assert manager.load_catalog("resave").get("site", "site_name").get("A").confidence == expected
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
@@ -1280,8 +1367,10 @@ class TestReconciliationService:
         assert reconciliation_service.catalog_manager.load_catalog("old", filename=filename).entities == {}
         assert filename.read_bytes() == original
         filename.write_text("version: '4.0'\nentities: {}\n", encoding="utf-8")
+        newer = filename.read_bytes()
         with pytest.raises(ValidationError, match="Unsupported reconciliation catalog version"):
             reconciliation_service.catalog_manager.load_catalog("old", filename=filename)
+        assert filename.read_bytes() == newer
         filename.write_text("version: [\n", encoding="utf-8")
         with pytest.raises(ValidationError, match="Malformed reconciliation catalog"):
             reconciliation_service.catalog_manager.load_catalog("old", filename=filename)
@@ -1296,9 +1385,9 @@ class TestReconciliationService:
         mock_recon_client.reconcile_batch.return_value = {"q0": []}
         with patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock(return_value=source)):
             result = await reconciliation_service.auto_reconcile_entity("old", "site", "site_name", sample_entity_spec)
-        assert result.total == result.proposed == 1
+        assert result.total == result.proposed == result.unmatched == 1
         assert yaml.safe_load(catalog.read_text(encoding="utf-8"))["version"] == "3.0"
-        assert reconciliation_service.catalog_manager.load_catalog("old").get("site", "site_name").links[0].local_key_value == "A"
+        assert reconciliation_service.catalog_manager.load_catalog("old").get("site", "site_name").links == []
 
 
 class TestSpecificationManagement:
@@ -1737,29 +1826,78 @@ class TestSpecificationManagement:
         # Entity should be removed entirely
         assert "site" not in updated_config.entities
 
-    async def test_get_available_target_fields_success(self, reconciliation_service: ReconciliationService, tmp_path, catalog):
-        """Test getting available target fields from preview."""
-        # Mock preview result
-        mock_preview_result = MagicMock()
-        mock_preview_result.columns = [
-            MagicMock(name="site_code"),
-            MagicMock(name="site_name"),
-            MagicMock(name="latitude"),
-            MagicMock(name="longitude"),
-        ]
+    @staticmethod
+    def _fields_preview(*names: str) -> MagicMock:
+        """Returns a preview result without rows whose column list holds the given names."""
+        preview = MagicMock()
+        preview.rows = []
+        preview.columns = [MagicMock(name=name) for name in names]
+        return preview
 
-        # Mock shapeshift service
-        mock_ss_service = MagicMock()
-        mock_ss_service.preview_entity = AsyncMock(return_value=mock_preview_result)
-        reconciliation_service.shapeshift_service = mock_ss_service
+    @staticmethod
+    def _shapeshift_service(project: ShapeShiftProject, preview: MagicMock | Exception) -> MagicMock:
+        """Returns a shapeshift service stand-in whose project cache returns `project`."""
+        service = MagicMock()
+        service.project_cache.get_project = AsyncMock(return_value=project)
+        if isinstance(preview, Exception):
+            service.preview_entity = AsyncMock(side_effect=preview)
+        else:
+            service.preview_entity = AsyncMock(return_value=preview)
+        return service
 
-        config_file = tmp_path / "shapeshifter.reconciliation.yml"
-        with open(config_file, "w", encoding="utf-8") as f:
-            yaml.dump(catalog.model_dump(exclude_none=True), f)
+    @pytest.mark.asyncio
+    async def test_get_available_target_fields_success(self, reconciliation_service: ReconciliationService):
+        """Returns the column names of a one-row preview."""
+        project = ShapeShiftProject(cfg={"entities": {}})
+        ss_service = self._shapeshift_service(project, self._fields_preview("site_code", "site_name", "latitude", "longitude"))
+        reconciliation_service.shapeshift_service = ss_service
 
         fields = await reconciliation_service.get_available_target_fields("test", "site")
 
         assert fields == ["site_code", "site_name", "latitude", "longitude"]
+        ss_service.preview_entity.assert_awaited_once_with("test", "site", limit=1)
+
+    @pytest.mark.asyncio
+    async def test_get_available_target_fields_reuses_fields_for_same_project(self, reconciliation_service: ReconciliationService):
+        """A second lookup for the same loaded project does not run the preview again."""
+        project = ShapeShiftProject(cfg={"entities": {}})
+        ss_service = self._shapeshift_service(project, self._fields_preview("site_code"))
+        reconciliation_service.shapeshift_service = ss_service
+
+        first = await reconciliation_service.get_available_target_fields("test", "site")
+        first.append("changed_by_caller")
+        second = await reconciliation_service.get_available_target_fields("test", "site")
+
+        assert second == ["site_code"]
+        assert ss_service.preview_entity.await_count == 1
+
+    @pytest.mark.asyncio
+    async def test_get_available_target_fields_reruns_preview_after_project_reload(self, reconciliation_service: ReconciliationService):
+        """A reloaded project, after a configuration change, gets its fields from a new preview."""
+        old_project = ShapeShiftProject(cfg={"entities": {}})
+        new_project = ShapeShiftProject(cfg={"entities": {}})
+        ss_service = self._shapeshift_service(old_project, self._fields_preview("site_code"))
+        reconciliation_service.shapeshift_service = ss_service
+        await reconciliation_service.get_available_target_fields("test", "site")
+
+        ss_service.project_cache.get_project = AsyncMock(return_value=new_project)
+        ss_service.preview_entity = AsyncMock(return_value=self._fields_preview("site_code", "site_name"))
+
+        assert await reconciliation_service.get_available_target_fields("test", "site") == ["site_code", "site_name"]
+        ss_service.preview_entity.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_get_available_target_fields_does_not_store_failures(self, reconciliation_service: ReconciliationService):
+        """A failed preview raises NotFoundError and the next lookup tries the preview again."""
+        project = ShapeShiftProject(cfg={"entities": {}})
+        ss_service = self._shapeshift_service(project, RuntimeError("source unavailable"))
+        reconciliation_service.shapeshift_service = ss_service
+
+        with pytest.raises(NotFoundError):
+            await reconciliation_service.get_available_target_fields("test", "site")
+
+        ss_service.preview_entity = AsyncMock(return_value=self._fields_preview("site_code"))
+        assert await reconciliation_service.get_available_target_fields("test", "site") == ["site_code"]
 
     def test_get_mapping_count_success(self, reconciliation_service: ReconciliationService, tmp_path, catalog):
         """Test getting mapping count."""
@@ -2054,3 +2192,168 @@ class TestDecisionBatchService:
                 await reconciliation_service.save_decision_batch("batch", "site", "site_name", drafts)
 
         assert {issue["code"] for issue in (excinfo.value.issues or [])} == {"row_changed"}
+
+
+class TestReviewWithoutCatalogEntry:
+    """Rows without a catalog entry can be searched, previewed and saved."""
+
+    CANDIDATE_URI = "https://w3id.org/sead/id/site/101"
+
+    @staticmethod
+    def _save_spec(service: ReconciliationService, spec: core.EntityResolutionSet) -> None:
+        service.catalog_manager.save_catalog(
+            "bare",
+            core.EntityResolutionCatalog(version="3.0", service_url="http://localhost:8000", entities={"site": {"site_name": spec}}),
+        )
+
+    @staticmethod
+    def _source(*keys: str) -> ResolvedSourceRows:
+        return ResolvedSourceRows(local_key="site_code", rows=[{"site_code": key, "site_name": f"Name {key}"} for key in keys])
+
+    def _cache_candidate(self, service: ReconciliationService, key: str) -> None:
+        candidate = core.ResolutionCandidate(id=self.CANDIDATE_URI, name="Original", score=70.0)
+        service.catalog_manager.candidate_cache("bare").replace("site", "site_name", {key: [candidate]})
+
+    @pytest.mark.asyncio
+    async def test_search_keeps_a_noted_proposal(self, reconciliation_service, sample_entity_spec, mock_recon_client):
+        sample_entity_spec.links = [core.ResolvedEntityPair(local_key_value="A", source_value="Old", notes="check spelling")]
+        self._save_spec(reconciliation_service, sample_entity_spec)
+        mock_recon_client.reconcile_batch.return_value = {"q0": [dto.ReconciliationCandidate(id="new", name="New", score=100.0)]}
+        with patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock(return_value=self._source("A"))):
+            result = await reconciliation_service.auto_reconcile_entity("bare", "site", "site_name", sample_entity_spec)
+
+        entry = reconciliation_service.catalog_manager.load_catalog("bare").get("site", "site_name").get("A")
+        assert result.proposed == 1
+        assert (entry.status, entry.notes, entry.source_value) == (core.DecisionStatus.PROPOSED, "check spelling", "Name A")
+
+    @pytest.mark.asyncio
+    async def test_searched_row_without_candidates_is_unresolved(self, reconciliation_service, sample_entity_spec, mock_recon_client):
+        self._save_spec(reconciliation_service, sample_entity_spec)
+        mock_recon_client.reconcile_batch.return_value = {"q0": []}
+        with patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock(return_value=self._source("A"))):
+            result = await reconciliation_service.auto_reconcile_entity("bare", "site", "site_name", sample_entity_spec)
+            with patch.object(reconciliation_service, "_resolve_curation_target_model", return_value=None):
+                preview = await reconciliation_service.get_reconciliation_preview("bare", "site", "site_name")
+
+        assert result.proposed == result.unmatched == 1
+        assert reconciliation_service.catalog_manager.load_catalog("bare").get("site", "site_name").links == []
+        assert [(row["status"], row["notes"], row["candidates"]) for row in preview] == [(None, "", [])]
+
+    @pytest.mark.asyncio
+    async def test_accept_without_entry_saves_source_value_and_confidence(self, reconciliation_service, sample_entity_spec):
+        self._save_spec(reconciliation_service, sample_entity_spec)
+        self._cache_candidate(reconciliation_service, "A")
+        source = AsyncMock(return_value=self._source("A"))
+        with patch.object(reconciliation_service, "get_resolved_source_data", new=source):
+            await reconciliation_service.update_mapping(
+                "bare", "site", "site_name", "A", core.DecisionStatus.ACCEPTED, 101, "seen", candidate_id=self.CANDIDATE_URI
+            )
+
+        assert source.await_args.kwargs.get("fresh", False) is False
+        entry = reconciliation_service.catalog_manager.load_catalog("bare").get("site", "site_name").get("A")
+        assert (entry.source_value, entry.confidence, entry.notes, entry.target_id) == ("Name A", 0.7, "seen", 101)
+        assert entry.created_at is not None
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("status", [core.DecisionStatus.LOCAL_ONLY, core.DecisionStatus.REJECTED])
+    async def test_decision_without_entry_or_candidates(self, status, reconciliation_service, sample_entity_spec):
+        self._save_spec(reconciliation_service, sample_entity_spec)
+        with patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock(return_value=self._source("A"))):
+            await reconciliation_service.update_mapping("bare", "site", "site_name", "A", status, None)
+
+        entry = reconciliation_service.catalog_manager.load_catalog("bare").get("site", "site_name").get("A")
+        assert (entry.status, entry.source_value, entry.confidence) == (status, "Name A", None)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("batch", [False, True], ids=["single", "batch"])
+    async def test_save_for_a_row_with_a_null_label_leaves_a_loadable_catalog(self, batch, reconciliation_service, sample_entity_spec):
+        self._save_spec(reconciliation_service, sample_entity_spec)
+        source = ResolvedSourceRows(local_key="site_code", rows=[{"site_code": "A", "site_name": None}])
+        with patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock(return_value=source)):
+            if batch:
+                drafts = [DecisionDraft(local_key_value="A", status="accepted", target_id=101, candidate_id=self.CANDIDATE_URI)]
+                await reconciliation_service.save_decision_batch("bare", "site", "site_name", drafts)
+            else:
+                await reconciliation_service.update_mapping("bare", "site", "site_name", "A", core.DecisionStatus.LOCAL_ONLY, None)
+
+        entry = reconciliation_service.catalog_manager.load_catalog("bare").get("site", "site_name").get("A")
+        expected = core.DecisionStatus.ACCEPTED if batch else core.DecisionStatus.LOCAL_ONLY
+        assert (entry.status, entry.source_value) == (expected, None)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("keys", "row_errors", "key"),
+        [
+            (("A",), [], "MISSING"),
+            (("A", "A"), [], "A"),
+            (("A",), [ReconciliationRowError(row_index=0, local_key_value="A", message="No matching search-source row")], "A"),
+        ],
+        ids=["absent", "duplicated", "search-source-error"],
+    )
+    async def test_save_without_entry_requires_a_usable_source_row(
+        self, keys, row_errors, key, reconciliation_service, sample_entity_spec, tmp_path
+    ):
+        self._save_spec(reconciliation_service, sample_entity_spec)
+        path = tmp_path / "bare" / "shapeshifter.reconciliation.yml"
+        original = path.read_bytes()
+        source = self._source(*keys)
+        source.errors = row_errors
+        with (
+            patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock(return_value=source)),
+            pytest.raises(BadRequestError, match=key),
+        ):
+            await reconciliation_service.update_mapping("bare", "site", "site_name", key, core.DecisionStatus.REJECTED, None)
+
+        assert path.read_bytes() == original
+
+    @pytest.mark.asyncio
+    async def test_save_with_entry_resolves_no_source_rows(self, reconciliation_service, sample_entity_spec):
+        sample_entity_spec.links = [core.ResolvedEntityPair(local_key_value="A", source_value="Kept", status=core.DecisionStatus.REJECTED)]
+        self._save_spec(reconciliation_service, sample_entity_spec)
+        with patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock()) as source:
+            await reconciliation_service.mark_as_unmatched("bare", "site", "site_name", "A")
+
+        source.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_entry_deleted_during_save_asks_for_a_retry(self, reconciliation_service, sample_entity_spec, tmp_path):
+        sample_entity_spec.links = [core.ResolvedEntityPair(local_key_value="A", source_value="Kept", status=core.DecisionStatus.REJECTED)]
+        self._save_spec(reconciliation_service, sample_entity_spec)
+        manager = reconciliation_service.catalog_manager
+        first_read = manager.load_catalog("bare")
+        reconciliation_service.delete_decision("bare", "site", "site_name", "A")
+        path = tmp_path / "bare" / "shapeshifter.reconciliation.yml"
+        original = path.read_bytes()
+        with (
+            patch.object(manager, "load_catalog_async", new=AsyncMock(return_value=first_read)),
+            pytest.raises(BadRequestError, match="try again"),
+        ):
+            await reconciliation_service.update_mapping("bare", "site", "site_name", "A", core.DecisionStatus.LOCAL_ONLY, None)
+
+        assert path.read_bytes() == original
+
+    @pytest.mark.asyncio
+    async def test_deleted_decision_returns_as_proposed(self, reconciliation_service, sample_entity_spec):
+        sample_entity_spec.links = [
+            core.ResolvedEntityPair(
+                local_key_value="A",
+                source_value="Name A",
+                status=core.DecisionStatus.ACCEPTED,
+                target_id=101,
+                candidate_id=self.CANDIDATE_URI,
+            )
+        ]
+        self._save_spec(reconciliation_service, sample_entity_spec)
+        self._cache_candidate(reconciliation_service, "A")
+        cache_path = reconciliation_service.catalog_manager.candidate_cache("bare").path("site", "site_name")
+        cache_bytes = cache_path.read_bytes()
+
+        reconciliation_service.delete_decision("bare", "site", "site_name", "A")
+        with patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock(return_value=self._source("A"))):
+            with patch.object(reconciliation_service, "_resolve_curation_target_model", return_value=None):
+                preview = await reconciliation_service.get_reconciliation_preview("bare", "site", "site_name")
+
+        assert [(row["status"], row["target_id"], row["candidates"][0]["id"]) for row in preview] == [
+            ("proposed", None, self.CANDIDATE_URI)
+        ]
+        assert cache_path.read_bytes() == cache_bytes

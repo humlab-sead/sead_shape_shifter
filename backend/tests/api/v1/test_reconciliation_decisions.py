@@ -12,7 +12,9 @@ from backend.app.core.config import settings
 from backend.app.core.operation_manager import OperationStatus, operation_manager
 from backend.app.models.reconciliation import AutoReconcileResult, CandidateVerificationResult, ReconciliationCandidate
 from backend.app.services import project_service, validation_service, yaml_service
+from backend.app.services.reconciliation.candidate_cache import CandidateCache
 from backend.app.services.reconciliation.service import ReconciliationService
+from src.reconciliation import model as core
 
 
 def _reset_services() -> None:
@@ -44,6 +46,7 @@ async def _create_project(client, tmp_path, monkeypatch) -> None:
 
 
 def _write_catalog(tmp_path) -> None:
+    """Writes a catalog with proposed rows "A" and "B", and caches four candidates for "A"."""
     catalog = {
         "version": "3.0",
         "service_url": "http://localhost:8000",
@@ -57,36 +60,6 @@ def _write_catalog(tmp_path) -> None:
                             "source_value": "Same",
                             "status": "proposed",
                             "notes": "Keep these notes" if key == "A" else None,
-                            "candidates": (
-                                [
-                                    {
-                                        "id": "https://w3id.org/sead/id/site/101",
-                                        "name": "Same",
-                                        "score": 82,
-                                        "type": [],
-                                    },
-                                    {
-                                        "id": "https://w3id.org/sead/id/site/102",
-                                        "name": "Score unavailable",
-                                        "score": None,
-                                        "type": [],
-                                    },
-                                    {
-                                        "id": "https://w3id.org/sead/id/site/103",
-                                        "name": "Zero score",
-                                        "score": 0,
-                                        "type": [],
-                                    },
-                                    {
-                                        "id": "https://w3id.org/sead/id/site/104",
-                                        "name": "Full score",
-                                        "score": 100,
-                                        "type": [],
-                                    },
-                                ]
-                                if key == "A"
-                                else []
-                            ),
                         }
                         for key in ("A", "B")
                     ],
@@ -95,6 +68,20 @@ def _write_catalog(tmp_path) -> None:
         },
     }
     (tmp_path / "review" / "shapeshifter.reconciliation.yml").write_text(yaml.safe_dump(catalog), encoding="utf-8")
+    candidates = [
+        core.ResolutionCandidate(id=f"https://w3id.org/sead/id/site/{target_id}", name=name, score=score)
+        for target_id, name, score in (
+            (101, "Same", 82),
+            (102, "Score unavailable", None),
+            (103, "Zero score", 0),
+            (104, "Full score", 100),
+        )
+    ]
+    _candidate_cache(tmp_path).replace("site", "site_name", {"A": candidates})
+
+
+def _candidate_cache(tmp_path) -> CandidateCache:
+    return CandidateCache(tmp_path / "review" / ".cache" / "candidates")
 
 
 class TestReconciliationDecisionRoutes:
@@ -144,6 +131,23 @@ class TestReconciliationDecisionRoutes:
         )
         assert rejected_decision["candidate_id"] is None
 
+    async def test_mark_unmatched_saves_a_row_without_an_entry(self, authorized_client, tmp_path, monkeypatch) -> None:
+        await _create_project(authorized_client, tmp_path, monkeypatch)
+        _write_catalog(tmp_path)
+        catalog_path = tmp_path / "review" / "shapeshifter.reconciliation.yml"
+        catalog = yaml.safe_load(catalog_path.read_text(encoding="utf-8"))
+        catalog["entities"]["site"]["site_name"]["mapping"] = []
+        catalog_path.write_text(yaml.safe_dump(catalog), encoding="utf-8")
+        path = "/api/v1/projects/review/reconciliation/site/site_name/mark-unmatched"
+
+        saved = await authorized_client.post(path, params={"local_key_value": "B"})
+        unknown = await authorized_client.post(path, params={"local_key_value": "missing"})
+
+        assert saved.status_code == 200, saved.text
+        decisions = saved.json()["entities"]["site"]["site_name"]["mapping"]
+        assert [(item["local_key_value"], item["status"], item["source_value"]) for item in decisions] == [("B", "local-only", "Same")]
+        assert unknown.status_code == 400, unknown.text
+
     async def test_accepting_candidate_without_score_does_not_invent_confidence(self, authorized_client, tmp_path, monkeypatch) -> None:
         await _create_project(authorized_client, tmp_path, monkeypatch)
         _write_catalog(tmp_path)
@@ -164,7 +168,24 @@ class TestReconciliationDecisionRoutes:
         decision = next(item for item in decisions if item["local_key_value"] == "A")
         assert decision["confidence"] is None
         assert decision["notes"] == "Keep these notes"
-        assert len(decision["candidates"]) == 4
+        assert "candidates" not in decision
+        assert len(_candidate_cache(tmp_path).read("site", "site_name")["A"]) == 4
+
+    async def test_preview_shows_the_same_candidates_after_a_restart(self, authorized_client, tmp_path, monkeypatch) -> None:
+        await _create_project(authorized_client, tmp_path, monkeypatch)
+        _write_catalog(tmp_path)
+        path = "/api/v1/projects/review/reconciliation/site/site_name/preview"
+        before = await authorized_client.get(path)
+        assert before.status_code == 200, before.text
+
+        _reset_services()
+        after = await authorized_client.get(path)
+
+        assert after.status_code == 200, after.text
+        candidates = {row["local_key_value"]: row["candidates"] for row in after.json()}
+        assert candidates == {row["local_key_value"]: row["candidates"] for row in before.json()}
+        assert [candidate["score"] for candidate in candidates["A"]] == [82, None, 0, 100]
+        assert candidates["B"] == []
 
     async def test_alternative_uri_with_same_target_id_does_not_reuse_saved_candidate_confidence(
         self, authorized_client, tmp_path, monkeypatch
@@ -381,11 +402,11 @@ class TestReconciliationDecisionRoutes:
             sync_response = await authorized_client.post(f"{path}/auto-reconcile-sync?threshold=0.8")
             async_response = await authorized_client.post(f"{path}/auto-reconcile?threshold=0.8")
             operation_id = async_response.json()["operation_id"]
-            for _ in range(10):
+            for _ in range(500):  # the background task loads the catalog in a worker thread
                 progress = operation_manager.get_progress(operation_id)
                 if progress and progress.status == OperationStatus.FAILED:
                     break
-                await asyncio.sleep(0)
+                await asyncio.sleep(0.01)
 
         assert sync_response.status_code == 400
         assert "not supported for reconciliation" in sync_response.json()["detail"]["message"]

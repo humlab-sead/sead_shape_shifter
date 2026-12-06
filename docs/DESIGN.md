@@ -72,7 +72,8 @@ Owns the transformation pipeline. Takes a resolved project configuration and pro
 - **Orchestrator**: `ShapeShifter` in `src/normalizer.py` using `ProcessState`
 - **Entity types**: `sql`, `csv`, `xlsx`, `fixed`, `merged`, `internal`
 - **Loaders** (`src/loaders/`): pluggable async data source connectors registered via `@DataLoaders.register`. Loaders that need runtime context (e.g., `DuckDbLoader`) override `DataLoader.create(**context)` to receive it; the orchestrator passes a uniform context dict without loader-specific branching. The reserved sentinel `data_source: "@internal"` routes a `type: sql` entity to `DuckDbLoader`, which queries already-processed entities via an in-memory DuckDB workspace.
-- **Validators** (`src/validators/`): constraint checks (cardinality, FK integrity, functional dependencies) registered via `@Validators.register`
+- **Constraint validators** (`src/specifications/constraints.py`): foreign-key checks during linking (cardinality, null keys, uniqueness, matching), registered via `@Validators.register`
+- **Data validators** (`src/validators/`): checks on loaded data that receive DataFrames and do not fetch data
 - **Dispatchers** (`src/dispatch.py`): output format handlers registered via `@Dispatchers.register`
 - **Specifications** (`src/specifications/`): project-level structural validation (DAG, references, identity)
 
@@ -244,6 +245,8 @@ entities:
         created_by: "user@example.com"
 ```
 
+The application refuses to load a sidecar whose `version` it does not support, and leaves the file unchanged. The same applies to the reconciliation catalog.
+
 **Precedence during normalization** (first match wins):
 
 1. Manual overrides (`source: "manual"`, committed) — highest priority
@@ -266,7 +269,7 @@ entities:
 
 ### Reconciliation Decision Catalog
 
-The separate `shapeshifter.reconciliation.yml` catalog uses version `3.0`. Matching considers all normalized target rows, identifies each by the ordered business key (`keys` or the sidecar's `local_key`), and stores proposed candidates without automatically accepting them. Equal search labels remain distinct; missing or duplicate keys and unjoinable search-source rows produce errors rather than guessed links. Accepted, rejected, and local-only operator decisions survive matching reruns. Loading an old-format catalog ignores its decisions with a warning and leaves the file unchanged; malformed and unknown future versions fail explicitly. The mapping sidecar retains its independent version `2.0` and is not modified by matching or decision edits.
+The separate `shapeshifter.reconciliation.yml` catalog uses version `3.0`. Matching considers all normalized target rows, identifies each by the ordered business key (`keys` or the sidecar's `local_key`), and does not automatically accept a candidate. The catalog holds specifications, decisions, and notes: it keeps an entry for a row only when the row has a decision or notes, and a row with cached candidates and no entry is shown as `proposed`. Candidates are cached as one Feather file per specification in `<project>/.cache/candidates/`; if a file is missing or unreadable, running matching again restores candidates for rows without a decision; accepted, rejected, and local-only rows stay without candidates until their decision is removed and matching is run again. Equal search labels remain distinct; missing or duplicate keys and unjoinable search-source rows produce errors rather than guessed links. Accepted, rejected, and local-only operator decisions survive matching reruns. Loading an old-format catalog ignores its decisions with a warning and leaves the file unchanged; malformed and unknown future versions fail explicitly. The mapping sidecar retains its independent version `2.0` and is not modified by matching or decision edits.
 
 **Related proposal**: `docs/proposals/done/RECONCILIATION_PERSISTENCE_CONSOLIDATION.md`
 

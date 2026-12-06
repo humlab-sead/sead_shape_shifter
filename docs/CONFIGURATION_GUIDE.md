@@ -662,6 +662,7 @@ method:
     - Columns ending with `_id` default to integer semantics when `type: fixed`
     - Empty string values in fixed entities normalize to `null`
     - Coercible integer strings such as `"53"` normalize in memory to `53` during project load
+    - Whole-number floats such as `53.0` normalize to `53`. Saved data files can hold IDs this way, because an integer column with empty cells is stored as floats. Floats such as `53.5` are rejected
     - Invalid non-empty `_id` values such as `"53.0"`, `"abc"`, or booleans are rejected rather than coerced to `null`
     - Successful load-time normalizations are surfaced in the UI and are only written back to YAML on explicit save
   - **Append Configurations**: Also validated for append items with `type: fixed`
@@ -2627,6 +2628,23 @@ options:
 # Mapping sidecar is auto-loaded from shapeshifter.mapping.yml; no @include needed
 ```
 
+### Where Files May Be Read From
+
+In the web application, a project can read data only from:
+
+- its own project folder, and
+- the shared data folder.
+
+This covers CSV, Excel, SQLite and Access files, however the path is set: entity
+options, `append` items, project data sources, or values supplied by directives.
+`@include:` and `@load:` may also read from the shared data source and target
+model folders. Symlinks and `..` are followed before the check, and URLs are not
+accepted as file paths. A refused path gives the error
+`File path is outside the allowed folders`, or, for a directive,
+`Directive file path is outside the approved data roots`.
+
+The command-line tool does not apply these limits.
+
 ### `@load:` Load Syntax
 
 The `@load:` syntax loads external data files (e.g. for translations) without resolving directives or references.
@@ -2793,6 +2811,7 @@ These properties are automatically inherited unless explicitly overridden:
 - `replacements`: Value replacement mappings
 - `filters`: Post-load data filters
 - `check_column_names`: Column name validation (for SQL sources)
+- `extra_columns`: The whole mapping, unless the append item supplies its own mapping (including `{}`)
 
 **Example - Inherited columns:**
 ```yaml
@@ -2828,6 +2847,8 @@ These properties are specific to the parent entity and are NOT inherited:
 - `sql`: Alternative SQL specification
 
 This behavior ensures that source-based append fetches data from the referenced entity's `table_store` rather than executing a new data load. Safe properties like `drop_duplicates`, `filters`, and `columns` continue to inherit normally.
+
+For a source-based append, a field already present in the source entity takes precedence over a same-named **inherited** `extra_columns` expression, even if the append item does not list the field in `columns`. A null in a present source field stays null; if the source has no such field, the inherited expression creates it. An explicit append-level `extra_columns` mapping overrides the source field instead. Setting `extra_columns: {}` disables inheritance; to retain a source field in that case, list it in the append item's `columns`. Fixed and SQL append items retain their existing extra-column behavior.
 
 ### Column Name Handling
 
@@ -4385,6 +4406,14 @@ When testing data source connections via the API, the `DataSourceService` now au
 ## Password Management with .pgpass
 
 For PostgreSQL connections, the recommended approach is to use `.pgpass` file for password management rather than storing passwords in configuration or environment variables.
+
+Host, user and database names may hold only these characters, otherwise the connection is refused with `Invalid database connection value`:
+
+| Value | Allowed |
+|---|---|
+| Host | `A-Z a-z 0-9 . _ -` (no IPv6 address or socket path) |
+| User and database | `A-Z a-z 0-9 . _ $ -` |
+| Port | A whole number from 1 to 65535 |
 
 ### Setting up .pgpass
 

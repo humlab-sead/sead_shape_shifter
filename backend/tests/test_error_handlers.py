@@ -16,6 +16,7 @@ from backend.app.exceptions import (
 )
 from backend.app.utils.error_handlers import handle_endpoint_errors
 from backend.app.utils.exceptions import BadRequestError, NotFoundError
+from src.reconciliation.mapping_manager import UnsupportedMappingVersionError
 
 
 class TestErrorHandlerDecorator:
@@ -366,6 +367,21 @@ class TestDomainExceptionHandling:
         assert detail["message"] == "An unexpected error occurred. Correlation ID: no-corr"
         assert isinstance(detail["tips"], list)
         assert detail["recoverable"] is False
+
+    @pytest.mark.asyncio
+    async def test_unsupported_mapping_version_returns_400(self):
+        """An unsupported mapping sidecar version is reported to the caller with its message."""
+
+        @handle_endpoint_errors
+        async def endpoint():
+            raise UnsupportedMappingVersionError("Unsupported mapping sidecar version '3.0'")
+
+        with pytest.raises(HTTPException) as exc_info:
+            await endpoint()
+
+        assert exc_info.value.status_code == 400
+        detail = cast(dict[str, Any], exc_info.value.detail)
+        assert "'3.0'" in detail["message"]
 
     @pytest.mark.asyncio
     async def test_http_exception_passes_through(self):
