@@ -426,8 +426,8 @@ describe('ReconciliationDecisionPane', () => {
   it('confirms before replacing saved curated New values, and Cancel keeps them', async () => {
     await mountPane(4)
     await click('pane-tab-info')
-    expect(byId('info-curated-values').text()).toContain('site_name')
-    expect(byId('info-curated-values').text()).toContain('Curated')
+    expect(byId('info-edited-heading').exists()).toBe(true)
+    expect(byId('info-compare').text()).toContain('Curated')
 
     await click('pane-reject')
     await settleOverlay()

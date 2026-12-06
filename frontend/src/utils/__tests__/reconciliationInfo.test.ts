@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ReconciliationPreviewRow, ReconciliationRecordDetails } from '@/types'
-import { compareLines, distanceKm, formatInfoValue, sourceColumns } from '../reconciliationInfo'
+import { compareLines, distanceKm, formatInfoValue, infoTableLines, sourceColumns } from '../reconciliationInfo'
 
 const mappings = { latitude: 'lat', longitude: 'lon', place_name: 'parish', country: 'country_name' }
 
@@ -114,5 +114,66 @@ describe('formatInfoValue', () => {
     [[1, 2], '[1,2]'],
   ])('shows %j as %s', (value, text) => {
     expect(formatInfoValue(value)).toBe(text)
+  })
+})
+
+describe('infoTableLines', () => {
+  const wide: ReconciliationPreviewRow = { ...row, system_id: 11, local_key_value: 'A', notes: 'n' }
+
+  it('puts the columns used in matching first, then the other source columns, then SEAD-only values', () => {
+    const lines = infoTableLines(wide, 'site_name', mappings, details())
+
+    expect(lines.source.map((line) => line.column)).toEqual([
+      'site_name',
+      'lat',
+      'lon',
+      'parish',
+      'country_name',
+      'system_id',
+    ])
+    expect(lines.source[0]!.matches).toEqual([{ property: 'name', value: 'Birka' }])
+    expect(lines.source[1]!.matches).toEqual([{ property: 'latitude', value: 59.33621 }])
+    expect(lines.source[5]!.matches).toEqual([])
+    expect(lines.seadOnly).toEqual([
+      { kind: 'sead', property: 'national_id', value: null },
+      { kind: 'sead', property: 'description', value: 'Sediments.' },
+    ])
+    expect(lines.editedOnly).toEqual([])
+  })
+
+  it('lists a column once when two properties use it', () => {
+    const lines = infoTableLines(
+      { site_name: 'Birka', place: 'Uppland' },
+      'site_name',
+      { place_name: 'place', region: 'place' },
+      null
+    )
+
+    expect(lines.source.find((line) => line.column === 'place')!.matches.map((match) => match.property)).toEqual([
+      'place_name',
+      'region',
+    ])
+  })
+
+  it('keeps a matched column that the row does not have', () => {
+    const lines = infoTableLines({ site_name: 'Birka' }, 'site_name', { latitude: 'lat' }, null)
+
+    expect(lines.source.map((line) => line.column)).toEqual(['site_name', 'lat'])
+    expect(lines.source[1]!.sourceValue).toBeUndefined()
+  })
+
+  it('sets an edited value on the source column of the same name, and lists the rest with their old value', () => {
+    const lines = infoTableLines(
+      wide,
+      'site_name',
+      mappings,
+      null,
+      { site_name: 'Curated', extra: null },
+      { extra: 'old' }
+    )
+
+    expect(lines.source[0]).toMatchObject({ column: 'site_name', hasEdit: true, editedValue: 'Curated' })
+    expect(lines.source[1]).toMatchObject({ column: 'lat', hasEdit: false })
+    expect(lines.editedOnly).toEqual([{ kind: 'edited', column: 'extra', sourceValue: 'old', editedValue: null }])
   })
 })
