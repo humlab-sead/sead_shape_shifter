@@ -79,6 +79,7 @@ describe('ReconciliationInfoTab', () => {
   it('shows each state on its own line', () => {
     const { text, find } = mountTab()
 
+    expect(text('info-key')).toMatch(/^Key:/)
     expect(text('info-saved')).toBe('Saved:Proposed')
     expect(text('info-unsaved')).toBe('Unsaved:Accept Birka (5112)')
     expect(text('info-current-id')).toBe('Active ID:5112 (Reconciled · verified)')

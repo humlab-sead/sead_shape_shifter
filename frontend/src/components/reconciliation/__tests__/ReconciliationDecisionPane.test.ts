@@ -362,7 +362,7 @@ describe('ReconciliationDecisionPane', () => {
     await mountPane(1, options)
 
     expect(disabled('pane-tab-browse')).toBe(true)
-    expect(byId('pane-browse-unavailable').text()).toContain(reason)
+    expect(byId('pane-tab-unavailable').attributes('aria-label')).toContain(reason)
     expect(byId('pane-suggest-note').text()).toContain(reason)
 
     await type('pane-suggest-input', 'b')
@@ -392,7 +392,7 @@ describe('ReconciliationDecisionPane', () => {
     expect(activeTab()).toBe('browse')
     expect(disabled('pane-tab-search')).toBe(true)
     expect(disabled('pane-tab-browse')).toBe(false)
-    expect(byId('pane-mode-unavailable').text()).toContain('Search is unavailable')
+    expect(byId('pane-tab-unavailable').attributes('aria-label')).toContain('Search is unavailable')
   })
 
   it('stages Reject, New with notes, and clears a staged decision', async () => {
@@ -555,12 +555,11 @@ describe('ReconciliationDecisionPane', () => {
 
     it('explains an unsupported Browse mode, and explains nothing when both modes are supported', async () => {
       await mountPane(1)
-      expect(byId('pane-mode-unavailable').exists()).toBe(false)
-      expect(byId('pane-browse-unavailable').exists()).toBe(false)
+      expect(byId('pane-tab-unavailable').exists()).toBe(false)
 
       store.loadSelectionCapabilities.mockResolvedValue(capabilities({ browse_supported: false }))
       await mountPane(1)
-      expect(byId('pane-mode-unavailable').text()).toContain('Browse is unavailable')
+      expect(byId('pane-tab-unavailable').attributes('aria-label')).toContain('Browse is unavailable')
       expect(disabled('pane-tab-browse')).toBe(true)
     })
 
@@ -1155,9 +1154,9 @@ describe('ReconciliationDecisionPane Info tab', () => {
     expect(disabled('pane-tab-search')).toBe(true)
   })
 
-  it('keeps the key in the header and marks an unsaved decision', async () => {
+  it('marks an unsaved decision in the header, which no longer shows the key', async () => {
     await mountPane(0, { rows: list })
-    expect(byId('pane-status').text()).toBe('key: A')
+    expect(byId('pane-status').exists()).toBe(false)
     expect(byId('pane-unsaved').exists()).toBe(false)
 
     await click('pane-reject')

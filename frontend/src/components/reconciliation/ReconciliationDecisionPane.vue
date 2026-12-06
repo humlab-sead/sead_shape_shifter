@@ -9,15 +9,7 @@
         <div class="decision-pane-context">
           <div class="font-weight-medium" data-testid="pane-label">{{ label || '(no label)' }}</div>
           <div class="text-caption">
-            <span data-testid="pane-status">key: {{ key ?? 'none' }}</span>
-            <v-chip
-              v-if="draft.decision"
-              size="x-small"
-              color="warning"
-              variant="flat"
-              class="ml-2"
-              data-testid="pane-unsaved"
-            >
+            <v-chip v-if="draft.decision" size="x-small" color="warning" variant="flat" data-testid="pane-unsaved">
               Unsaved
             </v-chip>
           </div>
@@ -79,26 +71,27 @@
           </div>
         </div>
 
-        <v-tabs :model-value="tab" density="compact" bg-color="transparent" @update:model-value="onTabChange">
-          <v-tab value="info" data-testid="pane-tab-info">Info</v-tab>
-          <v-tab value="candidates" data-testid="pane-tab-candidates">Candidates ({{ candidates.length }})</v-tab>
-          <v-tab value="search" data-testid="pane-tab-search" :disabled="!searchEnabled">Search</v-tab>
-          <v-tab value="browse" data-testid="pane-tab-browse" :disabled="!browseEnabled">Browse</v-tab>
-        </v-tabs>
-
-        <div
-          v-if="unavailableReason"
-          class="text-caption text-medium-emphasis mt-2"
-          data-testid="pane-browse-unavailable"
-        >
-          Browse is unavailable: {{ unavailableReason }}
-        </div>
-        <div
-          v-else-if="modeAvailabilityHint"
-          class="text-caption text-medium-emphasis mt-2"
-          data-testid="pane-mode-unavailable"
-        >
-          {{ modeAvailabilityHint }}
+        <div class="d-flex align-center">
+          <v-tabs :model-value="tab" density="compact" bg-color="transparent" @update:model-value="onTabChange">
+            <v-tab value="info" data-testid="pane-tab-info">Info</v-tab>
+            <v-tab value="candidates" data-testid="pane-tab-candidates">Candidates ({{ candidates.length }})</v-tab>
+            <v-tab value="search" data-testid="pane-tab-search" :disabled="!searchEnabled">Search</v-tab>
+            <v-tab value="browse" data-testid="pane-tab-browse" :disabled="!browseEnabled">Browse</v-tab>
+          </v-tabs>
+          <v-tooltip v-if="tabAvailabilityNote" location="bottom" max-width="360">
+            <template #activator="{ props: tipProps }">
+              <v-icon
+                v-bind="tipProps"
+                icon="mdi-information-outline"
+                size="small"
+                class="ml-1"
+                tabindex="0"
+                :aria-label="tabAvailabilityNote"
+                data-testid="pane-tab-unavailable"
+              />
+            </template>
+            {{ tabAvailabilityNote }}
+          </v-tooltip>
         </div>
 
         <v-alert
@@ -557,6 +550,11 @@ const modeAvailabilityHint = computed(() => {
   }
   return ''
 })
+
+/** Why a tab is disabled. It is shown on hover of an icon next to the tabs. */
+const tabAvailabilityNote = computed(() =>
+  unavailableReason.value ? `Browse is unavailable: ${unavailableReason.value}` : modeAvailabilityHint.value
+)
 
 // ---------- Suggestions, used when record search is unavailable ----------
 
