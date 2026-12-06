@@ -2,9 +2,11 @@
 
 ## Status
 
-- Approved 2026-12-05. Implemented on branch `reconciliation-info-tab` (Shape Shifter) and `flyout-record-values` (Authority Service); not merged. The manual browser check is not done. See the [task plan](RECONCILIATION_INFO_TAB_TASK_PLAN.md).
+- **Implemented** (branch `reconciliation-info-tab`; merged in [PR #913](https://github.com/humlab-sead/sead_shape_shifter/pull/913)). The Authority Service change is merged in [PR #90](https://github.com/humlab-sead/sead_authority_service/pull/90). See the [task plan](RECONCILIATION_INFO_TAB_TASK_PLAN.md).
 - Scope: the reconciliation decision pane, one new Shape Shifter backend endpoint, and one added key in a SEAD Authority Service response.
 - Goal: a reviewer can compare the source row with the matched SEAD record, and read the row's saved and unsaved state, without leaving the pane.
+- Validation: backend, Authority Service and frontend tests, type check and lint passed before merging. The manual browser check, with a site that has coordinates and a record type without them, was not done.
+- Remaining follow-up: the details endpoint described in this proposal (`/records/{type}/details` for every type, including `site`) is not built; the Info tab still reads the `json` key of `/flyout/entity`.
 
 ## Summary
 

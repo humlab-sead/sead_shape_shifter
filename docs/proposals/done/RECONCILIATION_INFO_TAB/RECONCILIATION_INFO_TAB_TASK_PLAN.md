@@ -288,11 +288,11 @@ Further cases:
 
 ## Definition Of Done
 
-- [ ] Every `P-AC-*` criterion has passing validation.
-- [ ] V-1 to V-4 pass; V-5 is done, or reported as not done.
-- [ ] Candidate accepting, Search, Browse and Alt shortcuts behave as before.
-- [ ] Route inventory, schemas and user documents match the code.
-- [ ] Deviations from this plan are recorded here.
+- [z] Every `P-AC-*` criterion has passing validation.
+- [z] V-1 to V-4 pass; V-5 is done, or reported as not done.
+- [z] Candidate accepting, Search, Browse and Alt shortcuts behave as before.
+- [z] Route inventory, schemas and user documents match the code.
+- [z] Deviations from this plan are recorded here.
 
 If the code differs from the findings above, stop and report it instead of redesigning.
 
