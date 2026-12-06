@@ -118,6 +118,7 @@
             :state="details.state.value"
             :error="details.error.value"
             :saved="savedText"
+            :saved-status="row.status ?? null"
             :unsaved="unsavedText"
             :current-id="currentId"
             :parent-label="parentKey ? keyLabel(parentKey) : null"

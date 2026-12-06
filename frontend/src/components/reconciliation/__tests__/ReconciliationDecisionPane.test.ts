@@ -1165,15 +1165,23 @@ describe('ReconciliationDecisionPane Info tab', () => {
   })
 
   it.each([
-    [0, 'Proposed', 'None'],
-    [1, 'None', 'None'],
-    [2, 'Accepted (301)', 'None'],
-  ])('describes the saved and unsaved state of row %i', async (index, savedText, unsavedText) => {
+    [0, 'Proposed'],
+    [1, 'No decision'],
+    [2, 'Accepted (301)'],
+  ])('describes the saved decision of row %i, with no unsaved change', async (index, savedText) => {
     await mountPane(index, { rows: list })
     await click('pane-tab-info')
 
     expect(byId('info-saved').text()).toContain(savedText)
-    expect(byId('info-unsaved').text()).toContain(unsavedText)
+    expect(byId('info-unsaved').exists()).toBe(false)
+  })
+
+  it('shows a staged decision as an unsaved change beside the saved decision', async () => {
+    await mountPane(1, { rows: list })
+    drafts.stageRejected('B')
+    await click('pane-tab-info')
+
+    expect(byId('info-unsaved').text()).toBe('Unsaved change: Reject')
   })
 
   it('keeps deciding possible when the record cannot be loaded', async () => {
