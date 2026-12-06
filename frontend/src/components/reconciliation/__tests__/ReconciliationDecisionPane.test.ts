@@ -473,6 +473,7 @@ describe('ReconciliationDecisionPane', () => {
     await mountPane(3)
     expect(byId('pane-row-errors').text()).toContain('The saved candidate is invalid')
 
+    await click('pane-tab-candidates')
     await candidateRows()[0]!.trigger('click')
     await click('pane-accept')
 
@@ -859,6 +860,7 @@ describe('ReconciliationDecisionPane groups', () => {
     expect(byId('pane-grouped').text()).toContain('Grouped under Parent')
     expect(byId('pane-grouped').text()).toContain('Accepted')
 
+    await click('pane-tab-candidates')
     await candidateRows()[0]!.trigger('click')
     for (const id of ['pane-accept', 'pane-new', 'pane-reject']) expect(disabled(id)).toBe(true)
     expect(byId('pane-notes').find('textarea').attributes('disabled')).toBeDefined()
@@ -944,8 +946,12 @@ describe('ReconciliationDecisionPane Info tab', () => {
     await host.setProps({ index: 2 })
     await flushPromises()
 
+    expect(activeTab()).toBe('info')
+    await host.setProps({ index: 0 })
+    await flushPromises()
+
     expect(activeTab()).toBe('candidates')
-    expect(store.loadRecordDetails).toHaveBeenCalledTimes(1)
+    expect(store.loadRecordDetails.mock.calls.filter((call: unknown[]) => call[3] === 102)).toHaveLength(1)
   })
 
   it('compares the selected candidate below the candidate table, and again on Info without a second request', async () => {
@@ -967,15 +973,44 @@ describe('ReconciliationDecisionPane Info tab', () => {
     expect(byId('info-heading').text()).toBe('SEAD: Record 102 (102), selected candidate')
   })
 
+  it('opens on Info for a decided row, Candidates for a proposed row, and Search when there are none', async () => {
+    const host = await mountPane(0, { rows })
+    expect(activeTab()).toBe('candidates') // proposed, with candidates
+
+    await host.setProps({ index: 4 })
+    await flushPromises()
+    expect(activeTab()).toBe('info') // saved New decision
+
+    await host.setProps({ index: 3 })
+    await flushPromises()
+    expect(activeTab()).toBe('info') // saved accepted decision
+
+    await host.setProps({ index: 1 })
+    await flushPromises()
+    expect(activeTab()).toBe('search') // no decision and no candidates
+  })
+
+  it('opens on Info for a row with a staged decision', async () => {
+    const host = await mountPane(0, { rows })
+    drafts.stageRejected('B')
+    await host.setProps({ index: 1 })
+    await flushPromises()
+
+    expect(activeTab()).toBe('info')
+  })
+
   it.each([
     ['a selection before the saved target', 2, true, null, '(102), selected candidate'],
     ['a staged accept before the saved target', 2, false, 'accept', '(201), staged target'],
     ['the saved target', 2, false, null, '(301), saved target'],
     ['the saved target when Reject is staged', 2, false, 'reject', '(301), saved target'],
-    ['the current ID', 1, false, null, '(401), current ID'],
+    ['the active ID', 1, false, null, '(401), active ID'],
   ])('compares with %s', async (_name, index, select, staged, heading) => {
     await mountPane(index, { rows: list, currentId: 401 })
-    if (select) await candidateRows()[1]!.trigger('click')
+    if (select) {
+      await click('pane-tab-candidates')
+      await candidateRows()[1]!.trigger('click')
+    }
     if (staged === 'accept') drafts.stageAccepted('S', record)
     if (staged === 'reject') drafts.stageRejected('S')
 
@@ -997,7 +1032,7 @@ describe('ReconciliationDecisionPane Info tab', () => {
     ['abc', 'abc'],
     [0, '0'],
     [1.5, '1.5'],
-  ])('gives a reason instead of requesting the current ID %j', async (currentId, reason) => {
+  ])('gives a reason instead of requesting the active ID %j', async (currentId, reason) => {
     await mountPane(1, { rows: list, currentId })
     await click('pane-tab-info')
 

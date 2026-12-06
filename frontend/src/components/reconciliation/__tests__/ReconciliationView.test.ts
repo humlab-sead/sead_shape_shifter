@@ -364,7 +364,7 @@ describe('ReconciliationView', () => {
 
     expect(wrapper.get('[data-testid="reconciliation-help-dialog"]').text()).toContain('Quick workflow')
     expect(wrapper.get('[data-testid="reconciliation-help-dialog"]').text()).toContain(
-      'Accepting a candidate does not change the current ID until you use Export to Mapping.'
+      'Accepting a candidate does not change the active ID until you use Export to Mapping.'
     )
   })
 

@@ -57,7 +57,7 @@ const ORIGIN_LABELS: Record<RecordOrigin, string> = {
   'selected record': 'selected record',
   staged: 'staged target',
   saved: 'saved target',
-  current: 'current ID',
+  current: 'active ID',
 }
 
 const heading = computed(() => {

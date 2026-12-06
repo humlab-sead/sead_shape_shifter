@@ -282,7 +282,7 @@ describe('ReconciliationGrid', () => {
     expect(columnDefs.some((column) => 'children' in column)).toBe(false)
   })
 
-  it('shows one current ID with its mapping source and verification status', async () => {
+  it('shows one active ID with its mapping source and verification status', async () => {
     const mappingData: MappingEntityResponse = {
       entity_name: 'site',
       local_key: 'site_code',
@@ -332,7 +332,7 @@ describe('ReconciliationGrid', () => {
 
     expect(wrapper.text()).toContain('Accepted · re-accept candidate')
     const columns = wrapper.get('[data-testid="grid-columns"]').text()
-    expect(columns).toContain('Current ID')
+    expect(columns).toContain('Active ID')
     expect(columns).toContain('Selected ID')
     expect(columns).not.toContain('Saved row ID')
     expect(columns).not.toContain('Effective ID')
@@ -352,7 +352,7 @@ describe('ReconciliationGrid', () => {
     const columnDefs = gridProps.columnDefs as ColDef[]
     const currentIdColumn = columnDefs.find((column) => column.field === 'current_id')
     const renderer = currentIdColumn?.cellRenderer
-    if (typeof renderer !== 'function') throw new Error('Current ID column renderer is unavailable')
+    if (typeof renderer !== 'function') throw new Error('Active ID column renderer is unavailable')
 
     const renderSourceCell = (localKey: string): HTMLElement => {
       const rowData = gridRows.find((row) => row.local_key_value === localKey)
@@ -389,7 +389,7 @@ describe('ReconciliationGrid', () => {
     const columnDefs = gridProps.columnDefs as ColDef[]
     const currentIdColumn = columnDefs.find((column) => column.field === 'current_id')
     const renderer = currentIdColumn?.cellRenderer
-    if (typeof renderer !== 'function') throw new Error('Current ID column renderer is unavailable')
+    if (typeof renderer !== 'function') throw new Error('Active ID column renderer is unavailable')
 
     const cell = renderer({ value: rowData?.current_id, data: rowData } as Parameters<
       typeof renderer
@@ -398,7 +398,7 @@ describe('ReconciliationGrid', () => {
     expect(cell.querySelector('.current-id-source-label')?.textContent).toBe('Unavailable')
   })
 
-  it('hides the source when Current ID is blank, even if a Selected target ID is set', () => {
+  it('hides the source when Active ID is blank, even if a Selected target ID is set', () => {
     const mappingData: MappingEntityResponse = {
       entity_name: 'site',
       local_key: 'site_code',
@@ -416,7 +416,7 @@ describe('ReconciliationGrid', () => {
     const columnDefs = gridProps.columnDefs as ColDef[]
     const currentIdColumn = columnDefs.find((column) => column.field === 'current_id')
     const renderer = currentIdColumn?.cellRenderer
-    if (typeof renderer !== 'function') throw new Error('Current ID column renderer is unavailable')
+    if (typeof renderer !== 'function') throw new Error('Active ID column renderer is unavailable')
 
     const cell = renderer({ value: rowData?.current_id, data: rowData } as Parameters<
       typeof renderer

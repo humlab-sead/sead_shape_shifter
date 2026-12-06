@@ -37,7 +37,7 @@ describe('ReconciliationHelpDialog', () => {
     const text = wrapper.text()
     expect(text).toContain('Find Candidates')
     expect(text).toContain('Business key')
-    expect(text).toContain('Current ID')
+    expect(text).toContain('Active ID')
     expect(text).not.toContain('Saved row ID')
     expect(text).not.toContain('Effective ID')
     expect(text).toContain('Score')

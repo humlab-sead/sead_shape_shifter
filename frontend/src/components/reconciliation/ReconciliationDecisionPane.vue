@@ -677,6 +677,13 @@ function defaultTab(): ChooserTab {
   return searchEnabled.value ? 'search' : 'browse'
 }
 
+/** A row that already has a decision, or is grouped under another row, opens on Info. */
+function opensOnInfo(): boolean {
+  const status = props.row?.status
+  const decided = Boolean(status) && status !== 'proposed'
+  return decided || Boolean(draft.value.decision) || parentKey.value !== null
+}
+
 watch(
   () => [props.rowIndex, key.value],
   () => {
@@ -684,7 +691,10 @@ watch(
     selection.invalidateSelection()
     clearSelection()
     // Opening a chooser also loads Browse, or sends a pending search again for this row.
-    if (props.row) openChooser(defaultTab())
+    if (props.row) {
+      openChooser(defaultTab())
+      if (opensOnInfo()) tab.value = 'info'
+    }
   },
   { immediate: true }
 )
@@ -766,7 +776,7 @@ function target(value: unknown, origin: RecordOrigin, reason: string): InfoTarge
   return { targetId: null, origin: null, reason }
 }
 
-/** The record Info compares with: the selected one, else the staged, saved or current target. */
+/** The record Info compares with: the selected one, else the staged, saved or active target. */
 const infoTarget = computed<InfoTarget>(() => {
   const choice = selected.value
   if (choice) {
@@ -788,7 +798,7 @@ const infoTarget = computed<InfoTarget>(() => {
   }
   const current = props.currentId?.id
   if (current !== null && current !== undefined && String(current).trim() !== '') {
-    return target(current, 'current', `The current ID is not a positive integer: ${String(current)}`)
+    return target(current, 'current', `The active ID is not a positive integer: ${String(current)}`)
   }
   return { targetId: null, origin: null, reason: '' }
 })
