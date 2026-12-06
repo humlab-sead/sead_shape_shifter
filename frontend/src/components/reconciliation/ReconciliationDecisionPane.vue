@@ -7,8 +7,8 @@
     <template v-else>
       <v-card-title class="decision-pane-header text-subtitle-1">
         <div class="decision-pane-context">
-          <div class="font-weight-medium" data-testid="pane-label">{{ label || '(no label)' }}</div>
-          <div class="text-caption">
+          <div class="d-flex align-center flex-wrap ga-2">
+            <span class="font-weight-medium" data-testid="pane-label">{{ label || '(no label)' }}</span>
             <v-chip v-if="draft.decision" size="x-small" color="warning" variant="flat" data-testid="pane-unsaved">
               Unsaved
             </v-chip>
