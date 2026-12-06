@@ -34,6 +34,7 @@ const defaults = {
   state: 'ready' as const,
   error: '',
   saved: 'Proposed',
+  savedStatus: 'proposed' as const,
   unsaved: 'Accept Birka (5112)',
   currentId: { id: 5112, source: { label: 'Reconciled · verified', description: '', icon: '' } },
   parentLabel: null as string | null,
@@ -112,15 +113,34 @@ describe('ReconciliationInfoTab', () => {
     ).toBe(false)
   })
 
-  it('shows each state on its own line', () => {
+  it('shows the saved decision and the unsaved change as chips, and the other state as lines', () => {
     const { text, find } = mountTab()
 
+    expect(text('info-saved')).toBe('Proposed')
+    expect(text('info-unsaved')).toBe('Unsaved change: Accept Birka (5112)')
     expect(text('info-key')).toMatch(/^Key:/)
-    expect(text('info-saved')).toBe('Saved:Proposed')
-    expect(text('info-unsaved')).toBe('Unsaved:Accept Birka (5112)')
     expect(text('info-current-id')).toBe('Active ID:5112 (Reconciled · verified)')
     expect(text('info-saved-notes')).toBe('Notes:Saved note')
     expect(find('info-parent').exists()).toBe(false)
+  })
+
+  it.each([
+    ['accepted', 'Accepted (5112)', 'mdi-check-circle'],
+    ['local-only', 'New', 'mdi-plus-circle'],
+    ['rejected', 'Rejected', 'mdi-close-circle'],
+    ['proposed', 'Proposed', 'mdi-help-circle-outline'],
+  ])('marks a saved %s decision with its own icon', (savedStatus, saved, icon) => {
+    const { wrapper, text } = mountTab({ savedStatus, saved })
+
+    expect(text('info-saved')).toBe(saved)
+    expect(wrapper.find('[data-testid="info-saved"] .v-icon').classes()).toContain(icon)
+  })
+
+  it('says there is no decision, and shows no unsaved chip when nothing is staged', () => {
+    const { text, find } = mountTab({ savedStatus: null, saved: 'None', unsaved: 'None' })
+
+    expect(text('info-saved')).toBe('No decision')
+    expect(find('info-unsaved').exists()).toBe(false)
   })
 
   it.each([
