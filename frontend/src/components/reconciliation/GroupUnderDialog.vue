@@ -1,9 +1,7 @@
 <template>
   <v-dialog :model-value="true" max-width="720" @update:model-value="emit('cancel')">
     <v-card data-testid="group-under-dialog">
-      <v-card-title>
-        Group {{ selectedKeys.length }} {{ selectedKeys.length === 1 ? 'row' : 'rows' }} under…
-      </v-card-title>
+      <v-card-title> Group {{ childKeys.length }} {{ childKeys.length === 1 ? 'row' : 'rows' }} under… </v-card-title>
 
       <template v-if="!parent">
         <v-card-text>
@@ -37,6 +35,9 @@
             >
               <span class="font-weight-medium">{{ option.label }}</span>
               <span class="text-caption ms-2">{{ option.key }}</span>
+              <v-chip v-if="option.selected" size="x-small" class="ms-2" data-testid="group-parent-selected">
+                selected
+              </v-chip>
               <v-spacer />
               <span class="text-caption">{{ option.status }}</span>
             </div>
@@ -126,6 +127,8 @@ interface ParentOption {
   key: string
   label: string
   status: string
+  /** True for one of the rows being grouped. Choosing it makes the other selected rows its children. */
+  selected: boolean
 }
 
 const props = defineProps<Props>()
@@ -160,14 +163,30 @@ function statusText(row: ReconciliationPreviewRow, key: string): string {
   return `${label}${targetId ? ` · target ID ${targetId}` : ''}${staged ? ' · unsaved' : ''}`
 }
 
+function optionFor(row: ReconciliationPreviewRow, selected: boolean): ParentOption {
+  const key = rowKey(row)!
+  return { key, label: rowLabel(row, props.targetField, key), status: statusText(row, key), selected }
+}
+
+/**
+ * The selected rows that could be the parent, in the order given (the top row of the grid first).
+ * With one selected row there is nothing to group under it, so none are offered.
+ */
+const selectedOptions = computed<ParentOption[]>(() => {
+  if (props.selectedKeys.length < 2) return []
+  const none = new Set<string>()
+  return props.selectedKeys
+    .map((key) => groups.value.row(key))
+    .filter((row): row is ReconciliationPreviewRow => row !== undefined && groups.value.canBeParent(row, none))
+    .map((row) => optionFor(row, true))
+})
+
 const options = computed<ParentOption[]>(() => {
   const selected = new Set(props.selectedKeys)
-  return props.previewRows
+  const others = props.previewRows
     .filter((row) => groups.value.canBeParent(row, selected))
-    .map((row) => {
-      const key = rowKey(row)!
-      return { key, label: rowLabel(row, props.targetField, key), status: statusText(row, key) }
-    })
+    .map((row) => optionFor(row, false))
+  return [...selectedOptions.value, ...others]
 })
 
 const matches = computed(() => {
@@ -200,11 +219,14 @@ function chooseHighlighted() {
 
 const parent = computed(() => options.value.find((option) => option.key === parentKey.value) ?? null)
 
+/** The rows that take the parent's decision: the selected rows, without the parent when it is one of them. */
+const childKeys = computed(() => props.selectedKeys.filter((key) => key !== parentKey.value))
+
 /** The selected rows, the chosen parent and the rows already in its group. */
 const members = computed(() => {
   const key = parentKey.value
   if (!key) return []
-  return [...new Set([key, ...props.selectedKeys, ...groups.value.children(key)])]
+  return [...new Set([key, ...childKeys.value, ...groups.value.children(key)])]
     .map((member) => groups.value.row(member))
     .filter((row): row is ReconciliationPreviewRow => row !== undefined)
 })
@@ -221,9 +243,9 @@ function describe(status: string, targetId: number | null | undefined): string {
   return `${STATUS_LABELS[status] ?? 'Proposed'}${targetId ? `, target ID ${targetId}` : ''}`
 }
 
-/** What grouping removes from each selected row that has a decision or notes. */
+/** What grouping removes from each row that becomes a child and has a decision or notes. */
 const removals = computed(() =>
-  props.selectedKeys.flatMap((key) => {
+  childKeys.value.flatMap((key) => {
     const row = groups.value.row(key)
     if (!row) return []
     const draft = props.rowDrafts[key]

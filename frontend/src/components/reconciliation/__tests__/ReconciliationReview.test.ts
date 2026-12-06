@@ -713,6 +713,29 @@ describe('ReconciliationReview groups', () => {
     expect(drafts).toHaveLength(300)
     expect(drafts[0]).toMatchObject({ status: 'grouped', parent_key: 'K0' })
   })
+
+  it('groups the other selected rows under the top selected row with Enter, leaving that row ungrouped', async () => {
+    const rows: ReconciliationPreviewRow[] = Array.from({ length: 5 }, (_, index) => ({
+      local_key_value: `K${index}`,
+      site_name: `Row ${index}`,
+      status: null,
+    }))
+    const wrapper = await mountReview(rows, grouping)
+
+    document.body.querySelector<HTMLInputElement>('.ag-header-select-all:not(.ag-hidden) input')!.click()
+    await settle()
+    await click(wrapper, 'group-under')
+    const search = inDialog('group-parent-search')!.querySelector('input')!
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    await settle()
+
+    expect(wrapper.get('[data-testid="review-save"]').text()).toBe('Save (4)')
+    await click(wrapper, 'review-save')
+
+    const drafts: DecisionDraftRequest[] = mocks.saveDecisionBatch.mock.calls.at(-1)![3].drafts
+    expect(drafts.map((draft) => draft.local_key_value)).toEqual(['K1', 'K2', 'K3', 'K4'])
+    expect(drafts.every((draft) => draft.status === 'grouped' && draft.parent_key === 'K0')).toBe(true)
+  })
 })
 
 describe('ReconciliationReview active ID', () => {
