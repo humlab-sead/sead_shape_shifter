@@ -331,9 +331,9 @@ Grouping is offered when the project has a target model and the model gives the 
 
 1. Select rows with their checkboxes. The header checkbox selects the rows that the current filters show. A row without a unique business key, a row with errors, a grouped row and a parent cannot be selected.
 2. Select **Group under…**. The button appears above the grid while rows are selected.
-3. Choose the parent: type part of its label or business key, use the arrow keys, and press **Enter**, or click it. Selected rows, grouped rows, rejected rows and rows that cannot be reviewed are not offered.
+3. Choose the parent. When two or more rows are selected, the selected rows are listed first, marked **selected**, and the top one in the grid is preselected: press **Enter** to make it the parent and group the other selected rows under it. To use another row, type part of its label or business key, use the arrow keys, and press **Enter**, or click it. A selected row that is rejected cannot be the parent. Grouped rows, rejected rows and rows that cannot be reviewed are not offered. A selected row that becomes the parent keeps its own decision and notes.
 4. When asked, check what will happen and select **Group**.
-   - Selected rows that have a decision or notes are listed. Saving removes them, and the notes are not kept. Curated New values that will be discarded are listed.
+   - Rows that become children and have a decision or notes are listed. Saving removes them, and the notes are not kept. Curated New values that will be discarded are listed.
    - A warning names other matching properties (`property_mappings` columns) in which the rows differ. It does not stop you.
 5. Select **Save**. Group changes are staged and saved with the other decisions.
 

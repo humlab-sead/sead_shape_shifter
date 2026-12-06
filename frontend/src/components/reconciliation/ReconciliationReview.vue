@@ -415,7 +415,11 @@ function groupSelected(parentKey: string) {
   const keys = groupKeys.value
   groupKeys.value = null
   if (!keys) return
-  drafts.stageGrouped(keys, parentKey)
+  // The parent may be one of the selected rows; it keeps its own decision.
+  drafts.stageGrouped(
+    keys.filter((key) => key !== parentKey),
+    parentKey
+  )
   grid.value?.clearSelection()
 }
 

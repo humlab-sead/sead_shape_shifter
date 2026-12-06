@@ -116,6 +116,52 @@ describe('GroupUnderDialog', () => {
     expect(wrapper.emitted('confirm')).toEqual([['Q']])
   })
 
+  it('offers the selected rows first, with the top one preselected, and groups the others under it at once', async () => {
+    const wrapper = await open([row('A'), row('B'), row('C'), row('P')], { selected: ['A', 'B', 'C'] })
+
+    expect(options()).toEqual(['A label', 'B label', 'C label', 'P label'])
+    expect(document.body.querySelectorAll('[data-testid="group-parent-selected"]')).toHaveLength(3)
+    expect(document.body.textContent).toContain('Group 3 rows under…')
+
+    await press('Enter')
+
+    expect(wrapper.emitted('confirm')).toEqual([['A']])
+  })
+
+  it('skips a selected row that cannot be a parent', async () => {
+    const wrapper = await open([row('A', { status: 'rejected' }), row('B'), row('C')], { selected: ['A', 'B', 'C'] })
+
+    expect(options()).toEqual(['B label', 'C label'])
+
+    await press('Enter')
+
+    // Rejected A becomes a child, which removes its decision, so the dialog waits for confirmation.
+    expect(wrapper.emitted('confirm')).toBeUndefined()
+    expect(element('group-chosen-parent')!.textContent).toContain('B label')
+  })
+
+  it('does not offer a single selected row as its own parent', async () => {
+    await open([row('A'), row('P')], { selected: ['A'] })
+
+    expect(options()).toEqual(['P label'])
+    expect(document.body.querySelector('[data-testid="group-parent-selected"]')).toBeNull()
+  })
+
+  it('removes only the other rows decisions when a selected row is the parent', async () => {
+    const wrapper = await open(
+      [row('A', { status: 'accepted', target_id: 5 }), row('B', { status: 'accepted', target_id: 6, notes: 'mine' })],
+      { selected: ['A', 'B'] }
+    )
+
+    await press('Enter')
+
+    expect(wrapper.emitted('confirm')).toBeUndefined()
+    expect(element('group-chosen-parent')!.textContent).toContain('A label')
+    expect(element('group-removals')!.textContent).toContain('B')
+    expect(element('group-removals')!.textContent).not.toMatch(/\bA\b: /)
+    expect(document.body.textContent).toContain('Group 1 row under…')
+  })
+
   it('lists what grouping removes and waits for confirmation', async () => {
     const wrapper = await open(
       [
@@ -126,6 +172,7 @@ describe('GroupUnderDialog', () => {
       { selected: ['A', 'B'] }
     )
 
+    await search('p label')
     await press('Enter')
 
     expect(wrapper.emitted('confirm')).toBeUndefined()

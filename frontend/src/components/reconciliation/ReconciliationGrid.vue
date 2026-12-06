@@ -663,8 +663,13 @@ function postSortRows(params: PostSortRowsParams<GridRow>) {
 }
 
 function onSelectionChanged() {
-  const rows = (gridApi.value?.getSelectedRows() ?? []) as GridRow[]
-  selectedKeys.value = rows.map(rowKey).filter((key): key is string => key !== null)
+  // The top row of the grid comes first, so the first selected key is the one shown highest.
+  const nodes = [...(gridApi.value?.getSelectedNodes() ?? [])].sort(
+    (a, b) => (a.rowIndex ?? Number.MAX_SAFE_INTEGER) - (b.rowIndex ?? Number.MAX_SAFE_INTEGER)
+  )
+  selectedKeys.value = nodes
+    .map((node) => (node.data ? rowKey(node.data as GridRow) : null))
+    .filter((key): key is string => key !== null)
 }
 
 function clearSelection() {
