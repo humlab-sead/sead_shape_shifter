@@ -60,6 +60,97 @@ export function compareLines(
   return lines
 }
 
+/** One SEAD value shown on a source column's line. */
+export interface RowTableMatch {
+  /** The SEAD property compared with the column, such as `name` or `latitude`. */
+  property: string
+  value: unknown
+}
+
+/** A source column, with the SEAD values compared with it and the value a New decision sets for it. */
+export interface RowTableSourceLine {
+  kind: 'source'
+  column: string
+  sourceValue: unknown
+  /** Empty when the column is not used in matching. */
+  matches: RowTableMatch[]
+  hasEdit: boolean
+  editedValue: unknown
+}
+
+/** A SEAD value that no source column is compared with. */
+export interface RowTableSeadLine {
+  kind: 'sead'
+  property: string
+  value: unknown
+}
+
+/** A column a New decision sets that is not a source column. `sourceValue` is the value before the edit. */
+export interface RowTableEditLine {
+  kind: 'edited'
+  column: string
+  sourceValue: unknown
+  editedValue: unknown
+}
+
+export interface InfoTableLines {
+  source: RowTableSourceLine[]
+  seadOnly: RowTableSeadLine[]
+  editedOnly: RowTableEditLine[]
+}
+
+/**
+ * Builds the lines of the Info table: every source column once, with the SEAD values compared with it,
+ * then the SEAD values with no source column, then the New values that are not source columns.
+ * Columns used in matching come first, in the order of the comparison.
+ */
+export function infoTableLines(
+  row: ReconciliationPreviewRow,
+  targetField: string,
+  propertyMappings: Record<string, string>,
+  record: ReconciliationRecordDetails | null,
+  curatedValues: Record<string, unknown> = {},
+  curationSourceValues: Record<string, unknown> = {}
+): InfoTableLines {
+  const compared = compareLines(row, targetField, propertyMappings, record)
+  const matchesByColumn = new Map<string, RowTableMatch[]>()
+  for (const line of compared) {
+    if (line.sourceColumn === null) continue
+    const matches = matchesByColumn.get(line.sourceColumn) ?? []
+    matches.push({ property: line.label, value: line.recordValue })
+    matchesByColumn.set(line.sourceColumn, matches)
+  }
+
+  const sourceLine = (column: string, matches: RowTableMatch[]): RowTableSourceLine => ({
+    kind: 'source',
+    column,
+    sourceValue: row[column],
+    matches,
+    hasEdit: has(curatedValues, column),
+    editedValue: curatedValues[column],
+  })
+  const source = [...matchesByColumn].map(([column, matches]) => sourceLine(column, matches))
+  for (const [column] of sourceColumns(row)) {
+    if (!matchesByColumn.has(column)) source.push(sourceLine(column, []))
+  }
+
+  const seadOnly = compared
+    .filter((line) => line.sourceColumn === null)
+    .map((line): RowTableSeadLine => ({ kind: 'sead', property: line.label, value: line.recordValue }))
+  const shown = new Set(source.map((line) => line.column))
+  const editedOnly = Object.entries(curatedValues)
+    .filter(([column]) => !shown.has(column))
+    .map(
+      ([column, editedValue]): RowTableEditLine => ({
+        kind: 'edited',
+        column,
+        sourceValue: curationSourceValues[column],
+        editedValue,
+      })
+    )
+  return { source, seadOnly, editedOnly }
+}
+
 /** A coordinate in decimal degrees written with a decimal point, within `limit` either side of zero. */
 function coordinate(value: unknown, limit: number): number | null {
   if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return null

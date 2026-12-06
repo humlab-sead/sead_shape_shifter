@@ -1,6 +1,6 @@
 <template>
   <div class="info-tab">
-    <ReconciliationCompareTable
+    <ReconciliationInfoTable
       :row="row"
       :target-field="targetField"
       :property-mappings="propertyMappings"
@@ -10,6 +10,7 @@
       :record="record"
       :state="state"
       :error="error"
+      :curated-values="curatedValues"
     />
 
     <section>
@@ -21,30 +22,6 @@
         </div>
       </dl>
     </section>
-
-    <section v-if="Object.keys(curatedValues).length" data-testid="info-curated-values">
-      <h3 class="text-subtitle-2">Saved or staged New insert values</h3>
-      <table class="info-table">
-        <tbody>
-          <tr v-for="(value, column) in curatedValues" :key="column">
-            <th scope="row">{{ column }}</th>
-            <td>{{ formatCurationValue(value) }}</td>
-          </tr>
-        </tbody>
-      </table>
-    </section>
-
-    <section data-testid="info-source-row">
-      <h3 class="text-subtitle-2">Source row</h3>
-      <table class="info-table">
-        <tbody>
-          <tr v-for="[column, value] in sourceColumns(row)" :key="column">
-            <th scope="row">{{ column }}</th>
-            <td>{{ formatInfoValue(value) }}</td>
-          </tr>
-        </tbody>
-      </table>
-    </section>
   </div>
 </template>
 
@@ -52,9 +29,8 @@
 import { computed } from 'vue'
 import type { ReconciliationPreviewRow, ReconciliationRecordDetails } from '@/types/reconciliation'
 import type { CurrentIdSource } from '@/utils/reconciliationCurrentId'
-import { formatCurationValue } from '@/utils/reconciliationDrafts'
-import { formatInfoValue, sourceColumns, type RecordOrigin } from '@/utils/reconciliationInfo'
-import ReconciliationCompareTable from './ReconciliationCompareTable.vue'
+import { formatInfoValue, type RecordOrigin } from '@/utils/reconciliationInfo'
+import ReconciliationInfoTable from './ReconciliationInfoTable.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -102,26 +78,6 @@ const statusLines = computed(() => {
   display: flex;
   flex-direction: column;
   gap: 16px;
-}
-
-.info-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.8125rem;
-}
-
-.info-table th,
-.info-table td {
-  padding: 3px 8px 3px 0;
-  text-align: left;
-  vertical-align: top;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-}
-
-.info-table th {
-  font-weight: 500;
 }
 
 .info-status {

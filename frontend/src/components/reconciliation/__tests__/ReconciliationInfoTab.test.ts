@@ -60,12 +60,48 @@ describe('ReconciliationInfoTab', () => {
   })
 
   it('puts the source values beside the record values, with the distance', () => {
-    const { text } = mountTab()
+    const { text, wrapper } = mountTab()
 
-    expect(text('info-compare')).toContain('latitude (lat)59.335059.33621')
-    expect(text('info-compare')).toContain('national_id ——')
-    expect(text('info-compare')).toContain('Sediments.')
+    expect(text('info-compare')).toContain('lat (latitude)59.335059.33621')
+    expect(text('info-compare')).toContain('Only in SEAD')
+    expect(text('info-compare')).toContain('national_id—descriptionSediments.')
     expect(text('info-distance')).toContain('0.16 km')
+    // Columns used in matching come first and carry the matching icon.
+    const rows = wrapper.findAll('[data-testid="info-matched-row"]').map((row) => row.text().split(' ')[0])
+    expect(rows).toEqual(['site_name', 'lat', 'lon'])
+  })
+
+  it('shows the edited values of a New decision beside the source columns they replace', () => {
+    const { text } = mountTab({
+      targetId: null,
+      origin: null,
+      record: null,
+      state: 'idle',
+      curatedValues: { site_name: 'Curated', extra: null },
+      row: { ...defaults.row, curation_source_values: { extra: 'old' } },
+    })
+
+    expect(text('info-edited-heading')).toBe('Edited value')
+    expect(text('info-compare')).toContain('site_name (name)BirkaCurated')
+    expect(text('info-edited-only')).toContain('New values for other columns')
+    expect(text('info-compare')).toContain('extraoldNULL')
+  })
+
+  it('has no SEAD or Edited column without a record or edited values', () => {
+    const { find } = mountTab({ targetId: null, origin: null, record: null, state: 'idle' })
+
+    expect(find('info-heading').exists()).toBe(false)
+    expect(find('info-edited-heading').exists()).toBe(false)
+  })
+
+  it('can hide the columns that are neither used in matching nor edited', async () => {
+    const { wrapper, find } = mountTab()
+    expect(find('info-source-line').exists()).toBe(true)
+
+    await wrapper.find('[data-testid="info-matched-only"] input').setValue(true)
+
+    expect(find('info-source-line').exists()).toBe(false)
+    expect(find('info-matched-row').exists()).toBe(true)
   })
 
   it('gives no distance without two coordinate pairs', () => {
@@ -123,15 +159,15 @@ describe('ReconciliationInfoTab', () => {
     expect(text('info-error')).toContain('The service does not provide record values.')
     expect(text('info-compare')).toContain('59.3350')
     expect(text('info-saved')).toContain('Proposed')
-    expect(text('info-source-row')).toContain(longText)
+    expect(text('info-compare')).toContain(longText)
   })
 
   it('lists every source column in full', () => {
     const { text } = mountTab()
 
-    for (const column of ['site_name', 'lat', 'lon', 'comment']) expect(text('info-source-row')).toContain(column)
-    expect(text('info-source-row')).toContain(longText)
-    expect(text('info-source-row')).not.toContain('local_key_value')
-    expect(text('info-source-row')).not.toContain('Saved note')
+    for (const column of ['site_name', 'lat', 'lon', 'comment']) expect(text('info-compare')).toContain(column)
+    expect(text('info-compare')).toContain(longText)
+    expect(text('info-compare')).not.toContain('local_key_value')
+    expect(text('info-compare')).not.toContain('Saved note')
   })
 })
