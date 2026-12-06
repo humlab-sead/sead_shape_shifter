@@ -475,6 +475,16 @@ class ReconciliationRecord(BaseModel):
     )
 
 
+class ReconciliationRecordDetails(BaseModel):
+    """The values of one target record, for comparing it with a source row."""
+
+    target_id: int = Field(..., gt=0, description="Numeric target ID of the record")
+    type: str = Field(..., min_length=1, description="Record type of the specification")
+    name: str | None = None
+    description: str | None = None
+    fields: dict[str, Any] = Field(default_factory=dict, description="Other record values, keyed by property ID where known")
+
+
 class RecordSelectionSearchRequest(BaseModel):
     """Operator search text plus optional declared property context."""
 

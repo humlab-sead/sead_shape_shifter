@@ -102,6 +102,7 @@ class FakeSelectionClient:
         completeness: str = "complete",
         failure: Exception | None = None,
         manifest: dict[str, Any] | None = None,
+        values: dict[str, Any] | None = None,
     ) -> None:
         self.version = version
         self.types = types if types is not None else [_capabilities()]
@@ -111,6 +112,8 @@ class FakeSelectionClient:
         self.completeness = completeness
         self.failure = failure
         self.manifest = manifest
+        self.values = values
+        self.value_calls: list[tuple[str, int]] = []
         self.capability_calls: list[bool] = []
         self.search_calls: list[tuple[str, str, int, dict[str, str] | None]] = []
         self.details_calls: list[tuple[str, int]] = []
@@ -136,6 +139,13 @@ class FakeSelectionClient:
         if self.details is None:
             raise RecordSelectionNotFoundError("No record exists for the requested identifier.")
         return self.details
+
+    async def get_record_values(self, record_type: str, target_id: int):
+        self.value_calls.append((record_type, target_id))
+        self._raise_if_failed()
+        if self.values is None:
+            raise RecordSelectionNotFoundError("No record exists for the requested identifier.")
+        return dict(self.values)
 
     async def list_records(self, record_type: str):
         self.list_calls.append(record_type)
@@ -274,6 +284,112 @@ class TestSelectionCapabilitiesRoute:
 
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as anonymous:
             response = await anonymous.get(f"{BASE}/capabilities")
+
+        assert response.status_code == 401, response.text
+
+
+class TestSelectionRecordRoute:
+    """One record's values are returned as data, with stable property names."""
+
+    def setup_method(self) -> None:
+        _reset_services()
+
+    def teardown_method(self) -> None:
+        _reset_services()
+
+    async def _get(self, client, tmp_path, monkeypatch, fake, target_id: Any = 5112, service_type: str | None = "feature_type"):
+        await _create_project(client, tmp_path, monkeypatch)
+        _write_catalog(tmp_path, service_type=service_type)
+        _install_service(monkeypatch, fake, tmp_path)
+        return await client.get(f"{BASE}/records/{target_id}")
+
+    async def test_returns_the_record_with_renamed_fields(self, authorized_client, tmp_path, monkeypatch) -> None:
+        values = {
+            "ID": 5112,
+            "Name": "Birka",
+            "Description": "Sediments.",
+            "Latitude": 59.33621,
+            "Longitude": 17.545465,
+            "National ID": None,
+            "place_names": "Sweden, Uppland",
+            "Types": "x",
+        }
+        fake = FakeSelectionClient(values=values)
+
+        response = await self._get(authorized_client, tmp_path, monkeypatch, fake)
+
+        assert response.status_code == 200, response.text
+        assert response.json() == {
+            "target_id": 5112,
+            "type": "feature_type",
+            "name": "Birka",
+            "description": "Sediments.",
+            "fields": {
+                "latitude": 59.33621,
+                "longitude": 17.545465,
+                "national_id": None,
+                "place_name": "Sweden, Uppland",
+                "Types": "x",
+            },
+        }
+        assert fake.value_calls == [("feature_type", 5112)]
+        assert not fake.details_calls and not fake.capability_calls
+
+    @pytest.mark.parametrize("column", ["Place Name", "Region", "Title"])
+    async def test_takes_the_name_from_the_first_name_column(self, authorized_client, tmp_path, monkeypatch, column) -> None:
+        fake = FakeSelectionClient(values={"ID": 5112, "Name": " ", column: "Uppland"})
+
+        response = await self._get(authorized_client, tmp_path, monkeypatch, fake)
+
+        assert response.status_code == 200, response.text
+        assert response.json()["name"] == "Uppland"
+        assert column not in response.json()["fields"]
+
+    async def test_returns_no_name_without_a_filled_name_column(self, authorized_client, tmp_path, monkeypatch) -> None:
+        fake = FakeSelectionClient(values={"ID": 5112, "Name": "", "Title": None, "Types": "x"})
+
+        response = await self._get(authorized_client, tmp_path, monkeypatch, fake)
+
+        assert response.status_code == 200, response.text
+        assert response.json()["name"] is None
+        assert response.json()["description"] is None
+
+    @pytest.mark.parametrize(
+        ("failure", "status_code", "error_code"),
+        [
+            (RecordSelectionNotFoundError("missing"), 404, None),
+            (RecordSelectionUnsupportedError("no values"), 400, "RECORD_SELECTION_UNSUPPORTED"),
+            (RecordSelectionUnavailableError("offline"), 503, "RECORD_SELECTION_UNAVAILABLE"),
+        ],
+    )
+    async def test_maps_service_failures(self, authorized_client, tmp_path, monkeypatch, failure, status_code, error_code) -> None:
+        response = await self._get(authorized_client, tmp_path, monkeypatch, FakeSelectionClient(failure=failure))
+
+        assert response.status_code == status_code, response.text
+        if error_code:
+            assert response.json()["detail"]["error_code"] == error_code
+
+    async def test_requires_a_configured_service_type(self, authorized_client, tmp_path, monkeypatch) -> None:
+        response = await self._get(authorized_client, tmp_path, monkeypatch, FakeSelectionClient(), service_type=None)
+
+        assert response.status_code == 400, response.text
+
+    @pytest.mark.parametrize("target_id", ["0", "-1", "abc", "2147483648"])
+    async def test_rejects_an_invalid_target_id(self, authorized_client, tmp_path, monkeypatch, target_id) -> None:
+        fake = FakeSelectionClient()
+
+        response = await self._get(authorized_client, tmp_path, monkeypatch, fake, target_id=target_id)
+
+        assert response.status_code == 422, response.text
+        assert not fake.value_calls
+
+    async def test_requires_authentication(self, authorized_client, tmp_path, monkeypatch) -> None:
+        await _create_project(authorized_client, tmp_path, monkeypatch)
+        _write_catalog(tmp_path)
+        _install_service(monkeypatch, FakeSelectionClient(), tmp_path)
+
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as anonymous:
+            response = await anonymous.get(f"{BASE}/records/5112")
 
         assert response.status_code == 401, response.text
 

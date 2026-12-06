@@ -25,6 +25,7 @@ import type {
   SavedDecision,
   CurationOptionsResponse,
   CuratedValues,
+  ReconciliationRecordDetails,
   SelectionBrowseResult,
   SelectionCapabilities,
   SelectionSearchRequest,
@@ -633,6 +634,15 @@ export const useReconciliationStore = defineStore('reconciliation', () => {
     return await reconciliationServiceApi.searchSelection(projectName, entityName, targetField, request)
   }
 
+  async function loadRecordDetails(
+    projectName: string,
+    entityName: string,
+    targetField: string,
+    targetId: number
+  ): Promise<ReconciliationRecordDetails> {
+    return await reconciliationServiceApi.getSelectionRecord(projectName, entityName, targetField, targetId)
+  }
+
   async function browseSelection(
     projectName: string,
     entityName: string,
@@ -1070,6 +1080,7 @@ export const useReconciliationStore = defineStore('reconciliation', () => {
     loadSelectionCapabilities,
     searchSelection,
     browseSelection,
+    loadRecordDetails,
     loadCurationOptions,
     getCurationOptions,
     fetchSavedDecisionStates,

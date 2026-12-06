@@ -202,11 +202,13 @@ Select a row to show it in the decision pane. Drag the divider, or focus it and 
 
 | Part | Behavior |
 |------|----------|
+| Header | The row's label and key. An **Unsaved** chip shows while the row has a staged decision. |
+| Info tab | Compares the source row with one SEAD record: the one selected on another tab, else the staged, saved or current target ID; the column heading says which. The first line compares the search label with the record name, each property mapping gets a line, and other record values follow. The distance is shown when both sides have a numeric latitude and longitude. Then come the saved and unsaved decision, the current ID with its source, saved notes, the parent of a grouped row, and every source column. A value that was not returned is shown as `—`. |
 | Candidates tab | The cached candidates of the row. Without candidates it offers **Find Candidates** and a search for the row label. |
 | Search tab | Searches text and optional context entered by the reviewer. Enter searches immediately; typing waits about 300 ms. Results may be ranked. They are limited suggestions, not proof that a record is absent. |
 | `id: <number>` | On the Search tab, an exact lookup of one record by target ID. Invalid syntax is an input error and is never retried as text search. |
 | Browse tab | Downloads the complete target list when it fits the service's advertised row and byte limits, then filters and sorts it in the browser. `%`, `_`, and `*` are literal characters. A list that is too large is reported; no partial list is shown. |
-| Accept | Stages the selected record and moves to the next row. Staging is not saving. |
+| Accept | Stages the selected record and moves to the next row. Staging is not saving. Opening **Info** keeps the selection, and Accept there stages it; it is off without a selection. |
 | New… / Edit New values | Opens the New-value form, stages a New decision and moves to the next row. This approves later new-record handling; it does not create a record. An empty search result never stages New on its own. |
 | Reject | Stages a rejection and moves to the next row. |
 | Skip | Moves to the next row without staging anything. A decision already staged for the row is kept. |
@@ -217,6 +219,8 @@ Select a row to show it in the decision pane. Drag the divider, or focus it and 
 | Group under… / Ungroup | Groups selected rows under one parent row, or takes a row out of its group. See [3.6 Group Rows](#36-group-rows). |
 
 When record search is not available for the specification, the pane states the reason, the **Search** tab shows up to ten suggestions for at least two typed characters, and **Browse** is disabled. A suggestion miss does not mean the row is new.
+
+The **Info** tab requests a record only while it is open, through the reconciliation service's `/flyout/entity` response. It needs a service that returns the record values in that response as `json`. With another service, or when the request fails, the tab shows the reason with the source values, and matching and deciding work as before.
 
 A row without a business key cannot be decided. A decision can be staged for a row with a source error, but the save refuses it.
 

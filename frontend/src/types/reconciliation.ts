@@ -321,6 +321,15 @@ export interface SelectionRecord {
   score?: number | null
 }
 
+/** The values of one target record, for comparing it with a source row. */
+export interface ReconciliationRecordDetails {
+  target_id: number
+  type: string
+  name: string | null
+  description: string | null
+  fields: Record<string, unknown>
+}
+
 export interface SelectionSearchRequest {
   query: string
   limit?: number

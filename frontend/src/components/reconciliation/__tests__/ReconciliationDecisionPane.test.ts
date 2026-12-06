@@ -32,6 +32,9 @@ vi.mock('ag-grid-vue3', () => ({
 }))
 
 const record: SelectionRecord = { id: 'record/201', target_id: 201, type: 'site', name: 'Iron Age', fields: {} }
+function details(targetId: number) {
+  return { target_id: targetId, type: 'site', name: `Record ${targetId}`, description: null, fields: {} }
+}
 const suggestion: ReconciliationCandidate = {
   id: 'https://authority.example.test/site/105',
   name: 'Suggested',
@@ -66,6 +69,7 @@ const store = reactive({
   loadSelectionCapabilities: vi.fn(),
   searchSelection: vi.fn(),
   browseSelection: vi.fn(),
+  loadRecordDetails: vi.fn(),
   suggestEntities: vi.fn(),
   decisionStatesFromPreview: vi.fn(() => ({})),
   loadWorkspaceDraft: vi.fn(() => ({ status: 'empty', draft: null })),
@@ -124,6 +128,7 @@ async function mountPane(
     rows?: ReconciliationPreviewRow[]
     canRemoveSaved?: boolean
     removeDisabled?: boolean
+    currentId?: unknown
   } = {}
 ) {
   const list = options.rows ?? rows
@@ -160,6 +165,10 @@ async function mountPane(
               : { status: 'supported', canMatch: true, message: null },
           canGoNext: true,
           canRemoveSaved: options.canRemoveSaved,
+          currentId:
+            options.currentId === undefined
+              ? null
+              : { id: options.currentId, source: { label: 'Normalized', description: '', icon: '' } },
           removeDisabled: options.removeDisabled,
           onDecide: (apply: () => void) => apply(),
         })
@@ -201,7 +210,7 @@ async function chooseMore(testId: string) {
 }
 
 function activeTab(): string {
-  return ['candidates', 'search', 'browse'].find(
+  return ['info', 'candidates', 'search', 'browse'].find(
     (name) => byId(`pane-tab-${name}`).attributes('aria-selected') === 'true'
   )!
 }
@@ -231,6 +240,7 @@ describe('ReconciliationDecisionPane', () => {
     store.searchSelection.mockImplementation(async () => ({ mode: 'ranked', items: [record] }))
     store.browseSelection.mockImplementation(async () => ({ items: [record], completeness: 'complete' }))
     store.suggestEntities.mockImplementation(async () => [suggestion])
+    store.loadRecordDetails.mockImplementation(async (_p: string, _e: string, _t: string, id: number) => details(id))
   })
 
   it('asks for a row when none is active', async () => {
@@ -243,7 +253,8 @@ describe('ReconciliationDecisionPane', () => {
     const host = await mountPane(0)
     expect(activeTab()).toBe('candidates')
     expect(byId('pane-tab-candidates').text()).toBe('Candidates (3)')
-    expect(byId('pane-saved-notes').text()).toContain('earlier note')
+    await click('pane-tab-info')
+    expect(byId('info-saved-notes').text()).toContain('earlier note')
 
     await host.setProps({ index: 1 })
     await flushPromises()
@@ -268,7 +279,8 @@ describe('ReconciliationDecisionPane', () => {
     await click('pane-accept')
 
     expect(drafts.decisions.value.A).toMatchObject({ status: 'accepted', target_id: 102, name: 'Strong' })
-    expect(byId('pane-staged').text()).toContain('Staged Accept: Strong (102)')
+    await click('pane-tab-info')
+    expect(byId('info-unsaved').text()).toContain('Accept Strong (102)')
     expect(document.body.querySelector('.v-overlay--active')).toBeNull()
   })
 
@@ -388,7 +400,8 @@ describe('ReconciliationDecisionPane', () => {
 
     await click('pane-reject')
     expect(drafts.decisions.value.A).toEqual({ status: 'rejected' })
-    expect(byId('pane-staged').text()).toContain('Staged Reject')
+    await click('pane-tab-info')
+    expect(byId('info-unsaved').text()).toContain('Reject')
 
     await click('pane-clear-staged')
     expect(drafts.decisions.value.A).toBeUndefined()
@@ -868,7 +881,8 @@ describe('ReconciliationDecisionPane groups', () => {
     drafts.stageGrouped(['F'], 'P')
     await flushPromises()
 
-    expect(byId('pane-staged').text()).toContain('Staged group under Parent')
+    await click('pane-tab-info')
+    expect(byId('info-unsaved').text()).toContain('Group under Parent')
     expect(byId('pane-ungroup').exists()).toBe(false)
     expect(disabled('pane-new')).toBe(true)
 
@@ -894,5 +908,229 @@ describe('ReconciliationDecisionPane groups', () => {
     expect(drafts.decisions.value.gone).toEqual({ status: 'ungrouped', parent_key: 'P' })
     expect(pane.findAll('[data-testid="pane-ungroup-child"]')).toHaveLength(1)
     expect(disabled('pane-reject')).toBe(true)
+  })
+})
+
+describe('ReconciliationDecisionPane Info tab', () => {
+  const saved: ReconciliationPreviewRow = {
+    ...withCandidates,
+    local_key_value: 'S',
+    status: 'accepted',
+    target_id: 301,
+  }
+  const list = [withCandidates, plain, saved, { ...plain, local_key_value: 'P2', site_name: 'Pi' }]
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    document.querySelectorAll('.v-overlay-container').forEach((element) => element.remove())
+    store.loadSelectionCapabilities.mockImplementation(async () => capabilities())
+    store.searchSelection.mockImplementation(async () => ({ mode: 'ranked', items: [record] }))
+    store.browseSelection.mockImplementation(async () => ({ items: [record], completeness: 'complete' }))
+    store.suggestEntities.mockImplementation(async () => [suggestion])
+    store.loadRecordDetails.mockImplementation(async (_p: string, _e: string, _t: string, id: number) => details(id))
+  })
+
+  it('is the first tab without changing the default, and a new row opens its own default', async () => {
+    const host = await mountPane(0, { rows: list })
+    const tabs = pane.findAll('[data-testid^="pane-tab-"]').map((tab) => tab.attributes('data-testid'))
+
+    expect(tabs).toEqual(['pane-tab-info', 'pane-tab-candidates', 'pane-tab-search', 'pane-tab-browse'])
+    expect(activeTab()).toBe('candidates')
+
+    await candidateRows()[1]!.trigger('click')
+    await click('pane-tab-info')
+    await host.setProps({ index: 2 })
+    await flushPromises()
+
+    expect(activeTab()).toBe('candidates')
+    expect(store.loadRecordDetails).toHaveBeenCalledTimes(1)
+  })
+
+  it('requests the selected candidate only once Info is open', async () => {
+    await mountPane(0, { rows: list })
+    await candidateRows()[1]!.trigger('click')
+    expect(store.loadRecordDetails).not.toHaveBeenCalled()
+
+    await click('pane-tab-info')
+
+    expect(store.loadRecordDetails).toHaveBeenCalledExactlyOnceWith('p', 'site', 'site_name', 102)
+    expect(byId('info-heading').text()).toBe('SEAD: Record 102 (102), selected candidate')
+  })
+
+  it.each([
+    ['a selection before the saved target', 2, true, null, '(102), selected candidate'],
+    ['a staged accept before the saved target', 2, false, 'accept', '(201), staged target'],
+    ['the saved target', 2, false, null, '(301), saved target'],
+    ['the saved target when Reject is staged', 2, false, 'reject', '(301), saved target'],
+    ['the current ID', 1, false, null, '(401), current ID'],
+  ])('compares with %s', async (_name, index, select, staged, heading) => {
+    await mountPane(index, { rows: list, currentId: 401 })
+    if (select) await candidateRows()[1]!.trigger('click')
+    if (staged === 'accept') drafts.stageAccepted('S', record)
+    if (staged === 'reject') drafts.stageRejected('S')
+
+    await click('pane-tab-info')
+
+    expect(byId('info-heading').text()).toContain(heading)
+  })
+
+  it('gives a reason instead of requesting a candidate without a numeric ID', async () => {
+    await mountPane(0, { rows: list })
+    await candidateRows()[2]!.trigger('click')
+    await click('pane-tab-info')
+
+    expect(store.loadRecordDetails).not.toHaveBeenCalled()
+    expect(byId('info-no-record').text()).toContain('urn:no-number')
+  })
+
+  it.each([
+    ['abc', 'abc'],
+    [0, '0'],
+    [1.5, '1.5'],
+    [null, 'no selected, staged, saved or current target ID'],
+  ])('gives a reason instead of requesting the current ID %j', async (currentId, reason) => {
+    await mountPane(1, { rows: list, currentId })
+    await click('pane-tab-info')
+
+    expect(store.loadRecordDetails).not.toHaveBeenCalled()
+    expect(byId('info-no-record').text()).toContain(reason)
+  })
+
+  it('accepts the selected candidate from Info', async () => {
+    await mountPane(0, { rows: list })
+    await candidateRows()[1]!.trigger('click')
+    await click('pane-tab-info')
+    await click('pane-accept')
+
+    expect(drafts.decisions.value.A).toMatchObject({ status: 'accepted', target_id: 102 })
+  })
+
+  it.each([
+    ['saved', 2],
+    ['current', 1],
+  ])('keeps Accept off with only a %s target', async (_name, index) => {
+    await mountPane(index, { rows: list, currentId: 401 })
+    await click('pane-tab-info')
+
+    expect(disabled('pane-accept')).toBe(true)
+  })
+
+  it('keeps Accept off with only a staged target', async () => {
+    await mountPane(1, { rows: list })
+    drafts.stageAccepted('B', record)
+    await click('pane-tab-info')
+
+    expect(disabled('pane-accept')).toBe(true)
+  })
+
+  it('keeps a Search selection and its results across Info', async () => {
+    await mountPane(1, { rows: list })
+    await type('workspace-search-input', 'iron')
+    await click('result-201')
+    await click('pane-tab-info')
+    expect(byId('info-heading').text()).toContain('(201), selected record')
+
+    await click('pane-tab-search')
+
+    expect(byId('result-201').exists()).toBe(true)
+    expect(disabled('pane-accept')).toBe(false)
+    expect(store.searchSelection).toHaveBeenCalledTimes(1)
+    await click('pane-accept')
+    expect(drafts.decisions.value.B).toMatchObject({ status: 'accepted', target_id: 201 })
+  })
+
+  it('keeps a Browse selection across Info', async () => {
+    await mountPane(0, { rows: list })
+    await click('pane-tab-browse')
+    await click('result-201')
+    await click('pane-tab-info')
+    await click('pane-tab-browse')
+
+    expect(disabled('pane-accept')).toBe(false)
+    expect(store.browseSelection).toHaveBeenCalledTimes(1)
+  })
+
+  it('clears the selection when Info leads to another tab', async () => {
+    await mountPane(0, { rows: list })
+    await candidateRows()[0]!.trigger('click')
+    await click('pane-tab-info')
+    await click('pane-tab-search')
+    await click('pane-tab-candidates')
+
+    expect(disabled('pane-accept')).toBe(true)
+  })
+
+  it('still opens Search for a row without candidates after Info', async () => {
+    const host = await mountPane(1, { rows: list })
+    await click('pane-tab-info')
+    await host.setProps({ index: 3 })
+    await flushPromises()
+
+    expect(activeTab()).toBe('search')
+  })
+
+  it('sends a pending search for the label while Info is open', async () => {
+    let answer!: (value: SelectionCapabilities) => void
+    store.loadSelectionCapabilities.mockImplementation(
+      () => new Promise<SelectionCapabilities>((resolve) => (answer = resolve))
+    )
+    await mountPane(1, { rows: list })
+    await click('pane-tab-candidates')
+    await click('pane-search-label')
+    await click('pane-tab-info')
+
+    answer(capabilities())
+    await flushPromises()
+
+    expect(store.searchSelection).toHaveBeenCalledWith('p', 'site', 'site_name', { query: 'Beta', limit: 25 })
+    expect(activeTab()).toBe('info')
+  })
+
+  it('stays on Info when the type turns out to be browse-only', async () => {
+    let answer!: (value: SelectionCapabilities) => void
+    store.loadSelectionCapabilities.mockImplementation(
+      () => new Promise<SelectionCapabilities>((resolve) => (answer = resolve))
+    )
+    await mountPane(1, { rows: list })
+    await click('pane-tab-info')
+
+    answer(capabilities({ search_supported: false, identifier_search_supported: false }))
+    await flushPromises()
+    expect(activeTab()).toBe('info')
+
+    await click('pane-tab-browse')
+    expect(activeTab()).toBe('browse')
+    expect(disabled('pane-tab-search')).toBe(true)
+  })
+
+  it('keeps the key in the header and marks an unsaved decision', async () => {
+    await mountPane(0, { rows: list })
+    expect(byId('pane-status').text()).toBe('key: A')
+    expect(byId('pane-unsaved').exists()).toBe(false)
+
+    await click('pane-reject')
+
+    expect(byId('pane-unsaved').text()).toBe('Unsaved')
+  })
+
+  it.each([
+    [0, 'Proposed', 'None'],
+    [1, 'None', 'None'],
+    [2, 'Accepted (301)', 'None'],
+  ])('describes the saved and unsaved state of row %i', async (index, savedText, unsavedText) => {
+    await mountPane(index, { rows: list })
+    await click('pane-tab-info')
+
+    expect(byId('info-saved').text()).toContain(savedText)
+    expect(byId('info-unsaved').text()).toContain(unsavedText)
+  })
+
+  it('keeps deciding possible when the record cannot be loaded', async () => {
+    store.loadRecordDetails.mockRejectedValue(new Error('no record values'))
+    await mountPane(2, { rows: list })
+    await click('pane-tab-info')
+
+    expect(byId('info-error').text()).toContain('no record values')
+    for (const button of ['pane-new', 'pane-reject', 'pane-skip']) expect(disabled(button)).toBe(false)
   })
 })
