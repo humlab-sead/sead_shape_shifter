@@ -191,7 +191,7 @@
 
         <div v-else-if="tab === 'search' && unavailableReason" class="decision-pane-mode mt-2">
           <div class="text-caption mb-2" data-testid="pane-suggest-note">
-            Record search is unavailable: {{ unavailableReason }} Search shows suggestions instead.
+            Search shows name suggestions only, with no record lookup. Reason: {{ unavailableReason }}
           </div>
           <v-text-field
             v-model="searchQuery"
