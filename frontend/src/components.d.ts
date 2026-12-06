@@ -57,6 +57,7 @@ declare module 'vue' {
     QueryCondition: typeof import('./components/query/QueryCondition.vue')['default']
     QueryEditor: typeof import('./components/query/QueryEditor.vue')['default']
     QueryResults: typeof import('./components/query/QueryResults.vue')['default']
+    ReconciliationCompareTable: typeof import('./components/reconciliation/ReconciliationCompareTable.vue')['default']
     ReconciliationDecisionPane: typeof import('./components/reconciliation/ReconciliationDecisionPane.vue')['default']
     ReconciliationGrid: typeof import('./components/reconciliation/ReconciliationGrid.vue')['default']
     ReconciliationHelpDialog: typeof import('./components/reconciliation/ReconciliationHelpDialog.vue')['default']

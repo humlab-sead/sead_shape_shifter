@@ -1,38 +1,16 @@
 <template>
   <div class="info-tab">
-    <section data-testid="info-compare">
-      <v-progress-linear v-if="state === 'loading'" indeterminate data-testid="info-loading" />
-      <v-alert v-if="state === 'error'" type="warning" variant="tonal" density="compact" data-testid="info-error">
-        {{ error }}
-      </v-alert>
-      <p v-if="targetId === null" class="text-body-2 text-medium-emphasis" data-testid="info-no-record">
-        {{ noRecordReason }}
-      </p>
-      <table class="info-table">
-        <thead>
-          <tr>
-            <th scope="col">Compare</th>
-            <th scope="col">Source row</th>
-            <th scope="col" data-testid="info-heading">{{ heading }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="line in lines" :key="line.label">
-            <th scope="row">
-              {{ line.label }}
-              <span v-if="line.sourceColumn" class="text-medium-emphasis">({{ line.sourceColumn }})</span>
-            </th>
-            <td>{{ formatInfoValue(line.sourceValue) }}</td>
-            <td>{{ formatInfoValue(line.recordValue) }}</td>
-          </tr>
-          <tr v-if="distance !== null" data-testid="info-distance">
-            <th scope="row">Distance</th>
-            <td></td>
-            <td>{{ distance.toFixed(2) }} km</td>
-          </tr>
-        </tbody>
-      </table>
-    </section>
+    <ReconciliationCompareTable
+      :row="row"
+      :target-field="targetField"
+      :property-mappings="propertyMappings"
+      :target-id="targetId"
+      :origin="origin"
+      :no-record-reason="noRecordReason"
+      :record="record"
+      :state="state"
+      :error="error"
+    />
 
     <section>
       <h3 class="text-subtitle-2">Status</h3>
@@ -42,6 +20,18 @@
           <dd>{{ line.value }}</dd>
         </div>
       </dl>
+    </section>
+
+    <section v-if="Object.keys(curatedValues).length" data-testid="info-curated-values">
+      <h3 class="text-subtitle-2">Saved or staged New insert values</h3>
+      <table class="info-table">
+        <tbody>
+          <tr v-for="(value, column) in curatedValues" :key="column">
+            <th scope="row">{{ column }}</th>
+            <td>{{ formatCurationValue(value) }}</td>
+          </tr>
+        </tbody>
+      </table>
     </section>
 
     <section data-testid="info-source-row">
@@ -62,41 +52,31 @@
 import { computed } from 'vue'
 import type { ReconciliationPreviewRow, ReconciliationRecordDetails } from '@/types/reconciliation'
 import type { CurrentIdSource } from '@/utils/reconciliationCurrentId'
-import { compareLines, distanceKm, formatInfoValue, sourceColumns, type RecordOrigin } from '@/utils/reconciliationInfo'
+import { formatCurationValue } from '@/utils/reconciliationDrafts'
+import { formatInfoValue, sourceColumns, type RecordOrigin } from '@/utils/reconciliationInfo'
+import ReconciliationCompareTable from './ReconciliationCompareTable.vue'
 
-const props = defineProps<{
-  row: ReconciliationPreviewRow
-  targetField: string
-  propertyMappings: Record<string, string>
-  targetId: number | null
-  origin: RecordOrigin | null
-  /** Why there is no record to compare with. */
-  noRecordReason: string
-  record: ReconciliationRecordDetails | null
-  state: 'idle' | 'loading' | 'ready' | 'error'
-  error: string
-  saved: string
-  unsaved: string
-  currentId: { id: unknown; source: CurrentIdSource } | null
-  parentLabel: string | null
-}>()
-
-const ORIGIN_LABELS: Record<RecordOrigin, string> = {
-  'selected candidate': 'selected candidate',
-  'selected record': 'selected record',
-  staged: 'staged target',
-  saved: 'saved target',
-  current: 'current ID',
-}
-
-const heading = computed(() => {
-  if (props.targetId === null) return 'SEAD'
-  const named = props.record?.name ? `${props.record.name} (${props.targetId})` : String(props.targetId)
-  return props.origin ? `SEAD: ${named}, ${ORIGIN_LABELS[props.origin]}` : `SEAD: ${named}`
-})
-
-const lines = computed(() => compareLines(props.row, props.targetField, props.propertyMappings, props.record))
-const distance = computed(() => distanceKm(props.row, props.propertyMappings, props.record))
+const props = withDefaults(
+  defineProps<{
+    row: ReconciliationPreviewRow
+    targetField: string
+    propertyMappings: Record<string, string>
+    targetId: number | null
+    origin: RecordOrigin | null
+    /** Why there is no record to compare with. Empty when the row simply has no target ID. */
+    noRecordReason: string
+    record: ReconciliationRecordDetails | null
+    state: 'idle' | 'loading' | 'ready' | 'error'
+    error: string
+    saved: string
+    unsaved: string
+    currentId: { id: unknown; source: CurrentIdSource } | null
+    parentLabel: string | null
+    /** Insert values of a saved or staged New decision. */
+    curatedValues?: Record<string, unknown>
+  }>(),
+  { curatedValues: () => ({}) }
+)
 
 const currentIdText = computed(() => {
   if (props.currentId?.source.label === 'Unavailable') return 'Unavailable'

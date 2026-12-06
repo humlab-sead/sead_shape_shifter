@@ -55,16 +55,6 @@
       </div>
     </div>
     <v-alert
-      v-if="saveSummary"
-      type="success"
-      variant="tonal"
-      density="compact"
-      class="mb-2"
-      data-testid="review-save-summary"
-    >
-      {{ saveSummary }}
-    </v-alert>
-    <v-alert
       v-if="restoreNotice"
       type="info"
       variant="tonal"
@@ -221,6 +211,12 @@
         </v-card-actions>
       </v-card>
     </v-dialog>
+    <v-snackbar v-model="summaryOpen" color="success" timeout="8000" data-testid="review-save-summary">
+      {{ saveSummary }}
+      <template #actions>
+        <v-btn variant="text" data-testid="review-save-summary-close" @click="summaryOpen = false">Close</v-btn>
+      </template>
+    </v-snackbar>
   </div>
 </template>
 
@@ -319,6 +315,11 @@ const drafts = useReviewDrafts({
   onSaved: () => void leaveHiddenRow(),
 })
 const { decisions, unsavedCount, saving, saveError, saveIssues, saveSummary, restoreNotice, storageError } = drafts
+// The save summary is a timed message at the bottom of the view; it can also be closed by hand.
+const summaryOpen = ref(false)
+watch(saveSummary, (text) => {
+  summaryOpen.value = Boolean(text)
+})
 const { conflict, conflictChanges } = drafts
 
 // ---------- The active row ----------
