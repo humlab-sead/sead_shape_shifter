@@ -61,6 +61,8 @@ A command run outside the SIMS service, after a package is deployed:
 
 It reuses the table list and database access of the backfill.
 
+With a [shared identity database](https://github.com/humlab-sead/sead_authority_service/blob/dev/docs/proposals/SIMS_SHARED_IDENTITY_DATABASE.md), the command reads one SEAD database and writes the identity database, and `materialized` then applies to staging and production alike. Which SEAD database it may read is an open question below.
+
 A row can be linked by ID in a later delivery only after this command has run.
 
 ### Coverage check
@@ -82,7 +84,7 @@ The backfill's coverage check stays the single check. After a reconcile, it must
 ## Testing And Validation
 
 On a disposable database: deploy a package, run the reconcile command twice, then run a second delivery that links to a row from the first. Include a withdrawn package, a UUID mismatch and a table whose UUID column was added for S. Repeat the UUID check for every deploy strategy.
-When 
+
 ## Acceptance Criteria
 
 - `P-AC-1` No change request deployed after the backfill inserts a tracked row with an ID or UUID that SIMS did not issue.
@@ -96,10 +98,11 @@ When
 
 - Confirmed: SIMS issues IDs and UUIDs for tracked entities; every tracked table has a UUID column; SIMS does not read SEAD at runtime; SEAD owns its database integrity.
 - To decide on approval: the reconcile command and the choice not to rely on sequences.
-- Resolve the open questions before the task plan.
+- Resolve the open questions before the task plan. The SEAD database question must also be decided before real work starts on staging.
 
 ## Open Questions
 
+- Which SEAD database does the reconcile command read, so what does `materialized` mean? Recommended: a database built from the `sead_change_control` plan, after the change request is merged there and deployed on it. This avoids waiting for a production release and ignores local experiments. The answer must also say how production receives an earlier change request before a later one that links to its rows, and what happens to the later one if the earlier one is withdrawn.
 - Who runs the reconcile command, and in which repository does it live?
 - How does a hand-written SEAD change request get IDs and UUIDs from SIMS? Without defaults it cannot insert tracked rows until this is answered.
 - When a source supplies a UUID for a new row, does SIMS adopt it?
