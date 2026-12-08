@@ -4,17 +4,18 @@
 
 - Proposed change — draft for review
 - Scope: rules and software changes for identities created after the [backfill](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md)
-- Goal: every SEAD row added after cutover has a matching, `materialized` SIMS identity
+- Goal: every SEAD row added after cutover has a matching SIMS identity, and later deliveries can link to it
 
 Related: the [cutover plan](SEAD_IDENTITY_CUTOVER.md) orders this work with the other prerequisites.
 
 ## Summary
 
-After the backfill, SIMS is the only issuer of IDs and UUIDs for tracked entities. Generated packages write both into new rows. After a package is deployed, a reconcile command compares SIMS with SEAD and marks the identities that now have a SEAD row as `materialized`.
+After the backfill, SIMS is the only issuer of IDs and UUIDs for tracked entities. Generated packages write both into new rows. SIMS accepts a link to any identity it has issued and not invalidated. Consistency is protected in SEAD, at deployment. SIMS is not told when a package is deployed.
 
 ## Problem
 
 - SIMS binds an accepted link (`approved_aggregate_id`) only to a `materialized` identity. No Authority Service code outside its tests sets that state, so a row created by one delivery cannot be linked by ID in a later one.
+- Setting the state needs a step that reads SEAD after each deployment. With one [shared identity database](https://github.com/humlab-sead/sead_authority_service/blob/dev/docs/proposals/SIMS_SHARED_IDENTITY_DATABASE/SIMS_SHARED_IDENTITY_DATABASE.md), the state could not say whether a row is in staging or in production.
 - Shape Shifter generates `submission_uuid` itself and its package builder does not use the SIMS `tracked_identity_uuid`. New rows therefore get UUIDs that differ from SIMS.
 - Writers that call a SEAD sequence or choose their own IDs can still use IDs that SIMS will also allocate.
 
@@ -22,7 +23,7 @@ After the backfill, SIMS is the only issuer of IDs and UUIDs for tracked entitie
 
 - who may issue IDs and UUIDs after the backfill
 - UUIDs on new rows in generated packages
-- marking identities `materialized` after deployment
+- linking to rows from earlier deliveries
 - checking new rows
 
 ## Non-Goals
@@ -49,65 +50,64 @@ Sequences are not relied on for protection. Generated packages advance the `data
 
 A generated package writes the SIMS `tracked_identity_uuid` into each new tracked row, including `submission_uuid`.
 
-### Reconcile after deployment
+### Links to rows from earlier deliveries
 
-A command run outside the SIMS service, after a package is deployed:
+SIMS accepts an `approved_aggregate_id` when it has a tracked identity of that entity type that is not `invalidated`. It no longer requires `materialized`, so no step marks identities after deployment. The [reconciliation contract](https://github.com/humlab-sead/sead_authority_service/blob/dev/docs/proposals/RECONCILIATION_IDENTITY_CONTRACT/RECONCILIATION_IDENTITY_CONTRACT.md) defines the SIMS rule.
 
-- finds identities in state `allocated`
-- marks an identity `materialized` when SEAD has a row with its `aggregate_id` and UUID
-- reports a row whose UUID differs, and leaves that identity unchanged
-- leaves identities without a SEAD row unchanged; they may belong to a package that is pending or withdrawn
-- changes nothing when run again without new deployments
+A deployment may fail. What must not happen is a deployment that succeeds and leaves the database inconsistent. This relies on:
 
-It reuses the table list and database access of the backfill.
+1. SEAD database constraints. A generated change request runs in one transaction, so a failed constraint leaves nothing behind.
+2. Guards, added by whoever implements a change, that reject it when a precondition is not met. For generated change requests this is Shape Shifter.
+3. Whoever adds and schedules changes considering the dependencies between them, for example with a Sqitch dependency (`-r project:change`).
 
-With a [shared identity database](https://github.com/humlab-sead/sead_authority_service/blob/dev/docs/proposals/SIMS_SHARED_IDENTITY_DATABASE/SIMS_SHARED_IDENTITY_DATABASE.md), the command reads one SEAD database and writes the identity database, and `materialized` then applies to staging and production alike. Which SEAD database it may read is an open question below.
+Constraints do not cover these cases, so generated change requests need guards for them:
 
-A row can be linked by ID in a later delivery only after this command has run.
+- an `UPDATE` that matches no row, which today succeeds and changes nothing
+- a reference in a column without a foreign key. The [schema reference](../../sead/columns.csv) shows `tbl_chronologies.relative_age_type_id`, `tbl_contacts.location_id`, `tbl_dating_labs.country_id`, `tbl_dendro_dates.season_id`, `tbl_site_preservation_status.assessment_author_contact_id` and `tbl_species_associations.associated_taxon_id`
 
 ### Coverage check
 
-The backfill's coverage check stays the single check. After a reconcile, it must report no SEAD row without an identity, no UUID mismatch and no identity with a SEAD row in a state other than `materialized`. SIMS-only identities remain allowed.
+The backfill's coverage check stays the single check. It must report no SEAD row without an identity and no UUID mismatch. It does not check the lifecycle state. SIMS-only identities remain allowed; they may belong to a package that is pending or withdrawn.
 
 ## Alternatives Considered
 
-- **Deployment calls a SIMS acknowledgement endpoint:** more direct, but needs a hook in the deployment tooling and handling for a lost call. A reconcile command can be rerun.
-- **Packages update `sead_identity` in SQL:** atomic with the insert, but couples every package to the SIMS schema.
-- **Let SIMS accept approved IDs that are only `allocated`:** SIMS could then bind rows that were never deployed.
+- **Keep `materialized` and mark it with a command after each deployment:** someone must run it, a forgotten run blocks later links, and one state cannot describe both staging and production.
+- **Deployment calls a SIMS acknowledgement endpoint:** needs a hook in the deployment tooling and handling for a lost call, and has the same limit of one state.
+- **Packages update `sead_identity` in SQL:** not possible when the identity database is separate, and couples every package to the SIMS schema.
 - **Keep ID defaults and advance the sequences:** does not protect IDs that are allocated but not yet deployed.
 
 ## Risks And Tradeoffs
 
-- Someone must run the reconcile command after each deployment. A forgotten run blocks later links to the new rows, with a clear SIMS error.
-- A writer that ignores the rule can take an ID before SIMS-based deployment. The package then fails on the primary key, or the reconcile command reports a UUID mismatch.
+- SIMS accepts an ID whose row was never deployed. A package that links to it fails at deployment, not during preparation.
+- A reference to an ID succeeds against whatever row has it. This is correct only while SIMS is the only issuer.
+- Two change requests prepared separately can each add the same real-world thing as new. Both deploy unless a unique constraint covers it.
+- A manual link to the wrong existing row deploys. Only review can catch it.
+- A writer that ignores the issuing rule can take an ID before SIMS-based deployment. The package then fails on the primary key, or the coverage check reports a UUID mismatch.
 
 ## Testing And Validation
 
-On a disposable database: deploy a package, run the reconcile command twice, then run a second delivery that links to a row from the first. Include a withdrawn package, a UUID mismatch and a table whose UUID column was added for S. Repeat the UUID check for every deploy strategy.
+On a disposable database: deploy a package, then run a second delivery that links to a row from the first. Include a link to an invalidated identity, an update of a missing row, a missing reference in a column without a foreign key, a UUID mismatch and a table whose UUID column was added for S. Repeat the UUID and guard checks for every deploy strategy.
 
 ## Acceptance Criteria
 
 - `P-AC-1` No change request deployed after the backfill inserts a tracked row with an ID or UUID that SIMS did not issue.
 - `P-AC-2` New tracked rows carry the SIMS `tracked_identity_uuid`, in every deploy strategy.
-- `P-AC-3` After the reconcile command, every identity with a matching SEAD row is `materialized`, and identities without a row are unchanged.
-- `P-AC-4` A UUID mismatch is reported with entity type and ID, and the identity is not marked.
-- `P-AC-5` A second delivery links by approved ID to a row created by the first.
-- `P-AC-6` A rerun of the reconcile command changes nothing, and the coverage check then passes.
+- `P-AC-3` A generated change request fails to deploy when a row it updates or refers to is missing, in every deploy strategy.
+- `P-AC-4` The coverage check reports a UUID mismatch with entity type and ID.
+- `P-AC-5` A second delivery links by approved ID to a row created by the first, with no step in between.
 
 ## Planning Handoff
 
-- Confirmed: SIMS issues IDs and UUIDs for tracked entities; every tracked table has a UUID column; SIMS does not read SEAD at runtime; SEAD owns its database integrity.
-- To decide on approval: the reconcile command and the choice not to rely on sequences.
-- Resolve the open questions before the task plan. The SEAD database question must also be decided before real work starts on staging.
+- Confirmed: SIMS issues IDs and UUIDs for tracked entities; every tracked table has a UUID column; SIMS does not read SEAD at runtime; SEAD owns its database integrity; the `materialized` requirement is dropped; dependencies between change requests are the responsibility of whoever schedules them.
+- To decide on approval: the guards in generated change requests and the choice not to rely on sequences.
+- Resolve the open questions before the task plan.
 
 ## Open Questions
 
-- Which SEAD database does the reconcile command read, so what does `materialized` mean? Recommended: a database built from the `sead_change_control` plan, after the change request is merged there and deployed on it. This avoids waiting for a production release and ignores local experiments. The answer must also say how production receives an earlier change request before a later one that links to its rows, and what happens to the later one if the earlier one is withdrawn.
-- Who runs the reconcile command, and in which repository does it live?
 - How does a hand-written SEAD change request get IDs and UUIDs from SIMS? Without defaults it cannot insert tracked rows until this is answered.
 - When a source supplies a UUID for a new row, does SIMS adopt it?
 - How does the package builder learn about the new UUID columns, for example through the target model? Not checked.
 
 ## Final Recommendation
 
-Make SIMS the only issuer, write its IDs and UUIDs into new rows, and mark identities `materialized` with a rerunnable command after deployment.
+Make SIMS the only issuer, write its IDs and UUIDs into new rows, and rely on SEAD constraints and guards instead of tracking deployment in SIMS.

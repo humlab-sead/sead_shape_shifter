@@ -6,7 +6,7 @@ Proposals for switching SEAD to SIMS-issued identities. Only the backfill is app
 |---|---|
 | [Cutover plan](SEAD_IDENTITY_CUTOVER.md) | Order, gates, SEAD release prerequisites and regenerated packages |
 | [Backfill](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md) | How existing SEAD identities get into SIMS |
-| [Identity lifecycle after cutover](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md) | Who issues IDs and UUIDs, and how new rows become `materialized` |
+| [Identity lifecycle after cutover](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md) | Who issues IDs and UUIDs, and how later deliveries link to new rows |
 | [Provider-schema scopes](PROJECT_PROVIDER_SCOPE_CUTOVER.md) | Checklist for enabling each project |
 
 Background:

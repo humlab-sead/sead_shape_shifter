@@ -130,7 +130,7 @@ One transaction is possible because `sead_identity` and the SEAD tables are in t
 
 ### Coverage check
 
-A read-only check, runnable on its own, reports: tables in the entity set without a UUID column, SEAD rows without exactly one identity, UUID mismatches, identities that have a SEAD row but are not `materialized`, allocators not above the highest ID, and SIMS identities without a SEAD row. Only the last is informational. No cross-schema foreign keys are added; drift is detected by this check.
+A read-only check, runnable on its own, reports: tables in the entity set without a UUID column, SEAD rows without exactly one identity, UUID mismatches, allocators not above the highest ID, and SIMS identities without a SEAD row. Only the last is informational. No cross-schema foreign keys are added; drift is detected by this check.
 
 A tracked entity added later must therefore come with a UUID column.
 
