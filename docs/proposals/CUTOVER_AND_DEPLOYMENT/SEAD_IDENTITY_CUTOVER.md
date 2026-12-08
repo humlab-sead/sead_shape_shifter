@@ -44,11 +44,11 @@ Each gate must pass before the next starts. Record who passed it and when.
 |---|---|---|
 | 1. Decisions | Resolve the open questions of the identity lifecycle proposal | Each has a recorded answer |
 | 2. SEAD prerequisites | Deploy the submission schema, any required legacy migration and compatibility behavior, provider rows with codes, the site realignment and a UUID column on every tracked table | Present in the database that becomes S |
-| 3. Software | Release the backfill procedure, coverage check, reconcile command, SIMS support for ID `0`, identity policy changes and SIMS UUIDs in packages; change the writers and change requests that issue tracked IDs or rely on ID or UUID defaults | Acceptance checks pass on a disposable database |
+| 3. Software | Release the backfill procedure, coverage check, the [guards in generated change requests](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md#links-to-rows-from-earlier-deliveries), the SIMS rule for approved IDs, SIMS support for ID `0`, identity policy changes and SIMS UUIDs in packages; change the writers and change requests that issue tracked IDs or rely on ID or UUID defaults | Acceptance checks pass on a disposable database |
 | 4. Freeze | Stop all inserts into tracked tables | No pending change request inserts tracked rows |
 | 5. Starting point | Drop the ID and UUID defaults, dump the database, make the dump the new starting point and replace databases that must match SIMS with copies | [State S](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md#starting-state-s) is met, and a later change request deploys on a build from the dump |
 | 6. Backfill | Backfill and initialize allocators | Coverage check is clean |
-| 7. Enable allocation | Enable the required operations in the Authority Service identity policy | A test change request with live SIMS allocation deploys and reconciles |
+| 7. Enable allocation | Enable the required operations in the Authority Service identity policy | A test change request with live SIMS allocation deploys and the coverage check is clean |
 | 8. Projects | Enable one project at a time, using the [project checklist](PROJECT_PROVIDER_SCOPE_CUTOVER.md) | Each project's checklist is complete |
 
 The freeze lasts until gate 6 passes. From then on, only change requests that use SIMS-issued IDs and UUIDs may insert tracked rows. Provider rows belong to the backfill entity set, so they must be part of S. [Allow new classifier rows](../ALLOW_NEW_CLASSIFIER_ROWS.md) follows after gate 7.

@@ -55,7 +55,7 @@ These steps can be done early:
 These steps need gate 7 to have passed:
 
 6. Run one delivery. Check that the response and `manifest.json` report the same `scope_name` and `run_id`, and that the package has one provider row and one submission row.
-7. Deploy the package and run the [reconcile command](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md#reconcile-after-deployment).
+7. Deploy the package and run the [coverage check](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md#coverage-check).
 
 For the first project, also run a second delivery that links to a row created by the first.
 
