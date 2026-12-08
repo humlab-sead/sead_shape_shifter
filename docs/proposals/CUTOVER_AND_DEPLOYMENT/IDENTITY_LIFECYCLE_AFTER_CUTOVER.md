@@ -61,7 +61,7 @@ A command run outside the SIMS service, after a package is deployed:
 
 It reuses the table list and database access of the backfill.
 
-With a [shared identity database](https://github.com/humlab-sead/sead_authority_service/blob/dev/docs/proposals/SIMS_SHARED_IDENTITY_DATABASE.md), the command reads one SEAD database and writes the identity database, and `materialized` then applies to staging and production alike. Which SEAD database it may read is an open question below.
+With a [shared identity database](https://github.com/humlab-sead/sead_authority_service/blob/dev/docs/proposals/SIMS_SHARED_IDENTITY_DATABASE/SIMS_SHARED_IDENTITY_DATABASE.md), the command reads one SEAD database and writes the identity database, and `materialized` then applies to staging and production alike. Which SEAD database it may read is an open question below.
 
 A row can be linked by ID in a later delivery only after this command has run.
 
