@@ -2,9 +2,9 @@
 
 ## Purpose
 
-Lists which Sqitch changes in `sead_change_control` insert rows into tracked SEAD tables, and whether each change writes the IDs as fixed values (frozen) or takes them from a column default or sequence. It supports the [cutover plan](SEAD_IDENTITY_CUTOVER.md) questions on which writers rely on the ID defaults that state S drops, and on whether builds from the plan give the same IDs.
+Lists which Sqitch changes in `sead_change_control` insert rows into tracked SEAD tables, and whether each change writes the IDs as fixed values (frozen) or takes them from a column default or sequence. It supports the [cutover plan](../SEAD_IDENTITY_CUTOVER.md) questions on which writers rely on the ID defaults that state S drops, and on whether builds from the plan give the same IDs.
 
-Scan of `sead_change_control` on 2026-12-09, read-only. Tracked tables are the 75 tables of `tracked` or `reconciled` entities in the standard target model, as in the [backfill](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md#entity-set-and-names).
+Scan of `sead_change_control` on 2026-12-09, read-only. Tracked tables are the 75 tables of `tracked` or `reconciled` entities in the standard target model, as in the [backfill](../BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md#entity-set-and-names).
 
 ## Scope
 
@@ -19,14 +19,14 @@ Left out:
 
 ## Summary
 
-| Class | Changes |
-|---|---|
-| No writes to tracked tables (DDL, views, empty changes) | 50 |
-| Frozen: explicit IDs, including 4 full-row copies | 26 |
-| Updates or deletes of existing rows only | 23 |
-| Not frozen: ID from a column default or sequence | 7 |
-| Not frozen: writes inside a function that the change calls | 1 |
-| Function definition only; nothing written at deploy | 1 |
+| Class                                                      | Changes |
+|------------------------------------------------------------|---------|
+| No writes to tracked tables (DDL, views, empty changes)    | 50      |
+| Frozen: explicit IDs, including 4 full-row copies          | 26      |
+| Updates or deletes of existing rows only                   | 23      |
+| Not frozen: ID from a column default or sequence           | 7       |
+| Not frozen: writes inside a function that the change calls | 1       |
+| Function definition only; nothing written at deploy        | 1       |
 
 ## Changes With IDs That Are Not Frozen
 
@@ -50,12 +50,36 @@ These IDs are the same in every build only while the plan order does not change.
 - Seven commit changes contain no inserts: the four `isotope` changes (Glykou and Strucke), which are placeholders for later Shape Shifter exports, `archaeobotany 20260901_DML_SUBMISSION_ARBODAT_PILOT_PROJECT_COMMIT`, and the `dendrochronology` changes for the Lund archaeological data and the GBG/STH living trees. Only the `isotope` files were read.
 - Analysis value tables (`tbl_analysis_*_values`, `tbl_analysis_identifiers`, `tbl_analysis_notes`) are written with default IDs, but they are not tracked, so the backfill does not depend on them.
 
-## Method And Limits
+## What This Means For State S
 
-- A script read every deploy file, the SQL files and hooks in each change folder, and the `COPY` and `INSERT` headers of compressed payloads. It recorded each `INSERT`, `COPY`, `UPDATE` and `DELETE` on a tracked table, whether it runs at deploy or only inside a function definition, and whether the column list contains the table's primary key.
-- A `COPY` or `INSERT` without a column list writes every column, so it counts as explicit IDs.
-- It is a text scan, not a deployment. The contents of compressed payloads were not checked beyond their headers. Dynamic SQL and IDs computed from other columns are flagged only roughly.
-- Changes classed "No writes to tracked tables" that are named as data changes were checked by hand.
+The backfill takes S from a dump because a build from the plan is not known to give the same values each time. This scan narrows that reason.
+
+- **IDs:** after [sead_change_control#486](https://github.com/humlab-sead/sead_change_control/issues/486) writes fixed IDs into the eight changes above, every tracked ID in the plan is written in the change files. A build from empty then gives the same tracked IDs whatever the plan order, and dropping the ID defaults breaks no change request in the plan.
+- **UUIDs:** most changes still take UUIDs from the column default, so each build gets new values. This matters only if a database built after the backfill must match SIMS on existing rows.
+- **Choice of S:** with #486 done, a fresh build is a real alternative to the dump of S, as long as the UUID question is settled one of two ways. Either the UUIDs of existing rows are adopted once and only new rows must match SIMS, or databases that must match SIMS are copies of the database the backfill read. With a fresh build, the open question about a starting point taken partway through the plan no longer applies.
+- **Still unchecked:** functions that insert tracked rows when called, such as `sead_utility.import_pending_results_chronologies`, and writers outside `sead_change_control`.
+
+## Method
+
+A Python script read the change files as text. It did not connect to a database or run any SQL.
+
+1. **Tracked tables.** The script read the standard target model and applied the defaults in `src/target_model/effective_identity.py`: `fact` means tracked, `lookup` and `classifier` mean reconciled, `bridge` means derived, and an aggregate parent means child. That gives the 75 tables of `tracked` or `reconciled` entities. It took each table's primary key and `*_uuid` columns from [docs/sead/columns.csv](../../../sead/columns.csv).
+2. **Files of each change.** For each change in the `sqitch.plan` of the nine projects, it read `deploy/<change>.sql`, the SQL files, hooks and scripts in `deploy/<change>/`, and the `COPY` and `INSERT` header lines of compressed payloads, streamed with `zcat` without reading the data rows.
+3. **Statements.** After removing comments, it recorded every `INSERT INTO`, `COPY` or `\copy`, `UPDATE ... SET` and `DELETE FROM`, with the target table and its column list. It noted whether each statement runs at deploy, including inside a `do $$` block, or only inside a `create function` body, which runs only when the function is called. It also noted `perform` and `call` statements, dynamic SQL (`execute`), sequence changes (`setval`, `sync_sequences`) and `\i` includes.
+4. **Classes.** For an insert or copy into a tracked table:
+   - the column list contains the ID column: explicit ID, frozen
+   - there is no column list: every column is written, IDs included, frozen; this covers the full-row copies in `mal` and `SEAD_DATABASE_LOOKUPS`
+   - the column list leaves out the ID column: the ID comes from the default or sequence, not frozen
+
+   UUID columns were checked the same way. For example, `bugs:20190503_DML_TAXA_ADD_SPECIES_ASSOC_TYPES` inserts into `tbl_species_association_types (association_type_name, date_updated)` without `association_type_id`, so it is not frozen.
+5. **Checks by hand.** Most changes named as data changes that came out with no tracked writes were opened; they are stubs, guards or views. The three `dendrochronology` data changes with no inserts were not opened. The inserts of several not-frozen changes, the bugs methods, the aDNA accession link, the property types and the submission tasks, were read to confirm how they get their IDs. So were the two changes that compute IDs: `row_number()` in the measured values lookups, and the submission migration.
+
+## Limits
+
+- It is a pattern match, not a SQL parser.
+- Statements built as strings and run with `execute` are not inspected.
+- An ID computed in a `select`, for example `max(id) + 1`, counts as explicit because the ID column is listed.
+- Compressed payloads were checked only through their header lines.
 
 ## All Changes
 
