@@ -10,9 +10,9 @@ Related: the [cutover plan](SEAD_IDENTITY_CUTOVER.md) orders this work, and [ide
 
 ## Summary
 
-Prepare SEAD in a fixed state, called S, where every tracked row has an explicit integer ID and UUID. A dump of S becomes the new starting point for SEAD builds. One generic procedure, driven by a list of `(entity type, table, ID column, UUID column)`, then copies those IDs and UUIDs into SIMS in one transaction. It changes nothing in SEAD. Any conflict rolls back the whole backfill.
+Prepare SEAD in a fixed state, called S, where every tracked row has an explicit integer ID and UUID. A dump of S becomes the new starting point for SEAD builds. One generic procedure, driven by a list of `(entity type, table, ID column, UUID column)`, then copies those IDs and UUIDs into SIMS in one transaction on the identity database. It changes nothing in SEAD. Any conflict rolls back the whole backfill.
 
-The backfill makes the IDs and UUIDs in S permanent. Pending ID corrections, currently the [BugsCEP site realignment](https://github.com/humlab-sead/sead_change_control/issues/460), must therefore be part of S.
+The backfill makes the IDs and UUIDs in S permanent. ID corrections, currently the [BugsCEP site realignment](https://github.com/humlab-sead/sead_change_control/issues/460), must therefore be part of S. The realignment is delivered in change control but not yet deployed to production.
 
 ## Problem
 
@@ -59,16 +59,18 @@ Checked on 2026-12-04 against the standard target model, [docs/sead/columns.csv]
 - The identity policy lists 9 of the 75 entities, and names the taxon entity `taxa_tree_master` where the target model says `taxa`.
 - Backfilled identities have no content hash. SIMS answers the first change detection for such an identity with `insert` and stores the hash. The Shape Shifter ingester was not seen to call change detection.
 
-### Pending site ID correction
+### Site ID correction
 
 From the [site identity mismatch investigation](https://github.com/humlab-sead/sead_change_control/tree/site-identity-mismatch-realignment/docs/investigations/site-identity-mismatch) in `sead_change_control`:
 
 - The 2023 BugsCEP full import ran with an empty `bugs_import.bugs_trace`, so it inserted every site again with a new `site_id`.
 - 1,297 sites are to move from IDs in `4235–5531` back to their 2019 IDs in `2101–3402`. 113 newer sites keep IDs in `5532–5644`.
 - The 2019 rows no longer exist, so this is a renumbering, not a merge of duplicates.
-- The correction is not delivered. On 2026-12-04 issue [#460](https://github.com/humlab-sead/sead_change_control/issues/460) was open, the corrected import payload was committed on a branch with no pull request, and the corrective change request for existing databases was uncommitted in the local checkout.
+- The correction is delivered in `sead_change_control` (checked 2026-12-09). The released 2023 payload now carries the 2019 IDs, so a fresh build is realigned. The change request `bugs:20261030_DML_REALIGN_BUGS_SITE_IDS`, in the plan under `@2026.10`, renumbers databases that applied the original payload. A full-plan build from an empty database passed `sqitch verify`, and its site and ledger links match the crosswalk.
+- Renumbering existing rows was tested only in a scratch container. The staging build started from empty, where the change request moves no IDs.
+- Production is not realigned, but this was not checked. The realignment record says production is identical to staging. Whether the change is in a tagged release was not checked, and issue [#460](https://github.com/humlab-sead/sead_change_control/issues/460) was still open on 2026-12-07.
 - The snapshot used above is not realigned: 1,297 sites are in `4235–5531` and none in `2101–3402`.
-- The 2023 payload inserts no `site_uuid`. The column defaults to `uuid_generate_v4()`, so a database rebuilt from the change control plan gets different site UUIDs. The corrective change request renumbers rows in place.
+- The 2023 payload inserts no `site_uuid`. The column defaults to `uuid_generate_v4()`. Two full builds from the same plan had the same site IDs and different `site_uuid` values, so a rebuilt database gets different site UUIDs.
 
 ## Proposed Design
 
@@ -84,11 +86,11 @@ Other `child` entities and `derived` entities are not tracked. They get no SIMS 
 
 S is one SEAD database state, produced through change control, in which:
 
-- all pending ID corrections are applied
+- all ID corrections are applied
 - every table in the entity set has a UUID column that is `NOT NULL`, with values that are unique across all these tables
 - new UUID columns are named `<name>_uuid`, as `site_uuid` is for `site_id`; existing column names are kept
 - the ID and UUID columns of these tables have no default; sequence objects are kept
-- every sequence of a table outside the entity set is reset so that its next value is above the table's highest ID
+- every sequence of a table outside the entity set is reset so that its next value is above the table's highest ID, or is 1 for an empty table. The reset runs on the finished database, after the last change request before S. It is not a step in the Sqitch plan, because resetting an empty table to 2 made a later change request with a fixed ID fail in a build from an empty database
 
 Defaults, including random ones, may fill values while S is being built. They are dropped before S is dumped.
 
@@ -98,7 +100,7 @@ A dump of S becomes the new starting point for SEAD builds, and later change req
 
 Before writing anything, the backfill aborts when:
 
-- a known ID correction is not applied. For sites, `tbl_sites` still uses one of the 1,297 IDs that the crosswalk (`site_id_map.tsv`) moves away from. The 113 sites that keep their IDs do not count.
+- a known ID correction is not applied. For sites, `tbl_sites` has a row with an ID in `4235–5531`, the 1,297 IDs that the realignment vacated. The 113 sites that keep their IDs in `5532–5644` do not count. A row found there that was added after the realignment must be resolved before S is dumped.
 - a table in the entity set lacks a UUID column, has a missing UUID, or shares a UUID with another row
 - an ID or UUID column of these tables still has a default
 - a sequence of a table outside the entity set would return an ID that is already used or lower than the highest one
@@ -121,16 +123,16 @@ Each entity type gets an allocator. Its next ID is above the highest of the tabl
 
 ### All-or-nothing execution
 
-- The backfill runs outside the SIMS service, as one transaction covering every entity type, with the source tables locked against writes.
+- The backfill runs outside the SIMS service. It reads SEAD on one connection, with the source tables locked against writes until the identity transaction ends, and writes every entity type to the identity database in one transaction on a second connection.
 - A rerun skips rows that already have an identity and adds only new rows.
 - The run rolls back completely when a SIMS identity disagrees with its SEAD row on the ID or UUID, when an ID has more than one identity, when a SIMS reservation overlaps a SEAD row, or when a matching identity is invalidated.
 - A SIMS identity without a SEAD row is allowed and reported.
 
-One transaction is possible because `sead_identity` and the SEAD tables are in the same database on each target instance.
+`sead_identity` is in its own identity database, shared by staging and production (see [Store `sead_identity` in its own database](https://github.com/humlab-sead/sead_authority_service/blob/dev/docs/proposals/done/SIMS_SHARED_IDENTITY_DATABASE/SIMS_SHARED_IDENTITY_DATABASE.md)). Only the identity writes are atomic. The backfill writes nothing to SEAD, so a failed run leaves both databases unchanged. The SEAD locks are released when the run ends.
 
 ### Coverage check
 
-A read-only check, runnable on its own, reports: tables in the entity set without a UUID column, SEAD rows without exactly one identity, UUID mismatches, allocators not above the highest ID, and SIMS identities without a SEAD row. Only the last is informational. No cross-schema foreign keys are added; drift is detected by this check.
+A read-only check, runnable on its own, uses both connections and reports: tables in the entity set without a UUID column, SEAD rows without exactly one identity, UUID mismatches, allocators not above the highest ID, and SIMS identities without a SEAD row. Only the last is informational. No cross-schema foreign keys are added; drift is detected by this check.
 
 A tracked entity added later must therefore come with a UUID column.
 
@@ -154,7 +156,7 @@ Accept `approved_aggregate_id = 0` in the resolve request. Allocation still neve
 ## Risks And Tradeoffs
 
 - One conflicting row blocks every entity type. This is intended; the report must name the entity type and ID.
-- Locking all source tables blocks SEAD writes for the duration. Run time on a target instance is not measured.
+- Locking all source tables blocks SEAD writes until the identity transaction ends. Run time on a target instance is not measured.
 - The UUIDs in S become permanent, including those that came from random defaults.
 - Builds from older starting points no longer give databases that match SIMS.
 - A database built separately from S has its own UUIDs and must be replaced.
@@ -164,7 +166,7 @@ Accept `approved_aggregate_id = 0` in the resolve request. Allocation still neve
 - The effect of the new UUID columns on SEAD views, Clearinghouse functions and other consumers has not been checked.
 - Verification detects later drift but does not prevent it.
 - Backfilled identities are normal SIMS records. Removing them means deleting or invalidating them and resetting allocators.
-- The backfill waits for the site realignment.
+- The backfill needs a realigned database. Production is not realigned yet.
 - IDs stored outside SEAD before the realignment, such as target IDs in Shape Shifter mapping files, become stale for the moved sites.
 - The findings come from one snapshot. Counts and conflicts can differ on a target instance.
 
@@ -192,7 +194,7 @@ On a disposable database in state S:
 - `P-AC-7` An accepted link to an existing row with ID `0` binds through SIMS.
 - `P-AC-8` The backfill writes nothing on a database where the site realignment is pending, a UUID is missing or duplicated, or an ID or UUID default remains, and says why.
 - `P-AC-9` Databases built from the S dump hold the same value in every ID and UUID column of the entity set.
-- `P-AC-10` In state S, every sequence of a table outside the entity set returns a next value above the table's highest ID, and the backfill writes nothing otherwise.
+- `P-AC-10` In state S, every sequence of a table outside the entity set returns a next value above the table's highest ID, or 1 for an empty table, and the backfill writes nothing otherwise.
 
 ## Planning Handoff
 
@@ -204,9 +206,9 @@ On a disposable database in state S:
 - A dump of S is the new starting point. Older states are not rebuilt to match SIMS.
 - ID and UUID defaults are dropped in S, and sequences of tables outside the entity set are reset.
 - One all-or-nothing backfill of the full entity set.
-- `sead_identity` and the SEAD tables share a database on each target instance.
+- `sead_identity` is in its own identity database, shared by staging and production. The backfill reads SEAD and writes the identity database over two connections; only the identity writes are one transaction.
 - SIMS-only identities are allowed; no cross-schema foreign keys.
-- Pending ID corrections are part of S. Sites are the only entity whose IDs need correction.
+- ID corrections are part of S. Sites are the only entity whose IDs need correction.
 
 **Preserve**
 
