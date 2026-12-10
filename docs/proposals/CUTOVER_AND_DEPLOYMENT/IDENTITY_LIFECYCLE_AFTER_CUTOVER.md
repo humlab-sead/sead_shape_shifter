@@ -6,7 +6,7 @@
 - Scope: rules and software changes for identities created after the [backfill](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md)
 - Goal: every SEAD row added after cutover has a matching SIMS identity, and later deliveries can link to it
 
-Related: the [cutover plan](SEAD_IDENTITY_CUTOVER.md) orders this work with the other prerequisites.
+Related: the [cutover plan](SEAD_IDENTITY_CUTOVER.md) orders this work with the other prerequisites. Depends on [Write fixed IDs for tracked tables in all Sqitch changes](https://github.com/humlab-sead/sead_change_control/blob/dev/docs/proposals/FIXED_IDS_FOR_TRACKED_TABLES/FIXED_IDS_FOR_TRACKED_TABLES.md) in `sead_change_control`.
 
 ## Summary
 

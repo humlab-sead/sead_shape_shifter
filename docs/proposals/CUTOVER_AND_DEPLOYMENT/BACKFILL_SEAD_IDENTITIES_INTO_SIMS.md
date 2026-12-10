@@ -6,7 +6,7 @@
 - Scope: one all-or-nothing backfill of existing SEAD identities into `sead_identity`, the SEAD state it reads from, allocator initialization, and coverage checks
 - Goal: every existing SEAD row of a SIMS-tracked entity can be linked through SIMS, and no new allocation reuses an existing ID
 
-Related: the [cutover plan](SEAD_IDENTITY_CUTOVER.md) orders this work, and [identity lifecycle after cutover](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md) covers rows added later. [Allow new classifier rows](../ALLOW_NEW_CLASSIFIER_ROWS.md) depends on this backfill.
+Related: the [cutover plan](SEAD_IDENTITY_CUTOVER.md) orders this work, and [identity lifecycle after cutover](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md) covers rows added later. [Allow new classifier rows](../ALLOW_NEW_CLASSIFIER_ROWS.md) depends on this backfill. Depends on [Write fixed IDs for tracked tables in all Sqitch changes](https://github.com/humlab-sead/sead_change_control/blob/dev/docs/proposals/FIXED_IDS_FOR_TRACKED_TABLES/FIXED_IDS_FOR_TRACKED_TABLES.md) in `sead_change_control`.
 
 ## Summary
 
