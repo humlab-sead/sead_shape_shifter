@@ -6,7 +6,7 @@
 - Scope: the order and gates for switching SEAD to SIMS-issued identities
 - Goal: one ordered list of prerequisites that several owners can follow
 
-Replaces the SIMS-SEAD trust-contract adoption proposal. The designs are in the [backfill](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), [identity lifecycle](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md) and [project scope](PROJECT_PROVIDER_SCOPE_CUTOVER.md) documents.
+Replaces the SIMS-SEAD trust-contract adoption proposal. The designs are in the [backfill](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), [identity lifecycle](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md) and [project scope](PROJECT_PROVIDER_SCOPE_CUTOVER.md) documents. Depends on [Write fixed IDs for tracked tables in all Sqitch changes](https://github.com/humlab-sead/sead_change_control/blob/dev/docs/proposals/FIXED_IDS_FOR_TRACKED_TABLES/FIXED_IDS_FOR_TRACKED_TABLES.md) in `sead_change_control`.
 
 ## Summary
 
@@ -43,7 +43,7 @@ Each gate must pass before the next starts. Record who passed it and when.
 | Gate | Work | Passes when |
 |---|---|---|
 | 1. Decisions | Resolve the open questions of the identity lifecycle proposal | Each has a recorded answer |
-| 2. SEAD prerequisites | Deploy the submission schema, any required legacy migration and compatibility behavior, provider rows with codes (issues [#484](https://github.com/humlab-sead/sead_change_control/issues/484) and [#485](https://github.com/humlab-sead/sead_change_control/issues/485) closed), the site realignment and a UUID column on every tracked table | Present in the database that becomes S |
+| 2. SEAD prerequisites | Deploy the [fixed IDs for tracked tables](https://github.com/humlab-sead/sead_change_control/blob/dev/docs/proposals/FIXED_IDS_FOR_TRACKED_TABLES/FIXED_IDS_FOR_TRACKED_TABLES.md), the submission schema, any required legacy migration and compatibility behavior, provider rows with codes (issues [#484](https://github.com/humlab-sead/sead_change_control/issues/484) and [#485](https://github.com/humlab-sead/sead_change_control/issues/485) closed), the site realignment and a UUID column on every tracked table | Present in the database that becomes S |
 | 3. Software | Release the backfill procedure, coverage check, the [guards in generated change requests](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md#links-to-rows-from-earlier-deliveries), the SIMS rule for approved IDs, SIMS support for ID `0`, identity policy changes and SIMS UUIDs in packages; change the writers and change requests that issue tracked IDs or rely on ID or UUID defaults | Acceptance checks pass on a disposable database |
 | 4. Freeze | Stop all inserts into tracked tables, in staging and production | No pending change request inserts tracked rows |
 | 5. Starting point | Drop the ID and UUID defaults, dump the database, make the dump the new starting point, and replace production and every other database that must match SIMS with a copy | [State S](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md#starting-state-s) is met, and a later change request deploys on a build from the dump |

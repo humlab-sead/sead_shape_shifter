@@ -4,7 +4,7 @@
 
 - Review dated 2026-12-09, at Shape Shifter commit `d854e8d7` on `dev`. It is advice, not approval.
 - Replaces the review of 2026-12-04. That review's critical findings (`materialized`, the "no writer change request" rule, the missing backfill step in the scope cutover) are resolved in the current documents.
-- Reviewed: [cutover plan](SEAD_IDENTITY_CUTOVER.md), [backfill](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), [identity lifecycle](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md) and [provider-schema scopes](PROJECT_PROVIDER_SCOPE_CUTOVER.md).
+- Reviewed: [cutover plan](../SEAD_IDENTITY_CUTOVER.md), [backfill](../BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), [identity lifecycle](../IDENTITY_LIFECYCLE_AFTER_CUTOVER.md) and [provider-schema scopes](../PROJECT_PROVIDER_SCOPE_CUTOVER.md).
 - Taken into account:
   - the completed `REALIGN_BUGS_SITE_IDS` change request in `sead_change_control` (validated on a staging build, port 9033)
   - the completed `SIMS_SHARED_IDENTITY_DATABASE` proposal in `sead_authority_service` (done, release `v2.0.2`)
@@ -34,7 +34,7 @@
 
 #### H1. The backfill still assumes one database
 
-- **Location:** [Backfill](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), "All-or-nothing execution" and the Planning Handoff.
+- **Location:** [Backfill](../BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), "All-or-nothing execution" and the Planning Handoff.
 - **Issue:**
   - The backfill says "One transaction is possible because `sead_identity` and the SEAD tables are in the same database", and lists "share a database" as a confirmed decision.
   - The done shared identity database proposal says the opposite. The backfill reads SEAD on one connection and holds the table locks, then writes identities in a second transaction on the identity database. The coverage check needs both connections.
@@ -45,7 +45,7 @@
 
 #### H2. A first cutover on staging only cannot work with one real identity database
 
-- **Location:** [Cutover plan](SEAD_IDENTITY_CUTOVER.md): the open question on S and staging, gate 5, "Testing And Validation" and gate 7.
+- **Location:** [Cutover plan](../SEAD_IDENTITY_CUTOVER.md): the open question on S and staging, gate 5, "Testing And Validation" and gate 7.
 - **Issue:**
   - Staging and production share one identity store. The backfill writes the IDs and UUIDs of S into it permanently, so production must match S as well and must be replaced or migrated to S.
   - Production has not been realigned. The realignment record says production is identical to staging, which is a statement, not a query result. Renumbering was tested only in a scratch container. The Phase 5 staging build started from empty, where the correcting change moves no IDs.
