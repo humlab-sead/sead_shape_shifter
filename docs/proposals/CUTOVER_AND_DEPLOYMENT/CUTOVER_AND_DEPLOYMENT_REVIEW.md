@@ -2,122 +2,134 @@
 
 ## Status
 
-- Review dated 2026-12-04, at Shape Shifter commit `e345096a` on `dev`. It is advice, not approval.
-- Reviewed: [README](README.md), [backfill](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), trust contract (since removed) and [scope cutover](PROJECT_PROVIDER_SCOPE_CUTOVER.md).
-- The documents were restructured after this review: [cutover plan](SEAD_IDENTITY_CUTOVER.md) replaces the trust contract. Findings describe the earlier versions.
-- Focus: errors, inconsistencies, stale assumptions, overlap, order of execution, and keeping the solution simple.
+- Review dated 2026-12-09, at Shape Shifter commit `d854e8d7` on `dev`. It is advice, not approval.
+- Replaces the review of 2026-12-04. That review's critical findings (`materialized`, the "no writer change request" rule, the missing backfill step in the scope cutover) are resolved in the current documents.
+- Reviewed: [cutover plan](SEAD_IDENTITY_CUTOVER.md), [backfill](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), [identity lifecycle](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md) and [provider-schema scopes](PROJECT_PROVIDER_SCOPE_CUTOVER.md).
+- Taken into account:
+  - the completed `REALIGN_BUGS_SITE_IDS` change request in `sead_change_control` (validated on a staging build, port 9033)
+  - the completed `SIMS_SHARED_IDENTITY_DATABASE` proposal in `sead_authority_service` (done, release `v2.0.2`)
+  - the pending `SIMS_EXISTING_SITE_ADOPTION.md` proposal in `sead_authority_service`
+- No database or running service was queried and no tests were run.
 
 ## Overall Assessment
 
-The backfill proposal is the strongest document, and the current-state claims that were rechecked hold. The scope cutover and trust contract documents are stale in places. No document covers the whole order, and two problems (C1, C2) would break adoption after the backfill.
+**Strengths**
+
+- The design now follows the rule that SEAD constraints and guards protect consistency, and SIMS does not track deployment.
+- The realignment results support the backfill's choice to take UUIDs from a dump of S. Two full builds from the same plan gave identical IDs and ledger fingerprints, but different `site_uuid`, `site_other_records_uuid` and `sample_group_uuid` values.
+
+**Principal concerns**
+
+- Two completed changes are only partly reflected in the documents. The shared identity database invalidates an assumption in the backfill. The realignment makes several current-state claims stale.
+- The cutover plan does not say what one shared identity database means for staging and production.
+- Several risks before gates 3 and 5 are still unchecked.
+
+**Confidence limits**
+
+- Production's state, whether the realignment is in a tagged release, and what the running Authority Service allows today were not verified.
 
 ## Findings
 
-### Critical
-
-#### C1. Nothing marks a new identity `materialized`
-
-- **Issue:** No code in the Authority Service `src/` was found to set this state; only tests do. SIMS rejects binding by approved ID unless the identity is `materialized` ([service.py](https://github.com/humlab-sead/sead_authority_service/blob/dev/src/identity/service.py#L592)). A site allocated and deployed after cutover therefore cannot later be linked by its ID. It would also fail the backfill coverage check, which reports identities that are not `materialized`.
-- **UUIDs have the same gap:** Shape Shifter generates `submission_uuid` itself ([submission_tables.py](../../../ingesters/sead_change_request/submission_tables.py#L57)) instead of using the SIMS UUID. No code was found that writes SIMS UUIDs for other entities. A backfill rerun skips rows that already have an identity, so these mismatches would persist.
-- **Recommendation:** Decide who marks identities `materialized` after deployment, and how SIMS UUIDs reach new SEAD rows. The simplest option may be a post-deployment reconcile step, safe to rerun, that reuses the backfill procedure. Add an acceptance criterion for a second delivery that links a row created by the first.
-- **Confidence:** High for materialization and `submission_uuid`; Medium for other entities.
-
-#### C2. "No writer change request after backfill" contradicts the design
-
-- **Issue:** `P-AC-4` of the trust contract (also its cutover section and README gate 4) forbids any tracked-entity writer change request after backfill. The UUID write-back is one. So is every package Shape Shifter generates. The backfill proposal also expects later payloads, followed by reruns.
-- **Recommendation:** State the actual rule: after backfill, no change request may insert a tracked row with an ID that SIMS did not issue. List the write-back as allowed.
-- **Confidence:** High.
-
-#### C3. The scope cutover ignores the backfill
-
-- **Issue:** It requires a live delivery per project (`P-AC-5`), which allocates SIMS IDs. It never mentions backfill, allocator initialization or stopping SEAD from issuing IDs. Allocation fails without allocators. With partly initialized allocators, IDs can collide.
-- **Recommendation:** Make backfill and the writer transition prerequisites for the first live delivery that is deployed to SEAD. Inventory, assignment and key review can start now.
-- **Confidence:** High.
-
 ### High
 
-#### H1. The scope cutover's current state and fixed decisions are out of date
+#### H1. The backfill still assumes one database
 
-The document's current state was verified on 2026-10-18.
-
-| The document says | What the checkout shows |
-|---|---|
-| The registry has one provider, `mal`, with the `arbodat-pilot` and `strucke-pilot` schemas | There are separate `arbodat-pilot`, `mal` and `strucke` providers; the container registry also has `afl` and `bugscep` |
-| BugsCEP is absent and stays out (Non-Goals, `P-AC-3`) | [BugsCEP.yml](../../../deployment/container/resources/data-providers/BugsCEP.yml) registers it |
-| No project has a pair | Several local projects under `data/projects` have one; `bugs` and `strucke_v5` are gone |
-| Key review is the only control on key meaning | Since 2026-11-05 (commit `e1a71851`) SIMS also registers and enforces each scope's key contract |
-| Phase 4 is remaining work | Phase 4 is complete |
-
-- **Impact:** `P-AC-7` and the Final Recommendation still send work to Phase 4. Contract registration also needs a configured token, and it adds another step that is hard to undo.
-- **Recommendation:** Rewrite Current Behavior against the deployed instance, remove the Phase 4 text and decide the status of BugsCEP. `data/` is local, git-ignored data and may not match deployment.
-- **Confidence:** High for the repository facts.
-
-#### H2. Provider rows are a missing prerequisite
-
-- **Issue:** Each project needs an existing `tbl_data_providers` row with a matching code. The SEAD snapshot used for the backfill proposal has none. The [submission migration](https://github.com/humlab-sead/sead_change_control/blob/main/sead_model/deploy/20260830_DML_SUBMISSION_MODEL_MIGRATE.sql) defines the provider copy in a wrapper function that was not seen to be invoked, and the copy does not fill `data_provider_code`. The local `arbodat` and `strucke` projects both enter provider ID 1, which the [validation handoff](../done/CHANGE_REQUEST_INGESTER/done/POSTGRESQL_CONTRACT_VALIDATION.md) maps to BugsCEP.
-- **Recommendation:** Add "submission schema deployed, provider rows and codes populated" as an explicit step before backfill. `data_provider` is in the backfill entity set.
-- **Confidence:** High that the step is missing; Medium on the state of target databases.
-
-#### H3. The sequence status is wrong, and `P-AC-8` is broader than what was tested
-
-- **Issue:** The Risks section of the trust contract says both artifact strategies fail the sequence check. The [validation handoff](../done/CHANGE_REQUEST_INGESTER/done/POSTGRESQL_CONTRACT_VALIDATION.md) records both passing on 2026-10-12. That test covered only `submission` and `dataset`, the only entities with `synchronize_sequence_after_insert`. Explicit `site`, `sample` or `sample_group` IDs would not advance their sequences in the same way.
-- **Recommendation:** Remove the stale risk. Then choose one protection: synchronize every table that receives SIMS-allocated IDs, or rely on stopping SEAD sequence use and drop `P-AC-8` for the other tables.
+- **Location:** [Backfill](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), "All-or-nothing execution" and the Planning Handoff.
+- **Issue:**
+  - The backfill says "One transaction is possible because `sead_identity` and the SEAD tables are in the same database", and lists "share a database" as a confirmed decision.
+  - The done shared identity database proposal says the opposite. The backfill reads SEAD on one connection and holds the table locks, then writes identities in a second transaction on the identity database. The coverage check needs both connections.
+  - The last edit of the backfill (2026-12-08) only fixed a link.
+- **Impact:** The atomicity claim, `P-AC-4` and the lock wording are described wrongly.
+- **Recommendation:** Rewrite those three places. Atomicity applies only to the identity writes. The SEAD side is a read under locks held until the identity transaction commits. Remove "share a database" from the confirmed decisions.
 - **Confidence:** High.
+
+#### H2. A first cutover on staging only cannot work with one real identity database
+
+- **Location:** [Cutover plan](SEAD_IDENTITY_CUTOVER.md): the open question on S and staging, gate 5, "Testing And Validation" and gate 7.
+- **Issue:**
+  - Staging and production share one identity store. The backfill writes the IDs and UUIDs of S into it permanently, so production must match S as well and must be replaced or migrated to S.
+  - Production has not been realigned. The realignment record says production is identical to staging, which is a statement, not a query result. Renumbering was tested only in a scratch container. The Phase 5 staging build started from empty, where the correcting change moves no IDs.
+  - The shared identity database proposal requires experiments to use a copy of the identity database. The cutover rehearsal only mentions "a disposable copy of the target database".
+  - The gate 7 test change request allocates real IDs. Nothing says whether it is released, or whether staging is replaced afterwards.
+- **Impact:** A staging-only first step would leave production inconsistent with SIMS.
+- **Recommendation:**
+  - State that the cutover covers staging and production together.
+  - Add the production path to gate 5.
+  - Require the rehearsal of gates 2 to 7 to use a copy of the identity database.
+  - State what happens to the gate 7 test change request.
+- **Confidence:** High on the logic. Medium on production's state, which is unchecked.
+
+#### H3. The realignment is done, but the documents still describe it as pending
+
+- **Location:** Cutover plan "Current Behavior" and gate 2. Backfill "Pending site ID correction", the realignment precondition, and the risk "The backfill waits for the site realignment".
+- **Issue:**
+  - The realignment is merged to `dev`. It has a validated staging build from empty (`sead_staging_phase5`, port 9033) with `sqitch verify` passed. The documents still say "not delivered" and "the snapshot is not realigned", which were true on 2026-12-04.
+  - Production is not realigned.
+  - The backfill precondition names `site_id_map.tsv` in the `docs/proposals/` folder of `sead_change_control`. A document path can move when the proposal is archived.
+  - The correcting change resynchronizes all `public` sequences. Phase 5 showed that `sync_sequences` sets empty tables to next ID 2, which broke a later fixed-ID change.
+- **Recommendation:**
+  - Update the current state and name which databases are realigned.
+  - Replace the crosswalk-file precondition with a stated invariant, for example "no `tbl_sites` row has an ID in the vacated set 4235–5531". Embed the vacated list or point to a stable path.
+  - In `P-AC-10`, say what "above the highest ID" means for an empty table.
+  - Run the sequence reset on the final S database, not inside the plan.
+- **Confidence:** High on the repository facts. Medium on whether the realignment is in a tagged release (the latest tag found is `v1.23.0`).
 
 ### Medium
 
-#### M1. The documents overlap, and the indexes are incomplete
+#### M1. The provider facts are partly stale
 
-- **Issue:**
-  - The [README](README.md) omits the scope cutover and repeats gates from the other two documents.
-  - The [proposals index](../README.md) omits the trust contract.
-  - The trust contract has little decision content left. It still refers to an active "development CR", and its `P-AC-6` describes how documents are organized.
-  - The backfill proposal says it replaces [Adopt Existing `site` Rows into SIMS](https://github.com/humlab-sead/sead_authority_service/blob/dev/docs/proposals/SIMS_EXISTING_SITE_ADOPTION.md), which is still marked as proposed.
-- **Recommendation:** Keep the backfill proposal. Merge the trust contract and README gates into one short cutover document with the order below. Shrink the scope cutover to a per-project checklist. Mark the site adoption proposal as superseded.
+- **Location:** Cutover plan "Current Behavior".
+- **Issue:** The migration wrapper was renamed `fn_migrate_submission_datasets` and is now called by a `DO` block at the end of the file (commit `58fb6c4`, 2026-12-07). The provider copy still does not set `data_provider_code`, which is a nullable unique column. The 2026-11-19 snapshot predates this change.
+- **Recommendation:** Narrow the claim: providers are created by the migration, their codes are not. The open question becomes "which change request sets the codes".
 - **Confidence:** High.
 
-#### M2. The scope migration branch is probably unnecessary
+#### M2. `SIMS_EXISTING_SITE_ADOPTION.md` is superseded but still marked proposed
 
-- **Issue:** "Migrate" has no defined mechanism, and SIMS has no merge or rename. As of 2026-12-04, the main Authority Service is not in production and its authority schema is reported empty.
-- **Recommendation:** Check `GET /identity/scopes` and the `sead_identity` tables. If there is nothing to keep, record "abandon" once and remove the migration path and most of `P-AC-1` and `P-AC-2`.
-- **Confidence:** Medium; no instance was queried.
+- **Location:** `sead_authority_service/docs/proposals/SIMS_EXISTING_SITE_ADOPTION.md`.
+- **Issue:**
+  - It covers `site` only. It requires a `materialized` state, runs as a SEAD change request when the databases share one database, and requires that every identity has a SEAD row. These contradict the backfill and the shared identity database proposal.
+  - The shared identity database proposal still lists it as an open question.
+  - It is the only document that says who owns the backfill procedure (the Authority Service, for identity rules and the report). The backfill says it runs "outside the SIMS service" but names no repository or owner.
+- **Recommendation:** Mark it superseded or move it. Keep its ownership question in the cutover plan.
+- **Confidence:** High.
 
-#### M3. The UUID rules could be simpler
+#### M3. The starting point mechanism is unverified and decides the design of S
 
-- **Issue:** Finding "supplied" UUIDs needs two independent builds of SEAD and an input list.
-- **Recommendation:** Consider copying all UUIDs from one reference database built from change control, then writing them back. Supplied values are kept without a list or a conflict rule. The cost is that the random defaults in that database become permanent. The write-back is no larger. The proposal rejects this option without weighing what it removes.
+- **Location:** Cutover plan open question on a starting point taken partway through the plan.
+- **Issue:**
+  - `bin/deploy-staging` supports `--source-type dump`, `--deploy-from-tag` and `--deploy-starting-point`, so the mechanism may exist. It was not checked whether Sqitch's record of deployed changes travels in the dump.
+  - The plan resolves this before gate 5. The answer decides whether the dump approach works at all.
+- **Recommendation:** Resolve it before gate 3, starting with a read-only look at `--deploy-starting-point`.
 - **Confidence:** Medium.
 
-#### M4. Package supersession has no mechanism or testable outcome
+#### M4. Dropping defaults may break writers that are not inventoried
 
-- **Issue:** `P-AC-5` of the trust contract only says that deployment validation "includes" it.
-- **Recommendation:** A manual rule is enough for now: withdraw the earlier change request before the regenerated one is added to the plan, and record who checks.
-- **Confidence:** High.
+- **Location:** Cutover plan open question on writers and consumers. Lifecycle open question on hand-written change requests.
+- **Issue:**
+  - The Clearinghouse commit scripts (`subsystem/deploy/clearinghouse-data/*/copy_in.sql`) write tracked tables. They were not inspected.
+  - A hand-written change request has no way to get IDs from SIMS.
+  - The next full Bugs import is already blocked (`sead_bugs_import#67`).
+- **Impact:** These questions can invalidate the decision to drop defaults, so they are more than gate 3 details.
+- **Recommendation:** Do a short inventory of writers before approval, and settle how a hand-written change request gets IDs at the same time.
+- **Confidence:** Medium.
 
 ### Low
 
-- The backfill open question on change detection can be narrowed. With no content hash, the first `detect-change` call returns `insert` and stores the hash. The Shape Shifter ingester does not appear to call it.
-- The scope cutover uses `V-1` without defining it.
-
-## Recommended Order
-
-1. Resolve C1 and C2. Confirm that `sead_identity` and the SEAD tables share a database, and choose the SIMS instance that mints UUIDs.
-2. Release the SEAD prerequisites: the submission schema, provider rows and codes, and the site realignment ([#460](https://github.com/humlab-sead/sead_change_control/issues/460) was open, with no pull request).
-3. Stop other SEAD writers from issuing IDs for tracked entities. This comes before the backfill so that no new ID can appear between the backfill and the freeze.
-4. Ship the SIMS changes: ID `0`, the materialization path and the identity policy cleanup.
-5. Run the backfill and allocator setup, deploy the UUID write-back, then run the coverage check.
-6. Enable projects one at a time, including a second delivery that links to rows from the first.
-7. [Allow new classifier rows](../ALLOW_NEW_CLASSIFIER_ROWS.md).
+- **Running instance state.** The real identity database is already used by the running service. An earlier session note says the host `identity_policy.yml` differs from the repository and has `feature_type` allocation on. This is unverified. The backfill rolls back on reservation overlaps, so anything already issued would abort it. Record the identity database contents and the enabled operations before gate 6.
+- **A rejected alternative is weaker now.** "One final change request that sets all UUIDs" was rejected because it only works if every build assigns the same IDs. Phase 5 showed identical IDs across two full builds. This does not argue against the dump approach, but it is the fallback if M3 fails.
+- **Gate 3 code state.** The Authority Service still requires `materialized` (`src/identity/service.py:592`) and `approved_aggregate_id` is still `gt=0` (`src/identity/models.py:169`, and `backend/app/models/sims.py:85` in Shape Shifter). This is consistent with gate 3 being future work.
 
 ## Planning Readiness
 
-| Document | Readiness | Reason |
+| Document | Verdict | Reason |
 |---|---|---|
-| Backfill | Decision required | C1, the sample UUID column, the database layout and the minting instance |
-| Trust contract | Revision required | C2 and H3; preferably merge it (M1) |
-| Scope cutover | Revision required | C3, H1 and H2 |
+| Cutover plan | Decision required | H2 (scope across staging and production), H3 and M3 |
+| Backfill | Revision required | H1 and H3 are stale facts that change what the document says |
+| Identity lifecycle | Ready with minor revisions | H1 and H3 do not affect its design. Resolve the hand-written change request question (M4) before the task plan |
+| Provider-schema scopes | Ready with minor revisions | Update the provider facts (M1). Whether BugsCEP is included is still open |
 
 ## Limits Of This Review
 
-- No tests were run, and no database or Authority Service was queried.
-- 75 tracked or reconciled entities were confirmed to map to tables. The snapshot's row, UUID and sequence counts were not rechecked.
+- No database or Authority Service was queried and no tests were run.
+- Production's state and the contents of the identity database were not checked.
+- The Clearinghouse scripts and the sequence behavior of the dump-based starting point were not inspected.
