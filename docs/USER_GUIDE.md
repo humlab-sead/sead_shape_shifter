@@ -394,6 +394,75 @@ Shortcut:
 
 ---
 
+## Filtering Rows
+
+A filter keeps some of an entity's rows and removes the rest.
+
+To add a filter, open a saved entity, go to the **Filters** tab and choose **Add Filter**. A new filter is a **Pandas Query**; change **Filter Type** to use the other kind:
+
+- **Pandas Query** keeps the rows that match a condition.
+- **Exists In** keeps the rows whose value also occurs in another entity.
+
+The same filters in YAML:
+
+```yaml
+filters:
+  - type: query
+    query: "status != 'rejected'"
+  - type: exists_in
+    column: site_code
+    other_entity: site
+```
+
+When there are several filters, a row must pass all of them.
+
+### Common Query Filters
+
+Enter the expression in the query field. To exclude rows, write the condition for the rows to **keep**, or negate it with `not`.
+
+| To                            | Query expression                                                  |
+|-------------------------------|-------------------------------------------------------------------|
+| Exclude one value             | `status != 'rejected'`                                            |
+| Exclude several values        | `site_code not in ['TEST', 'DUMMY']`                              |
+| Keep values containing a text | `sample_name.str.contains('oak', case=False, na=False)`           |
+| Exclude values containing it  | `not sample_name.str.contains('oak', case=False, na=False)`       |
+| Keep values starting with     | `site_code.str.startswith('SE', na=False)`                        |
+| Remove rows without a value   | `sample_name.notna()`                                             |
+| Keep a numeric range          | `depth >= 0 and depth <= 100`                                     |
+| Use a column name with spaces | `` `Sample Name`.notna() ``                                       |
+
+In the YAML, put the whole expression in double quotes.
+
+Missing values behave differently between conditions. `status != 'rejected'` keeps rows with no status, while `depth >= 0` removes rows with no depth.
+
+`str.contains` reads the text as a regular expression. Add `regex=False` to match characters such as `.` or `(` literally.
+
+### Keep Rows That Exist in Another Entity
+
+Choose **Exists In** and set the column in this entity and the entity to compare with. Set the other column only when its name differs:
+
+```yaml
+filters:
+  - type: exists_in
+    column: PCODE
+    other_entity: abundance
+    other_column: taxon_code
+```
+
+### Choose a Stage
+
+The **Stage** setting decides when the filter runs. Keep **After Extract** unless the filter needs a column that does not exist yet: use **After Link** for columns added by a foreign key, and **After Unnest** for columns created by unnesting.
+
+### Check the Result
+
+**If a filter fails while running, it is skipped and its rows are kept.** The error is written to the log, and the run continues. Compare the row count in the preview before and after adding a filter.
+
+A common cause is `str.contains` without `na=False` on a column that has missing values. [Validation](#7-validation) does not detect this.
+
+To remove duplicate or empty rows, use `drop_duplicates` and `drop_empty_rows` in the YAML instead of a filter. See the [Configuration Guide](CONFIGURATION_GUIDE.md#data-filters) for these settings and the full filter reference.
+
+---
+
 ## Reshape Data with Unnest
 
 Use the **Unnest** tab to turn wide data (one column per measurement) into long data (one row per measurement). It reshapes the table with a melt operation.

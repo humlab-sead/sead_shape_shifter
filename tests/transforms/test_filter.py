@@ -260,6 +260,17 @@ class TestExistsInFilter:
         expected = pd.DataFrame({"id": [2, 3, 4], "name": ["B", "C", "D"]}, index=[1, 3, 5])
         pd.testing.assert_frame_equal(result, expected)
 
+    @pytest.mark.parametrize("drop_duplicates", ["id,name", " id , name ,", ["id", "name"]])
+    def test_exists_in_filter_drop_duplicates_on_several_columns(self, drop_duplicates):
+        """Test that the filter form's comma-separated text names several columns."""
+        df = pd.DataFrame({"id": [2, 2, 2], "name": ["B", "B", "C"]})
+        data_store = {"other": pd.DataFrame({"id": [2]})}
+        filter_cfg = {"type": "exists_in", "column": "id", "other_entity": "other", "drop_duplicates": drop_duplicates}
+
+        result = ExistsInFilter().apply(df, filter_cfg, data_store)
+
+        pd.testing.assert_frame_equal(result, pd.DataFrame({"id": [2, 2], "name": ["B", "C"]}, index=[0, 2]))
+
     def test_exists_in_filter_missing_column_raises_error(self):
         """Test that missing 'column' parameter raises ValueError."""
         df = pd.DataFrame({"id": [1, 2, 3]})

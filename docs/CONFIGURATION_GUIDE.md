@@ -3862,6 +3862,16 @@ sample:
       query: "sample_name.notna()"
 ```
 
+**Text matching**: always pass `na=False` to `str.contains`, `str.startswith` and `str.endswith`. Without it, a missing value in the column makes the filter fail, and a [failed filter](#filter-errors) keeps all rows. With `na=False`, missing values count as no match, so a negated condition keeps them.
+
+```yaml
+sample:
+  columns: [sample_name]
+  filters:
+    - type: query
+      query: "not sample_name.str.contains('test', case=False, na=False)"
+```
+
 A `query` filter with a missing or empty `query` value logs a warning and keeps all rows.
 
 #### `exists_in` Filter
@@ -3874,7 +3884,7 @@ Keeps only rows where a column's value exists in another entity's column. This i
 - `column`: Local column name to filter (required)
 - `other_entity`: Name of entity to check values against (required)
 - `other_column`: Column name in other entity (optional, defaults to same as `column`)
-- `drop_duplicates`: Optional list of columns to drop duplicates after filtering
+- `drop_duplicates`: Optional columns to drop duplicates on after filtering, as a list or comma-separated text
 
 **Example 1: Basic filtering**
 ```yaml
