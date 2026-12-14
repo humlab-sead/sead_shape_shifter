@@ -52,7 +52,6 @@ export interface FilterConfig {
   other_entity?: string | null
   other_column?: string | null
   drop_duplicates?: string | string[] | null
-  [key: string]: unknown
 }
 
 export interface AppendConfig {
