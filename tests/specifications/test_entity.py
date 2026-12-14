@@ -1965,6 +1965,23 @@ class TestFilterSpecification:
         assert result is False
         assert any("non-existent entity 'missing_entity'" in str(error) for error in spec.errors)
 
+    @pytest.mark.parametrize(
+        ("old_key", "new_key"),
+        [("entity", "other_entity"), ("remote_column", "other_column")],
+    )
+    def test_exists_in_rejects_keys_the_filter_ignores(self, project_cfg, old_key, new_key):
+        spec = FilterSpecification(project_cfg)
+        filter_cfg = {"type": "exists_in", "stage": "after_unnest", "column": "value_name", "other_entity": "allowed_measurements"}
+        filter_cfg[old_key] = "allowed_measurements" if old_key == "entity" else "value_name"
+        if old_key == "entity":
+            del filter_cfg["other_entity"]
+        project_cfg["entities"]["measurement"]["filters"] = [filter_cfg]
+
+        result = spec.is_satisfied_by(entity_name="measurement")
+
+        assert result is False
+        assert any(f"rename '{old_key}' to '{new_key}'" in str(error) for error in spec.errors)
+
     def test_missing_other_column_in_reference_entity(self, project_cfg):
         spec = FilterSpecification(project_cfg)
         project_cfg["entities"]["measurement"]["filters"] = [

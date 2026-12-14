@@ -1,7 +1,7 @@
 from typing import Any, ClassVar
-from venv import logger
 
 import pandas as pd
+from loguru import logger
 
 from src.model import TableConfig
 from src.table_store import TableStore

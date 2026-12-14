@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class UnnestConfig(BaseModel):
@@ -79,7 +79,12 @@ class ForeignKeyConfig(BaseModel):
 
 
 class FilterConfig(BaseModel):
-    """Configuration for staged entity filters."""
+    """Configuration for staged entity filters.
+
+    Each filter type defines its own settings, so keys not listed here are kept.
+    """
+
+    model_config = ConfigDict(extra="allow")
 
     stage: Literal["extract", "after_link", "after_unnest"] | None = Field(
         default=None,
@@ -87,9 +92,11 @@ class FilterConfig(BaseModel):
     )
 
     type: str = Field(..., description="Filter type (e.g., 'exists_in')")
-    entity: str | None = Field(default=None, description="Related entity for filter")
-    column: str | None = Field(default=None, description="Column to filter on")
-    remote_column: str | None = Field(default=None, description="Remote column for comparison")
+    query: str | None = Field(default=None, description="Pandas query expression for 'query'; matching rows are kept")
+    column: str | None = Field(default=None, description="Column in this entity to check, for 'exists_in'")
+    other_entity: str | None = Field(default=None, description="Entity to check against, for 'exists_in'")
+    other_column: str | None = Field(default=None, description="Column in the other entity; defaults to 'column'")
+    drop_duplicates: str | list[str] | None = Field(default=None, description="Columns to deduplicate on after 'exists_in'")
 
 
 class AppendConfig(BaseModel):

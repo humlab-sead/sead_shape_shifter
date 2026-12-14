@@ -1179,9 +1179,10 @@ When the result is used for a foreign-key link, the existing FK linker still cre
 #### `filters`
 - **Type**: `list[dict]`
 - **Required**: No
-- **Description**: List of post-load filters to apply after data extraction. Filters run sequentially and can reference other entities in the data store.
+- **Description**: List of filters that keep or remove rows. Filters run after data extraction unless a later `stage` is set. Filters in the same stage run in the order listed and can reference other entities. See [Data Filters](#data-filters).
 - **Available Filters**:
   - `exists_in`: Keep only rows where a column value exists in another entity's column
+  - `query`: Keep only rows that match a pandas query expression
 - **Example**:
   ```yaml
   filters:
@@ -1190,6 +1191,8 @@ When the result is used for a foreign-key link, the existing FK linker still cre
       other_entity: "helper_pcodes"      # Entity to check against
       other_column: "PCODE"        # Column in other entity (optional, defaults to same name)
       drop_duplicates: ["PCODE"]  # Optional: drop duplicates after filtering
+    - type: query
+      query: "PCODE != 'TEST'"     # Rows that match are kept
   ```
 - **Validation Rules**:
   - **Type**: Must be `list` if provided
@@ -1199,6 +1202,7 @@ When the result is used for a foreign-key link, the existing FK linker still cre
     - `column`: Required, must be string referencing local column
     - `other_entity`: Required, must reference existing entity
     - `other_column`: Optional string (defaults to same as `column`)
+    - `entity` and `remote_column` are not read; validation reports them as errors. Use `other_entity` and `other_column`.
 - **Common Issues**:
   - Referenced entity doesn't exist
   - Column doesn't exist in current or other entity
@@ -3837,6 +3841,29 @@ measurements:
 
 ### Available Filter Types
 
+#### `query` Filter
+
+Keeps the rows that match a [pandas query](https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.query.html) expression. To exclude rows, negate the condition.
+
+**Parameters**:
+- `type`: `"query"` (required)
+- `query`: Pandas query expression (required)
+- `stage`: Optional execution stage (`extract`, `after_link`, or `after_unnest`)
+
+```yaml
+sample:
+  columns: [sample_name, site_code, status]
+  filters:
+    - type: query
+      query: "status != 'rejected'"
+    - type: query
+      query: "site_code not in ['TEST', 'DUMMY']"
+    - type: query
+      query: "sample_name.notna()"
+```
+
+A `query` filter with a missing or empty `query` value logs a warning and keeps all rows.
+
 #### `exists_in` Filter
 
 Keeps only rows where a column's value exists in another entity's column. This is useful for filtering data based on values in a reference table.
@@ -3882,21 +3909,28 @@ taxa:
 3. Filters can reference entities that appear earlier in dependency order
 4. Later stages are useful when filtering on columns added by linking or unnesting
 
-**Error Handling**:
-- Raises error if `other_entity` does not exist in data store
-- Raises error if `column` or `other_column` is missing
-- Logs warning if no rows match filter criteria
+### Filter Errors
+
+A filter that fails while running does **not** stop the run. Shape Shifter logs an error and continues with the rows that filter received, so the output can contain rows you meant to remove. This happens when, for example:
+
+- a `query` has invalid syntax or names a column that does not exist
+- an `exists_in` filter lacks `column` or `other_entity`
+- `other_entity` has not been processed, or `column` or `other_column` does not exist
+
+An unknown filter `type` or an invalid `stage` stops processing of the entity with an error. A filter without a `type` is skipped with a warning.
+
+Check the row count after adding or changing a filter.
 
 **Validation Notes**:
 - Shape Shifter validates filter stage values
 - `exists_in` filters validate explicit column references against the selected stage
-- `query` filters still use pandas query syntax at runtime; Phase 1 does not parse query expressions during validation
+- `query` filters are checked by running the expression on an empty table with the stage's columns. Invalid syntax and unavailable columns are errors. The column check is skipped for entities that do not declare their source columns.
 
 ### Custom Filter Development
 
 To add new filter types:
 
-1. Create a filter class in `src/arbodat/filter.py`
+1. Create a filter class in `src/transforms/filter.py`
 2. Register with `@Filters.register(key="filter_type")`
 3. Implement `apply(df, filter_cfg, data_store)` method
 
@@ -3904,7 +3938,7 @@ Example:
 ```python
 @Filters.register(key="my_filter")
 class MyFilter:
-    def apply(self, df: pd.DataFrame, filter_cfg: dict, data_store: dict) -> pd.DataFrame:
+    def apply(self, df: pd.DataFrame, filter_cfg: dict, data_store: TableStore) -> pd.DataFrame:
         # Filter logic here
         return filtered_df
 ```

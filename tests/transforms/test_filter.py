@@ -2,10 +2,19 @@
 
 import pandas as pd
 import pytest
+from loguru import logger
 
 from src.model import TableConfig
 from src.table_store import TableStore
 from src.transforms.filter import VALID_FILTER_STAGES, ExistsInFilter, Filters, QueryFilter, apply_filters
+
+
+@pytest.fixture(name="caplog")
+def fixture_caplog(caplog):
+    """Also send loguru messages to pytest's caplog."""
+    sink_id = logger.add(caplog.handler, format="{message}")
+    yield caplog
+    logger.remove(sink_id)
 
 
 class TestQueryFilter:
