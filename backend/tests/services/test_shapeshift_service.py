@@ -391,7 +391,7 @@ class TestShapeShiftService:
         """Test preview detects applied transformations."""
         # Modify entity to have filters and unnest
         config_with_transforms: ShapeShiftProject = sample_project.clone()
-        config_with_transforms.entities["users"]["filters"] = [{"type": "exists_in", "entity": "orders"}]
+        config_with_transforms.entities["users"]["filters"] = [{"type": "exists_in", "other_entity": "orders"}]
         config_with_transforms.entities["users"]["unnest"] = {
             "id_vars": ["user_id"],
             "value_vars": ["col1", "col2"],

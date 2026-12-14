@@ -85,9 +85,9 @@ class TestProjectMapperNestedModels:
                 FilterConfig(
                     stage="after_unnest",
                     type="exists_in",
-                    entity="other",
+                    other_entity="other",
                     column="key",
-                    remote_column="key",
+                    other_column="key",
                 )
             ],
             append=[

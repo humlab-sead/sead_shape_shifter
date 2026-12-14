@@ -1440,8 +1440,20 @@ class FilterSpecification(ProjectSpecification):
     def _validate_exists_in_filter(self, entity_name: str, idx: int, filter_cfg: dict[str, Any], stage: str) -> None:
         filter_id = f"Entity '{entity_name}', filter #{idx + 1}"
         column = filter_cfg.get("column")
-        other_entity = filter_cfg.get("other_entity") or filter_cfg.get("entity")
-        other_column = filter_cfg.get("other_column") or filter_cfg.get("remote_column") or column
+        other_entity = filter_cfg.get("other_entity")
+        other_column = filter_cfg.get("other_column") or column
+
+        # The filter only reads the 'other_*' keys, so reject the names it would silently ignore.
+        renamed_keys = {"entity": "other_entity", "remote_column": "other_column"}
+        for old_key, new_key in renamed_keys.items():
+            if old_key in filter_cfg:
+                self.add_error(
+                    f"{filter_id}: exists_in filter does not read '{old_key}'; rename '{old_key}' to '{new_key}'",
+                    entity=entity_name,
+                    field=f"filters[{idx}].{old_key}",
+                )
+        if any(old_key in filter_cfg for old_key in renamed_keys):
+            return
 
         if not isinstance(column, str) or not column:
             self.add_error(

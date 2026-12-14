@@ -148,7 +148,8 @@
       "type": "object"
     },
     "FilterConfig": {
-      "description": "Configuration for staged entity filters.",
+      "additionalProperties": true,
+      "description": "Configuration for staged entity filters.\n\nEach filter type defines its own settings, so keys not listed here are kept.",
       "properties": {
         "stage": {
           "anyOf": [
@@ -173,7 +174,7 @@
           "title": "Type",
           "type": "string"
         },
-        "entity": {
+        "query": {
           "anyOf": [
             {
               "type": "string"
@@ -183,8 +184,8 @@
             }
           ],
           "default": null,
-          "description": "Related entity for filter",
-          "title": "Entity"
+          "description": "Pandas query expression for 'query'; matching rows are kept",
+          "title": "Query"
         },
         "column": {
           "anyOf": [
@@ -196,10 +197,10 @@
             }
           ],
           "default": null,
-          "description": "Column to filter on",
+          "description": "Column in this entity to check, for 'exists_in'",
           "title": "Column"
         },
-        "remote_column": {
+        "other_entity": {
           "anyOf": [
             {
               "type": "string"
@@ -209,8 +210,40 @@
             }
           ],
           "default": null,
-          "description": "Remote column for comparison",
-          "title": "Remote Column"
+          "description": "Entity to check against, for 'exists_in'",
+          "title": "Other Entity"
+        },
+        "other_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Column in the other entity; defaults to 'column'",
+          "title": "Other Column"
+        },
+        "drop_duplicates": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Columns to deduplicate on after 'exists_in'",
+          "title": "Drop Duplicates"
         }
       },
       "required": [
