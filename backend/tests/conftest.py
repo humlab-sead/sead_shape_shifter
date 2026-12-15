@@ -1,5 +1,5 @@
 import os
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
 import jpype
@@ -13,6 +13,7 @@ from backend.app.core.config import get_settings
 from backend.app.core.config import settings as application_settings
 from backend.app.ingesters.registry import get_ingester_registry
 from backend.app.main import app, lifespan
+from backend.tests.environment_isolation import RESOLVER_DIRECTORY_VARIABLES, restore_environment_after
 from src.loaders.sql_loaders import init_jvm_for_ucanaccess
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
@@ -83,6 +84,19 @@ def isolate_settings_environment(monkeypatch) -> None:
     for name in list(os.environ):
         if name.startswith("SHAPE_SHIFTER_"):
             monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def restore_resolver_directory_environment() -> Iterator[None]:
+    """Undo the directory variables that creating a `Settings` object writes to `os.environ`.
+
+    A test that builds `Settings(APPLICATION_ROOT=tmp_path)` otherwise leaves
+    `GLOBAL_DATA_SOURCE_DIR` pointing at its temporary directory. A later test on the same
+    worker that loads a project then fails to find `sead-options.yml`. Which tests share a
+    worker depends on how pytest-xdist distributes them, so the failure came and went.
+    """
+    with restore_environment_after(RESOLVER_DIRECTORY_VARIABLES):
+        yield
 
 
 @pytest.fixture(autouse=True)
