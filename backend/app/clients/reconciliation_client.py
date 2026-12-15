@@ -384,7 +384,7 @@ class ReconciliationClient:
             entity_id: Entity URI
 
         Returns:
-            dict with 'id' and 'html' keys
+            dict with 'id' and 'html' keys, and 'json' when the service provides record values
         """
         logger.debug(f"[RECON] Fetching entity preview for id: {entity_id}")
         client: httpx.AsyncClient = await self._get_client()
@@ -393,6 +393,44 @@ class ReconciliationClient:
         logger.debug(f"[RECON] Preview response body: {response.text}")
         response.raise_for_status()
         return response.json()
+
+    async def get_record_values(self, record_type: str, target_id: int) -> dict[str, Any]:
+        """Return every value of one record, read from the `json` key of the flyout preview.
+
+        Raises `RecordSelectionUnsupportedError` when the service does not return `json`, and
+        `RecordSelectionNotFoundError` when it answers 400, which it also does when its query fails.
+        The error messages do not repeat the service's own text.
+        """
+        try:
+            manifest = await self.get_service_manifest()
+        except (httpx.ConnectError, httpx.TimeoutException) as exc:
+            raise RecordSelectionUnavailableError("The reconciliation service could not return the record.") from exc
+        except (httpx.HTTPError, ValueError) as exc:
+            raise RecordSelectionProtocolError("The reconciliation service manifest could not be read.") from exc
+
+        id_base = manifest.get("identifierSpace") if isinstance(manifest, dict) else None
+        if not isinstance(id_base, str) or not id_base:
+            raise RecordSelectionProtocolError("The reconciliation service manifest has no identifier space.")
+
+        try:
+            body = await self.get_entity_preview(f"{id_base}{record_type}/{target_id}")
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 400:
+                raise RecordSelectionNotFoundError("No record exists for the requested identifier.") from exc
+            if exc.response.status_code >= 500:
+                raise RecordSelectionUnavailableError("The reconciliation service could not return the record.") from exc
+            raise RecordSelectionProtocolError("The record request failed.") from exc
+        except (httpx.ConnectError, httpx.TimeoutException) as exc:
+            raise RecordSelectionUnavailableError("The reconciliation service could not return the record.") from exc
+        except (httpx.HTTPError, ValueError) as exc:
+            raise RecordSelectionProtocolError("The reconciliation service returned an unreadable record.") from exc
+
+        if isinstance(body, dict) and "json" not in body:
+            raise RecordSelectionUnsupportedError("The reconciliation service does not provide record values.")
+        values = body.get("json") if isinstance(body, dict) else None
+        if not isinstance(values, dict):
+            raise RecordSelectionProtocolError("The reconciliation service returned an unreadable record.")
+        return values
 
     async def get_service_manifest(self, *, fresh: bool = False) -> dict[str, Any]:
         """

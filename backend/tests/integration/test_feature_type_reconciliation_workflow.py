@@ -292,7 +292,7 @@ class TestFeatureTypeReconciliationWorkflow:
         assert batch.status_code == 200, batch.text
         body = batch.json()
         assert [item["local_key_value"] for item in body["saved"]] == ["FT-001", "FT-002"]
-        assert body["counts"]["specification"] == {"accepted": 1, "local_only": 1, "proposed": 0, "rejected": 0, "total": 2}
+        assert body["counts"]["specification"] == {"accepted": 1, "local_only": 1, "proposed": 0, "rejected": 0, "total": 2, "grouped": 0}
         assert _read_catalog_decisions(tmp_path) == {
             "FT-001": ("accepted", TARGET_ID, "Trench"),
             "FT-002": ("local-only", None, "Trench"),

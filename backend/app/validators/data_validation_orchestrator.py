@@ -23,6 +23,7 @@ from backend.app.models.validation import (
 )
 from backend.app.services.project_service import ProjectService
 from backend.app.services.shapeshift_service import ProjectNormalizationResult, ShapeShiftService
+from src.business_keys import is_provider_bound
 from src.model import ForeignKeyConfig, ShapeShiftProject
 from src.normalizer import ShapeShifter
 from src.specifications.constraints import ConstraintIssue
@@ -36,6 +37,7 @@ from src.target_model.data_validators import (
 from src.target_model.models import TargetModel
 from src.validators.data_validators import (
     BusinessKeyProducedValidator,
+    BusinessKeyValuesValidator,
     ColumnExistsValidator,
     DataTypeCompatibilityValidator,
     DataValidationIssue,
@@ -139,7 +141,7 @@ class FullDataFetchStrategy(DataFetchStrategy):
         try:
             project: api.Project = self.project_service.load_project(project_name)
             core_project: ShapeShiftProject = ProjectMapper.to_core(project)
-            normalizer = ShapeShifter(core_project)
+            normalizer = ShapeShifter(core_project, enforce_business_keys=False)
             self._normalizer_cache[project_name] = normalizer
             await normalizer.normalize()
         except Exception as e:
@@ -481,6 +483,9 @@ class DataValidationOrchestrator:
         keys: list[str] = entity_cfg.get("keys", [])
         if keys:
             issues.extend(BusinessKeyProducedValidator.validate(df, keys, entity_name))
+            issues.extend(
+                BusinessKeyValuesValidator.validate(df, keys, entity_name, bound=is_provider_bound(core_project.cfg.get("metadata")))
+            )
             if self._validator_enabled("natural_key_uniqueness"):
                 issues.extend(NaturalKeyUniquenessValidator.validate(df, keys, entity_name))
 

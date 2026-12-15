@@ -100,6 +100,7 @@ class SeadChangeRequestIngester:
             approved_local_only_keys_by_entity={
                 entity_name: set(approvals) for entity_name, approvals in inputs.local_only_approvals.items()
             },
+            alias_parent_keys_by_entity=inputs.local_only_aliases,
             staging=inputs.is_staging,
         )
 
@@ -224,7 +225,13 @@ class SeadChangeRequestIngester:
 
                 matching_rows = rows_by_encoded_key.get(encoded_key, [])
                 if not matching_rows:
-                    errors.append(f"Local-only approval for '{entity_name}' key '{encoded_key}' has no current source row")
+                    error = f"Local-only approval for '{entity_name}' key '{encoded_key}' has no current source row"
+                    aliases = inputs.local_only_aliases.get(entity_name, {})
+                    grouped_keys = [child_key for child_key, parent_key in aliases.items() if parent_key == encoded_key]
+                    if grouped_keys:
+                        # This check stops the run before planning, so the blocked grouped rows are named here.
+                        error += "; grouped rows " + ", ".join(f"'{key}'" for key in grouped_keys) + " cannot be submitted"
+                    errors.append(error)
                     continue
                 if len(matching_rows) > 1:
                     errors.append(f"Local-only approval for '{entity_name}' key '{encoded_key}' matches more than one source row")

@@ -109,7 +109,8 @@ class StructuralValidationExecutor(WorkflowExecutor):
 class DataValidationExecutor(WorkflowExecutor):
     def _execute(self, project: ShapeShiftProject, ignores: set[str]) -> WorkflowResult:
         """Run data validation against the fully normalized in-memory table store."""
-        normalizer = ShapeShifter(project)
+        # Missing business key values are reported as findings by the data validators, so do not stop at the first one.
+        normalizer = ShapeShifter(project, enforce_business_keys=False)
         asyncio.run(normalizer.normalize())
 
         orchestrator = DataValidationOrchestrator(fetch_strategy=TableStoreDataFetchStrategy(normalizer.table_store, normalizer=normalizer))

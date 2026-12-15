@@ -197,3 +197,41 @@ class TestPreflightCapabilities:
         assert result.model_version == "2.0.0"
         # Blocking is driven by capability support, never by version equality.
         assert "version" not in " ".join(result.diagnostics)
+
+
+class TestSharedIdentityPreflight:
+    """Tests for the capability check on grouped New rows."""
+
+    @staticmethod
+    def _check(capabilities):
+        return preflight_capabilities(
+            _planned("feature_type", action=PlannedRowAction.SHARE_PARENT_IDENTITY),
+            _model(feature_type={"role": "classifier", "public_id": "feature_type_id", "reconciliation": "reconcile-exact"}),
+            capabilities,
+        )
+
+    @staticmethod
+    def _response(*, allocate_new: bool = True, **fields) -> CapabilitiesResponse:
+        return CapabilitiesResponse(
+            version="1.1", entities=[_capability("feature_type", bind_existing=True, allocate_new=allocate_new)], **fields
+        )
+
+    def test_supported_shared_identity_requests_pass(self):
+        assert not self._check(self._response(shared_identity_requests=True)).has_blockers
+
+    @pytest.mark.parametrize("absent", [False, True])
+    def test_missing_shared_identity_support_blocks(self, absent: bool):
+        response = self._response(shared_identity_requests=False)
+        capabilities = SimpleNamespace(version="1.0", entities=response.entities) if absent else response
+
+        result = self._check(capabilities)
+
+        assert result.diagnostics == [
+            "SIMS does not support shared identity requests ('shared_identity_requests'); "
+            "grouped New rows of 'feature_type' cannot be submitted"
+        ]
+
+    def test_children_require_allocate_new(self):
+        result = self._check(self._response(allocate_new=False, shared_identity_requests=True))
+
+        assert result.diagnostics == ["Operation 'allocate_new' is not supported for entity type 'feature_type'"]

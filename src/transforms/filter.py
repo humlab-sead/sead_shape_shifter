@@ -1,7 +1,7 @@
 from typing import Any, ClassVar
-from venv import logger
 
 import pandas as pd
+from loguru import logger
 
 from src.model import TableConfig
 from src.table_store import TableStore
@@ -126,6 +126,9 @@ class ExistsInFilter:
 
         # Optionally drop duplicates
         drop_duplicates_cols = filter_cfg.get("drop_duplicates")
+        if isinstance(drop_duplicates_cols, str):
+            # The filter form sends several columns as one comma-separated text.
+            drop_duplicates_cols = [name.strip() for name in drop_duplicates_cols.split(",") if name.strip()]
         if drop_duplicates_cols:
             filtered_df: pd.DataFrame = filtered_df.drop_duplicates(subset=drop_duplicates_cols)
 

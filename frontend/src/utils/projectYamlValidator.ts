@@ -135,18 +135,20 @@ function validateEntityReferences(
       }
     }
 
-    // Check filters.exists_in.entity references
-    if (entity.filters?.exists_in?.entity) {
-      const filterEntity = entity.filters.exists_in.entity
-      if (typeof filterEntity === 'string' && !index.entityNames.includes(filterEntity)) {
-        markers.push(
-          createMarker(
-            findNodePosition(doc, ['entities', entityName, 'filters', 'exists_in']),
-            `Unknown entity '${filterEntity}' in filters.exists_in`,
-            'Error'
+    // Check exists_in filter references
+    if (Array.isArray(entity.filters)) {
+      entity.filters.forEach((filter: any, filterIndex: number) => {
+        const filterEntity = filter?.type === 'exists_in' ? filter.other_entity : undefined
+        if (typeof filterEntity === 'string' && !index.entityNames.includes(filterEntity)) {
+          markers.push(
+            createMarker(
+              findNodePosition(doc, ['entities', entityName, 'filters', String(filterIndex)]),
+              `Unknown entity '${filterEntity}' in filters.exists_in`,
+              'Error'
+            )
           )
-        )
-      }
+        }
+      })
     }
 
     // Check append entity references

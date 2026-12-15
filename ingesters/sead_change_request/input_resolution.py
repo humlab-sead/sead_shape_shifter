@@ -134,6 +134,7 @@ def resolve_inputs(config: IngesterConfig, source: object) -> ResolvedInputs:
         trusted_project_context=trusted_project_context,
         local_key_columns_by_entity=(trusted_project_context.local_key_columns_by_entity if trusted_project_context is not None else {}),
         local_only_approvals=trusted_project_context.local_only_approvals if trusted_project_context is not None else {},
+        local_only_aliases=trusted_project_context.verified_local_only_aliases if trusted_project_context is not None else {},
     )
 
 
@@ -288,9 +289,13 @@ def _resolve_trusted_project_context(config: IngesterConfig) -> TrustedProjectCo
         )
         verified_local_only_approval_owners = _resolve_verified_local_only_approval_owners(raw_context.verified_local_only_approval_owners)
         verified_reconciliation_links = _resolve_verified_reconciliation_links(raw_context.verified_reconciliation_links)
-        _require_reconciliation_link_key_columns(verified_reconciliation_links, local_key_columns_by_entity)
+        _require_local_key_columns(verified_reconciliation_links, local_key_columns_by_entity, "reconciliation links")
         if verified_reconciliation_links and mapping_project_name != raw_context.project_name:
             raise ReconciliationApprovalError("Verified reconciliation links require mapping sidecar metadata for the trusted project")
+        verified_local_only_aliases = _resolve_verified_local_only_aliases(raw_context.verified_local_only_aliases)
+        _require_local_key_columns(verified_local_only_aliases, local_key_columns_by_entity, "local-only aliases")
+        if verified_local_only_aliases and mapping_project_name != raw_context.project_name:
+            raise ReconciliationApprovalError("Verified local-only aliases require mapping sidecar metadata for the trusted project")
         return replace(
             raw_context,
             mapping_project_name=mapping_project_name,
@@ -298,6 +303,7 @@ def _resolve_trusted_project_context(config: IngesterConfig) -> TrustedProjectCo
             local_only_approvals=local_only_approvals,
             verified_local_only_approval_owners=verified_local_only_approval_owners,
             verified_reconciliation_links=verified_reconciliation_links,
+            verified_local_only_aliases=verified_local_only_aliases,
         )
     if not isinstance(raw_context, dict):
         raise SubmissionContextError(f"'{TRUSTED_PROJECT_CONTEXT_KEY}' must be a TrustedProjectContext")
@@ -318,7 +324,9 @@ def _resolve_trusted_project_context(config: IngesterConfig) -> TrustedProjectCo
         raw_context.get("verified_local_only_approval_owners") or {}
     )
     verified_reconciliation_links = _resolve_verified_reconciliation_links(raw_context.get("verified_reconciliation_links") or {})
-    _require_reconciliation_link_key_columns(verified_reconciliation_links, local_key_columns_by_entity)
+    _require_local_key_columns(verified_reconciliation_links, local_key_columns_by_entity, "reconciliation links")
+    verified_local_only_aliases = _resolve_verified_local_only_aliases(raw_context.get("verified_local_only_aliases") or {})
+    _require_local_key_columns(verified_local_only_aliases, local_key_columns_by_entity, "local-only aliases")
 
     if not isinstance(project_name, str) or not project_name.strip():
         raise SubmissionContextError("Trusted project context requires a non-empty project_name")
@@ -334,6 +342,8 @@ def _resolve_trusted_project_context(config: IngesterConfig) -> TrustedProjectCo
         raise SubmissionContextError("Trusted project context business_keys must map entity names to key lists")
     if verified_reconciliation_links and mapping_project_name != project_name:
         raise ReconciliationApprovalError("Verified reconciliation links require mapping sidecar metadata for the trusted project")
+    if verified_local_only_aliases and mapping_project_name != project_name:
+        raise ReconciliationApprovalError("Verified local-only aliases require mapping sidecar metadata for the trusted project")
 
     business_keys: dict[str, tuple[str, ...]] = {}
     for entity_name, key_columns in raw_keys.items():
@@ -355,6 +365,7 @@ def _resolve_trusted_project_context(config: IngesterConfig) -> TrustedProjectCo
         local_only_approvals=local_only_approvals,
         verified_local_only_approval_owners=verified_local_only_approval_owners,
         verified_reconciliation_links=verified_reconciliation_links,
+        verified_local_only_aliases=verified_local_only_aliases,
     )
 
 
@@ -472,14 +483,46 @@ def _resolve_verified_reconciliation_links(raw_links: Any) -> dict[str, dict[str
     return links_by_entity
 
 
-def _require_reconciliation_link_key_columns(
-    links_by_entity: dict[str, dict[str, int]],
+def _resolve_verified_local_only_aliases(raw_aliases: Any) -> dict[str, dict[str, str]]:
+    """Validate grouped child keys and their parent keys for aliases verified by the backend."""
+    if not isinstance(raw_aliases, Mapping):
+        raise ReconciliationApprovalError("Verified local-only aliases must map entities to child and parent business keys")
+
+    aliases_by_entity: dict[str, dict[str, str]] = {}
+    for entity_name, raw_entity_aliases in raw_aliases.items():
+        if not isinstance(entity_name, str) or not entity_name.strip():
+            raise ReconciliationApprovalError("Verified local-only aliases require non-empty entity names")
+        if not isinstance(raw_entity_aliases, Mapping):
+            raise ReconciliationApprovalError(f"Verified local-only aliases for '{entity_name}' must map child keys to parent keys")
+
+        aliases: dict[str, str] = {}
+        for child_key, parent_key in raw_entity_aliases.items():
+            if not isinstance(child_key, str) or not child_key.strip():
+                raise ReconciliationApprovalError(f"Verified local-only aliases for '{entity_name}' require non-empty child keys")
+            if not isinstance(parent_key, str) or not parent_key.strip():
+                raise ReconciliationApprovalError(
+                    f"Verified local-only alias for '{entity_name}' key '{child_key}' requires a non-empty parent key"
+                )
+            if parent_key == child_key:
+                raise ReconciliationApprovalError(
+                    f"Verified local-only alias for '{entity_name}' key '{child_key}' cannot be its own parent"
+                )
+            aliases[child_key] = parent_key
+        if aliases:
+            aliases_by_entity[entity_name] = aliases
+
+    return aliases_by_entity
+
+
+def _require_local_key_columns(
+    keys_by_entity: Mapping[str, Mapping[str, object]],
     key_columns_by_entity: dict[str, tuple[str, ...]],
+    description: str,
 ) -> None:
-    """Require saved local-key columns for each backend-verified reconciliation link."""
-    for entity_name in links_by_entity:
+    """Require saved local-key columns for each entity with backend-verified reconciliation data."""
+    for entity_name in keys_by_entity:
         if not key_columns_by_entity.get(entity_name):
-            raise ReconciliationApprovalError(f"Verified reconciliation links for '{entity_name}' require saved local-key columns")
+            raise ReconciliationApprovalError(f"Verified {description} for '{entity_name}' require saved local-key columns")
 
 
 def _resolve_submission_context(

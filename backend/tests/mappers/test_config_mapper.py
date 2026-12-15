@@ -366,7 +366,7 @@ class TestApiEntityToDict:
                     constraints=ForeignKeyConstraints(require_unique_left=True),
                 )
             ],
-            filters=[FilterConfig(stage="after_link", type="exists_in", entity="sites", column="site_id", remote_column="site_id")],
+            filters=[FilterConfig(stage="after_link", type="exists_in", other_entity="sites", column="site_id", other_column="site_id")],
             unnest=UnnestConfig(id_vars=["id"], value_vars=["name"], var_name="field", value_name="value"),
             append=[AppendConfig(type="fixed", values=[["value"]])],
             drop_duplicates=False,

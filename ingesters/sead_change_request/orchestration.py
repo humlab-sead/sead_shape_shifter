@@ -84,6 +84,7 @@ async def orchestrate_identity_assignments(
     sims_items: list[SimsResolveItem] = []
     sims_targets: list[tuple[str, object]] = []
     sims_assigned_rows: list[tuple[str, object]] = []
+    group_children: list[tuple[PlannedTable, object, dict[str, Any]]] = []
     referenced_existing_rows: dict[str, dict[object, int]] = {}
     target_id_existence_results: dict[tuple[str, str, int], bool] = {}
     binding_set_uuid: str | None = submission_context.binding_set_uuid
@@ -207,6 +208,19 @@ async def orchestrate_identity_assignments(
                 )
                 continue
 
+            if planned_action == PlannedRowAction.SHARE_PARENT_IDENTITY:
+                # Without a SIMS client a child stays unassigned, as an ALLOCATE row does.
+                if sims_client is None:
+                    continue
+                if sequence_reservation_failed:
+                    entity_assignments[row_index] = IdentityAssignment(
+                        state=ChangeRowState.BLOCKED_UNRESOLVED,
+                        note="SIMS allocation was skipped because a database-sequence ID could not be reserved",
+                    )
+                    continue
+                group_children.append((planned_table, row_index, row_payload))
+                continue
+
             if planned_action == PlannedRowAction.ALLOCATE and sims_client is not None:
                 if sequence_reservation_failed:
                     entity_assignments[row_index] = IdentityAssignment(
@@ -249,6 +263,26 @@ async def orchestrate_identity_assignments(
                     )
                 continue
 
+    # Children are added after every other item, so each parent's batch position is known.
+    target_positions: dict[tuple[str, object], int] = {target: position for position, target in enumerate(sims_targets)}
+    parent_targets: dict[tuple[str, object], tuple[str, object]] = {}
+    for planned_table, row_index, row_payload in group_children:
+        entity_name = planned_table.entity_name
+        parent_row = planned_table.group_parent_rows[row_index]
+        parent_position = target_positions.get((entity_name, parent_row))
+        if parent_position is None:
+            assignments[entity_name][row_index] = IdentityAssignment(
+                state=ChangeRowState.BLOCKED_UNRESOLVED,
+                note=(
+                    f"Grouped row '{row_index}' of '{entity_name}' was not sent to SIMS "
+                    f"because its parent row '{parent_row}' was not sent"
+                ),
+            )
+            continue
+        sims_items.append(SimsResolveItem(entity_name=entity_name, row=row_payload, shares_identity_with=parent_position))
+        sims_targets.append((entity_name, row_index))
+        parent_targets[(entity_name, row_index)] = (entity_name, parent_row)
+
     if sims_items and sims_client is not None:
         batch = await sims_client.resolve_batch(sims_items, submission_context)
         batch_error = batch.get("error")
@@ -286,6 +320,11 @@ async def orchestrate_identity_assignments(
                             target_id=target_id,
                             note=(f"Bound {entity_name} to approved aggregate ID {item.approved_aggregate_id}"),
                         )
+                elif item.shares_identity_with is not None:
+                    parent_name, parent_row = parent_targets[(entity_name, row_index)]
+                    assignments.setdefault(entity_name, {})[row_index] = _group_child_assignment(
+                        entity_name, row_index, target_id, parent_row, assignments[parent_name][parent_row]
+                    )
                 elif target_id is None:
                     assignments.setdefault(entity_name, {})[row_index] = IdentityAssignment(
                         state=ChangeRowState.BLOCKED_UNRESOLVED,
@@ -369,3 +408,30 @@ async def orchestrate_identity_assignments(
         referenced_existing_rows=referenced_existing_rows,
         target_id_existence_results=target_id_existence_results,
     )
+
+
+def _group_child_assignment(
+    entity_name: str,
+    row_index: object,
+    target_id: int | None,
+    parent_row: object,
+    parent_assignment: IdentityAssignment,
+) -> IdentityAssignment:
+    """Return a grouped child's assignment from its parent's assignment and the child's SIMS target ID.
+
+    A resolved child references the parent's target ID, so only the parent row can be inserted.
+    """
+    if parent_assignment.state not in {ChangeRowState.NEWLY_ALLOCATED_ENTITY, ChangeRowState.EXISTING_ENTITY}:
+        return IdentityAssignment(
+            state=ChangeRowState.BLOCKED_UNRESOLVED,
+            note=f"Grouped row '{row_index}' of '{entity_name}' is blocked because its parent row '{parent_row}' is blocked",
+        )
+    if target_id is None or target_id != parent_assignment.target_id:
+        return IdentityAssignment(
+            state=ChangeRowState.BLOCKED_UNRESOLVED,
+            note=(
+                f"SIMS returned target ID {target_id} for grouped row '{row_index}' of '{entity_name}', "
+                f"not its parent's ID {parent_assignment.target_id}"
+            ),
+        )
+    return IdentityAssignment(state=ChangeRowState.EXISTING_ENTITY, target_id=target_id)

@@ -121,10 +121,7 @@
           <!-- Actions Column -->
           <template #item.actions="{ item }">
             <div class="d-flex gap-1">
-              <v-tooltip
-                :text="getCompatibility(item).message ?? 'Find candidates for this specification'"
-                location="top"
-              >
+              <v-tooltip :text="reconcileTooltip(item)" location="top">
                 <template #activator="{ props }">
                   <span v-bind="props">
                     <v-btn
@@ -133,24 +130,8 @@
                       size="small"
                       variant="text"
                       color="primary"
-                      :disabled="!getCompatibility(item).canMatch"
-                      @click.stop="reconcileSpec(item)"
-                    />
-                  </span>
-                </template>
-              </v-tooltip>
-
-              <v-tooltip :text="reviewTooltip(item)" location="top">
-                <template #activator="{ props }">
-                  <span v-bind="props">
-                    <v-btn
-                      data-testid="review-specification-button"
-                      icon="mdi-clipboard-search-outline"
-                      size="small"
-                      variant="text"
-                      color="secondary"
                       :disabled="!canReview(item)"
-                      @click.stop="reviewSpec(item)"
+                      @click.stop="reconcileSpec(item)"
                     />
                   </span>
                 </template>
@@ -211,13 +192,22 @@
             >?
           </p>
 
-          <v-alert v-if="specToDelete && specToDelete.mapping_count > 0" type="warning" variant="tonal" class="mt-4">
+          <v-alert
+            v-if="specToDelete && (specToDelete.mapping_count > 0 || specToDelete.grouped_row_count > 0)"
+            type="warning"
+            variant="tonal"
+            class="mt-4"
+          >
             <div class="font-weight-bold">
-              Warning: This specification has {{ specToDelete.mapping_count }} existing mappings
+              Warning: This specification has {{ specToDelete.mapping_count }} existing mappings<template
+                v-if="specToDelete.grouped_row_count > 0"
+              >
+                and {{ specToDelete.grouped_row_count }} grouped rows</template
+              >
             </div>
             <div class="text-caption mt-1">
-              Reconciliation decisions and links owned by this specification will be removed. Manual and unowned links
-              are kept.
+              Reconciliation decisions, groups, and the links and aliases owned by this specification will be removed.
+              Manual and unowned links are kept.
             </div>
           </v-alert>
 
@@ -261,7 +251,6 @@ const props = defineProps<Props>()
 
 const emit = defineEmits<{
   reconcile: [entityName: string, targetField: string]
-  review: [entityName: string, targetField: string]
 }>()
 
 const reconciliationStore = useReconciliationStore()
@@ -319,25 +308,25 @@ function reconcileSpec(item: EntityResolutionListItem) {
 }
 
 /**
- * Review needs a business key and a configured target type, but not candidate matching.
- * Compatibility with Find Candidates never gates this action.
+ * Reconcile & Review needs a business key and a configured target type, but not candidate matching.
+ * Compatibility with Find Candidates never disables the action.
  */
 function canReview(item: EntityResolutionListItem): boolean {
   return item.has_business_keys !== false && Boolean(item.remote?.service_type)
 }
 
-function reviewTooltip(item: EntityResolutionListItem): string {
+/** Why a specification that `canReview` rejects cannot be reviewed. */
+function reviewBlockedReason(item: EntityResolutionListItem): string {
   if (item.has_business_keys === false) {
     return 'Add business keys to the entity before reviewing rows'
   }
-  if (!item.remote?.service_type) {
-    return 'Configure a remote service type before reviewing rows'
-  }
-  return 'Review rows without running Find Candidates'
+  return 'Configure a remote service type before reviewing rows'
 }
 
-function reviewSpec(item: EntityResolutionListItem) {
-  emit('review', item.entity_name, item.target_field)
+function reconcileTooltip(item: EntityResolutionListItem): string {
+  if (!canReview(item)) return reviewBlockedReason(item)
+  const { canMatch, message } = getCompatibility(item)
+  return canMatch ? 'Reconcile & Review this specification' : `${message} Candidate search is unavailable.`
 }
 
 function confirmDelete(item: EntityResolutionListItem) {
@@ -358,9 +347,11 @@ async function performDelete() {
     )
     deleteDialog.value = false
     specToDelete.value = null
+    const { removedOwnedLinks: links, removedOwnedApprovals: approvals, removedOwnedAliases: aliases } = removedEntries
+    const aliasMessage = aliases ? ` ${aliases} alias${aliases === 1 ? '' : 'es'} removed.` : ''
     success(
-      `Specification deleted. ${removedEntries.removedOwnedLinks} owned mapping link(s) and ` +
-        `${removedEntries.removedOwnedApprovals} New-row approval${removedEntries.removedOwnedApprovals === 1 ? '' : 's'} removed.`
+      `Specification deleted. ${links} owned mapping link(s) and ` +
+        `${approvals} New-row approval${approvals === 1 ? '' : 's'} removed.${aliasMessage}`
     )
   } catch (err: any) {
     console.error('Failed to delete specification:', err)

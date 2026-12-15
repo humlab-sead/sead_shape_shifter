@@ -172,6 +172,14 @@ def _owned_approval(owner: str, field: str) -> dict:
     }
 
 
+def _add_group(config_file, target_field: str, parent_key: str, child_keys: list[str]) -> None:
+    """Adds one group to a sample specification."""
+    config = yaml.safe_load(config_file.read_text(encoding="utf-8"))
+    config["version"] = "3.2"
+    config["entities"]["site"][target_field]["groups"] = {parent_key: child_keys}
+    config_file.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
+
+
 def _cache_candidates(tmp_path) -> CandidateCache:
     """Caches one candidate for each of the two sample specifications."""
     cache = CandidateCache(tmp_path / "test_project" / ".cache" / "candidates")
@@ -207,6 +215,19 @@ class TestListSpecifications:
         site_name = next(s for s in specs if s["target_field"] == "site_name")
         assert site_name["mapping_count"] == 2
         assert site_name["source"] == "another_entity"
+
+    async def test_list_specifications_counts_grouped_rows(
+        self, tmp_path, monkeypatch, reset_services, sample_project, sample_recon_config, authorized_client
+    ):
+        monkeypatch.setattr(settings, "PROJECTS_DIR", tmp_path)
+        _add_group(sample_recon_config, "site_code", "parent", ["child-1", "child-2"])
+
+        response = await authorized_client.get("/api/v1/projects/test_project/reconciliation/mapping-registry")
+
+        assert response.status_code == 200, response.text
+        specs = {spec["target_field"]: spec for spec in response.json()}
+        assert (specs["site_code"]["mapping_count"], specs["site_code"]["grouped_row_count"]) == (0, 2)
+        assert specs["site_name"]["grouped_row_count"] == 0
 
     async def test_list_specifications_marks_entities_without_business_keys(
         self, tmp_path, monkeypatch, reset_services, sample_project, authorized_client
@@ -541,9 +562,17 @@ class TestDeleteSpecification:
         # site_code should be removed, but site_name should remain
         assert "site_code" not in config["entities"]["site"]
         assert "site_name" in config["entities"]["site"]
-        assert set(config) == {"version", "service_url", "entities", "removed_owned_links", "removed_owned_approvals"}
+        assert set(config) == {
+            "version",
+            "service_url",
+            "entities",
+            "removed_owned_links",
+            "removed_owned_approvals",
+            "removed_owned_aliases",
+        }
         assert config["removed_owned_links"] == 0
         assert config["removed_owned_approvals"] == 0
+        assert config["removed_owned_aliases"] == 0
 
     async def test_delete_specification_with_mappings_no_force(
         self, tmp_path, monkeypatch, reset_services, sample_project, sample_recon_config, authorized_client
@@ -557,6 +586,38 @@ class TestDeleteSpecification:
         detail = response.json()["detail"]
         assert "Cannot delete existing mapping" in detail["message"]
         assert "from catalog" in detail["message"]
+
+    async def test_delete_specification_with_only_groups_needs_force(
+        self, tmp_path, monkeypatch, reset_services, sample_project, sample_recon_config, authorized_client
+    ):
+        monkeypatch.setattr(settings, "PROJECTS_DIR", tmp_path)
+        _add_group(sample_recon_config, "site_code", "parent", ["child-1", "child-2"])
+
+        response = await authorized_client.delete("/api/v1/projects/test_project/reconciliation/mapping-registry/site/site_code")
+
+        assert response.status_code == 400, response.text
+        assert "Cannot delete existing mapping 2" in response.json()["detail"]["message"]
+
+    async def test_delete_reports_removed_owned_aliases(
+        self, tmp_path, monkeypatch, reset_services, sample_project, sample_recon_config, authorized_client
+    ):
+        monkeypatch.setattr(settings, "PROJECTS_DIR", tmp_path)
+        _write_mapping_sidecar(tmp_path, {})
+        sidecar_file = tmp_path / "test_project" / "shapeshifter.mapping.yml"
+        sidecar = yaml.safe_load(sidecar_file.read_text(encoding="utf-8"))
+        sidecar["version"] = "2.2"
+        sidecar["entities"]["site"]["aliases"] = {
+            "child-1": {"parent_key": "parent", "owner": {"entity_name": "site", "target_field": "site_name"}},
+            "child-2": {"parent_key": "parent", "owner": {"entity_name": "site", "target_field": "site_code"}},
+        }
+        sidecar_file.write_text(yaml.safe_dump(sidecar, sort_keys=False), encoding="utf-8")
+
+        response = await authorized_client.delete("/api/v1/projects/test_project/reconciliation/mapping-registry/site/site_name?force=true")
+
+        assert response.status_code == 200, response.text
+        assert response.json()["removed_owned_aliases"] == 1
+        aliases = yaml.safe_load(sidecar_file.read_text(encoding="utf-8"))["entities"]["site"]["aliases"]
+        assert list(aliases) == ["child-2"]
 
     async def test_delete_specification_with_mappings_force(
         self, tmp_path, monkeypatch, reset_services, sample_project, sample_recon_config, authorized_client
@@ -608,7 +669,14 @@ class TestDeleteSpecification:
         body = response.json()
         assert body["removed_owned_links"] == 1
         assert body["removed_owned_approvals"] == 1
-        assert set(body) == {"version", "service_url", "entities", "removed_owned_links", "removed_owned_approvals"}
+        assert set(body) == {
+            "version",
+            "service_url",
+            "entities",
+            "removed_owned_links",
+            "removed_owned_approvals",
+            "removed_owned_aliases",
+        }
         assert "site_name" not in body["entities"]["site"]
         sidecar = yaml.safe_load((tmp_path / "test_project" / "shapeshifter.mapping.yml").read_text(encoding="utf-8"))
         links = sidecar["entities"]["site"]["links"]

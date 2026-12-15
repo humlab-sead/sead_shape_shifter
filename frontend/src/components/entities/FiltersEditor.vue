@@ -183,6 +183,8 @@ const stageOptions: Array<{ title: string; value: FilterStage }> = [
   { title: 'After Unnest', value: 'after_unnest' },
 ]
 
+const DEFAULT_FILTER_TYPE = 'query'
+
 // Validation rule
 const required = (v: any) => !!v || 'This field is required'
 
@@ -250,10 +252,9 @@ function setFilterStage(index: number, stage: FilterStage) {
 }
 
 function handleAddFilter() {
-  const firstFilterType = filterTypes.value[0]?.value || 'query'
-  const schema = getFilterSchema(firstFilterType)
+  const schema = getFilterSchema(DEFAULT_FILTER_TYPE)
 
-  const newFilter: FilterConfig = { type: firstFilterType }
+  const newFilter: FilterConfig = { type: DEFAULT_FILTER_TYPE }
 
   // Initialize with defaults
   schema?.fields.forEach((field) => {

@@ -730,3 +730,59 @@ async def test_orchestrator_keeps_saved_index_for_links_that_emit_no_integrity_i
         "fk_index": 1,
         "fk_signature": core_project.get_table("orders").foreign_keys[1].identity_signature,
     }
+
+
+def _key_project(*, bound: bool) -> ShapeShiftProject:
+    """Returns a core project with one entity keyed on Fustel and EVNr."""
+    metadata = {"data_provider_code": "provider-code", "provider_schema": "schema-code"} if bound else {}
+    return ShapeShiftProject(
+        cfg={"metadata": metadata, "entities": {"site": {"type": "entity", "keys": ["Fustel", "EVNr"], "columns": ["Fustel", "EVNr"]}}}
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bound, severity", [(True, "error"), (False, "warning")])
+async def test_orchestrator_reports_missing_key_values(bound: bool, severity: str):
+    """A missing business key value is an error for a bound project and a warning for an unbound one."""
+    table_store = TableStore({"site": pd.DataFrame({"Fustel": ["A", "B"], "EVNr": ["1", None]})})
+    orchestrator = DataValidationOrchestrator(fetch_strategy=TableStoreDataFetchStrategy(table_store))
+
+    issues = await orchestrator.validate_all_entities(core_project=_key_project(bound=bound), project_name="p")
+
+    found = [i for i in issues if i.code == "MISSING_KEY_VALUE"]
+    assert [(i.entity, i.column, i.severity) for i in found] == [("site", "EVNr", severity)]
+    assert orchestrator.entity_statuses["site"].status == EntityDataValidationStatus.COMPLETED
+
+
+@pytest.mark.asyncio
+async def test_orchestrator_reports_no_missing_key_finding_when_values_are_present():
+    table_store = TableStore({"site": pd.DataFrame({"Fustel": ["A", "B"], "EVNr": ["1", "2"]})})
+    orchestrator = DataValidationOrchestrator(fetch_strategy=TableStoreDataFetchStrategy(table_store))
+
+    issues = await orchestrator.validate_all_entities(core_project=_key_project(bound=True), project_name="p")
+
+    assert not [i for i in issues if i.code == "MISSING_KEY_VALUE"]
+
+
+@pytest.mark.asyncio
+async def test_full_run_normalizes_without_enforcing_business_keys():
+    """Validation must finish normalization so missing key values become findings, not a failed run."""
+    core_project = _key_project(bound=True)
+    normalizer = Mock()
+    normalizer.table_store = TableStore({"site": pd.DataFrame({"Fustel": ["A"], "EVNr": [None]})})
+    normalizer.unresolved_extra_columns = {}
+    normalizer.incomplete_entities = {}
+    normalizer.linker.validators = []
+    normalizer.normalize = AsyncMock(return_value=normalizer)
+    project_service = Mock()
+    project_service.load_project.return_value = Mock()
+    orchestrator = DataValidationOrchestrator(fetch_strategy=FullDataFetchStrategy(project_service=project_service))
+
+    with (
+        patch("backend.app.validators.data_validation_orchestrator.ProjectMapper.to_core", return_value=core_project),
+        patch("backend.app.validators.data_validation_orchestrator.ShapeShifter", return_value=normalizer) as shape_shifter,
+    ):
+        issues = await orchestrator.validate_all_entities(core_project=core_project, project_name="p")
+
+    shape_shifter.assert_called_once_with(core_project, enforce_business_keys=False)
+    assert [i.code for i in issues if i.code == "MISSING_KEY_VALUE"] == ["MISSING_KEY_VALUE"]

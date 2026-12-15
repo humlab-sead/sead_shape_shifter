@@ -1,300 +1,179 @@
 <template>
   <div class="reconciliation-grid">
-    <v-toolbar density="comfortable" color="transparent" flat class="mb-2">
-      <v-chip-group v-model="statusFilter" mandatory>
-        <v-chip value="all" variant="outlined">All ({{ previewData.length }})</v-chip>
-        <v-chip
-          data-testid="status-filter-proposed"
-          value="proposed"
-          :color="RECONCILIATION_STATUS_PRESENTATION.proposed.color"
-          variant="outlined"
-          :aria-label="`Proposed (${stats.proposed})`"
-          title="Proposed"
-        >
-          <v-icon
-            :icon="RECONCILIATION_STATUS_PRESENTATION.proposed.icon"
-            :color="RECONCILIATION_STATUS_PRESENTATION.proposed.color"
+    <div class="reconciliation-filters d-flex align-center flex-wrap mb-2">
+      <!-- First in the row, so it stays near the checkbox column when the filter row wraps. -->
+      <v-btn
+        v-if="groupingAvailable && selectedKeys.length"
+        data-testid="group-under"
+        size="small"
+        variant="tonal"
+        color="primary"
+        @click="emit('group-under', selectedKeys)"
+      >
+        Group under… ({{ selectedKeys.length }})
+      </v-btn>
+      <v-tooltip v-else-if="!groupingAvailable && groupingUnavailableReason" location="bottom" max-width="360">
+        <template #activator="{ props: reasonProps }">
+          <v-btn
+            v-bind="reasonProps"
+            data-testid="grouping-unavailable"
+            icon="mdi-information-outline"
+            variant="text"
             size="small"
-            class="me-2"
-            aria-hidden="true"
+            :aria-label="groupingUnavailableReason"
           />
-          Proposed ({{ stats.proposed }})
-        </v-chip>
-        <v-chip
-          data-testid="status-filter-accepted"
-          value="accepted"
-          :color="RECONCILIATION_STATUS_PRESENTATION.accepted.color"
-          variant="outlined"
-          :aria-label="`Accepted (${stats.accepted})`"
-          title="Accepted"
-        >
-          <v-icon
-            :icon="RECONCILIATION_STATUS_PRESENTATION.accepted.icon"
-            :color="RECONCILIATION_STATUS_PRESENTATION.accepted.color"
-            size="small"
-            class="me-2"
-            aria-hidden="true"
-          />
-          Accepted ({{ stats.accepted }})
-        </v-chip>
-        <v-chip
-          data-testid="status-filter-rejected"
-          value="rejected"
-          :color="RECONCILIATION_STATUS_PRESENTATION.rejected.color"
-          variant="outlined"
-          :aria-label="`Rejected (${stats.rejected})`"
-          title="Rejected"
-        >
-          <v-icon
-            :icon="RECONCILIATION_STATUS_PRESENTATION.rejected.icon"
-            :color="RECONCILIATION_STATUS_PRESENTATION.rejected.color"
-            size="small"
-            class="me-2"
-            aria-hidden="true"
-          />
-          Rejected ({{ stats.rejected }})
-        </v-chip>
-        <v-chip
-          data-testid="status-filter-local-only"
-          value="local-only"
-          :color="RECONCILIATION_STATUS_PRESENTATION.local.color"
-          variant="outlined"
-          :aria-label="`New (${stats.localOnly})`"
-          title="New"
-        >
-          <v-icon
-            :icon="RECONCILIATION_STATUS_PRESENTATION.local.icon"
-            :color="RECONCILIATION_STATUS_PRESENTATION.local.color"
-            size="small"
-            class="me-2"
-            aria-hidden="true"
-          />
-          New ({{ stats.localOnly }})
-        </v-chip>
-        <v-chip
-          data-testid="status-filter-unresolved"
-          value="unresolved"
-          :color="RECONCILIATION_STATUS_PRESENTATION.unresolved.color"
-          variant="outlined"
-          :aria-label="`Unresolved (${stats.unresolved})`"
-          title="Unresolved"
-        >
-          <v-icon
-            :icon="RECONCILIATION_STATUS_PRESENTATION.unresolved.icon"
-            :color="RECONCILIATION_STATUS_PRESENTATION.unresolved.color"
-            size="small"
-            class="me-2"
-            aria-hidden="true"
-          />
-          Unresolved ({{ stats.unresolved }})
-        </v-chip>
-        <v-chip
-          data-testid="status-filter-errors"
-          value="errors"
-          :color="RECONCILIATION_STATUS_PRESENTATION.errors.color"
-          variant="outlined"
-          :aria-label="`Errors (${stats.errors})`"
-          title="Errors"
-        >
-          <v-icon
-            :icon="RECONCILIATION_STATUS_PRESENTATION.errors.icon"
-            :color="RECONCILIATION_STATUS_PRESENTATION.errors.color"
-            size="small"
-            class="me-2"
-            aria-hidden="true"
-          />
-          Errors ({{ stats.errors }})
-        </v-chip>
-      </v-chip-group>
+        </template>
+        {{ groupingUnavailableReason }}
+      </v-tooltip>
+      <v-select
+        v-model="statusFilter"
+        data-testid="status-filter"
+        class="status-filter-select"
+        :items="filterItems"
+        aria-label="Filter rows by status"
+        density="compact"
+        variant="outlined"
+        hide-details
+      >
+        <template #selection="{ item }">
+          <v-icon v-if="item.raw.icon" :icon="item.raw.icon" :color="item.raw.color" size="small" class="me-2" />
+          {{ item.raw.title }}
+        </template>
+        <template #item="{ props: itemProps, item }">
+          <v-list-item
+            v-bind="itemProps"
+            :data-testid="`status-filter-${item.raw.value}`"
+            :class="{ 'status-filter-empty': item.raw.count === 0 }"
+          >
+            <template #prepend>
+              <!-- The empty icon keeps the labels in one column. -->
+              <v-icon :icon="item.raw.icon ?? 'mdi-blank'" :color="item.raw.color" size="small" aria-hidden="true" />
+            </template>
+          </v-list-item>
+        </template>
+      </v-select>
 
-      <v-spacer />
+      <!-- Errors would otherwise be visible only inside the closed dropdown. -->
+      <v-chip
+        v-if="stats.errors"
+        data-testid="errors-shortcut"
+        :color="RECONCILIATION_STATUS_PRESENTATION.errors.color"
+        :prepend-icon="RECONCILIATION_STATUS_PRESENTATION.errors.icon"
+        size="small"
+        variant="tonal"
+        title="Show the rows with errors"
+        @click="statusFilter = 'errors'"
+      >
+        Errors ({{ stats.errors }})
+      </v-chip>
 
       <v-text-field
         v-model="searchQuery"
         data-testid="reconciliation-search"
+        class="reconciliation-search"
         prepend-inner-icon="mdi-magnify"
         placeholder="Search rows..."
         density="compact"
         variant="outlined"
         clearable
         hide-details
-        style="max-width: 260px"
       />
-    </v-toolbar>
 
-    <v-toolbar density="compact" color="transparent" flat class="mb-2">
-      <v-chip size="small" variant="text">Showing {{ displayedRowCount }} of {{ previewData.length }} rows</v-chip>
+      <span class="text-caption" data-testid="row-count">{{ displayedRowCount }} of {{ previewData.length }} rows</span>
+
+      <v-btn
+        v-if="hasSavedWidths"
+        data-testid="reset-column-widths"
+        icon="mdi-arrow-expand-horizontal"
+        variant="text"
+        size="small"
+        aria-label="Reset column widths"
+        title="Reset column widths"
+        @click="resetColumnWidths"
+      />
+
       <v-spacer />
-      <v-chip size="small" variant="text"
-        >Review threshold: {{ thresholdPercent(entitySpec?.review_threshold) }}%</v-chip
-      >
-      <v-chip size="small" variant="text"
-        >High score: {{ thresholdPercent(entitySpec?.auto_accept_threshold) }}%</v-chip
-      >
-    </v-toolbar>
 
-    <v-alert
-      v-if="actionError"
-      data-testid="decision-error"
-      type="error"
-      variant="tonal"
-      closable
-      @click:close="actionError = null"
-    >
-      {{ actionError }}
-    </v-alert>
+      <!-- Move the row under review, in the order the grid shows. -->
+      <div class="d-flex align-center">
+        <v-btn
+          data-testid="grid-previous"
+          variant="text"
+          size="small"
+          :disabled="!canGoPrevious"
+          @click="emit('previous')"
+        >
+          Previous
+        </v-btn>
+        <v-btn data-testid="grid-next" variant="text" size="small" :disabled="!canGoNext" @click="emit('next')">
+          Next
+        </v-btn>
+      </div>
+    </div>
 
-    <div ref="gridContainer" @click="handleGridClick">
+    <div ref="gridContainer">
       <ag-grid-vue
-        class="ag-theme-material reconciliation-ag-grid"
+        :class="['reconciliation-ag-grid', themeClass]"
         :style="gridHeight === null ? undefined : { height: `${gridHeight}px` }"
         :columnDefs="columnDefs"
         :rowData="gridData"
         :defaultColDef="defaultColDef"
         :rowHeight="32"
         :rowClassRules="rowClassRules"
+        :rowSelection="rowSelection"
+        :selectionColumnDef="selectionColumnDef"
+        :getRowId="getRowId"
+        :postSortRows="postSortRows"
+        :animateRows="false"
         :quickFilterText="appliedSearchQuery"
-        :suppressRowClickSelection="true"
+        :tooltipShowDelay="500"
         @grid-ready="onGridReady"
+        @first-data-rendered="onFirstDataRendered"
+        @column-resized="onColumnResized"
         @filter-changed="onFilterChanged"
         @model-updated="onFilterChanged"
+        @row-clicked="onRowClicked"
+        @cell-key-down="onCellKeyDown"
+        @selection-changed="onSelectionChanged"
         :domLayout="'normal'"
       />
     </div>
-
-    <v-dialog v-model="candidateDialog" max-width="700">
-      <v-card>
-        <v-card-title class="d-flex align-center">Review candidates</v-card-title>
-        <v-card-subtitle v-if="selectedRow">
-          {{ getRowDisplayText(selectedRow) }} · Key: {{ selectedRow.local_key_value || 'Unavailable' }}
-        </v-card-subtitle>
-        <v-card-text>
-          <v-list v-if="selectedRow?.candidates?.length">
-            <v-list-item
-              v-for="candidate in selectedRow.candidates"
-              :key="candidate.id"
-              data-testid="candidate-option"
-              @click="selectCandidate(candidate)"
-              :class="{ 'bg-blue-lighten-5': selectedCandidate?.id === candidate.id }"
-            >
-              <template #prepend>
-                <v-avatar :color="candidate.score == null ? 'grey' : getConfidenceColor(candidate.score)" size="36">
-                  {{ candidate.score == null ? '—' : `${Math.round(candidate.score)}%` }}
-                </v-avatar>
-              </template>
-              <v-list-item-title>{{ candidate.name }}</v-list-item-title>
-              <v-list-item-subtitle v-if="candidate.description">{{ candidate.description }}</v-list-item-subtitle>
-              <template #append>
-                <v-chip size="small" variant="outlined"
-                  >ID: {{ extractIdFromUri(candidate.id) ?? 'Unavailable' }}</v-chip
-                >
-              </template>
-            </v-list-item>
-          </v-list>
-          <div v-else class="text-center text-grey py-8">
-            No candidates available. Search for a candidate or add a manual link.
-          </div>
-        </v-card-text>
-        <v-card-actions>
-          <v-spacer />
-          <v-btn variant="text" @click="candidateDialog = false">Cancel</v-btn>
-          <v-btn
-            data-testid="accept-candidate"
-            variant="tonal"
-            color="primary"
-            :loading="selectedRow ? isBusy(selectedRow.local_key_value) : false"
-            :disabled="!selectedCandidate || !selectedRow?.local_key_value"
-            @click="acceptCandidate"
-          >
-            Accept selected candidate
-          </v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
-
-    <AlternativeSearchDialog
-      v-model="alternativeSearchDialog"
-      :project-name="projectName"
-      :entity-name="entityName"
-      :target-field="targetField"
-      :original-query="selectedRow ? getRowDisplayText(selectedRow) : ''"
-      @accept="handleAlternativeAccept"
-    />
-
-    <NewDecisionCurationDialog
-      v-model="localOnlyDialog"
-      :available="Boolean(curationOptions?.available)"
-      :unavailable-message="curationOptionsError"
-      :columns="curationOptions?.columns ?? []"
-      :source-values="selectedRow?.curation_source_values ?? {}"
-      :initial-values="selectedRow?.curated_values"
-      :initial-notes="selectedRow?.notes"
-      :original-label="selectedRow ? getRowDisplayText(selectedRow) : ''"
-      :other-new-names="otherNewNames"
-      :check-name="checkName"
-      @save="saveLocalOnly"
-    />
-
-    <v-dialog v-model="discardCurationDialog" max-width="640" persistent data-testid="discard-curation-dialog">
-      <v-card>
-        <v-card-title>Discard New values?</v-card-title>
-        <v-card-text>
-          <p class="mb-2">This action replaces the New decision. These curated insert values will be removed:</p>
-          <ul>
-            <li v-for="(value, column) in pendingDiscard?.row.curated_values" :key="column">
-              {{ column }}: {{ formatCurationValue(value) }}
-            </li>
-          </ul>
-        </v-card-text>
-        <v-card-actions>
-          <v-spacer />
-          <v-btn data-testid="cancel-discard-curation" variant="text" @click="cancelDiscardCuration">Cancel</v-btn>
-          <v-btn
-            data-testid="confirm-discard-curation"
-            color="error"
-            variant="tonal"
-            :loading="pendingDiscard ? isBusy(pendingDiscard.row.local_key_value) : false"
-            @click="confirmDiscardCuration"
-          >
-            Replace New decision
-          </v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { AgGridVue } from 'ag-grid-vue3'
 import type {
+  CellKeyDownEvent,
   ColDef,
   ColGroupDef,
+  ColumnResizedEvent,
+  FirstDataRenderedEvent,
   GridApi,
   GridReadyEvent,
   ICellRendererParams,
-  IRowNode,
+  PostSortRowsParams,
   RowClassParams,
+  RowClickedEvent,
+  RowSelectionOptions,
 } from 'ag-grid-community'
-import type {
-  DecisionUpdateRequest,
-  EntityResolutionSet,
-  MappingLink,
-  MappingEntityResponse,
-  CurationOptionsResponse,
-  CuratedValues,
-  ReconciliationCandidate,
-  ReconciliationPreviewRow,
-} from '@/types'
-import AlternativeSearchDialog from './AlternativeSearchDialog.vue'
-import NewDecisionCurationDialog from './NewDecisionCurationDialog.vue'
+import type { EntityResolutionSet, MappingEntityResponse, ReconciliationPreviewRow, StagedDecision } from '@/types'
 import { useFillViewportHeight } from '@/composables/useFillViewportHeight'
-import { hasCatalogEntry } from '@/utils/reconciliationDecision'
+import { useAgGridTheme } from '@/composables/useAgGridTheme'
 import {
-  getReconciliationStatusPresentation,
-  RECONCILIATION_ACTION_ICONS,
-  RECONCILIATION_STATUS_PRESENTATION,
-} from './reconciliationHelp'
+  AUTO_SIZE_LIMITS,
+  clearColumnWidths,
+  PROPERTY_LIMITS,
+  readColumnWidths,
+  saveColumnWidths,
+  SEARCH_LABEL_LIMITS,
+  type ColumnWidths,
+} from '@/utils/reconciliationColumnWidths'
+import { currentIdOf } from '@/utils/reconciliationCurrentId'
+import { buildGroupIndex, orderByGroup, rowLabel } from '@/utils/reconciliationGroups'
+import { isHiddenWhenReviewed, rowKey, topCandidateScore } from '@/utils/reconciliationReview'
+import { getReconciliationStatusPresentation, RECONCILIATION_STATUS_PRESENTATION } from './reconciliationHelp'
 
 import 'ag-grid-community/styles/ag-grid.css'
 import 'ag-grid-community/styles/ag-theme-material.css'
@@ -303,124 +182,122 @@ interface Props {
   entitySpec: EntityResolutionSet | null
   previewData: ReconciliationPreviewRow[]
   mappingData: MappingEntityResponse | null
-  loading?: boolean
-  projectName: string
-  entityName: string
   targetField: string
-  submitDecision: (request: DecisionUpdateRequest) => Promise<void>
-  curationOptions?: CurationOptionsResponse | null
-  curationOptionsError?: string | null
-  checkName?: (name: string) => Promise<{ coverage: 'complete' | 'limited' | 'unavailable'; duplicate: boolean; message: string }>
-}
-
-interface CurrentIdSource {
-  label: string
-  description: string
-  icon: string
-  verificationIcon?: string
-  verificationColor?: 'success' | 'warning'
+  loading?: boolean
+  /** Names the place where column widths are saved. Without it they last for this visit only. */
+  widthKey?: string | null
+  canGoPrevious?: boolean
+  canGoNext?: boolean
+  /** Decisions staged but not saved, by business key. */
+  stagedDecisions?: Record<string, StagedDecision>
+  /** Position in the preview rows of the row being reviewed. */
+  activeIndex?: number | null
+  /** True when rows can be selected and grouped. */
+  groupingAvailable?: boolean
+  groupingUnavailableReason?: string | null
 }
 
 const props = withDefaults(defineProps<Props>(), {
   loading: false,
-  curationOptions: null,
-  curationOptionsError: null,
-  checkName: undefined,
+  widthKey: null,
+  canGoPrevious: false,
+  canGoNext: false,
+  stagedDecisions: () => ({}),
+  activeIndex: null,
+  groupingAvailable: false,
+  groupingUnavailableReason: null,
 })
 
 const emit = defineEmits<{
-  'manual-link': [row: ReconciliationPreviewRow]
-  'remove-saved-entry': [row: ReconciliationPreviewRow]
+  previous: []
+  next: []
+  select: [index: number]
+  'order-changed': [indexes: number[]]
+  'group-under': [keys: string[]]
 }>()
 
 /** Below this height the grid is too small to use, and the page scrolls instead. */
 const MIN_GRID_HEIGHT = 240
 
+/** The column that ag-Grid adds for the selection checkboxes. */
+const SELECTION_COLUMN_ID = 'ag-Grid-ControlsColumn'
+
+/** The staged changes that give a row a status. Staged group changes do not. */
+const STAGED_STATUS_LABELS: Partial<Record<StagedDecision['status'], string>> = {
+  accepted: 'Accepted',
+  'local-only': 'New',
+  rejected: 'Rejected',
+}
+
 const gridContainer = ref<HTMLElement | null>(null)
 const gridHeight = useFillViewportHeight(gridContainer, MIN_GRID_HEIGHT)
 const gridApi = ref<GridApi | null>(null)
-const statusFilter = ref<'all' | 'proposed' | 'accepted' | 'rejected' | 'local-only' | 'unresolved' | 'errors'>('all')
+type StatusFilter = 'to-review' | 'all' | 'proposed' | 'accepted' | 'rejected' | 'local-only' | 'unresolved' | 'errors'
+const statusFilter = ref<StatusFilter>('to-review')
 const searchQuery = ref('')
 const appliedSearchQuery = ref('')
 const displayedRowCount = ref(0)
-const actionError = ref<string | null>(null)
-const busyKeys = ref(new Set<string>())
-const selectedRow = ref<ReconciliationPreviewRow | null>(null)
-const selectedCandidate = ref<ReconciliationCandidate | null>(null)
-const candidateDialog = ref(false)
-const alternativeSearchDialog = ref(false)
-const localOnlyDialog = ref(false)
-const discardCurationDialog = ref(false)
-const pendingDiscard = ref<{ row: ReconciliationPreviewRow; request: DecisionUpdateRequest } | null>(null)
+
+const themeClass = useAgGridTheme()
 
 const defaultColDef: ColDef = {
   resizable: true,
   sortable: true,
   filter: true,
   editable: false,
+  // Alt shortcuts belong to the review view. Without grouping there is no selection, and Space reviews the row.
+  suppressKeyboardEvent: (params) => params.event.altKey || (!props.groupingAvailable && params.event.key === ' '),
 }
 
-function getCurrentIdSource(link: MappingLink | undefined, mappingAvailable: boolean): CurrentIdSource {
-  if (!mappingAvailable) {
-    return {
-      label: 'Unavailable',
-      description: 'The mapping sidecar could not be loaded, so the current ID cannot be confirmed.',
-      icon: 'mdi-database-off-outline',
-    }
-  }
-  if (!link?.committed_at) {
-    return {
-      label: 'Normalized',
-      description: 'No committed mapping link overrides the normalized row ID.',
-      icon: 'mdi-table-row',
-    }
-  }
-  if (link.source === 'manual') {
-    return {
-      label: 'Manual',
-      description: 'This trusted manual link was not checked.',
-      icon: 'mdi-pencil-outline',
-    }
-  }
-  if (link.source === 'reconciliation') {
-    return link.verified_at
-      ? {
-          label: 'Reconciled · verified',
-          description: `Verified at ${link.verified_at}.`,
-          icon: 'mdi-link-variant',
-          verificationIcon: 'mdi-check-circle-outline',
-          verificationColor: 'success',
-        }
-      : {
-          label: 'Reconciled · unverified',
-          description: 'This reconciled link has not been verified.',
-          icon: 'mdi-link-variant',
-          verificationIcon: 'mdi-help-circle-outline',
-          verificationColor: 'warning',
-        }
-  }
-  return {
-    label: 'Imported',
-    description: 'This imported mapping was not checked.',
-    icon: 'mdi-database-import-outline',
-  }
-}
+/** Rows are selected with checkboxes, to group them. A click on a row only reviews it. */
+const rowSelection = computed<RowSelectionOptions | undefined>(() =>
+  props.groupingAvailable
+    ? {
+        mode: 'multiRow',
+        checkboxes: true,
+        headerCheckbox: true,
+        selectAll: 'filtered',
+        enableClickSelection: false,
+        isRowSelectable: (node) => {
+          const row = node.data ? props.previewData[(node.data as GridRow).row_index] : undefined
+          return Boolean(row && groups.value.canSelect(row))
+        },
+      }
+    : undefined
+)
+
+/** Without this the checkbox column comes after the pinned columns, in the middle of the grid. */
+const selectionColumnDef: ColDef = { pinned: 'left' }
+
+const selectedKeys = shallowRef<string[]>([])
 
 function hasDisplayableId(value: unknown): boolean {
   return value != null && String(value).trim() !== ''
 }
 
-const gridRows = computed(() =>
-  props.previewData.map((row) => {
-    const sidecarLink = row.local_key_value ? props.mappingData?.links[row.local_key_value] : undefined
-    const committedLink = sidecarLink?.committed_at ? sidecarLink : undefined
-    const savedRowId = props.mappingData ? row[props.mappingData.public_id] : null
-    const currentId = props.mappingData ? (committedLink?.target_id ?? savedRowId) : null
-    const currentIdSource = getCurrentIdSource(committedLink, Boolean(props.mappingData))
+/** Grid row IDs by preview position: the business key, or the position when the key cannot identify the row. */
+const rowIds = computed(() => {
+  const counts = new Map<string, number>()
+  for (const row of props.previewData) {
+    const key = rowKey(row)
+    if (key) counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  return props.previewData.map((row, index) => {
+    const key = rowKey(row)
+    return key && counts.get(key) === 1 ? `key:${key}` : `row:${index}`
+  })
+})
+
+const baseRows = computed(() =>
+  props.previewData.map((row, index) => {
+    const { id: currentId, source: currentIdSource } = currentIdOf(row, props.mappingData)
     const hasCurrentId = hasDisplayableId(currentId)
     const showCurrentIdSource = hasCurrentId || !props.mappingData
     return {
       ...row,
+      row_index: index,
+      row_id: rowIds.value[index]!,
+      staged: null as StagedDecision | null,
       current_id: currentId,
       current_id_source_label: showCurrentIdSource ? currentIdSource.label : null,
       current_id_source_description: showCurrentIdSource ? currentIdSource.description : null,
@@ -428,48 +305,174 @@ const gridRows = computed(() =>
       current_id_source_verification_icon: showCurrentIdSource ? (currentIdSource.verificationIcon ?? null) : null,
       current_id_source_verification_color: showCurrentIdSource ? (currentIdSource.verificationColor ?? null) : null,
       status_display: formatStatus(row),
-      confidence_percent: row.confidence == null ? null : row.confidence * 100,
+      top_score: topCandidateScore(row),
       errors_display: row.errors?.join('; ') ?? '',
-      row_style_class: rowStyleClass(row),
     }
   })
 )
+
+type BaseRow = (typeof baseRows.value)[number]
+
+/** A preview row with its staged change and its place in a group. */
+type GridRow = BaseRow & {
+  staged: StagedDecision | null
+  /** The key of the parent of a child row. */
+  group_parent_key: string | null
+  /** The parent row of a child row, when it is in the source rows. */
+  parent: BaseRow | null
+  parent_staged: StagedDecision | null
+  parent_label: string | null
+  child_count: number
+}
+
+const groups = computed(() => buildGroupIndex(props.previewData, props.stagedDecisions))
+
+const baseRowsByKey = computed(() => {
+  const rows = new Map<string, BaseRow>()
+  for (const row of baseRows.value) {
+    if (row.row_id.startsWith('key:')) rows.set(row.row_id.slice('key:'.length), row)
+  }
+  return rows
+})
+
+const GROUP_FIELDS = ['staged', 'group_parent_key', 'parent', 'parent_staged', 'parent_label', 'child_count'] as const
+
+/** Only rows whose staged change or group changed get a new object, so that staging updates just those grid rows. */
+const rowCache = new WeakMap<BaseRow, GridRow>()
+
+const gridRows = computed(() => {
+  const index = groups.value
+  return baseRows.value.map((row): GridRow => {
+    const key = rowKey(row)
+    // A repeated key cannot identify a row, so such rows are never part of a group.
+    const grouped = Boolean(key && row.row_id === `key:${key}`)
+    const parentKey = grouped ? index.parentOf(key!) : null
+    const parent = parentKey ? (baseRowsByKey.value.get(parentKey) ?? null) : null
+    const next: GridRow = {
+      ...row,
+      staged: key ? (props.stagedDecisions[key] ?? null) : null,
+      group_parent_key: parentKey,
+      parent,
+      parent_staged: parentKey ? (props.stagedDecisions[parentKey] ?? null) : null,
+      parent_label: parentKey ? rowLabel(parent ?? undefined, props.targetField, parentKey) : null,
+      child_count: grouped ? index.children(key!).length : 0,
+    }
+    const cached = rowCache.get(row)
+    if (cached && GROUP_FIELDS.every((field) => cached[field] === next[field])) return cached
+    rowCache.set(row, next)
+    return next
+  })
+})
+
+/** The row whose decision and status apply: the parent of a child, else the row itself. */
+function statusRow(row: GridRow): BaseRow {
+  return row.parent ?? row
+}
+
+function shownStatus(row: GridRow): string {
+  const staged = row.parent ? row.parent_staged : row.staged
+  return (staged ? STAGED_STATUS_LABELS[staged.status] : undefined) ?? statusRow(row).status_display
+}
+
+function hasUnsavedStatus(row: GridRow): boolean {
+  return Boolean(row.staged || (row.parent && row.parent_staged))
+}
+
+/** The search label, with the parent of a child row or the number of children of a parent row. */
+function renderLabel(params: ICellRendererParams<GridRow>): HTMLElement {
+  const cell = document.createElement('span')
+  const row = params.data
+  const label = document.createElement('span')
+  if (row?.group_parent_key) label.className = 'group-child-label'
+  label.textContent = params.value == null ? '' : String(params.value)
+  cell.append(label)
+  const note = row?.group_parent_key
+    ? `Grouped under ${row.parent_label}`
+    : row?.child_count
+      ? `${row.child_count} grouped`
+      : null
+  if (note) {
+    const detail = document.createElement('span')
+    detail.className = row?.group_parent_key ? 'group-note' : 'group-count'
+    detail.textContent = note
+    cell.append(detail)
+    cell.title = `${label.textContent} · ${note}`
+  }
+  return cell
+}
+
+function renderStatus(params: ICellRendererParams<GridRow>): HTMLElement | string {
+  const label = typeof params.value === 'string' ? params.value : ''
+  const presentation = getReconciliationStatusPresentation(label)
+  if (!presentation) return label
+
+  const staged = Boolean(params.data && hasUnsavedStatus(params.data))
+  const status = document.createElement('span')
+  status.className = 'reconciliation-status-icon'
+  status.setAttribute('role', 'img')
+  status.setAttribute('aria-label', staged ? `${label}, unsaved` : label)
+  const errorMessage = params.data?.errors?.join('; ')
+  status.title = staged ? `${label}, unsaved` : label === 'Needs attention' && errorMessage ? errorMessage : label
+
+  const icon = document.createElement('span')
+  icon.className = `mdi ${presentation.icon} text-${presentation.color}`
+  icon.setAttribute('aria-hidden', 'true')
+  status.append(icon)
+  if (staged) {
+    const unsaved = document.createElement('span')
+    unsaved.className = 'mdi mdi-circle-edit-outline text-primary reconciliation-unsaved-icon'
+    unsaved.setAttribute('aria-hidden', 'true')
+    status.append(unsaved)
+  }
+  return status
+}
+
+function cellTooltip(params: { value?: unknown }): string {
+  return params.value == null ? '' : String(params.value)
+}
+
+const hasRowErrors = computed(() => props.previewData.some((row) => row.errors?.length))
 
 const columnDefs = computed<(ColDef | ColGroupDef)[]>(() => {
   if (!props.entitySpec) return []
 
   const columns: (ColDef | ColGroupDef)[] = [
     {
-      field: 'status_display',
+      colId: 'status_display',
+      // Wide enough for the icon and the unsaved mark. The title is hidden but still names the column.
       headerName: 'Review status',
-      width: 140,
+      headerTooltip: 'Review status',
+      headerClass: 'hidden-title-header',
+      initialWidth: 56,
       pinned: 'left',
       filter: false,
-      cellRenderer: (params: ICellRendererParams) => {
-        const label = typeof params.value === 'string' ? params.value : ''
-        const presentation = getReconciliationStatusPresentation(label)
-        if (!presentation) return label
-
-        const status = document.createElement('span')
-        status.className = 'reconciliation-status-icon'
-        status.setAttribute('role', 'img')
-        status.setAttribute('aria-label', label)
-        const errorMessage = params.data?.errors?.join('; ')
-        status.title = label === 'Needs attention' && errorMessage ? errorMessage : label
-
-        const icon = document.createElement('span')
-        icon.className = `mdi ${presentation.icon} text-${presentation.color}`
-        icon.setAttribute('aria-hidden', 'true')
-        status.append(icon)
-        return status
-      },
+      valueGetter: (params) => (params.data ? shownStatus(params.data) : ''),
+      // The text filter keeps matching the saved status while another one is staged.
+      getQuickFilterText: (params) => (params.data ? statusRow(params.data).status_display : ''),
+      // A staged status can read the same as the saved one, and the unsaved mark must still appear.
+      equals: () => false,
+      cellRenderer: renderStatus,
     },
-    { field: 'local_key_value', headerName: 'Business key', pinned: 'left', width: 170 },
+    {
+      field: 'local_key_value',
+      headerName: 'Business key',
+      headerTooltip: 'Business key: built from the entity keys. Your decision is saved against it.',
+      pinned: 'left',
+      initialWidth: 130,
+      tooltipValueGetter: cellTooltip,
+    },
     {
       field: props.targetField,
-      headerName: `${props.targetField.replace(/_/g, ' ')} (Search label)`,
+      headerName: props.targetField.replace(/_/g, ' '),
+      headerTooltip: `${props.targetField.replace(/_/g, ' ')} (Search label): the value used to find candidates.`,
+      // Shows the Find Candidates icon before the title.
+      headerClass: 'search-label-header',
       pinned: 'left',
-      width: 200,
+      initialWidth: 220,
+      tooltipValueGetter: cellTooltip,
+      // The group text changes while the label does not.
+      equals: () => false,
+      cellRenderer: renderLabel,
     },
   ]
 
@@ -485,7 +488,9 @@ const columnDefs = computed<(ColDef | ColGroupDef)[]>(() => {
         (column, index): ColDef => ({
           field: column,
           headerName: column.replace(/_/g, ' '),
-          width: 150,
+          headerTooltip: `${column.replace(/_/g, ' ')}: a mapped value that the reconciliation specification uses.`,
+          initialWidth: 120,
+          tooltipValueGetter: cellTooltip,
           columnGroupShow: index === 0 ? undefined : 'open',
         })
       ),
@@ -493,19 +498,29 @@ const columnDefs = computed<(ColDef | ColGroupDef)[]>(() => {
   }
 
   columns.push(
-    { field: 'target_id', headerName: 'Selected target ID', width: 150 },
     {
-      field: 'confidence_percent',
-      headerName: 'Score',
+      colId: 'target_id',
+      headerName: 'Selected ID',
+      headerTooltip: 'Selected ID: the staged or saved target ID. It does not become the active ID until exported.',
+      initialWidth: 100,
       filter: false,
-      width: 150,
+      valueGetter: (params) =>
+        params.data?.staged?.status === 'accepted' ? params.data.staged.target_id : params.data?.target_id,
+    },
+    {
+      field: 'top_score',
+      headerName: 'Score',
+      headerTooltip: 'Score: the highest score among the cached candidates. A score does not accept a candidate.',
+      filter: false,
+      initialWidth: 80,
       valueFormatter: (params) => (params.value == null ? '' : `${Math.round(params.value)}%`),
     },
     {
       field: 'current_id',
-      headerName: 'Current ID',
+      headerName: 'Active ID',
+      headerTooltip: 'Active ID: the ID that normalization uses now. The icons show where it comes from.',
       filter: false,
-      width: 270,
+      initialWidth: 110,
       cellRenderer: (params: ICellRendererParams) => {
         const cell = document.createElement('div')
         cell.className = 'current-id-cell'
@@ -541,7 +556,7 @@ const columnDefs = computed<(ColDef | ColGroupDef)[]>(() => {
           badge.append(label)
           const description = params.data?.current_id_source_description
           if (typeof description === 'string') {
-            badge.title = description
+            badge.title = `${source}: ${description}`
             badge.setAttribute('aria-label', `${source}: ${description}`)
           }
           cell.append(badge)
@@ -549,49 +564,13 @@ const columnDefs = computed<(ColDef | ColGroupDef)[]>(() => {
         return cell
       },
     },
-    { field: 'errors_display', headerName: 'Row errors', width: 240 },
     {
-      field: 'candidates',
-      headerName: 'Actions',
-      width: 470,
-      pinned: 'right',
-      sortable: false,
-      filter: false,
-      cellRenderer: (params: ICellRendererParams) => {
-        const row = params.data as ReconciliationPreviewRow | undefined
-        if (!row) return ''
-        const key = row.local_key_value
-        const encodedKey = key ? encodeURIComponent(key) : ''
-        const disabled = !key || props.loading || isBusy(key)
-        const buttons = []
-        buttons.push(
-          `<button type="button" class="search-btn action-icon-btn" data-local-key="${encodedKey}" data-action="search" aria-label="Search for another candidate" data-tooltip="Search for another candidate" ${disabled ? 'disabled' : ''}><span class="mdi ${RECONCILIATION_ACTION_ICONS.search} row-action-icon" aria-hidden="true"></span></button>`
-        )
-        buttons.push(
-          `<button type="button" class="reject-btn action-icon-btn" data-local-key="${encodedKey}" data-action="reject" aria-label="Reject this row" data-tooltip="Reject this row" ${disabled ? 'disabled' : ''}><span class="mdi ${RECONCILIATION_ACTION_ICONS.reject} row-action-icon" aria-hidden="true"></span></button>`
-        )
-        buttons.push(
-          `<button type="button" class="local-only-btn action-icon-btn" data-local-key="${encodedKey}" data-action="local-only" aria-label="${row.status === 'local-only' ? 'Edit New decision' : 'Mark this row as New'}" data-tooltip="${row.status === 'local-only' ? 'Edit New decision' : 'Mark this row as New'}" ${disabled ? 'disabled' : ''}><span class="mdi ${RECONCILIATION_ACTION_ICONS.new} row-action-icon" aria-hidden="true"></span></button>`
-        )
-        buttons.push(
-          `<button type="button" class="manual-link-btn action-icon-btn" data-local-key="${encodedKey}" data-action="manual-link" aria-label="Add a manual link for this row" data-tooltip="Add a manual link for this row" ${!key ? 'disabled' : ''}><span class="mdi ${RECONCILIATION_ACTION_ICONS.manualLink} row-action-icon" aria-hidden="true"></span></button>`
-        )
-        const hasSavedDecision = hasCatalogEntry(row.status, row.notes)
-        const hasSidecarEntry = Boolean(
-          key && (props.mappingData?.links[key] || props.mappingData?.local_only_approvals?.[key])
-        )
-        if (hasSavedDecision || hasSidecarEntry) {
-          buttons.push(
-            `<button type="button" class="remove-saved-entry-btn action-icon-btn" data-local-key="${encodedKey}" data-action="remove-saved-entry" aria-label="Clear this row's saved decision or sidecar mapping" data-tooltip="Clear this row's saved decision or sidecar mapping" ${disabled ? 'disabled' : ''}><span class="mdi mdi-delete-outline row-action-icon" aria-hidden="true"></span></button>`
-          )
-        }
-        if (row.candidates?.length) {
-          buttons.push(
-            `<button class="candidate-btn" data-local-key="${encodedKey}" data-action="review" ${disabled ? 'disabled' : ''}>Review (${row.candidates.length})</button>`
-          )
-        }
-        return buttons.join(' ')
-      },
+      field: 'errors_display',
+      headerName: 'Row errors',
+      headerTooltip: 'Row errors: problems reported for the row.',
+      initialWidth: 240,
+      hide: !hasRowErrors.value,
+      tooltipValueGetter: cellTooltip,
     }
   )
 
@@ -599,51 +578,235 @@ const columnDefs = computed<(ColDef | ColGroupDef)[]>(() => {
 })
 
 const rowClassRules: Record<string, (params: RowClassParams) => boolean> = {
-  'row-needs-attention': (params) => params.data?.row_style_class === 'row-needs-attention',
-  'row-accepted': (params) => params.data?.row_style_class === 'row-accepted',
-  'row-rejected': (params) => params.data?.row_style_class === 'row-rejected',
-  'row-local-only': (params) => params.data?.row_style_class === 'row-local-only',
-  'row-proposed': (params) => params.data?.row_style_class === 'row-proposed',
-  'row-unresolved': (params) => params.data?.row_style_class === 'row-unresolved',
+  'row-group-child': (params) => Boolean(params.data?.group_parent_key),
+  'row-active': (params) => props.activeIndex !== null && params.data?.row_index === props.activeIndex,
 }
 
-/** Status filter only. Text search is delegated to ag-Grid quick filtering. */
-const gridData = computed(() => {
-  const rows = gridRows.value
-  if (statusFilter.value === 'errors') return rows.filter((row) => Boolean(row.errors?.length))
-  if (statusFilter.value === 'unresolved') {
-    return rows.filter(
-      (row) => !row.local_key_value || row.status == null || (row.status === 'proposed' && !row.candidates?.length)
-    )
-  }
-  if (statusFilter.value !== 'all') return rows.filter((row) => row.status === statusFilter.value)
-  return rows
+/** A child follows its parent, so both are filtered and sorted together. */
+function groupId(row: GridRow): string {
+  return row.parent?.row_id ?? row.row_id
+}
+
+/** The rows still to be reviewed. */
+const rowsToReview = computed(() => {
+  // A group stays whole while one of its members has a staged change or a row error.
+  const open = new Set(gridRows.value.filter((row) => row.staged || row.errors?.length).map(groupId))
+  return gridRows.value.filter(
+    (row) =>
+      open.has(groupId(row)) ||
+      !isHiddenWhenReviewed(statusRow(row), Boolean(row.parent ? row.parent_staged : row.staged))
+  )
 })
+
+/** The rows of the selected status filter. Text search is delegated to ag-Grid quick filtering. */
+const gridData = computed(() => {
+  const filter = statusFilter.value
+  let rows = filter === 'to-review' ? rowsToReview.value : gridRows.value
+  if (filter === 'errors') rows = rows.filter((row) => Boolean(row.errors?.length))
+  else if (filter === 'unresolved') rows = rows.filter((row) => isUnresolved(statusRow(row)))
+  else if (filter !== 'all' && filter !== 'to-review') rows = rows.filter((row) => statusRow(row).status === filter)
+  return orderByGroup(
+    rows,
+    (row) => row.row_id,
+    (row) => row.parent?.row_id ?? null
+  )
+})
+
+function isUnresolved(row: ReconciliationPreviewRow): boolean {
+  return !row.local_key_value || row.status == null || (row.status === 'proposed' && !row.candidates?.length)
+}
 
 /** One pass over the rows instead of six separate filter passes. */
 const stats = computed(() => {
   const counts = { proposed: 0, accepted: 0, rejected: 0, localOnly: 0, unresolved: 0, errors: 0 }
-  for (const row of props.previewData) {
-    if (row.status === 'proposed') counts.proposed += 1
-    else if (row.status === 'accepted') counts.accepted += 1
-    else if (row.status === 'rejected') counts.rejected += 1
-    else if (row.status === 'local-only') counts.localOnly += 1
-    if (!row.local_key_value || row.status == null || (row.status === 'proposed' && !row.candidates?.length)) {
-      counts.unresolved += 1
-    }
+  for (const row of gridRows.value) {
+    const { status } = statusRow(row)
+    if (status === 'proposed') counts.proposed += 1
+    else if (status === 'accepted') counts.accepted += 1
+    else if (status === 'rejected') counts.rejected += 1
+    else if (status === 'local-only') counts.localOnly += 1
+    if (isUnresolved(statusRow(row))) counts.unresolved += 1
     if (row.errors?.length) counts.errors += 1
   }
   return counts
 })
 
+const filterItems = computed(() => {
+  const item = (value: StatusFilter, label: string, count: number, presentation?: { icon: string; color: string }) => ({
+    value,
+    title: `${label} (${count})`,
+    count,
+    icon: presentation?.icon,
+    color: presentation?.color,
+  })
+  const { proposed, accepted, rejected, local, unresolved, errors } = RECONCILIATION_STATUS_PRESENTATION
+  return [
+    item('to-review', 'To review', rowsToReview.value.length),
+    item('all', 'All', props.previewData.length),
+    item('proposed', 'Proposed', stats.value.proposed, proposed),
+    item('accepted', 'Accepted', stats.value.accepted, accepted),
+    item('rejected', 'Rejected', stats.value.rejected, rejected),
+    item('local-only', 'New', stats.value.localOnly, local),
+    item('unresolved', 'Unresolved', stats.value.unresolved, unresolved),
+    item('errors', 'Errors', stats.value.errors, errors),
+  ]
+})
+
+/** Keep each child directly after its parent when a column is sorted. */
+function postSortRows(params: PostSortRowsParams<GridRow>) {
+  const ordered = orderByGroup(
+    params.nodes,
+    (node) => node.data?.row_id ?? '',
+    (node) => node.data?.parent?.row_id ?? null
+  )
+  if (ordered !== params.nodes) params.nodes.splice(0, params.nodes.length, ...ordered)
+}
+
+function onSelectionChanged() {
+  // The top row of the grid comes first, so the first selected key is the one shown highest.
+  const nodes = [...(gridApi.value?.getSelectedNodes() ?? [])].sort(
+    (a, b) => (a.rowIndex ?? Number.MAX_SAFE_INTEGER) - (b.rowIndex ?? Number.MAX_SAFE_INTEGER)
+  )
+  selectedKeys.value = nodes
+    .map((node) => (node.data ? rowKey(node.data as GridRow) : null))
+    .filter((key): key is string => key !== null)
+}
+
+function clearSelection() {
+  gridApi.value?.deselectAll()
+  selectedKeys.value = []
+}
+
+// ---------- Column widths ----------
+
+const savedWidths = shallowRef<ColumnWidths>({})
+const hasSavedWidths = computed(() => Object.keys(savedWidths.value).length > 0)
+let sized = false
+
+/** The limits of a column that auto-sizing may change, or null for one with a fixed width. */
+function autoSizeLimits(colId: string): [number, number] | null {
+  if (colId === props.targetField) return SEARCH_LABEL_LIMITS
+  if (Object.values(props.entitySpec?.property_mappings ?? {}).includes(colId)) return PROPERTY_LIMITS
+  return AUTO_SIZE_LIMITS[colId] ?? null
+}
+
+/** Sizes the columns to the rows now drawn, within their limits; a saved width wins. */
+function sizeColumns(api: GridApi) {
+  const ids = (api.getColumns() ?? []).map((column) => column.getColId()).filter((id) => autoSizeLimits(id))
+  api.autoSizeColumns(ids, false)
+  const state = ids.map((colId) => {
+    const [min, max] = autoSizeLimits(colId)!
+    const measured = api.getColumn(colId)?.getActualWidth() ?? min
+    return { colId, width: savedWidths.value[colId] ?? Math.min(max, Math.max(min, measured)) }
+  })
+  api.applyColumnState({ state })
+}
+
+/** Only once: columns that move while the reviewer filters or saves would be distracting. */
+function onFirstDataRendered(event: FirstDataRenderedEvent) {
+  if (sized) return
+  sized = true
+  savedWidths.value = props.widthKey ? readColumnWidths(props.widthKey) : {}
+  sizeColumns(event.api)
+}
+
+/** Keeps the widths that the reviewer drags; the grid also reports its own changes, which are not kept. */
+function onColumnResized(event: ColumnResizedEvent) {
+  if (!event.finished || event.source !== 'uiColumnResized' || !props.widthKey) return
+  const changed = Object.fromEntries(
+    (event.columns ?? []).map((column) => [column.getColId(), column.getActualWidth()])
+  )
+  savedWidths.value = { ...savedWidths.value, ...changed }
+  saveColumnWidths(props.widthKey, savedWidths.value)
+}
+
+function resetColumnWidths() {
+  if (props.widthKey) clearColumnWidths(props.widthKey)
+  savedWidths.value = {}
+  if (gridApi.value) sizeColumns(gridApi.value)
+}
+
 function onGridReady(event: GridReadyEvent) {
   gridApi.value = event.api
-  displayedRowCount.value = event.api.getDisplayedRowCount()
+  onFilterChanged()
+  showActiveRow()
 }
 
 function onFilterChanged() {
   displayedRowCount.value = gridApi.value?.getDisplayedRowCount() ?? 0
+  const indexes = displayedIndexes()
+  if (indexes) emit('order-changed', indexes)
 }
+
+/** Preview positions of the rows now in the grid, in the order shown. */
+function displayedIndexes(): number[] | null {
+  const api = gridApi.value
+  if (!api?.forEachNodeAfterFilterAndSort) return null
+  const indexes: number[] = []
+  api.forEachNodeAfterFilterAndSort((node) => {
+    if (node.data) indexes.push((node.data as GridRow).row_index)
+  })
+  return indexes
+}
+
+/** Move keyboard focus to the row at this preview position. */
+function focusRow(index: number) {
+  const api = gridApi.value
+  const id = rowIds.value[index]
+  const node = id ? api?.getRowNode(id) : undefined
+  if (!api || !node || node.rowIndex === null) return
+  api.ensureIndexVisible(node.rowIndex)
+  api.setFocusedCell(node.rowIndex, 'local_key_value')
+}
+
+defineExpose({ displayedIndexes, focusRow, clearSelection })
+
+function getRowId(params: { data: GridRow }): string {
+  return params.data.row_id
+}
+
+let highlightedId: string | undefined
+
+/** Highlight the active row, and scroll to it when `scroll` is set. */
+function showActiveRow(scroll = true) {
+  const api = gridApi.value
+  if (!api?.getRowNode) return
+  const id = props.activeIndex === null ? undefined : rowIds.value[props.activeIndex]
+  const node = id ? api.getRowNode(id) : undefined
+  const previous = highlightedId && highlightedId !== id ? api.getRowNode(highlightedId) : undefined
+  // The row classes are read again when a row's data is set.
+  previous?.updateData(previous.data)
+  if (node && highlightedId !== id) node.updateData(node.data)
+  highlightedId = node ? id : undefined
+  if (node && scroll && node.displayed) api.ensureNodeVisible(node)
+}
+
+function onRowClicked(event: RowClickedEvent<GridRow>) {
+  // A click on a selection checkbox is not a request to review the row.
+  const target = event.event?.target as HTMLElement | null
+  if (target?.closest(`.ag-selection-checkbox, [col-id="${SELECTION_COLUMN_ID}"]`)) return
+  if (event.data) emit('select', event.data.row_index)
+}
+
+function onCellKeyDown(event: CellKeyDownEvent<GridRow>) {
+  const key = event.event as KeyboardEvent | null | undefined
+  if (!key || key.altKey || key.ctrlKey || key.metaKey) return
+  // With grouping, Space selects the row, which the grid does itself.
+  if (key.key !== 'Enter' && !(key.key === ' ' && !props.groupingAvailable)) return
+  key.preventDefault()
+  if (event.data) emit('select', event.data.row_index)
+}
+
+watch(
+  () => props.activeIndex,
+  () => showActiveRow()
+)
+
+// Changed rows can add row nodes. The scroll position is left where the reviewer put it.
+watch(gridData, async () => {
+  await nextTick()
+  showActiveRow(false)
+})
 
 // Debounce typed search so each keystroke does not start a filter pass.
 let searchTimer: ReturnType<typeof setTimeout> | undefined
@@ -663,18 +826,6 @@ watch(gridData, () => {
   setTimeout(onFilterChanged)
 })
 
-function thresholdPercent(value: number | undefined): number {
-  return Math.round((value ?? 0) * 100)
-}
-
-function getConfidenceColor(score: number): string {
-  const high = (props.entitySpec?.auto_accept_threshold ?? 0.95) * 100
-  const review = (props.entitySpec?.review_threshold ?? 0.7) * 100
-  if (score >= high) return 'success'
-  if (score >= review) return 'warning'
-  return 'error'
-}
-
 function formatStatus(row: ReconciliationPreviewRow | undefined): string {
   if (row?.errors?.length) return 'Needs attention'
   if (!row?.local_key_value) return 'Unreviewable'
@@ -685,209 +836,6 @@ function formatStatus(row: ReconciliationPreviewRow | undefined): string {
     return row.status.charAt(0).toUpperCase() + row.status.slice(1)
   }
   return 'Unreviewable'
-}
-
-/** Row background class. Computed once per row instead of a style object per render. */
-function rowStyleClass(row: ReconciliationPreviewRow): string {
-  const label = formatStatus(row)
-  if (label === 'Needs attention') return 'row-needs-attention'
-  if (label === 'Unresolved' || label === 'Unreviewable') return 'row-unresolved'
-  if (label === 'Accepted' || label === 'Accepted · re-accept candidate') return 'row-accepted'
-  if (label === 'Rejected') return 'row-rejected'
-  if (label === 'New') return 'row-local-only'
-  if (label === 'Proposed') return 'row-proposed'
-  return ''
-}
-
-function extractIdFromUri(uri: string): number | null {
-  const match = uri.match(/\/(\d+)\/?$/)
-  return match?.[1] ? Number(match[1]) : null
-}
-
-function getRowDisplayText(row: ReconciliationPreviewRow): string {
-  return String(row[props.targetField] ?? '')
-}
-
-const otherNewNames = computed(() => {
-  const nameColumn = props.curationOptions?.columns.find((column) => column.is_name)
-  if (!nameColumn) return []
-  return props.previewData.flatMap((row) => {
-    if (row.status !== 'local-only' || row.local_key_value === selectedRow.value?.local_key_value) return []
-    const value = row.curated_values?.[nameColumn.name] ?? row.curation_source_values?.[nameColumn.name]
-    return typeof value === 'string' && value !== '' ? [value] : []
-  })
-})
-
-function formatCurationValue(value: unknown): string {
-  return value === null ? 'NULL' : String(value)
-}
-
-function isBusy(localKeyValue: string | null | undefined): boolean {
-  return Boolean(localKeyValue && busyKeys.value.has(localKeyValue))
-}
-
-function setBusy(localKeyValue: string, busy: boolean) {
-  const next = new Set(busyKeys.value)
-  if (busy) next.add(localKeyValue)
-  else next.delete(localKeyValue)
-  busyKeys.value = next
-  refreshRowCells(localKeyValue)
-}
-
-/** Refresh the cells of one row instead of every cell in the grid. */
-function refreshRowCells(localKeyValue: string) {
-  const api = gridApi.value
-  if (!api) return
-  const nodes: IRowNode[] = []
-  api.forEachNode((node) => {
-    if (node.data?.local_key_value === localKeyValue) nodes.push(node)
-  })
-  if (nodes.length > 0) api.refreshCells({ rowNodes: nodes, force: true })
-}
-
-async function persistDecision(
-  row: ReconciliationPreviewRow,
-  status: DecisionUpdateRequest['status'],
-  targetId?: number,
-  candidateId?: string,
-  notes?: string | null,
-  curatedValues?: CuratedValues,
-  expectedCuratedValues?: CuratedValues
-): Promise<boolean> {
-  const key = row.local_key_value
-  if (!key) {
-    actionError.value = 'This row has no valid business key and cannot be reviewed.'
-    return false
-  }
-
-  const request: DecisionUpdateRequest = {
-    local_key_value: key,
-    status,
-    ...(targetId === undefined ? {} : { target_id: targetId }),
-    ...(candidateId === undefined ? {} : { candidate_id: candidateId }),
-    ...(notes === undefined ? {} : { notes }),
-    ...(curatedValues === undefined ? {} : { curated_values: curatedValues }),
-    ...(expectedCuratedValues !== undefined
-      ? { expected_curated_values: expectedCuratedValues }
-      : row.status === 'local-only'
-        ? { expected_curated_values: row.curated_values ?? {} }
-        : {}),
-  }
-  if (status !== 'local-only' && row.status === 'local-only' && Object.keys(row.curated_values ?? {}).length > 0) {
-    pendingDiscard.value = { row, request }
-    discardCurationDialog.value = true
-    return false
-  }
-  return persistDecisionRequest(request)
-}
-
-async function persistDecisionRequest(request: DecisionUpdateRequest): Promise<boolean> {
-  const key = request.local_key_value
-  setBusy(key, true)
-  actionError.value = null
-  try {
-    await props.submitDecision(request)
-    return true
-  } catch (error) {
-    actionError.value = error instanceof Error ? error.message : 'The review choice could not be saved.'
-    return false
-  } finally {
-    setBusy(key, false)
-  }
-}
-
-function cancelDiscardCuration() {
-  discardCurationDialog.value = false
-  pendingDiscard.value = null
-}
-
-async function confirmDiscardCuration() {
-  const pending = pendingDiscard.value
-  if (!pending) return
-  if (await persistDecisionRequest(pending.request)) cancelDiscardCuration()
-}
-
-function showCandidates(row: ReconciliationPreviewRow) {
-  selectedRow.value = row
-  selectedCandidate.value = null
-  candidateDialog.value = true
-}
-
-function selectCandidate(candidate: ReconciliationCandidate) {
-  selectedCandidate.value = candidate
-}
-
-async function acceptCandidate() {
-  const row = selectedRow.value
-  const candidate = selectedCandidate.value
-  if (!row || !candidate) return
-  const targetId = extractIdFromUri(candidate.id)
-  if (targetId === null) {
-    actionError.value = `Candidate ID is not a numeric target ID: ${candidate.id}`
-    return
-  }
-  if (await persistDecision(row, 'accepted', targetId, candidate.id)) candidateDialog.value = false
-}
-
-function handleGridClick(event: MouseEvent) {
-  const target = event.target as HTMLElement
-  const button = target.closest('button[data-action]') as HTMLButtonElement | null
-  if (!button || button.disabled) return
-  const encodedKey = button.getAttribute('data-local-key')
-  if (!encodedKey) return
-  const key = decodeURIComponent(encodedKey)
-  const row = gridRows.value.find((item) => item.local_key_value === key)
-  if (!row) return
-
-  switch (button.getAttribute('data-action')) {
-    case 'review':
-      showCandidates(row)
-      break
-    case 'search':
-      selectedRow.value = row
-      alternativeSearchDialog.value = true
-      break
-    case 'reject':
-      void persistDecision(row, 'rejected')
-      break
-    case 'local-only':
-      selectedRow.value = row
-      localOnlyDialog.value = true
-      break
-    case 'manual-link':
-      emit('manual-link', row)
-      break
-    case 'remove-saved-entry':
-      emit('remove-saved-entry', row)
-      break
-  }
-}
-
-async function handleAlternativeAccept(candidate: ReconciliationCandidate) {
-  const row = selectedRow.value
-  if (!row) return
-  const targetId = extractIdFromUri(candidate.id)
-  if (targetId === null) {
-    actionError.value = `Candidate ID is not a numeric target ID: ${candidate.id}`
-    return
-  }
-  await persistDecision(row, 'accepted', targetId, candidate.id)
-}
-
-async function saveLocalOnly(value: { curated_values: CuratedValues; notes: string | null }) {
-  const row = selectedRow.value
-  if (!row) return
-  const existingValues = row.status === 'local-only' ? row.curated_values ?? {} : undefined
-  const saved = await persistDecision(
-    row,
-    'local-only',
-    undefined,
-    undefined,
-    value.notes,
-    value.curated_values,
-    existingValues
-  )
-  if (saved) localOnlyDialog.value = false
 }
 </script>
 
@@ -938,6 +886,24 @@ async function saveLocalOnly(value: { curated_values: CuratedValues; notes: stri
   line-height: 1;
 }
 
+/* Hidden from view only, so that screen readers still announce the name. */
+:deep(.hidden-title-header .ag-header-cell-text),
+:deep(.current-id-source-label) {
+  clip-path: inset(50%);
+  height: 1px;
+  overflow: hidden;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}
+
+/* The Find Candidates icon (mdi-auto-fix) marks the value used to search. It comes first, so it is never cut off. */
+:deep(.search-label-header .ag-header-cell-text)::before {
+  content: '\F0068' / 'Search label';
+  font-family: 'Material Design Icons';
+  margin-right: 6px;
+}
+
 :deep(.reconciliation-status-icon) {
   align-items: center;
   display: inline-flex;
@@ -945,107 +911,84 @@ async function saveLocalOnly(value: { curated_values: CuratedValues; notes: stri
   height: 100%;
 }
 
-:deep(.reconciliation-ag-grid .ag-row.row-needs-attention) {
-  background-color: #ffebee;
+:deep(.reconciliation-unsaved-icon) {
+  font-size: 12px;
+  margin-left: 2px;
 }
 
-:deep(.reconciliation-ag-grid .ag-row.row-accepted) {
-  background-color: #e8f5e9;
+.reconciliation-filters {
+  gap: 8px;
 }
 
-:deep(.reconciliation-ag-grid .ag-row.row-rejected) {
-  background-color: #f5f5f5;
+/* The filter and the search field are as low as the small buttons beside them allow. */
+.reconciliation-filters :deep(.v-input) {
+  --v-input-control-height: 32px;
+  --v-input-padding-top: 4px;
 }
 
-:deep(.reconciliation-ag-grid .ag-row.row-local-only) {
-  background-color: #f3e5f5;
+.reconciliation-filters :deep(.v-field__input) {
+  min-height: 32px;
+  padding-bottom: 4px;
+  padding-top: 4px;
+  font-size: 14px;
 }
 
-:deep(.reconciliation-ag-grid .ag-row.row-proposed) {
-  background-color: #e3f2fd;
+.status-filter-select {
+  flex: 0 0 220px;
 }
 
-:deep(.reconciliation-ag-grid .ag-row.row-unresolved) {
-  background-color: #fff8e1;
+.reconciliation-search {
+  min-width: 180px;
+  max-width: 260px;
 }
 
-:deep(.candidate-btn),
-:deep(.search-btn),
-:deep(.reject-btn),
-:deep(.local-only-btn),
-:deep(.manual-link-btn) {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  border-radius: 4px;
+/* Muted, but still readable. */
+.status-filter-empty {
+  opacity: 0.55;
+}
+
+:deep(.reconciliation-ag-grid .ag-row) {
   cursor: pointer;
-  font-size: 12px;
-  height: 28px;
-  margin: 2px;
-  padding: 5px 8px;
-  vertical-align: middle;
 }
 
-:deep(.action-icon-btn) {
-  min-width: 30px;
-  min-height: 28px;
-  padding: 5px;
-  position: relative;
+/*
+ * A clicked cell gets no focus border, since the active row already shows where the reviewer is. Keyboard users
+ * keep a border, to see which cell they are on.
+ */
+:deep(.reconciliation-ag-grid .ag-cell.ag-cell-focus:not(:focus-visible)) {
+  border-color: transparent !important;
 }
 
-:deep(.row-action-icon) {
-  font-size: 16px;
-  line-height: 1;
+:deep(.reconciliation-ag-grid .ag-cell.ag-cell-focus:focus-visible) {
+  border-color: rgb(var(--v-theme-primary)) !important;
 }
 
-:deep(.action-icon-btn:hover::after),
-:deep(.action-icon-btn:focus-visible::after) {
-  content: attr(data-tooltip);
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 50%;
-  z-index: 1000;
-  transform: translateX(-50%);
-  border-radius: 4px;
-  background: #333333;
-  color: #ffffff;
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 1.2;
-  padding: 4px 8px;
-  pointer-events: none;
-  white-space: nowrap;
+:deep(.reconciliation-ag-grid) {
+  /* The material theme pads cells and headers more widely, which leaves less room for the values. */
+  --ag-cell-horizontal-padding: 8px;
+  /* Fainter than the active row, which must stay the easiest one to find. */
+  --ag-selected-row-background-color: rgba(var(--v-theme-primary), 0.08);
 }
 
-:deep(.reconciliation-ag-grid .ag-cell[col-id='candidates']) {
-  background-color: var(--ag-header-background-color);
-  overflow: visible;
+/* The same tint is harder to see on a dark background. */
+:deep(.reconciliation-ag-grid.ag-theme-material-dark) {
+  --ag-selected-row-background-color: rgba(var(--v-theme-primary), 0.14);
 }
 
-:deep(.candidate-btn) {
-  background: #e3f2fd;
-  color: #1565c0;
+/* Rows have no status color; the status icon shows the status. The active row has the strongest highlight. */
+:deep(.reconciliation-ag-grid .ag-row.row-active) {
+  background-image: linear-gradient(rgba(var(--v-theme-primary), 0.24), rgba(var(--v-theme-primary), 0.24));
+  box-shadow: inset 0 0 0 2px rgb(var(--v-theme-primary));
 }
 
-:deep(.search-btn),
-:deep(.manual-link-btn) {
-  background: #eeeeee;
-  color: #333333;
+:deep(.group-child-label) {
+  margin-left: 20px;
 }
 
-:deep(.reject-btn) {
-  background: #ffebee;
-  color: #b71c1c;
-}
-
-:deep(.local-only-btn) {
-  background: #fff3e0;
-  color: #8d5b00;
-}
-
-:deep(button:disabled) {
-  cursor: not-allowed;
-  opacity: 0.5;
+:deep(.group-note),
+:deep(.group-count) {
+  font-size: 11px;
+  margin-left: 8px;
+  opacity: 0.75;
 }
 </style>

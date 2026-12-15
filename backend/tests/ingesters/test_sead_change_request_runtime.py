@@ -219,6 +219,34 @@ class TestSeadChangeRequestSimsAdapter:
         assert result["binding_set_state"] == "confirmed"
 
     @pytest.mark.asyncio
+    async def test_resolve_batch_sends_shared_identity_reference(self):
+        sims_client = FakeBackendSimsClient(lifecycle_state="confirmed", target_id=501)
+
+        await SeadChangeRequestSimsAdapter(cast(Any, sims_client)).resolve_batch(
+            [
+                SimsResolveItem(entity_name="sample", row={"name": "P"}),
+                SimsResolveItem(entity_name="sample", row={"name": "C"}, shares_identity_with=0),
+            ],
+            minimal_submission_context(),
+        )
+
+        serialized = cast(ResolveRequest, sims_client.resolve_requests[0]).model_dump(mode="json")["requests"]
+        assert "shares_identity_with" not in serialized[0]
+        assert serialized[1]["shares_identity_with"] == 0
+
+    @pytest.mark.asyncio
+    async def test_resolve_batch_without_references_omits_field(self):
+        sims_client = FakeBackendSimsClient(lifecycle_state="confirmed", target_id=501)
+
+        await SeadChangeRequestSimsAdapter(cast(Any, sims_client)).resolve_batch(
+            [SimsResolveItem(entity_name="sample", row={"name": "A"}), SimsResolveItem(entity_name="sample", row={"name": "B"})],
+            minimal_submission_context(),
+        )
+
+        serialized = cast(ResolveRequest, sims_client.resolve_requests[0]).model_dump(mode="json")["requests"]
+        assert all("shares_identity_with" not in item for item in serialized)
+
+    @pytest.mark.asyncio
     async def test_resolve_batch_returns_sims_outcome(self):
         context = minimal_submission_context()
         item = SimsResolveItem(entity_name="sample", row={"sample_id": None})

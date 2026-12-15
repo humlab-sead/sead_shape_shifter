@@ -12,7 +12,7 @@ from backend.app.services.project_service import ProjectService
 from src.model import ShapeShiftProject, TableConfig
 from src.reconciliation.fixed_entity_mapping_changes import default_local_key
 from src.reconciliation.mapping_manager import MappingManager, MappingSnapshot
-from src.reconciliation.mapping_model import EntityMapping, EntityType, Link, LinkSource, LocalOnlyApproval, MappingCatalog
+from src.reconciliation.mapping_model import Alias, EntityMapping, EntityType, Link, LinkSource, LocalOnlyApproval, MappingCatalog
 
 
 class MappingService:
@@ -151,6 +151,7 @@ class MappingService:
         *,
         link: Link | None = None,
         approval: LocalOnlyApproval | None = None,
+        alias: Alias | None = None,
     ) -> list[str]:
         """Return why an entry requires confirmation before deletion."""
         reasons: list[str] = []
@@ -163,6 +164,8 @@ class MappingService:
             reasons.append(f"{link.source.value} mapping link")
         if approval is not None and (approval.owner.entity_name != entity_name or approval.owner.target_field != target_field):
             reasons.append(f"New approval owned by {approval.owner.entity_name}.{approval.owner.target_field}")
+        if alias is not None and (alias.owner.entity_name != entity_name or alias.owner.target_field != target_field):
+            reasons.append(f"alias owned by {alias.owner.entity_name}.{alias.owner.target_field}")
         return reasons
 
     def delete_entry(
@@ -172,21 +175,25 @@ class MappingService:
         local_key_value: str,
         target_field: str,
         confirm_protected: bool = False,
-    ) -> tuple[bool, bool]:
-        """Delete the link and local-only approval for one key, if present."""
+    ) -> tuple[bool, bool, bool]:
+        """Delete the link, local-only approval and alias for one key, if present.
+
+        Returns whether a link, an approval and an alias were deleted.
+        """
         with self.project_service._get_lock(project_name):
             api_project, _table, snapshot = self._load_project_table_and_snapshot(project_name, entity_name)
             entity_mapping = self.manager.get_entity(snapshot.catalog, entity_name)
             link = entity_mapping.links.get(local_key_value) if entity_mapping else None
             approval = entity_mapping.local_only_approvals.get(local_key_value) if entity_mapping else None
-            if link is None and approval is None:
+            alias = entity_mapping.aliases.get(local_key_value) if entity_mapping else None
+            if link is None and approval is None and alias is None:
                 raise ResourceNotFoundError(
                     message=f"No mapping entry found for key {local_key_value!r} in entity '{entity_name}'",
                     resource_type="mapping-entry",
                     resource_id=f"{entity_name}:{local_key_value}",
                 )
 
-            protected_entries = self.protected_entry_reasons(entity_name, target_field, link=link, approval=approval)
+            protected_entries = self.protected_entry_reasons(entity_name, target_field, link=link, approval=approval, alias=alias)
             if protected_entries and not confirm_protected:
                 raise ResourceConflictError(
                     f"Deleting key {local_key_value!r} requires confirmation for protected entries: " f"{', '.join(protected_entries)}",
@@ -199,9 +206,10 @@ class MappingService:
             if entity_mapping is not None:
                 entity_mapping.links.pop(local_key_value, None)
                 entity_mapping.local_only_approvals.pop(local_key_value, None)
+                entity_mapping.aliases.pop(local_key_value, None)
             self.manager.save(
                 snapshot.catalog,
                 self._project_path(api_project, project_name),
                 expected_version=snapshot.content_version,
             )
-            return deleted_link, deleted_approval
+            return deleted_link, deleted_approval, alias is not None

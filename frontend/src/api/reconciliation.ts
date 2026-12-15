@@ -19,6 +19,7 @@ import type {
   MappingEntryDeleteResponse,
   ReconciliationCandidate,
   ReconciliationPreviewRow,
+  ReconciliationRecordDetails,
   SelectionBrowseResult,
   SelectionCapabilities,
   SelectionSearchRequest,
@@ -302,6 +303,21 @@ export const reconciliationServiceApi = {
     return apiRequest<SelectionBrowseResult>({
       method: 'GET',
       url: `/projects/${projectName}/reconciliation/${entityName}/${targetField}/selection/browse`,
+    })
+  },
+
+  /**
+   * Read the values of one record of the specification's type.
+   */
+  getSelectionRecord: async (
+    projectName: string,
+    entityName: string,
+    targetField: string,
+    targetId: number
+  ): Promise<ReconciliationRecordDetails> => {
+    return apiRequest<ReconciliationRecordDetails>({
+      method: 'GET',
+      url: `/projects/${projectName}/reconciliation/${entityName}/${targetField}/selection/records/${targetId}`,
     })
   },
 

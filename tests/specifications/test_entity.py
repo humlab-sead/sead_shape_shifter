@@ -1965,6 +1965,23 @@ class TestFilterSpecification:
         assert result is False
         assert any("non-existent entity 'missing_entity'" in str(error) for error in spec.errors)
 
+    @pytest.mark.parametrize(
+        ("old_key", "new_key"),
+        [("entity", "other_entity"), ("remote_column", "other_column")],
+    )
+    def test_exists_in_rejects_keys_the_filter_ignores(self, project_cfg, old_key, new_key):
+        spec = FilterSpecification(project_cfg)
+        filter_cfg = {"type": "exists_in", "stage": "after_unnest", "column": "value_name", "other_entity": "allowed_measurements"}
+        filter_cfg[old_key] = "allowed_measurements" if old_key == "entity" else "value_name"
+        if old_key == "entity":
+            del filter_cfg["other_entity"]
+        project_cfg["entities"]["measurement"]["filters"] = [filter_cfg]
+
+        result = spec.is_satisfied_by(entity_name="measurement")
+
+        assert result is False
+        assert any(f"rename '{old_key}' to '{new_key}'" in str(error) for error in spec.errors)
+
     def test_missing_other_column_in_reference_entity(self, project_cfg):
         spec = FilterSpecification(project_cfg)
         project_cfg["entities"]["measurement"]["filters"] = [
@@ -2171,3 +2188,55 @@ class TestEntitySpecification:
 
         assert result is False
         assert len(spec.errors) > 0
+
+
+class TestFixedEntityKeyValues:
+    """Inline fixed rows must have a value in every business key column."""
+
+    BOUND = {"data_provider_code": "provider-code", "provider_schema": "schema-code"}
+
+    @staticmethod
+    def _check(values, *, keys=("Fustel", "EVNr"), metadata=None, columns=("Fustel", "EVNr", "Name")):
+        cfg = {
+            "metadata": metadata if metadata is not None else {},
+            "entities": {"site": {"type": "fixed", "public_id": "site_id", "keys": list(keys), "columns": list(columns), "values": values}},
+        }
+        spec = FixedEntityFieldsSpecification(cfg)
+        spec.is_satisfied_by(entity_name="site")
+        return spec
+
+    def test_missing_key_value_in_a_data_only_row_is_an_error_for_a_bound_project(self):
+        spec = self._check([["A", "1", "x"], ["B", None, "y"]], metadata=self.BOUND)
+
+        errors = [e for e in spec.errors if e.column == "EVNr"]
+        assert len(errors) == 1
+        assert errors[0].entity == "site" and errors[0].field == "values"
+        assert "row 1" in errors[0].message and "source value" in errors[0].message
+
+    def test_missing_key_value_in_a_full_row_is_found_at_the_right_position(self):
+        """Full rows start with system_id and public_id, so the key position shifts by two."""
+        spec = self._check([[1, 38, "A", "1", "x"], [2, None, "B", "", "y"]], metadata=self.BOUND)
+
+        assert [(e.column, "row 1" in e.message) for e in spec.errors if e.column] == [("EVNr", True)]
+
+    def test_an_unbound_project_only_gets_a_warning(self):
+        spec = self._check([["A", None, "x"]])
+
+        assert not [e for e in spec.errors if e.column == "EVNr"]
+        assert [w.column for w in spec.warnings if w.column == "EVNr"] == ["EVNr"]
+
+    def test_present_key_values_give_no_finding(self):
+        spec = self._check([["A", "1", "x"], ["B", "2", None]], metadata=self.BOUND)
+
+        assert not [i for i in spec.errors + spec.warnings if i.column in ("Fustel", "EVNr")]
+
+    def test_a_missing_value_outside_the_keys_is_allowed(self):
+        spec = self._check([["A", "1", None]], keys=("Fustel", "EVNr"), metadata=self.BOUND)
+
+        assert not [i for i in spec.errors + spec.warnings if i.column == "Name"]
+
+    def test_unassigned_public_id_in_a_key_is_not_reported(self):
+        """A public_id key is filled in later from the mapping, so a null there is expected."""
+        spec = self._check([[1, None, "A", "1", "x"]], keys=("site_id", "Fustel"), metadata=self.BOUND)
+
+        assert not [i for i in spec.errors + spec.warnings if i.column == "site_id"]

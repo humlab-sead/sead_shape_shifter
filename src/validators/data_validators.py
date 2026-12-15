@@ -11,6 +11,7 @@ from typing import Any, Iterable, Literal
 import numpy as np
 import pandas as pd
 
+from src.business_keys import find_missing_key_values
 from src.issues import CoreIssue
 from src.validation_messages import format_validation_message_with_context
 
@@ -312,6 +313,55 @@ class BusinessKeyProducedValidator:
                 auto_fixable=False,
             )
             for key in missing_keys
+        ]
+
+
+class BusinessKeyValuesValidator:
+    """Validate that every business key value is present in the entity output.
+
+    A key value is missing when it is null, NaN, empty, or only whitespace. A missing key
+    value stops the row from being identified, so it blocks saving a fixed entity and
+    dispatching a Change Request.
+    """
+
+    @staticmethod
+    def validate(df: pd.DataFrame, key_columns: list[str], entity_name: str, *, bound: bool) -> list[DataValidationIssue]:
+        """Return one issue for each key column that has missing values.
+
+        Args:
+            df: DataFrame produced for the entity.
+            key_columns: Configured business keys.
+            entity_name: Entity name used for error reporting.
+            bound: True when the project names a data provider code and provider schema. The
+                issue is an error for a bound project and a warning for an unbound one.
+
+        Returns:
+            One issue per key column with missing values. A key column that is not in the
+            DataFrame is skipped, because ``BusinessKeyProducedValidator`` reports it.
+        """
+        if not key_columns or df.empty:
+            return []
+
+        return [
+            DataValidationIssue(
+                severity="error" if bound else "warning",
+                entity=entity_name,
+                field="keys",
+                column=missing.column,
+                message=(
+                    f"Entity '{entity_name}': business key '{missing.column}' has a missing or blank value in "
+                    f"{missing.row_count} row(s), first at row {missing.first_row}."
+                ),
+                code="MISSING_KEY_VALUE",
+                suggestion=(
+                    f"Fill in the source value for '{missing.column}', or choose keys that are always populated. "
+                    "A key value must be present to identify the row."
+                ),
+                category="data",
+                priority="high",
+                auto_fixable=False,
+            )
+            for missing in find_missing_key_values(df, key_columns)
         ]
 
 

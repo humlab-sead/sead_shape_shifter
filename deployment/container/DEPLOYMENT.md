@@ -389,7 +389,7 @@ The dispatcher takes one service action: `install`, `enable`, `disable`, `start`
 unit with another name.
 
 From an admin account, target another user's session with
-`systemctl --user -M user@ start shape-shifter`.
+`systemctl --user --machine=user@.host start shape-shifter`.
 
 After changing `service/shape-shifter.service`, reinstall it and restart:
 
@@ -424,7 +424,7 @@ systemd unit is reinstalled. Restart the service afterwards to run the new
 scripts:
 
 ```bash
-systemctl --user -M USER@ restart shape-shifter
+systemctl --user --machine=USER@.host restart shape-shifter
 ```
 
 To rebuild the application image from the configured application ref:

@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Sequence
 
+from src.business_keys import is_missing_key_value
 from src.reconciliation.mapping_model import EntityMapping, EntityType, Link, LinkSource, MappingCatalog, encode_local_key
 from src.types.fixed_entity_types import is_missing_fixed_entity_value, is_valid_fixed_entity_value
 
@@ -387,7 +388,7 @@ def build_row_index(
 
         key_values = [row[position] for position in key_positions]
         for column, value in zip(key_columns, key_values):
-            if is_missing_fixed_entity_value(value):
+            if is_missing_key_value(value):
                 raise FixedEntityMappingChangeError(
                     f"Fixed entity '{entity_name}' row {row_index} has a missing key value for column '{column}'.",
                     entity_name=entity_name,

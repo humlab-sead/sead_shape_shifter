@@ -1,6 +1,6 @@
 # Shape Shifter Project AI Advisor Phase Plan
 
-See [SHAPESHIFTER_PROJECT_AI_ADVISOR.md](./SHAPESHIFTER_PROJECT_AI_ADVISOR.md) for the full proposal: problem statement, stakeholders, product principles, MVP use cases, architecture, knowledge pack specification, evaluation plan, risks, and glossary.
+See [SHAPESHIFTER_PROJECT_AI_ADVISOR.md](../SHAPESHIFTER_PROJECT_AI_ADVISOR.md) for the full proposal: problem statement, stakeholders, product principles, MVP use cases, architecture, knowledge pack specification, evaluation plan, risks, and glossary.
 
 This plan defines the delivery sequence. It keeps the highest-risk work early — curated knowledge, deterministic context assembly, citation control, redaction, and evaluation — so later user-facing steps do not arrive before the grounding they depend on. Investigation follows the read-only explanation workflow and its evaluation harness, and every investigation capability is delivered under a read-only constraint before any write behavior is considered.
 
@@ -63,7 +63,7 @@ Create the grounded rule set the advisor will rely on before any advisor API is 
 
 **Task-Plan Handoff**
 
-- the rule schema in the proposal's [Knowledge Pack Specification](./SHAPESHIFTER_PROJECT_AI_ADVISOR.md#knowledge-pack-specification) is a fixed decision; the pack file format and runtime loading path remain open
+- the rule schema in the proposal's [Knowledge Pack Specification](../SHAPESHIFTER_PROJECT_AI_ADVISOR.md#knowledge-pack) is a fixed decision; the pack file format and runtime loading path remain open
 
 **Readiness**
 
@@ -144,7 +144,7 @@ Prove that the backend advisor is reliable enough to support broader use.
 
 **Task-Plan Handoff**
 
-- the proposal's [Evaluation Plan](./SHAPESHIFTER_PROJECT_AI_ADVISOR.md#evaluation-plan) fixes the scenario format and test categories; the harness implementation remains open
+- the proposal's [Evaluation Plan](../SHAPESHIFTER_PROJECT_AI_ADVISOR.md#evaluation-plan) fixes the scenario format and test categories; the harness implementation remains open
 
 **Readiness**
 
@@ -403,7 +403,7 @@ Requires a named decision on the recovery and rollback mechanism.
 
 ## Cross-Phase Rules
 
-The proposal's [Product Principles](./SHAPESHIFTER_PROJECT_AI_ADVISOR.md#product-principles) (grounded, not generative; explicit uncertainty; deterministic code owns factual claims; reported state is verified before it is explained) apply throughout. The following rules are specific to delivery sequencing:
+The proposal's [Product Principles](../SHAPESHIFTER_PROJECT_AI_ADVISOR.md#product-principles) (grounded, not generative; explicit uncertainty; deterministic code owns factual claims; reported state is verified before it is explained) apply throughout. The following rules are specific to delivery sequencing:
 
 - do not expose write behavior before read-only grounding and evaluation are proven
 - expand capability one step at a time: explain, then investigate, then propose, then apply
@@ -414,7 +414,7 @@ The proposal's [Product Principles](./SHAPESHIFTER_PROJECT_AI_ADVISOR.md#product
 
 ## Validation Strategy
 
-The proposal's [Evaluation Plan](./SHAPESHIFTER_PROJECT_AI_ADVISOR.md#evaluation-plan) defines the scenario-based evaluation harness, test categories, and evaluation gates. This section adds phase-sequencing rules for validation:
+The proposal's [Evaluation Plan](../SHAPESHIFTER_PROJECT_AI_ADVISOR.md#evaluation-plan) defines the scenario-based evaluation harness, test categories, and evaluation gates. This section adds phase-sequencing rules for validation:
 
 - validate redaction, citation allow-list behavior, and SEAD/SIMS responsibility boundaries before frontend rollout (Phase 4)
 - validate false-positive detection, scope discovery, and negative-result reporting before frontend rollout (Phase 4), because those determine whether an answer can be trusted

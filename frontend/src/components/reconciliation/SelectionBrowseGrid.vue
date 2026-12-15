@@ -13,13 +13,21 @@
     :domLayout="'normal'"
     @grid-ready="onGridReady"
     @row-clicked="onRowClicked"
+    @cell-key-down="onCellKeyDown"
   />
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { AgGridVue } from 'ag-grid-vue3'
-import type { ColDef, GridApi, GridReadyEvent, RowClickedEvent, RowSelectionOptions } from 'ag-grid-community'
+import type {
+  CellKeyDownEvent,
+  ColDef,
+  GridApi,
+  GridReadyEvent,
+  RowClickedEvent,
+  RowSelectionOptions,
+} from 'ag-grid-community'
 import type { SelectionDisplayField, SelectionRecord } from '@/types/reconciliation'
 import { useAgGridTheme } from '@/composables/useAgGridTheme'
 import { selectionFieldValue } from '@/utils/selectionRecord'
@@ -36,6 +44,11 @@ interface Props {
   selectedId: string | null
   /** For search results: how the records matched. Adds a score or match column. */
   matchMode?: 'ranked' | 'exact'
+  /**
+   * For match candidates: the scores, from 0 to 100, at which a candidate passes the review and the high-score
+   * threshold. Shows scores as coloured percentages and names a missing target ID.
+   */
+  scoreBands?: { review: number; high: number }
 }
 
 const props = defineProps<Props>()
@@ -58,6 +71,24 @@ function sizingFor(field: string): ColDef<SelectionRecord> {
   return { flex: 1, minWidth: 140 }
 }
 
+function scoreBand(score: number | null): { color: string; title: string } {
+  if (score === null || !props.scoreBands) return { color: 'grey', title: 'No score' }
+  if (score >= props.scoreBands.high) return { color: 'success', title: 'High score' }
+  if (score >= props.scoreBands.review) return { color: 'warning', title: 'Above the review threshold' }
+  return { color: 'error', title: 'Below the review threshold' }
+}
+
+/** The score as a rounded percentage on the colour of its band. The tooltip names the band. */
+function renderScore(params: { value?: unknown }): HTMLElement {
+  const score = typeof params.value === 'number' ? params.value : null
+  const band = scoreBand(score)
+  const badge = document.createElement('span')
+  badge.className = `selection-score bg-${band.color}`
+  badge.title = band.title
+  badge.textContent = score === null ? '—' : `${Math.round(score)}%`
+  return badge
+}
+
 function matchColumn(mode: 'ranked' | 'exact'): ColDef<SelectionRecord> {
   if (mode === 'exact') return { colId: 'match', headerName: 'Match', width: 130, valueGetter: () => 'exact match' }
   return {
@@ -66,6 +97,7 @@ function matchColumn(mode: 'ranked' | 'exact'): ColDef<SelectionRecord> {
     width: 110,
     type: 'numericColumn',
     valueGetter: (params) => params.data?.score ?? null,
+    ...(props.scoreBands ? { cellRenderer: renderScore } : {}),
   }
 }
 
@@ -75,8 +107,14 @@ const fieldColumns = computed<ColDef<SelectionRecord>[]>(() =>
     colId: column.name,
     valueGetter: (params) => (params.data ? selectionFieldValue(params.data, column.name) : null),
     ...sizingFor(column.name),
-    // Descriptions are the column most likely to be clipped, so name them in a tooltip.
-    ...(column.name === 'description'
+    ...(props.scoreBands && column.name === 'target_id'
+      ? {
+          valueFormatter: (params: { value?: unknown }) =>
+            params.value == null ? 'Unavailable' : String(params.value),
+        }
+      : {}),
+    // Names and descriptions are the columns most likely to be clipped, so show them in a tooltip.
+    ...(column.name === 'name' || column.name === 'description'
       ? { tooltipValueGetter: (params: { value?: unknown }) => (params.value == null ? '' : String(params.value)) }
       : {}),
   }))
@@ -132,6 +170,17 @@ function onRowClicked(event: RowClickedEvent<SelectionRecord>) {
   if (event.data) emit('select', event.data)
 }
 
+/** Enter and Space select the focused row, as a click does. */
+function onCellKeyDown(event: CellKeyDownEvent<SelectionRecord>) {
+  const key = event.event as KeyboardEvent | null | undefined
+  if (!key || key.altKey || key.ctrlKey || key.metaKey || (key.key !== 'Enter' && key.key !== ' ')) return
+  key.preventDefault()
+  if (!event.data) return
+  emit('select', event.data)
+  // Space also toggles the row in ag-Grid, so the parent's choice is applied again.
+  void nextTick(() => syncGridSelection(props.selectedId))
+}
+
 watch(
   () => props.selectedId,
   (selectedId) => syncGridSelection(selectedId)
@@ -157,5 +206,15 @@ watch(
   height: 100%;
   /* Derived from the theme so the full-row highlight stays readable in both modes. */
   --ag-selected-row-background-color: rgba(var(--v-theme-primary), 0.16);
+}
+
+:deep(.selection-score) {
+  border-radius: 999px;
+  display: inline-block;
+  font-size: 12px;
+  line-height: 20px;
+  min-width: 44px;
+  padding: 0 8px;
+  text-align: center;
 }
 </style>
