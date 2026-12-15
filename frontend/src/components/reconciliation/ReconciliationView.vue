@@ -30,17 +30,12 @@
                 : 'Offline'
             }}
           </v-chip>
-
-          <v-chip size="small" variant="tonal" color="primary">
-            {{ specifications.length }}
-            {{ specifications.length === 1 ? 'specification' : 'specifications' }}
-          </v-chip>
         </div>
       </div>
 
       <v-divider />
 
-      <v-card-text>
+      <v-card-text class="py-2">
         <v-window v-model="activeTab">
           <!-- Configuration Tab -->
           <v-window-item value="configuration">
@@ -57,7 +52,6 @@
                 :project-name="projectName"
                 :manifest-result="manifestResult"
                 @reconcile="handleReconcileSpec"
-                @review="handleReviewSpec"
               />
             </div>
           </v-window-item>
@@ -116,10 +110,10 @@
 
           <!-- Reconcile Tab -->
           <v-window-item value="reconcile">
-            <div class="py-4">
-              <div class="d-flex justify-space-between align-center mb-4">
+            <div>
+              <div class="reconcile-toolbar d-flex align-center flex-wrap mb-2" data-testid="reconcile-toolbar">
                 <div class="d-flex align-center">
-                  <h3 class="text-h6" data-testid="reconcile-entity-heading">
+                  <h3 class="text-subtitle-1 font-weight-medium" data-testid="reconcile-entity-heading">
                     <v-icon start>mdi-auto-fix</v-icon>
                     {{ entityHeading }}
                   </h3>
@@ -143,19 +137,43 @@
                 <v-btn
                   v-if="selectedEntity && entitySpec"
                   data-testid="find-candidates-button"
+                  size="small"
                   variant="tonal"
                   color="primary"
                   prepend-icon="mdi-auto-fix"
                   :loading="loading"
                   :disabled="!matchEligibility.canMatch"
-                  @click="handleAutoReconcile"
+                  @click="withoutStagedDrafts(handleAutoReconcile)"
                 >
                   Find Candidates
                 </v-btn>
 
+                <v-menu v-if="selectedEntity && entitySpec" :close-on-content-click="false" location="bottom start">
+                  <template #activator="{ props: settingsProps }">
+                    <v-btn
+                      v-bind="settingsProps"
+                      data-testid="matching-settings-open"
+                      icon="mdi-tune"
+                      variant="text"
+                      size="small"
+                      aria-label="Matching settings"
+                      title="Matching settings"
+                    />
+                  </template>
+                  <v-card max-width="320" data-testid="matching-settings">
+                    <v-card-title class="text-subtitle-2">Matching settings</v-card-title>
+                    <v-card-text class="text-body-2">
+                      <div>Review threshold: {{ thresholdPercent(entitySpec.review_threshold) }}%</div>
+                      <div>High score: {{ thresholdPercent(entitySpec.auto_accept_threshold) }}%</div>
+                      <div class="text-caption mt-2">Change them in the specification on the Configuration tab.</div>
+                    </v-card-text>
+                  </v-card>
+                </v-menu>
+
                 <v-btn
                   v-if="selectedEntity"
                   data-testid="manual-link-open"
+                  size="small"
                   variant="tonal"
                   color="secondary"
                   prepend-icon="mdi-link-variant"
@@ -165,15 +183,22 @@
                   Add Manual Link
                 </v-btn>
 
-                <div v-if="selectedEntity && selectedTarget && entitySpec" class="d-flex align-center ml-2">
+                <!-- The review view puts its save controls here. -->
+                <div ref="saveToolbar" class="reconcile-toolbar-save d-flex" data-testid="reconcile-toolbar-save" />
+
+                <div
+                  v-if="selectedEntity && selectedTarget && entitySpec"
+                  class="reconcile-toolbar-export d-flex align-center"
+                >
                   <v-btn
                     data-testid="export-to-mapping-button"
+                    size="small"
                     variant="tonal"
                     color="primary"
                     prepend-icon="mdi-export"
                     :loading="loading"
-                    :disabled="loading || !selectedEntityHasBusinessKeys"
-                    @click="handleExportToMapping"
+                    :disabled="loading || reviewSaving || !selectedEntityHasBusinessKeys"
+                    @click="withoutStagedDrafts(handleExportToMapping)"
                   >
                     Export to Mapping
                   </v-btn>
@@ -199,6 +224,9 @@
                     <div>Manual and unowned links are protected.</div>
                   </v-tooltip>
                 </div>
+
+                <!-- The review view puts the control that hides its decision pane here, next to that pane. -->
+                <div ref="paneToggleToolbar" class="d-flex ms-auto" data-testid="reconcile-toolbar-pane-toggle" />
               </div>
 
               <v-alert
@@ -216,7 +244,7 @@
               </v-alert>
 
               <v-alert v-if="mappingError" data-testid="mapping-error" type="error" variant="tonal" class="mb-4">
-                Mapping sidecar could not be loaded: {{ mappingError }}. Current IDs are unavailable until it loads.
+                Mapping sidecar could not be loaded: {{ mappingError }}. Active IDs are unavailable until it loads.
               </v-alert>
 
               <v-alert v-if="autoReconcileError" data-testid="matching-error" type="error" variant="tonal" class="mb-4">
@@ -259,45 +287,34 @@
                 </ul>
               </v-alert>
 
-              <!-- Persistent review workspace: search or browse without Find Candidates -->
-              <reconciliation-workspace
-                v-if="reviewWorkspaceVisible"
-                :key="workspaceKey"
-                :project-name="projectName"
-                :entity-name="selectedEntity ?? ''"
-                :target-field="selectedTarget ?? ''"
-                :service-type="entitySpec?.remote?.service_type ?? null"
-                :preview-rows="entityPreviewData"
-                :selection-descriptor="manifestResult?.status === 'valid' ? manifestResult.manifest.selection : null"
-                :curation-options="curationOptions"
-                :curation-options-error="curationOptionsError"
-                :check-name="checkCurationName"
-                @fallback="reviewMode = false"
-                @help="reconciliationHelpDialog = true"
-              />
-
-              <!-- Reconciliation Grid -->
-              <reconciliation-grid
-                v-else-if="
+              <!-- Reconciliation grid and decision pane -->
+              <reconciliation-review
+                v-if="
                   selectedEntity &&
                   selectedTarget &&
                   entitySpec &&
                   selectedEntityHasBusinessKeys &&
                   entityPreviewData.length
                 "
-                :entity-spec="entitySpec"
-                :preview-data="entityPreviewData"
-                :mapping-data="entityMappingData"
-                :loading="loading || mappingIsLoading"
+                ref="review"
+                :toolbar-target="saveToolbar"
+                :pane-toggle-target="paneToggleToolbar"
+                :key="workspaceKey"
                 :project-name="projectName"
                 :entity-name="selectedEntity"
                 :target-field="selectedTarget"
-                :submit-decision="handleUpdateMapping"
+                :entity-spec="entitySpec"
+                :preview-rows="entityPreviewData"
+                :mapping-data="entityMappingData"
+                :loading="loading || mappingIsLoading"
+                :selection-descriptor="manifestResult?.status === 'valid' ? manifestResult.manifest.selection : null"
+                :match-eligibility="matchEligibility"
                 :curation-options="curationOptions"
                 :curation-options-error="curationOptionsError"
                 :check-name="checkCurationName"
                 @manual-link="openManualLinkDialog"
                 @remove-saved-entry="openRemoveSavedEntryDialog"
+                @find-candidates="withoutStagedDrafts(handleAutoReconcile)"
               />
 
               <!-- Loading State - Preview Requested -->
@@ -333,7 +350,7 @@
       </v-card-text>
     </v-card>
 
-    <ReconciliationHelpDialog v-model="reconciliationHelpDialog" :workspace-mode="workspaceHelpMode" />
+    <ReconciliationHelpDialog v-model="reconciliationHelpDialog" />
 
     <v-dialog v-model="manualLinkDialog" max-width="600">
       <v-card>
@@ -393,6 +410,17 @@
               <span v-if="removeSavedEntryRow.candidate_id"> · {{ removeSavedEntryRow.candidate_id }}</span>
             </div>
             <div v-else>No decision is saved for this key.</div>
+            <v-alert
+              v-if="removeDecisionExists && removeGroupChildCount"
+              type="info"
+              variant="tonal"
+              density="compact"
+              class="mt-2"
+              data-testid="remove-decision-grouped"
+            >
+              {{ removeGroupChildCount }} {{ removeGroupChildCount === 1 ? 'row is' : 'rows are' }} grouped under this
+              row. Ungroup them and save before clearing this decision.
+            </v-alert>
             <div v-if="removeSavedEntryRow.curated_values && Object.keys(removeSavedEntryRow.curated_values).length">
               <strong>New insert values that clearing this decision will remove</strong>
               <ul>
@@ -419,6 +447,12 @@
               <span v-if="removeLocalOnlyApproval.committed_at">
                 · committed {{ removeLocalOnlyApproval.committed_at }}</span
               >
+            </div>
+            <div v-if="removeAlias">
+              Alias: grouped under New row {{ removeAlias.parent_key }}, owned by {{ removeAlias.owner.entity_name }}.{{
+                removeAlias.owner.target_field
+              }}
+              <span v-if="removeAlias.committed_at"> · committed {{ removeAlias.committed_at }}</span>
             </div>
             <div v-if="!removeSidecarExists">No sidecar entry is saved for this key.</div>
           </div>
@@ -450,7 +484,7 @@
           <v-btn
             data-testid="clear-review-decision"
             variant="tonal"
-            :disabled="removingSavedEntry || !removeDecisionExists"
+            :disabled="removingSavedEntry || !removeDecisionClearable"
             :loading="removingSavedEntry"
             @click="removeSavedEntry('decision')"
           >
@@ -474,7 +508,7 @@
             color="error"
             :disabled="
               removingSavedEntry ||
-              !removeDecisionExists ||
+              !removeDecisionClearable ||
               !removeSidecarExists ||
               (removeSidecarProtected && !confirmProtectedSidecarDeletion)
             "
@@ -482,6 +516,46 @@
             @click="removeSavedEntry('both')"
           >
             Clear both
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <v-dialog :model-value="pendingAction !== null" max-width="520" persistent>
+      <v-card data-testid="staged-drafts-dialog">
+        <v-card-title>Unsaved decisions</v-card-title>
+        <v-card-text>
+          {{ stagedCount }} staged {{ stagedCount === 1 ? 'decision is' : 'decisions are' }} not saved. Save or discard
+          {{ stagedCount === 1 ? 'it' : 'them' }} before continuing.
+        </v-card-text>
+        <v-card-actions class="flex-wrap">
+          <v-btn
+            data-testid="staged-drafts-cancel"
+            variant="text"
+            :disabled="savingDrafts"
+            @click="pendingAction = null"
+          >
+            Cancel
+          </v-btn>
+          <v-spacer />
+          <v-btn
+            data-testid="staged-drafts-discard"
+            variant="tonal"
+            color="error"
+            :disabled="savingDrafts || reviewSaving"
+            @click="discardAndContinue"
+          >
+            Discard and continue
+          </v-btn>
+          <v-btn
+            data-testid="staged-drafts-save"
+            variant="tonal"
+            color="primary"
+            :loading="savingDrafts || reviewSaving"
+            :disabled="savingDrafts || reviewSaving"
+            @click="saveAndContinue"
+          >
+            Save and continue
           </v-btn>
         </v-card-actions>
       </v-card>
@@ -498,19 +572,19 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, nextTick } from 'vue'
 import { useReconciliationStore } from '@/stores/reconciliation'
 import { storeToRefs } from 'pinia'
-import ReconciliationGrid from './ReconciliationGrid.vue'
 import ReconciliationHelpDialog from './ReconciliationHelpDialog.vue'
-import ReconciliationWorkspace from './ReconciliationWorkspace.vue'
+import ReconciliationReview from './ReconciliationReview.vue'
 import SpecificationsList from './SpecificationsList.vue'
 import YamlEditor from '@/components/common/YamlEditor.vue'
 import type {
+  ExportToMappingResult,
   AutoReconcileResult,
-  DecisionUpdateRequest,
   CurationOptionsResponse,
   MappingEntityResponse,
+  MappingAlias,
   MappingLink,
   MappingLocalOnlyApproval,
   ReconciliationManifestResult,
@@ -518,7 +592,6 @@ import type {
   SelectionRecord,
 } from '@/types/reconciliation'
 import { getReconciliationCompatibility, parseReconciliationManifest } from '@/utils/reconciliationManifest'
-import { useReviewWorkspaceHelpState } from '@/composables/useReviewWorkspaceHelp'
 import { hasCatalogEntry } from '@/utils/reconciliationDecision'
 import yaml from 'js-yaml'
 
@@ -574,9 +647,8 @@ const removeSavedEntryDialog = ref(false)
 const removeSavedEntryRow = ref<ReconciliationPreviewRow | null>(null)
 const confirmProtectedSidecarDeletion = ref(false)
 const removingSavedEntry = ref(false)
-// The review workspace replaces the grid for the current specification until the
-// reviewer falls back to the legacy grid.
-const reviewMode = ref(false)
+// The review workspace replaces the single view for the current specification until the
+// reviewer falls back to it.
 
 // YAML Editor state
 const yamlContent = ref('')
@@ -589,6 +661,10 @@ const entityTargets = computed(() => {
   if (!selectedEntity.value) return []
   return getEntityTargets.value(selectedEntity.value)
 })
+
+function thresholdPercent(value: number | undefined): number {
+  return Math.round((value ?? 0) * 100)
+}
 
 const entitySpec = computed(() => {
   if (!selectedEntity.value || !selectedTarget.value || !reconciliationConfig.value) return null
@@ -648,23 +724,7 @@ const candidateSearchSummary = computed(() => {
   return `Candidate search: ${parts.join(', ')}.`
 })
 
-const { reviewWorkspaceHelpMode } = useReviewWorkspaceHelpState()
-
-/** The workspace needs a reviewable specification and loaded preview rows. */
-const reviewWorkspaceVisible = computed(
-  () =>
-    reviewMode.value &&
-    Boolean(selectedEntity.value) &&
-    Boolean(selectedTarget.value) &&
-    Boolean(entitySpec.value) &&
-    selectedEntityHasBusinessKeys.value &&
-    entityPreviewData.value.length > 0
-)
-
 const workspaceKey = computed(() => JSON.stringify([props.projectName, selectedEntity.value, selectedTarget.value]))
-
-/** The dialog shows workspace guidance only while the workspace is on screen. */
-const workspaceHelpMode = computed(() => (reviewWorkspaceVisible.value ? reviewWorkspaceHelpMode.value : null))
 
 const previewError = computed(() => {
   if (!selectedEntity.value || !selectedTarget.value) return null
@@ -695,6 +755,11 @@ const removeDecisionExists = computed(() =>
   hasCatalogEntry(removeSavedEntryRow.value?.status, removeSavedEntryRow.value?.notes)
 )
 
+const removeGroupChildCount = computed(() => removeSavedEntryRow.value?.group_child_keys?.length ?? 0)
+
+/** The decision of a row with grouped rows cannot be cleared until they are ungrouped. */
+const removeDecisionClearable = computed(() => removeDecisionExists.value && removeGroupChildCount.value === 0)
+
 const removeSidecarLink = computed<MappingLink | undefined>(() => {
   const key = removeSavedEntryRow.value?.local_key_value
   return key ? entityMappingData.value?.links[key] : undefined
@@ -705,7 +770,14 @@ const removeLocalOnlyApproval = computed<MappingLocalOnlyApproval | undefined>((
   return key ? entityMappingData.value?.local_only_approvals?.[key] : undefined
 })
 
-const removeSidecarExists = computed(() => Boolean(removeSidecarLink.value || removeLocalOnlyApproval.value))
+const removeAlias = computed<MappingAlias | undefined>(() => {
+  const key = removeSavedEntryRow.value?.local_key_value
+  return key ? entityMappingData.value?.aliases?.[key] : undefined
+})
+
+const removeSidecarExists = computed(() =>
+  Boolean(removeSidecarLink.value || removeLocalOnlyApproval.value || removeAlias.value)
+)
 
 const removeSidecarProtectionStatusKnown = computed(() =>
   Boolean(selectedTarget.value && entityMappingData.value?.protection_target_field === selectedTarget.value)
@@ -714,14 +786,15 @@ const removeSidecarProtectionStatusKnown = computed(() =>
 const removeSidecarProtected = computed(() => {
   if (!removeSidecarExists.value) return false
   if (!removeSidecarProtectionStatusKnown.value) return true
-  return Boolean(removeSidecarLink.value?.protected || removeLocalOnlyApproval.value?.protected)
+  return Boolean(
+    removeSidecarLink.value?.protected || removeLocalOnlyApproval.value?.protected || removeAlias.value?.protected
+  )
 })
 
 // Methods
 function handleReconcileSpec(entityName: string, targetField: string) {
   selectedEntity.value = entityName
   selectedTarget.value = targetField
-  reviewMode.value = false
   activeTab.value = 'reconcile'
 }
 
@@ -784,6 +857,13 @@ async function handleAutoReconcile() {
   }
 }
 
+/** What an export wrote for grouped rows, or nothing when it wrote nothing for them. */
+function groupExportSummary(result: ExportToMappingResult): string {
+  const { exported_child_links: links = 0, exported_aliases: aliases = 0, removed_aliases: removed = 0 } = result
+  if (!links && !aliases && !removed) return ''
+  return ` Grouped rows: ${links} link(s) exported; ${aliases} alias(es) recorded; ${removed} stale alias(es) removed.`
+}
+
 async function handleExportToMapping() {
   if (!selectedEntity.value || !selectedTarget.value || !selectedEntityHasBusinessKeys.value) return
 
@@ -797,7 +877,8 @@ async function handleExportToMapping() {
       `${result.exported} link(s) exported; ${result.removed} stale link(s) removed; ` +
       `${newApprovalCount} New-row approval${newApprovalCount === 1 ? '' : 's'} recorded; ` +
       `${removedNewApprovalCount} stale New-row approval${removedNewApprovalCount === 1 ? '' : 's'} removed; ` +
-      `${result.skipped_manual} protected link(s) skipped.`
+      `${result.skipped_manual} protected link(s) skipped.` +
+      groupExportSummary(result)
 
     try {
       await reconciliationStore.loadMappingData(props.projectName, entityName, targetField)
@@ -830,19 +911,49 @@ async function handleExportToMapping() {
   showResultSnackbar.value = true
 }
 
-async function handleUpdateMapping(request: DecisionUpdateRequest): Promise<void> {
-  if (!selectedEntity.value || !selectedTarget.value) {
-    throw new Error('Select an entity and target before saving a decision.')
-  }
-  await reconciliationStore.updateMapping(props.projectName, selectedEntity.value, selectedTarget.value, request)
+const review = ref<InstanceType<typeof ReconciliationReview> | null>(null)
+/** The toolbar element that shows the save controls of the review view. */
+const saveToolbar = ref<HTMLElement | null>(null)
+/** The toolbar element that shows the control hiding the decision pane. */
+const paneToggleToolbar = ref<HTMLElement | null>(null)
+/** An action waiting for the reviewer to save or discard the staged decisions. */
+const pendingAction = ref<(() => Promise<void>) | null>(null)
+const savingDrafts = ref(false)
+const stagedCount = computed(() => review.value?.unsavedCount ?? 0)
+/** True while the review saves, including a save started from its own Save button. */
+const reviewSaving = computed(() => review.value?.saving ?? false)
+
+/**
+ * Run `action` now, or ask first when decisions are staged or being saved: it would work from the saved
+ * decisions only.
+ */
+function withoutStagedDrafts(action: () => Promise<void>) {
+  if (stagedCount.value > 0 || reviewSaving.value) pendingAction.value = action
+  else void action()
 }
 
-/** Open the review workspace without running candidate matching. */
-function handleReviewSpec(entityName: string, targetField: string) {
-  selectedEntity.value = entityName
-  selectedTarget.value = targetField
-  reviewMode.value = true
-  activeTab.value = 'reconcile'
+async function saveAndContinue() {
+  const action = pendingAction.value
+  if (!action || savingDrafts.value || reviewSaving.value) return
+  savingDrafts.value = true
+  let saved = false
+  try {
+    // A save that finished while the dialog was open can have left nothing to save.
+    saved = stagedCount.value === 0 || Boolean(await review.value?.save())
+  } finally {
+    savingDrafts.value = false
+    // A failed save or a conflict is reported by the view behind this dialog.
+    pendingAction.value = null
+  }
+  if (saved) await action()
+}
+
+async function discardAndContinue() {
+  const action = pendingAction.value
+  if (!action || reviewSaving.value) return
+  pendingAction.value = null
+  review.value?.discardAll()
+  await action()
 }
 
 function openManualLinkDialog(row?: ReconciliationPreviewRow) {
@@ -870,7 +981,7 @@ async function removeSavedEntry(action: SavedEntryRemoval) {
 
   const removeDecision = action === 'decision' || action === 'both'
   const removeSidecar = action === 'sidecar' || action === 'both'
-  if (removeDecision && !removeDecisionExists.value) return
+  if (removeDecision && !removeDecisionClearable.value) return
   if (removeSidecar && !removeSidecarExists.value) return
   if (removeSidecar && removeSidecarProtected.value && !confirmProtectedSidecarDeletion.value) return
 
@@ -906,7 +1017,7 @@ async function removeSavedEntry(action: SavedEntryRemoval) {
           targetField,
           confirmProtectedSidecarDeletion.value
         )
-        sidecarDeleted = result.deleted_link || result.deleted_local_only_approval
+        sidecarDeleted = result.deleted_link || result.deleted_local_only_approval || Boolean(result.deleted_alias)
         if (!sidecarDeleted) failures.push('Sidecar mapping remains: no entry was deleted.')
       } catch (error) {
         failures.push(`Sidecar mapping remains: ${getApiErrorMessage(error, 'the entry could not be deleted')}`)
@@ -924,6 +1035,12 @@ async function removeSavedEntry(action: SavedEntryRemoval) {
       if (results.some((result) => result.status === 'rejected')) {
         failures.push('Saved changes were made, but the row could not be fully refreshed.')
       }
+    }
+
+    if (decisionDeleted) {
+      // The view compares staged decisions with the saved ones, which just changed.
+      await nextTick()
+      review.value?.decisionCleared(key)
     }
 
     const decisionResult = removeDecision ? (decisionDeleted ? 'cleared' : 'remains') : 'unchanged'
@@ -1202,9 +1319,16 @@ async function checkCurationName(
     }
     const limit = Math.min(capabilities.type.interactive_search_max_results ?? 20, 50)
     if (limit < 1) {
-      return { coverage: 'unavailable', duplicate: false, message: 'The Authority Service advertises no search results.' }
+      return {
+        coverage: 'unavailable',
+        duplicate: false,
+        message: 'The Authority Service advertises no search results.',
+      }
     }
-    const search = await reconciliationStore.searchSelection(props.projectName, entityName, targetField, { query: name, limit })
+    const search = await reconciliationStore.searchSelection(props.projectName, entityName, targetField, {
+      query: name,
+      limit,
+    })
     const duplicate = search.items.some((record: SelectionRecord) => record.name === name)
     return {
       coverage: 'limited',
@@ -1233,7 +1357,11 @@ async function ensurePreviewLoaded() {
 
   previewInFlightKey = key
   previewLoadingKey.value = key
-  curationOptions.value = reconciliationStore.getCurationOptions(props.projectName, selectedEntity.value, selectedTarget.value)
+  curationOptions.value = reconciliationStore.getCurationOptions(
+    props.projectName,
+    selectedEntity.value,
+    selectedTarget.value
+  )
   curationOptionsError.value = null
   try {
     await Promise.all([
@@ -1308,5 +1436,16 @@ watch(
 
 .reconciliation-status {
   flex: 0 0 auto;
+}
+
+.reconcile-toolbar {
+  gap: 8px;
+}
+
+/* Lines around the save controls: before them once the review view has filled them in, and before the export. */
+.reconcile-toolbar-save:not(:empty),
+.reconcile-toolbar-export {
+  border-left: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  padding-left: 8px;
 }
 </style>

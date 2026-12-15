@@ -7,6 +7,7 @@ from typing import Annotated, Any
 
 import yaml as pyyaml
 from fastapi import APIRouter, Body, Depends, Query
+from fastapi.params import Path as PathParam
 from fastapi.responses import StreamingResponse
 from loguru import logger
 from pydantic import ValidationError
@@ -20,7 +21,7 @@ from backend.app.core.state_manager import get_app_state_manager
 from backend.app.mappers.reconciliation_mapper import ReconciliationMapper
 from backend.app.models import reconciliation as api
 from backend.app.services.reconciliation import ReconciliationService
-from backend.app.services.reconciliation.mapping_manager import has_catalog_curated_values, validate_catalog_version
+from backend.app.services.reconciliation.mapping_manager import has_catalog_curated_values, has_catalog_groups, validate_catalog_version
 from backend.app.utils.error_handlers import handle_endpoint_errors
 from backend.app.utils.exceptions import BadRequestError, NotFoundError
 from src.reconciliation import model as core
@@ -102,7 +103,8 @@ async def update_entity_mapping_registry(
     """
     # Map DTO to domain model
     try:
-        validate_catalog_version(recon_config.version, has_catalog_curated_values(recon_config.model_dump()))
+        payload = recon_config.model_dump()
+        validate_catalog_version(recon_config.version, has_catalog_curated_values(payload), has_catalog_groups(payload))
     except ValueError as exc:
         raise BadRequestError(str(exc)) from exc
 
@@ -133,7 +135,7 @@ async def update_entity_resolution_catalog_raw(
         if not isinstance(config_dict, dict):
             raise BadRequestError("Reconciliation catalog must be a YAML mapping")
         try:
-            validate_catalog_version(config_dict.get("version"), has_catalog_curated_values(config_dict))
+            validate_catalog_version(config_dict.get("version"), has_catalog_curated_values(config_dict), has_catalog_groups(config_dict))
         except ValueError as exc:
             raise BadRequestError(str(exc)) from exc
 
@@ -518,6 +520,23 @@ async def browse_record_selection(
     return await service.browse_selection(authorized_project.resource.locator, entity_name, target_field)
 
 
+@router.get("/projects/{project_name}/reconciliation/{entity_name}/{target_field}/selection/records/{target_id}")
+@handle_endpoint_errors
+async def get_selection_record(
+    project_name: str,  # pylint: disable=unused-argument
+    entity_name: str,
+    target_field: str,
+    target_id: Annotated[int, PathParam(gt=0, le=2147483647)],
+    authorized_project: Annotated[AuthorizedResource, Depends(require_project(Action.READ))],
+    service: ReconciliationService = Depends(get_reconciliation_service),
+) -> api.ReconciliationRecordDetails:
+    """Return the values of one record of the specification's configured type.
+
+    Works for types without record selection support. Reading a record writes nothing.
+    """
+    return await service.get_record_values(authorized_project.resource.locator, entity_name, target_field, target_id)
+
+
 @router.post("/projects/{project_name}/reconciliation/{entity_name}/{target_field}/mapping")
 @handle_endpoint_errors
 async def update_mapping(
@@ -556,7 +575,7 @@ async def save_decision_batch(
     authorized_project: Annotated[AuthorizedResource, Depends(require_project(Action.EDIT))],
     service: ReconciliationService = Depends(get_reconciliation_service),
 ) -> api.DecisionBatchResult:
-    """Save first-time accepted and local-only decisions for authorized, unchanged rows."""
+    """Save a batch of accepted, local-only (New) and rejected decisions, checking only the submitted source rows."""
     return await service.save_decision_batch(
         project_name=authorized_project.resource.locator,
         entity_name=entity_name,
@@ -786,7 +805,7 @@ async def delete_catalog(
         BadRequestError: If catalog has mappings and force=False
     """
     # Service returns domain model
-    catalog, removed_owned_links, removed_owned_approvals = service.delete_specification(
+    catalog, removed_owned_links, removed_owned_approvals, removed_owned_aliases = service.delete_specification(
         project_name=authorized_project.resource.locator,
         entity_name=entity_name,
         target_field=target_field,
@@ -799,6 +818,7 @@ async def delete_catalog(
         **catalog_dto.model_dump(),
         removed_owned_links=removed_owned_links,
         removed_owned_approvals=removed_owned_approvals,
+        removed_owned_aliases=removed_owned_aliases,
     )
 
 

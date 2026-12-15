@@ -79,9 +79,11 @@ class FakeSimsClient:
     async def resolve_batch(self, items: list[SimsResolveItem], submission_context: SubmissionContext) -> dict:
         self.events.append("sims")
         self.batch_calls.append(list(items))
-        outcomes = []
+        outcomes: list[dict] = []
         for item in items:
-            if item.approved_aggregate_id is not None:
+            if item.shares_identity_with is not None:
+                outcomes.append(dict(outcomes[item.shares_identity_with]))
+            elif item.approved_aggregate_id is not None:
                 self.approved_aggregate_ids.append(item.approved_aggregate_id)
                 outcomes.append({"target_id": item.approved_aggregate_id, "tracked_identity_uuid": None})
             else:
@@ -802,3 +804,133 @@ class TestOrchestrateIdentityAssignments:
 
         assert result.assignments["site"][0].state == ChangeRowState.BLOCKED_UNRESOLVED
         assert result.referenced_existing_rows == {}
+
+
+class TestGroupChildOrchestration:
+    """Tests for sending grouped children with their parent and resolving them from it."""
+
+    SPEC = EntitySpec(role="classifier", public_id="feature_type_id", target_table="tbl_feature_types", reconciliation="reconcile-exact")
+
+    def _planned(self):
+        frame = pd.DataFrame({"feature_type_id": [None, None, None], "feature_type_name": ["C1", "P", "C2"]})
+        return plan_table(
+            "feature_type",
+            frame,
+            self.SPEC,
+            local_key_columns=("feature_type_name",),
+            approved_local_only_keys={encode_local_key("feature_type_name", "P")},
+            alias_parent_keys={"C1": "P", "C2": "P"},
+        )
+
+    async def _run(self, sims_client: FakeSimsClient, lookup: FakeTargetRowLookup | None = None):
+        return await orchestrate_identity_assignments(
+            [self._planned()],
+            minimal_submission_context(),
+            sims_client=sims_client,  # type: ignore
+            target_row_lookup=lookup,
+            target_model_entities={"feature_type": self.SPEC},
+        )
+
+    @staticmethod
+    def _states(result) -> list[tuple[ChangeRowState, int | None]]:
+        assignments = result.assignments["feature_type"]
+        return [(assignments[row].state, assignments[row].target_id) for row in (1, 0, 2)]
+
+    @pytest.mark.asyncio
+    async def test_new_group_is_one_batch_and_one_inserted_row(self):
+        sims_client = FakeSimsClient()
+
+        result = await self._run(sims_client)
+
+        assert len(sims_client.batch_calls) == 1
+        items = sims_client.batch_calls[0]
+        assert [item.row["feature_type_name"] for item in items] == ["P", "C1", "C2"]
+        assert [item.shares_identity_with for item in items] == [None, 0, 0]
+        assert self._states(result) == [
+            (ChangeRowState.NEWLY_ALLOCATED_ENTITY, 501),
+            (ChangeRowState.EXISTING_ENTITY, 501),
+            (ChangeRowState.EXISTING_ENTITY, 501),
+        ]
+        assert result.assignments["feature_type"][0].note is None
+        assert not result.referenced_existing_rows
+
+    @pytest.mark.asyncio
+    async def test_matched_parent_with_a_sead_row_is_referenced_by_the_whole_group(self):
+        lookup = FakeTargetRowLookup(existing={("tbl_feature_types", "feature_type_id", 501)})
+
+        result = await self._run(FakeSimsClient(outcome="matched"), lookup)
+
+        assert self._states(result) == [(ChangeRowState.EXISTING_ENTITY, 501)] * 3
+        assert result.referenced_existing_rows == {"feature_type": {1: 501}}
+        assert len(lookup.calls) == 1
+
+    @pytest.mark.asyncio
+    async def test_matched_parent_without_a_sead_row_is_inserted_once(self):
+        lookup = FakeTargetRowLookup()
+
+        result = await self._run(FakeSimsClient(outcome="matched"), lookup)
+
+        assert [state for state, _ in self._states(result)] == [
+            ChangeRowState.NEWLY_ALLOCATED_ENTITY,
+            ChangeRowState.EXISTING_ENTITY,
+            ChangeRowState.EXISTING_ENTITY,
+        ]
+        assert len(lookup.calls) == 1
+
+    @pytest.mark.asyncio
+    async def test_unconfirmed_binding_set_blocks_parent_and_children(self):
+        result = await self._run(FakeSimsClient(binding_set_state="proposed"))
+
+        assert [state for state, _ in self._states(result)] == [ChangeRowState.BLOCKED_UNRESOLVED] * 3
+
+    @pytest.mark.asyncio
+    async def test_child_with_a_different_target_id_is_blocked(self):
+        class DivergingSimsClient(FakeSimsClient):
+            async def resolve_batch(self, items, submission_context):
+                batch = await super().resolve_batch(items, submission_context)
+                batch["outcomes"][1]["target_id"] = 999
+                return batch
+
+        result = await self._run(DivergingSimsClient())
+
+        child = result.assignments["feature_type"][0]
+        assert child.state == ChangeRowState.BLOCKED_UNRESOLVED
+        assert child.note == "SIMS returned target ID 999 for grouped row '0' of 'feature_type', not its parent's ID 501"
+
+    @pytest.mark.asyncio
+    async def test_children_of_a_blocked_parent_are_blocked(self):
+        result = await self._run(FakeSimsClient(target_id=None))
+
+        child = result.assignments["feature_type"][0]
+        assert child.state == ChangeRowState.BLOCKED_UNRESOLVED
+        assert child.note == "Grouped row '0' of 'feature_type' is blocked because its parent row '1' is blocked"
+
+    @pytest.mark.asyncio
+    async def test_batch_error_blocks_every_group_row(self):
+        class RejectingSimsClient(FakeSimsClient):
+            async def resolve_batch(self, items, submission_context):
+                return {"error": "SIMS rejected the batch (HTTP 409): conflict"}
+
+        result = await self._run(RejectingSimsClient())
+
+        assert {assignment.note for assignment in result.assignments["feature_type"].values()} == {
+            "SIMS rejected the batch (HTTP 409): conflict"
+        }
+        assert [state for state, _ in self._states(result)] == [ChangeRowState.BLOCKED_UNRESOLVED] * 3
+
+    @pytest.mark.asyncio
+    async def test_batch_without_children_is_unchanged(self):
+        frame = pd.DataFrame({"site_id": [None], "site_name": ["A"]})
+        planned_table = plan_table(
+            "site",
+            frame,
+            EntitySpec(role="lookup", public_id="site_id", identity_tracking="reconciled", reconciliation="reconcile-exact"),
+            local_key_columns=("site_name",),
+            approved_local_only_keys={encode_local_key("site_name", "A")},
+            alias_parent_keys={},
+        )
+        sims_client = FakeSimsClient()
+
+        await orchestrate_identity_assignments([planned_table], minimal_submission_context(), sims_client=sims_client)  # type: ignore
+
+        assert sims_client.batch_calls == [[SimsResolveItem(entity_name="site", row={"site_id": None, "site_name": "A"})]]

@@ -394,6 +394,75 @@ Shortcut:
 
 ---
 
+## Filtering Rows
+
+A filter keeps some of an entity's rows and removes the rest.
+
+To add a filter, open a saved entity, go to the **Filters** tab and choose **Add Filter**. A new filter is a **Pandas Query**; change **Filter Type** to use the other kind:
+
+- **Pandas Query** keeps the rows that match a condition.
+- **Exists In** keeps the rows whose value also occurs in another entity.
+
+The same filters in YAML:
+
+```yaml
+filters:
+  - type: query
+    query: "status != 'rejected'"
+  - type: exists_in
+    column: site_code
+    other_entity: site
+```
+
+When there are several filters, a row must pass all of them.
+
+### Common Query Filters
+
+Enter the expression in the query field. To exclude rows, write the condition for the rows to **keep**, or negate it with `not`.
+
+| To                            | Query expression                                                  |
+|-------------------------------|-------------------------------------------------------------------|
+| Exclude one value             | `status != 'rejected'`                                            |
+| Exclude several values        | `site_code not in ['TEST', 'DUMMY']`                              |
+| Keep values containing a text | `sample_name.str.contains('oak', case=False, na=False)`           |
+| Exclude values containing it  | `not sample_name.str.contains('oak', case=False, na=False)`       |
+| Keep values starting with     | `site_code.str.startswith('SE', na=False)`                        |
+| Remove rows without a value   | `sample_name.notna()`                                             |
+| Keep a numeric range          | `depth >= 0 and depth <= 100`                                     |
+| Use a column name with spaces | `` `Sample Name`.notna() ``                                       |
+
+In the YAML, put the whole expression in double quotes.
+
+Missing values behave differently between conditions. `status != 'rejected'` keeps rows with no status, while `depth >= 0` removes rows with no depth.
+
+`str.contains` reads the text as a regular expression. Add `regex=False` to match characters such as `.` or `(` literally.
+
+### Keep Rows That Exist in Another Entity
+
+Choose **Exists In** and set the column in this entity and the entity to compare with. Set the other column only when its name differs:
+
+```yaml
+filters:
+  - type: exists_in
+    column: PCODE
+    other_entity: abundance
+    other_column: taxon_code
+```
+
+### Choose a Stage
+
+The **Stage** setting decides when the filter runs. Keep **After Extract** unless the filter needs a column that does not exist yet: use **After Link** for columns added by a foreign key, and **After Unnest** for columns created by unnesting.
+
+### Check the Result
+
+**If a filter fails while running, it is skipped and its rows are kept.** The error is written to the log, and the run continues. Compare the row count in the preview before and after adding a filter.
+
+A common cause is `str.contains` without `na=False` on a column that has missing values. [Validation](#7-validation) does not detect this.
+
+To remove duplicate or empty rows, use `drop_duplicates` and `drop_empty_rows` in the YAML instead of a filter. See the [Configuration Guide](CONFIGURATION_GUIDE.md#data-filters) for these settings and the full filter reference.
+
+---
+
 ## Reshape Data with Unnest
 
 Use the **Unnest** tab to turn wide data (one column per measurement) into long data (one row per measurement). It reshapes the table with a melt operation.
@@ -802,7 +871,7 @@ The checks confirm that the entity still exists, that the search field and mappe
 
 ### Next Step
 
-Select **Find Candidates** on the specification row to search the normalized rows. See [Reconciliation Workflow](#reconciliation-workflow) for the review, export, and approval steps.
+Select the **Reconcile & Review** button on the specification row, then **Find Candidates** to search the normalized rows. See [Reconciliation Workflow](#reconciliation-workflow) for the review, export, and approval steps.
 
 ---
 
@@ -835,10 +904,10 @@ During normalization, mappings are applied in this order (first match wins):
 ## Reconciliation Workflow
 
 1. Configure a reconciliation specification for an entity and search field, as described in [Create a Reconciliation Specification](#create-a-reconciliation-specification).
-2. Select **Find Candidates** to search the normalized rows. Each result is addressed by its encoded business key, not its search label. Missing or duplicate keys, missing labels, and row errors are reported. Candidate scores and thresholds are informational; matching never accepts a candidate for you.
-3. Review each row in the grid. Select a candidate before accepting it, reject the row, or mark it New when it has no mapping to an existing target. Your review choices are saved by business key, and rerunning candidate search preserves them. Rows without a review choice or candidates are unresolved; rows without a business key are unreviewable. Preview and matching failures are shown separately from an empty result.
+2. Select the **Reconcile & Review** button on the specification row, then **Find Candidates** to search the normalized rows. Each result is addressed by its encoded business key, not its search label. Missing or duplicate keys, missing labels, and row errors are reported. Candidate scores and thresholds are informational; matching never accepts a candidate for you.
+3. Select a row in the grid and decide it in the decision pane: accept a record from the **Candidates**, **Search**, or **Browse** tab, reject the row, or mark it New when it has no mapping to an existing target. These decisions are staged; select **Save** to write them. Saved review choices are kept by business key, and rerunning candidate search preserves them. Rows without a review choice or candidates are unresolved; rows without a business key are unreviewable. Preview and matching failures are shown separately from an empty result.
 4. To apply a target ID, select **Add Manual Link** and enter the encoded business key and an integer target ID. This saves a trusted `source: manual` link in the mapping sidecar without checking the ID against SEAD. The committed sidecar ID is effective during the next normalization and takes precedence over the fixed row's saved `public_id`.
-5. Select **Export to Mapping** to check accepted candidate URIs against SEAD and add valid links to the mapping sidecar. Accepting a candidate does not change the normalized ID; the link takes effect after export. A candidate reported as absent or invalid blocks the whole export, so no link is written or removed. If the Authority Service is unavailable or returns an invalid response, the export stops without changing the sidecar; export again after recovery. A New-only export needs no verification and still works during an outage. Older accepted review choices that have only a numeric target ID must be re-accepted by selecting the candidate URI before export. Re-export updates only links owned by that specification and removes its stale owned links; manual and unowned links are protected. A conflicting owner or mismatched sidecar metadata stops the export without changing the sidecar. Normalization continues to apply committed sidecar links offline and does not check IDs. A row with no prior catalog entry receives a decision through a batch save, which writes all accepted and New drafts for unchanged rows in one catalog write and rejects the whole batch when any row changed, is missing, or is repeated.
+5. Select **Export to Mapping** to check accepted candidate URIs against SEAD and add valid links to the mapping sidecar. Accepting a candidate does not change the normalized ID; the link takes effect after export. A candidate reported as absent or invalid blocks the whole export, so no link is written or removed. If the Authority Service is unavailable or returns an invalid response, the export stops without changing the sidecar; export again after recovery. A New-only export needs no verification and still works during an outage. Older accepted review choices that have only a numeric target ID have an invalid saved reference and must be accepted again before export: select the **Needs attention** row, choose the target record, select **Accept**, then **Save**. Re-export updates only links owned by that specification and removes its stale owned links; manual and unowned links are protected. A conflicting owner or mismatched sidecar metadata stops the export without changing the sidecar. Normalization continues to apply committed sidecar links offline and does not check IDs.
 6. Export a row marked **New** to store a separate, committed, owner-tagged approval keyed by the row's business key. It does not set `public_id`. The SEAD Change Request ingester allocates an ID only for an exported New approval in `reconcile-exact` or `reconcile-fuzzy` mode. It blocks rows without a review choice and New approvals in `lookup-only` or `lookup-extensible` mode. Existing committed ID links and non-conflicting pre-linked IDs keep their existing behavior.
 7. Deleting a specification or replacing the catalog removes only the links and New-row approvals owned by specifications that are removed. Cleanup saves the sidecar before the catalog; the two files are not updated in one transaction. If the catalog save fails after cleanup, the error reports the partial operation so you can retry.
 
@@ -846,38 +915,49 @@ Old reconciliation catalogs are ignored with a warning; recreate their specifica
 
 ### Understand the review grid
 
-The grid shows each normalized row, its review status, any selected target ID, and the current ID used by normalization. Additional mapped property columns vary by specification.
+The grid shows each normalized row, its review status, any selected target ID, and the active ID used by normalization. Additional mapped property columns vary by specification. The **To review** filter is selected when the view opens and leaves out rows saved as accepted or rejected that have nothing staged. **All** lists every row.
 
 | Column | Meaning |
 |---|---|
-| Review status | Proposed, Accepted, Rejected, or New. New means the row has no mapping to an existing target. Unresolved, Needs attention, and Unreviewable identify rows that need review or cannot be reviewed. |
-| Search label | The configured field value used to find candidates. It is not the row identity. |
+| Review status | The narrow first column. Its title is hidden; point at the header to see it. Shows an icon for Proposed, Accepted, Rejected, or New, or the staged decision with an unsaved marker. New means the row has no mapping to an existing target. Unresolved, Needs attention, and Unreviewable identify rows that need review or cannot be reviewed. |
+| Search label | The configured field value used to find candidates, marked with the **Find Candidates** icon in its header. It is not the row identity. |
 | Business key | The encoded key built from the entity keys. Your review choice is saved against this key. |
 | Other mapped columns | Additional normalized values used by the reconciliation specification. |
-| Selected target ID | The ID of the candidate selected for this row. It does not become the current ID until exported. |
-| Score | The candidate score as a percentage, or blank when no score is available. A score does not accept a candidate. |
-| Current ID | The ID currently used by normalization. Its badge shows whether it comes from the normalized row or a committed mapping, and whether a reconciliation mapping was verified. |
-| Row errors | Problems reported for this row. Resolve them before accepting a candidate or exporting a mapping. |
-| Actions | Buttons for reviewing a row or changing its review choice. Review appears when candidates are available. |
+| Selected ID | The target ID of the staged accepted record, otherwise of the saved decision. It does not become the active ID until exported. |
+| Score | The highest score among the cached candidates of the row, as a percentage. Blank when no cached candidate has a score. A score does not accept a candidate. |
+| Active ID | The ID currently used by normalization. Its icons show whether it comes from the normalized row or a committed mapping, and whether a reconciliation mapping was verified; point at them for the explanation. |
+| Row errors | Shown only when a row has an error. Problems reported for this row. A decision can be staged, but the save refuses a row with a source error. |
+
+Point at a column header or a cut-off value to read it. Columns are sized to their content when the rows first appear. A width that you drag is saved in the browser for that entity and target field; **Reset column widths**, above the grid, removes the saved widths.
 
 ### Use the review controls
 
-- **Find Candidates** searches the normalized rows and creates or refreshes proposals. It does not accept candidates.
-- **Add Manual Link** saves a trusted link for an encoded business key and target ID. It does not check the ID against SEAD.
-- **New** records that the row has no mapping to an existing target; the ingester handles it as a new record according to its mode.
-- **Export to Mapping** checks accepted candidates against SEAD and adds valid links to the mapping sidecar. New approvals are exported separately; manual and unowned links are protected.
-- **Preview** is temporarily unavailable while the preview is updated to show the source labels and values used to find each candidate.
-- **Status filters and row search** narrow the grid to review statuses or errors, or find matching text.
+The decision pane beside the grid shows the selected row. Its header shows the row's label and key, with an **Unsaved** chip while the row has a staged decision.
 
-The row buttons apply to one business key:
-
-| Button | What it does |
+| Control | What it does |
 |---|---|
-| Review (n) | Opens the n suggested candidates. Select one and choose **Accept selected candidate** to save it as accepted. |
-| Search | Searches for an alternative candidate. Select a result and choose **Accept Match**. |
-| Reject | Saves a rejection for the row. |
-| New | Records that the row has no mapping to an existing target; an optional reason can be saved. |
-| Manual link | Opens the manual-link form with the row's business key filled in. The saved ID is trusted and is not checked against SEAD. |
+| Info | Tab with one table that holds the source row and, beside it, the SEAD record it is compared with: the selected one, else the staged, saved or active target ID; the column heading says which. Every source column is listed once. Columns used in matching come first, marked with a link icon, and show the SEAD value next to the source value; the distance is shown when both sides have coordinates. Values that exist only in SEAD are listed under **Only in SEAD**. When a New decision is saved or staged, an **Edited value** column shows the values it inserts, and New values for columns that are not source columns are listed under **New values for other columns**. The check box above the table hides columns that are neither used in matching nor edited. Above the table, a status chip shows the saved decision with an icon and color (accepted, New, rejected, proposed, or no decision); when a change is staged and not saved, an **Unsaved change** chip follows it. Under the chips are the key, the active ID, saved notes and the parent of a grouped row. Opening the tab keeps the selection, and **Accept** stages that selection. Record values need a reconciliation service that provides them; without them the tab says why, and deciding works as before. |
+| Candidates, Search, Browse | Tabs for choosing a target record in a table, by clicking a row or pressing Enter or Space on it: the cached matches, with the score coloured by the two thresholds, a search by text or `id: <number>`, or the complete target list. When record search is unavailable, the pane states the reason, **Search** shows up to ten suggestions for at least two characters, and **Browse** is disabled. |
+| Accept | Stages the selected record and moves to the next row. On **Info** it is off unless a record is selected. |
+| New… / Edit New values | Records that the row has no mapping to an existing target and sets any insert overrides. The ingester handles it as a new record according to its mode. |
+| Reject | Stages a rejection and moves to the next row. |
+| Skip | Moves to the next row without staging anything. **Previous** and **Next**, above the grid next to the row search, do the same in either direction. |
+| Clear staged | Shown when a decision is staged for the row; removes it. |
+| More → Manual link | Opens the manual-link form with the row's business key filled in. The saved ID is trusted and is not checked against SEAD. |
+| Notes | Saved with the row's decision. |
+
+The toolbar above the grid holds the entity name, **Find Candidates**, **Matching settings** (shows the review and high-score thresholds of the specification), **Add Manual Link**, **Save (n)**, where n is the number of unsaved decisions, **Discard**, **Export to Mapping**, and the control that hides the pane.
+
+- **Save** writes all staged decisions in one batch; **Discard** removes them. The save checks only the staged rows and refuses the whole batch when one of them is missing, repeated, changed in the source, or has a source error. The row is named; use **Clear staged** on it or correct the source data. Staged decisions are kept in the browser, so a reload restores them.
+- **Find Candidates** searches the normalized rows and creates or refreshes proposals. It does not accept candidates.
+- **Add Manual Link** saves a trusted link for an encoded business key and target ID immediately. It does not check the ID against SEAD.
+- **Export to Mapping** checks accepted candidates against SEAD and adds valid links to the mapping sidecar. New approvals are exported separately; manual and unowned links are protected.
+- With staged decisions, **Find Candidates** and **Export to Mapping** first ask you to **Save and continue**, **Discard and continue**, or **Cancel**.
+- **More → Remove saved data…**, shown for rows that have a saved decision, saved notes, or a sidecar mapping, opens a dialog that clears the saved decision, deletes the sidecar mapping, or both. The dialog writes immediately.
+- **Preview** is temporarily unavailable while the preview is updated to show the source labels and values used to find each candidate.
+- **Status filters and row search** narrow the grid to review statuses or errors, chosen in a dropdown, or find matching text. When a row has an error, an **Errors** button beside the dropdown lists those rows. The same row shows how many rows are listed, **Previous** and **Next**, and **Group under…** while rows are selected.
+
+Keyboard shortcuts are Alt+Right and Alt+Left (next and previous row), Alt+Down (skip), Alt+Enter (accept the selected record), and Alt+Backspace (open New). They do nothing while you type, and Alt+Enter and Alt+Backspace do nothing while the pane is hidden. The pane can be resized and hidden. See [Interactive Search/Browse](other/RECONCILIATION_GUIDE.md#30-interactive-searchbrowse) for the Search and Browse rules.
 
 ## Materialized Entity Edits
 

@@ -104,7 +104,7 @@ The smallest useful additional diagnostic is a sanitized failed query ID and the
 
 ## References
 
-- [Attached reconciliation log](../../../../../.vscode-server/data/agentSessionData/41c1f061-45df-405d-9d53-d613609cfc6a/attachments/0d266397-c04e-43d9-8083-b2c8f9efaad2/Pasted%20text%20%231.txt)
+- Attached reconciliation log (not stored in this repository)
 - [Authority Service site query](https://github.com/humlab-sead/sead_authority_service/blob/2f71b3b31d143fdbf50f1f5e1436e131ef39451b/src/resources/site.yml#L48-L49)
 - [Authority Service site strategy](https://github.com/humlab-sead/sead_authority_service/blob/2f71b3b31d143fdbf50f1f5e1436e131ef39451b/src/strategies/site.py#L64-L116)
 - [Shape Shifter reconciliation service](../../../backend/app/services/reconciliation/service.py#L981)

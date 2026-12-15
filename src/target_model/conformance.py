@@ -683,13 +683,14 @@ class InducedRequirementConformanceValidator(GlobalConformanceValidator):
 
 @CONFORMANCE_VALIDATORS.register(key="source_type_appropriateness")
 class SourceTypeAppropriatenessConformanceValidator(EntityConformanceValidator):
-    """Classifiers should use type: fixed or type: sql, not type: entity.
+    """Warns when a classifier entity uses a source type other than ``fixed`` or ``sql``.
 
     An entity with ``role: classifier`` in the target model is expected to be
-    a pre-loaded lookup table (``type: fixed`` or ``type: sql``).  Using
-    ``type: entity`` (row-extraction) for a classifier is almost always a
-    modelling mistake and produces a warning so the author can decide whether
-    to correct it.
+    a pre-loaded lookup table (``type: fixed`` or ``type: sql``).  Any other
+    source type, such as ``entity`` (rows extracted from another entity) or
+    ``openpyxl`` (rows read from an Excel file), produces a warning so the
+    author can confirm the source is intended.  Entities with no ``type`` set
+    are not checked.
 
     Issue code: ``CLASSIFIER_WRONG_SOURCE_TYPE``
     """

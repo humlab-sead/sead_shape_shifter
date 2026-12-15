@@ -269,7 +269,7 @@ const formError = computed(() => {
       if (typeof value === 'string' && value.trim() === '') return `Enter a numeric value for '${column.name}'.`
       if (typeof value === 'number' && !Number.isFinite(value)) return `Enter a finite number for '${column.name}'.`
     }
-    if (value !== null && !['string', 'number', 'boolean'].includes(typeof value)) {
+    if (value !== undefined && value !== null && !['string', 'number', 'boolean'].includes(typeof value)) {
       return `Target column '${column.name}' must have a scalar value.`
     }
   }

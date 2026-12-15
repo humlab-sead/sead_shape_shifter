@@ -47,9 +47,11 @@ export interface UnnestConfig {
 export interface FilterConfig {
   stage?: FilterStage | null
   type: string
-  entity?: string | null
+  query?: string | null
   column?: string | null
-  remote_column?: string | null
+  other_entity?: string | null
+  other_column?: string | null
+  drop_duplicates?: string | string[] | null
 }
 
 export interface AppendConfig {

@@ -128,9 +128,9 @@ def _native_scalar(value: Any) -> Any:
 
 
 def _is_scalar(value: Any) -> bool:
-    if value is None or type(value) in {str, int, bool}:
+    if value is None or isinstance(value, (str, int, bool)):
         return True
-    return type(value) is float and math.isfinite(value)
+    return isinstance(value, float) and math.isfinite(value)
 
 
 def _is_missing(value: Any) -> bool:

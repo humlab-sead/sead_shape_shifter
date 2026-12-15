@@ -1349,7 +1349,7 @@ def _column_presence_package(*, staging: bool = False) -> tuple[ChangeRequestPac
         }
     )
     columns = frozenset(str(column) for column in frame.columns)
-    row_presence = {
+    row_presence: dict[object, frozenset[str]] = {
         0: columns,
         1: columns,
         2: columns - {"optional_note"},
@@ -1399,7 +1399,10 @@ def test_inline_insert_and_copy_preserve_omitted_columns_and_explicit_nulls():
     copy = build_deploy_artifact(package, model, context, strategy="copy_csv")
 
     assert inline.statements == [
-        'INSERT INTO "tbl_locations" ("location_id", "site_id", "location_name", "optional_note") VALUES (601, 1, \'First\', \'provided\');',
+        (
+            'INSERT INTO "tbl_locations" ("location_id", "site_id", "location_name", "optional_note") '
+            "VALUES (601, 1, 'First', 'provided');"
+        ),
         'INSERT INTO "tbl_locations" ("location_id", "site_id", "location_name", "optional_note") VALUES (602, 2, \'Second\', NULL);',
         'INSERT INTO "tbl_locations" ("location_id", "site_id", "location_name") VALUES (603, 3, \'Third\');',
     ]

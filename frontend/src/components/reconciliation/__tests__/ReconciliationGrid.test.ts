@@ -5,8 +5,7 @@ import { createVuetify } from 'vuetify'
 import type { ColDef, ColGroupDef } from 'ag-grid-community'
 import * as components from 'vuetify/components'
 import * as directives from 'vuetify/directives'
-import type { MappingEntityResponse, ReconciliationCandidate, ReconciliationPreviewRow } from '@/types'
-import type { CurationOptionsResponse } from '@/types/reconciliation'
+import type { MappingEntityResponse, ReconciliationPreviewRow, StagedDecision } from '@/types'
 
 vi.mock('ag-grid-vue3', () => ({
   AgGridVue: {
@@ -16,30 +15,28 @@ vi.mock('ag-grid-vue3', () => ({
       <div data-testid="grid-stub">
         <div data-testid="grid-columns">{{ columnDefs.map(column => column.headerName).join('|') }}</div>
         <div data-testid="grid-row-height">{{ rowHeight }}</div>
-        <div v-for="row in rowData.slice().reverse()" :key="row.local_key_value" data-testid="grid-row">
-          <span data-testid="row-class">{{ row.row_style_class }}</span>
+        <div v-for="row in rowData.slice().reverse()" :key="row.row_id" data-testid="grid-row">
+          <span data-testid="row-key">{{ row.local_key_value }}</span>
           <span data-testid="row-status">{{ row.status_display }}</span>
-          <span data-testid="row-confidence">{{ row.confidence_percent == null ? '' : Math.round(row.confidence_percent) + '%' }}</span>
           <span data-testid="row-errors">{{ row.errors_display || '—' }}</span>
           <span data-testid="current-id" :data-key="row.local_key_value">{{ row.current_id ?? '' }}</span>
           <span data-testid="current-id-source" :data-key="row.local_key_value">{{ row.current_id_source_label }}</span>
-          <button :data-local-key="row.local_key_value" data-action="reject" aria-label="Reject this row"><span class="mdi mdi-close-circle-outline" aria-hidden="true"></span></button>
-          <button :data-local-key="row.local_key_value" data-action="review">Review</button>
-          <button :data-local-key="row.local_key_value" data-action="search" aria-label="Search for another candidate"><span class="mdi mdi-magnify" aria-hidden="true"></span></button>
-          <button :data-local-key="row.local_key_value" data-action="local-only" aria-label="Mark this row as New"><span class="mdi mdi-plus-circle-outline" aria-hidden="true"></span></button>
-          <button :data-local-key="row.local_key_value" data-action="manual-link" aria-label="Add a manual link for this row"><span class="mdi mdi-link-variant" aria-hidden="true"></span></button>
-          <button :data-local-key="row.local_key_value" data-action="remove-saved-entry" aria-label="Clear this row's saved decision or sidecar mapping"><span class="mdi mdi-delete-outline" aria-hidden="true"></span></button>
         </div>
       </div>
     `,
   },
 }))
 
+// Node's own localStorage hides jsdom's, so tests provide one.
+const storage = new Map<string, string>()
+vi.stubGlobal('localStorage', {
+  getItem: (key: string) => storage.get(key) ?? null,
+  setItem: (key: string, value: string) => void storage.set(key, value),
+  removeItem: (key: string) => void storage.delete(key),
+})
+
 import ReconciliationGrid from '../ReconciliationGrid.vue'
-import AlternativeSearchDialog from '../AlternativeSearchDialog.vue'
-import NewDecisionCurationDialog from '../NewDecisionCurationDialog.vue'
 import PreviewMatchedDataDialog from '../PreviewMatchedDataDialog.vue'
-import { RECONCILIATION_ACTION_ICONS } from '../reconciliationHelp'
 
 const passthrough = (tag: string) =>
   defineComponent({
@@ -58,7 +55,6 @@ const listItemStub = defineComponent({
 
 const stubs = {
   VToolbar: passthrough('div'),
-  VChipGroup: passthrough('div'),
   VChip: passthrough('span'),
   VSpacer: passthrough('span'),
   VTextField: passthrough('input'),
@@ -79,7 +75,6 @@ const stubs = {
   VTextarea: passthrough('textarea'),
   VIcon: passthrough('span'),
   VDivider: passthrough('hr'),
-  VSwitch: passthrough('input'),
   VTable: passthrough('table'),
 }
 
@@ -99,11 +94,10 @@ function makeRow(localKeyValue: string) {
 }
 
 function mountGrid(
-  submitDecision = vi.fn().mockResolvedValue(undefined),
   previewData: ReconciliationPreviewRow[] = [makeRow('A')],
   mappingData: MappingEntityResponse | null = null,
   propertyMappings: Record<string, string> = {},
-  curationOptions: CurationOptionsResponse | null = null
+  stagedDecisions: Record<string, StagedDecision> = {}
 ) {
   const row = previewData[0]!
   const wrapper = mount(ReconciliationGrid, {
@@ -118,15 +112,60 @@ function mountGrid(
       },
       previewData,
       mappingData,
-      projectName: 'project',
-      entityName: 'site',
       targetField: 'site_name',
-      submitDecision,
-      curationOptions,
+      stagedDecisions,
     },
     global: { plugins: [vuetify], stubs },
   })
-  return { wrapper, row, submitDecision }
+  return { wrapper, row }
+}
+
+type Wrapper = ReturnType<typeof mountGrid>['wrapper']
+
+function columns(wrapper: Wrapper) {
+  return wrapper.findComponent({ name: 'AgGridVue' }).props('columnDefs') as ColDef[]
+}
+
+function gridData(wrapper: Wrapper) {
+  return wrapper.findComponent({ name: 'AgGridVue' }).props('rowData') as Array<Record<string, any>>
+}
+
+function shownKeys(wrapper: Wrapper) {
+  return gridData(wrapper).map((row) => row.local_key_value ?? null)
+}
+
+type FilterItem = { value: string; title: string; count: number; icon?: string; color?: string }
+
+function filterItems(wrapper: Wrapper) {
+  return wrapper.findComponent(stubs.VSelect).vm.$attrs.items as FilterItem[]
+}
+
+function filterTitle(wrapper: Wrapper, value: string) {
+  return filterItems(wrapper).find((item) => item.value === value)?.title
+}
+
+async function selectFilter(wrapper: Wrapper, value: string) {
+  const select = wrapper.findComponent(stubs.VSelect)
+  ;(select.vm.$attrs['onUpdate:modelValue'] as (value: string) => void)(value)
+  await flushPromises()
+}
+
+/** Reviewed rows are listed under All, not under the To review filter that is selected at first. */
+async function showReviewed(wrapper: Wrapper) {
+  await selectFilter(wrapper, 'all')
+}
+
+function column(wrapper: Wrapper, id: string) {
+  const found = columns(wrapper).find((item) => item.colId === id || item.field === id)
+  if (!found) throw new Error(`Column ${id} is unavailable`)
+  return found
+}
+
+function statusCell(wrapper: Wrapper, index = 0): HTMLElement {
+  const definition = column(wrapper, 'status_display')
+  const data = gridData(wrapper)[index]
+  const value = (definition.valueGetter as (params: unknown) => string)({ data })
+  return (definition.cellRenderer as (params: unknown) => HTMLElement)({ value, data })
 }
 
 function rowWithoutCandidates(localKeyValue: string) {
@@ -145,199 +184,39 @@ describe('ReconciliationGrid', () => {
     expect(wrapper.find('[data-testid="preview-reconciliation"]').exists()).toBe(false)
   })
 
-  it('submits reject and new actions with the row key and no target ID', async () => {
-    const { wrapper, submitDecision } = mountGrid()
+  it('has no action column and no buttons in its rows', () => {
+    const { wrapper } = mountGrid([{ ...makeRow('A'), notes: 'saved' }])
 
-    await wrapper.get('button[data-action="reject"]').trigger('click')
-    await flushPromises()
-    expect(submitDecision).toHaveBeenLastCalledWith({ local_key_value: 'A', status: 'rejected' })
-
-    await wrapper.get('button[data-action="local-only"]').trigger('click')
-    expect(wrapper.text()).toContain('Review New decision')
-    expect(wrapper.text()).toContain('Save as New')
-    await wrapper.get('[data-testid="confirm-new"]').trigger('click')
-    await flushPromises()
-    expect(submitDecision).toHaveBeenLastCalledWith({
-      local_key_value: 'A',
-      status: 'local-only',
-      notes: null,
-      curated_values: {},
-    })
+    expect(columns(wrapper).filter((item) => item.colId === 'actions' || item.pinned === 'right')).toEqual([])
+    expect(wrapper.findComponent({ name: 'VDialog' }).exists()).toBe(false)
   })
 
-  it('submits edited New values from the candidate grid without changing source values', async () => {
-    const row = { ...makeRow('A'), curation_source_values: { site_name: 'Source name' } }
-    const curationOptions: CurationOptionsResponse = {
-      available: true,
-      columns: [
-        {
-          name: 'site_name',
-          required: true,
-          nullable: false,
-          type: 'string',
-          allowed_values: [],
-          is_name: true,
-        },
-      ],
-    }
-    const { wrapper, submitDecision } = mountGrid(
-      vi.fn().mockResolvedValue(undefined),
-      [row],
-      null,
-      {},
-      curationOptions
-    )
+  it('shows the top candidate score and leaves rows without candidates blank', () => {
+    const { wrapper } = mountGrid([
+      makeRow('A'),
+      rowWithoutCandidates('B'),
+      { ...makeRow('C'), candidates: [{ id: 'x/1', name: 'Zero', score: 0 }] },
+    ])
+    const score = column(wrapper, 'top_score')
 
-    await wrapper.get('button[data-action="local-only"]').trigger('click')
-    const dialog = wrapper.findComponent(NewDecisionCurationDialog)
-    expect(dialog.props('sourceValues')).toEqual({ site_name: 'Source name' })
-    dialog.vm.$emit('save', { curated_values: { site_name: 'Edited name' }, notes: 'Reviewed' })
-    await flushPromises()
-
-    expect(submitDecision).toHaveBeenCalledWith({
-      local_key_value: 'A',
-      status: 'local-only',
-      notes: 'Reviewed',
-      curated_values: { site_name: 'Edited name' },
-    })
-    expect(row.curation_source_values).toEqual({ site_name: 'Source name' })
+    expect(score.headerName).toBe('Score')
+    expect(score.sortable).not.toBe(false)
+    expect(gridData(wrapper).map((row) => row.top_score)).toEqual([100, null, 0])
+    const format = score.valueFormatter as (params: unknown) => string
+    expect(format({ value: null })).toBe('')
+    expect(format({ value: 0 })).toBe('0%')
   })
 
-  it('requires confirmation before replacing a curated New decision', async () => {
-    const submitDecision = vi.fn().mockResolvedValue(undefined)
-    const row: ReconciliationPreviewRow = {
-      ...makeRow('A'),
-      status: 'local-only',
-      curated_values: { site_name: 'Curated name' },
-    }
-    const { wrapper } = mountGrid(submitDecision, [row])
-
-    await wrapper.get('button[data-action="reject"]').trigger('click')
-    await flushPromises()
-    expect(submitDecision).not.toHaveBeenCalled()
-    expect(wrapper.get('[data-testid="discard-curation-dialog"]').text()).toContain('site_name: Curated name')
-
-    await wrapper.get('[data-testid="cancel-discard-curation"]').trigger('click')
-    await flushPromises()
-    expect(submitDecision).not.toHaveBeenCalled()
-
-    await wrapper.get('button[data-action="reject"]').trigger('click')
-    await wrapper.get('[data-testid="confirm-discard-curation"]').trigger('click')
-    await flushPromises()
-    expect(submitDecision).toHaveBeenCalledWith({
-      local_key_value: 'A',
-      status: 'rejected',
-      expected_curated_values: { site_name: 'Curated name' },
-    })
-  })
-
-  it('accepts only the candidate explicitly selected by the operator', async () => {
-    const { wrapper, submitDecision } = mountGrid()
-
-    await wrapper.get('button[data-action="review"]').trigger('click')
-    expect(wrapper.text()).toContain('Review threshold: 70%')
-    expect(wrapper.text()).toContain('High score: 95%')
-    expect(wrapper.text()).toContain('0%')
-    expect(wrapper.text()).toContain('82%')
-    expect(wrapper.text()).toContain('100%')
-    expect(wrapper.get('[data-testid="accept-candidate"]').attributes('disabled')).toBeDefined()
-
-    const candidates = wrapper.findAll('[data-testid="candidate-option"]')
-    expect(candidates).toHaveLength(3)
-    await candidates[1]!.trigger('click')
-    expect(wrapper.get('[data-testid="accept-candidate"]').attributes('disabled')).toBeUndefined()
-    await wrapper.get('[data-testid="accept-candidate"]').trigger('click')
-    await flushPromises()
-
-    expect(submitDecision).toHaveBeenCalledWith({
-      local_key_value: 'A',
-      status: 'accepted',
-      target_id: 102,
-      candidate_id: 'https://w3id.org/sead/id/site/102',
-    })
-  })
-
-  it('submits the exact alternative candidate URI selected in search', async () => {
-    const { wrapper, submitDecision } = mountGrid()
-    const alternative: ReconciliationCandidate = {
-      id: 'https://authority.example.test/site/105',
-      name: 'Alternative site',
-      score: 76,
-    }
-
-    await wrapper.get('button[data-action="search"]').trigger('click')
-    wrapper.findComponent(AlternativeSearchDialog).vm.$emit('accept', alternative)
-    await flushPromises()
-
-    expect(submitDecision).toHaveBeenCalledWith({
-      local_key_value: 'A',
-      status: 'accepted',
-      target_id: 105,
-      candidate_id: alternative.id,
-    })
-  })
-
-  it('places Review after the other row actions', () => {
+  it('follows the application theme', async () => {
     const { wrapper } = mountGrid()
-    const gridProps = wrapper.findComponent({ name: 'AgGridVue' }).props() as Record<string, unknown>
-    const columnDefs = gridProps.columnDefs as ColDef[]
-    const actionsColumn = columnDefs.find((column) => column.field === 'candidates')
-    const renderer = actionsColumn?.cellRenderer
-    if (typeof renderer !== 'function') throw new Error('Actions column renderer is unavailable')
+    const grid = () => wrapper.get('[data-testid="grid-stub"]').classes()
+    expect(grid()).toContain('ag-theme-material')
 
-    const html = String(renderer({ data: makeRow('A') } as Parameters<typeof renderer>[0]))
-    expect(html.indexOf('data-action="review"')).toBeGreaterThan(html.indexOf('data-action="manual-link"'))
-  })
-
-  it('emits the selected row when its saved decision or sidecar entry is requested for removal', async () => {
-    const { wrapper, row } = mountGrid()
-
-    await wrapper.get('button[data-action="remove-saved-entry"]').trigger('click')
-
-    const emittedRow = wrapper.emitted('remove-saved-entry')?.[0]?.[0] as ReconciliationPreviewRow
-    expect(emittedRow.local_key_value).toBe(row.local_key_value)
-    expect(emittedRow.status).toBe(row.status)
-  })
-
-  it('does not render a removal action when the row has no saved decision or sidecar entry', () => {
-    const { wrapper } = mountGrid(vi.fn(), [{ ...makeRow('A'), status: null }])
-    const gridProps = wrapper.findComponent({ name: 'AgGridVue' }).props() as Record<string, unknown>
-    const columnDefs = gridProps.columnDefs as ColDef[]
-    const actionsColumn = columnDefs.find((column) => column.field === 'candidates')
-    const renderer = actionsColumn?.cellRenderer
-    if (typeof renderer !== 'function') throw new Error('Actions column renderer is unavailable')
-
-    const html = String(renderer({ data: { ...makeRow('A'), status: null } } as Parameters<typeof renderer>[0]))
-    expect(html).not.toContain('data-action="remove-saved-entry"')
-  })
-
-  it.each([
-    ['', false],
-    ['check spelling', true],
-  ])('offers removal for a proposed row only when it has notes (%j)', (notes, offered) => {
-    const data = { ...makeRow('A'), notes }
-    const { wrapper } = mountGrid(vi.fn(), [data])
-    const gridProps = wrapper.findComponent({ name: 'AgGridVue' }).props() as Record<string, unknown>
-    const columnDefs = gridProps.columnDefs as ColDef[]
-    const renderer = columnDefs.find((column) => column.field === 'candidates')?.cellRenderer
-    if (typeof renderer !== 'function') throw new Error('Actions column renderer is unavailable')
-
-    const html = String(renderer({ data } as Parameters<typeof renderer>[0]))
-    expect(html.includes('data-action="remove-saved-entry"')).toBe(offered)
-  })
-
-  it('shows confidence as Score and leaves missing values empty', () => {
-    const { wrapper } = mountGrid()
-    const gridProps = wrapper.findComponent({ name: 'AgGridVue' }).props() as Record<string, unknown>
-    const columnDefs = gridProps.columnDefs as ColDef[]
-    const scoreColumn = columnDefs.find((column) => column.field === 'confidence_percent')
-    expect(scoreColumn?.headerName).toBe('Score')
-
-    const valueFormatter = scoreColumn?.valueFormatter
-    if (typeof valueFormatter !== 'function') throw new Error('Score column formatter is unavailable')
-    expect(valueFormatter({ value: null } as Parameters<typeof valueFormatter>[0])).toBe('')
-    expect(valueFormatter({ value: 0 } as Parameters<typeof valueFormatter>[0])).toBe('0%')
-    expect(wrapper.get('[data-testid="row-confidence"]').text()).toBe('')
+    vuetify.theme.global.name.value = 'dark'
+    await flushPromises()
+    expect(grid()).toContain('ag-theme-material-dark')
+    expect(grid()).not.toContain('ag-theme-material')
+    vuetify.theme.global.name.value = 'light'
   })
 
   it('places Review status as the first pinned column', () => {
@@ -345,13 +224,31 @@ describe('ReconciliationGrid', () => {
     const gridProps = wrapper.findComponent({ name: 'AgGridVue' }).props() as Record<string, unknown>
     const columnDefs = gridProps.columnDefs as ColDef[]
 
-    expect(columnDefs[0]?.field).toBe('status_display')
+    expect(columnDefs[0]?.colId).toBe('status_display')
     expect(columnDefs[0]?.headerName).toBe('Review status')
     expect(columnDefs[0]?.pinned).toBe('left')
   })
 
+  it('keeps the status column narrow and hides its title without removing its name', () => {
+    const { wrapper } = mountGrid()
+    const gridProps = wrapper.findComponent({ name: 'AgGridVue' }).props() as Record<string, unknown>
+    const status = (gridProps.columnDefs as ColDef[])[0]
+
+    expect(status?.initialWidth).toBe(56)
+    expect(status?.headerClass).toBe('hidden-title-header')
+    expect(status?.headerTooltip).toBe('Review status')
+  })
+
+  it('keeps the row count in the filter row and leaves the thresholds to the view', () => {
+    const { wrapper } = mountGrid()
+
+    expect(wrapper.get('[data-testid="row-count"]').text()).toBe('0 of 1 rows')
+    expect(wrapper.text()).not.toContain('threshold')
+    expect(wrapper.text()).not.toContain('High score')
+  })
+
   it('places the search label next to mapped property columns', () => {
-    const { wrapper } = mountGrid(undefined, undefined, undefined, {
+    const { wrapper } = mountGrid(undefined, undefined, {
       site_name: 'site_name',
       site_code: 'site_code',
       site_type: 'site_type',
@@ -362,12 +259,11 @@ describe('ReconciliationGrid', () => {
       (column): column is ColGroupDef => 'children' in column && column.headerName === 'Property mappings'
     )
 
-    expect(columnDefs.slice(0, 4).map((column) => ('field' in column ? column.field : column.headerName))).toEqual([
-      'status_display',
-      'local_key_value',
-      'site_name',
-      'Property mappings',
-    ])
+    expect(
+      columnDefs
+        .slice(0, 4)
+        .map((item) => ('children' in item ? item.headerName : ((item as ColDef).colId ?? (item as ColDef).field)))
+    ).toEqual(['status_display', 'local_key_value', 'site_name', 'Property mappings'])
     expect(mappingGroup?.headerName).toBe('Property mappings')
     expect(mappingGroup?.openByDefault).toBe(false)
     expect(mappingGroup?.children.map((column) => ('field' in column ? column.field : undefined))).toEqual([
@@ -386,34 +282,7 @@ describe('ReconciliationGrid', () => {
     expect(columnDefs.some((column) => 'children' in column)).toBe(false)
   })
 
-  it('renders icon row actions with accessible names and tooltips', () => {
-    const { wrapper } = mountGrid()
-    const gridProps = wrapper.findComponent({ name: 'AgGridVue' }).props() as Record<string, unknown>
-    const columnDefs = gridProps.columnDefs as ColDef[]
-    const actionsColumn = columnDefs.find((column) => column.field === 'candidates')
-    const renderer = actionsColumn?.cellRenderer
-    if (typeof renderer !== 'function') throw new Error('Actions column renderer is unavailable')
-
-    const container = document.createElement('div')
-    container.innerHTML = String(renderer({ data: makeRow('A') } as Parameters<typeof renderer>[0]))
-    const actions = [
-      { action: 'search', label: 'Search for another candidate', icon: RECONCILIATION_ACTION_ICONS.search },
-      { action: 'reject', label: 'Reject this row', icon: RECONCILIATION_ACTION_ICONS.reject },
-      { action: 'local-only', label: 'Mark this row as New', icon: RECONCILIATION_ACTION_ICONS.new },
-      { action: 'manual-link', label: 'Add a manual link for this row', icon: RECONCILIATION_ACTION_ICONS.manualLink },
-    ]
-
-    for (const action of actions) {
-      const button = container.querySelector<HTMLButtonElement>(`button[data-action="${action.action}"]`)
-      expect(button?.type).toBe('button')
-      expect(button?.getAttribute('aria-label')).toBe(action.label)
-      expect(button?.getAttribute('data-tooltip')).toBe(action.label)
-      expect(button?.textContent?.trim()).toBe('')
-      expect(button?.querySelector(`.mdi.${action.icon}`)).not.toBeNull()
-    }
-  })
-
-  it('shows one current ID with its mapping source and verification status', () => {
+  it('shows one active ID with its mapping source and verification status', async () => {
     const mappingData: MappingEntityResponse = {
       entity_name: 'site',
       local_key: 'site_code',
@@ -458,12 +327,13 @@ describe('ReconciliationGrid', () => {
       { ...makeRow('D'), site_id: 14, status: 'accepted' as const },
       { ...makeRow('E'), site_id: 15 },
     ]
-    const { wrapper } = mountGrid(vi.fn(), rows, mappingData)
+    const { wrapper } = mountGrid(rows, mappingData)
+    await showReviewed(wrapper)
 
     expect(wrapper.text()).toContain('Accepted · re-accept candidate')
     const columns = wrapper.get('[data-testid="grid-columns"]').text()
-    expect(columns).toContain('Current ID')
-    expect(columns).toContain('Selected target ID')
+    expect(columns).toContain('Active ID')
+    expect(columns).toContain('Selected ID')
     expect(columns).not.toContain('Saved row ID')
     expect(columns).not.toContain('Effective ID')
     expect(columns).not.toContain('Effective ID source')
@@ -482,7 +352,7 @@ describe('ReconciliationGrid', () => {
     const columnDefs = gridProps.columnDefs as ColDef[]
     const currentIdColumn = columnDefs.find((column) => column.field === 'current_id')
     const renderer = currentIdColumn?.cellRenderer
-    if (typeof renderer !== 'function') throw new Error('Current ID column renderer is unavailable')
+    if (typeof renderer !== 'function') throw new Error('Active ID column renderer is unavailable')
 
     const renderSourceCell = (localKey: string): HTMLElement => {
       const rowData = gridRows.find((row) => row.local_key_value === localKey)
@@ -519,7 +389,7 @@ describe('ReconciliationGrid', () => {
     const columnDefs = gridProps.columnDefs as ColDef[]
     const currentIdColumn = columnDefs.find((column) => column.field === 'current_id')
     const renderer = currentIdColumn?.cellRenderer
-    if (typeof renderer !== 'function') throw new Error('Current ID column renderer is unavailable')
+    if (typeof renderer !== 'function') throw new Error('Active ID column renderer is unavailable')
 
     const cell = renderer({ value: rowData?.current_id, data: rowData } as Parameters<
       typeof renderer
@@ -528,7 +398,7 @@ describe('ReconciliationGrid', () => {
     expect(cell.querySelector('.current-id-source-label')?.textContent).toBe('Unavailable')
   })
 
-  it('hides the source when Current ID is blank, even if a Selected target ID is set', () => {
+  it('hides the source when Active ID is blank, even if a Selected target ID is set', () => {
     const mappingData: MappingEntityResponse = {
       entity_name: 'site',
       local_key: 'site_code',
@@ -536,7 +406,7 @@ describe('ReconciliationGrid', () => {
       entity_type: 'primary',
       links: {},
     }
-    const { wrapper } = mountGrid(vi.fn(), [{ ...makeRow('A'), target_id: 42 }], mappingData)
+    const { wrapper } = mountGrid([{ ...makeRow('A'), target_id: 42 }], mappingData)
 
     expect(wrapper.get('[data-testid="current-id"][data-key="A"]').text()).toBe('')
     expect(wrapper.get('[data-testid="current-id-source"][data-key="A"]').text()).toBe('')
@@ -546,7 +416,7 @@ describe('ReconciliationGrid', () => {
     const columnDefs = gridProps.columnDefs as ColDef[]
     const currentIdColumn = columnDefs.find((column) => column.field === 'current_id')
     const renderer = currentIdColumn?.cellRenderer
-    if (typeof renderer !== 'function') throw new Error('Current ID column renderer is unavailable')
+    if (typeof renderer !== 'function') throw new Error('Active ID column renderer is unavailable')
 
     const cell = renderer({ value: rowData?.current_id, data: rowData } as Parameters<
       typeof renderer
@@ -556,37 +426,42 @@ describe('ReconciliationGrid', () => {
   })
 
   it('displays the local-only decision as New', () => {
-    const { wrapper } = mountGrid(vi.fn(), [{ ...makeRow('A'), status: 'local-only' }])
+    const { wrapper } = mountGrid([{ ...makeRow('A'), status: 'local-only' }])
 
     expect(wrapper.get('[data-testid="row-status"]').text()).toBe('New')
   })
 
-  it('renders state filters with labels, counts, colored icons, and accessible names', () => {
+  it('offers the filters in one dropdown, with labels, counts, icons and colors', () => {
     const { wrapper } = mountGrid()
-    const filters = [
-      { id: 'proposed', label: 'Proposed', icon: 'mdi-lightbulb-outline', color: 'blue', count: 1 },
-      { id: 'accepted', label: 'Accepted', icon: 'mdi-check-circle-outline', color: 'green', count: 0 },
-      { id: 'rejected', label: 'Rejected', icon: 'mdi-close-circle-outline', color: 'grey', count: 0 },
-      { id: 'local-only', label: 'New', icon: 'mdi-home-outline', color: 'purple', count: 0 },
-      { id: 'unresolved', label: 'Unresolved', icon: 'mdi-help-circle-outline', color: 'amber', count: 0 },
-      { id: 'errors', label: 'Errors', icon: 'mdi-alert-circle-outline', color: 'red', count: 0 },
-    ]
 
-    for (const filter of filters) {
-      const chip = wrapper.get(`[data-testid="status-filter-${filter.id}"]`)
-      expect(chip.text().trim()).toBe(`${filter.label} (${filter.count})`)
-      expect(chip.attributes('title')).toBe(filter.label)
-      expect(chip.attributes('aria-label')).toBe(`${filter.label} (${filter.count})`)
-      expect(chip.attributes('color')).toBe(filter.color)
-      expect(chip.get(`[icon="${filter.icon}"]`).attributes('aria-hidden')).toBe('true')
-    }
+    expect(filterItems(wrapper).map((item) => [item.value, item.title, item.icon, item.color])).toEqual([
+      ['to-review', 'To review (1)', undefined, undefined],
+      ['all', 'All (1)', undefined, undefined],
+      ['proposed', 'Proposed (1)', 'mdi-lightbulb-outline', 'blue'],
+      ['accepted', 'Accepted (0)', 'mdi-check-circle-outline', 'green'],
+      ['rejected', 'Rejected (0)', 'mdi-close-circle-outline', 'grey'],
+      ['local-only', 'New (0)', 'mdi-home-outline', 'purple'],
+      ['unresolved', 'Unresolved (0)', 'mdi-help-circle-outline', 'amber'],
+      ['errors', 'Errors (0)', 'mdi-alert-circle-outline', 'red'],
+    ])
+  })
+
+  it('shows an errors shortcut only when a row has an error', async () => {
+    expect(mountGrid().wrapper.find('[data-testid="errors-shortcut"]').exists()).toBe(false)
+
+    const { wrapper } = mountGrid([makeRow('A'), { ...makeRow('B'), errors: ['Bad value'] }])
+    const shortcut = wrapper.get('[data-testid="errors-shortcut"]')
+    expect(shortcut.text()).toContain('Errors (1)')
+
+    await shortcut.trigger('click')
+    expect(shownKeys(wrapper)).toEqual(['B'])
   })
 
   it('renders decision statuses as icon-only cells with accessible labels and tooltips', () => {
     const { wrapper } = mountGrid()
     const grid = wrapper.findComponent({ name: 'AgGridVue' })
     const columnDefs = grid.props('columnDefs') as ColDef[]
-    const statusColumn = columnDefs.find((column) => column.field === 'status_display')
+    const statusColumn = columnDefs.find((column) => column.colId === 'status_display')
     const renderer = statusColumn?.cellRenderer
     if (typeof renderer !== 'function') throw new Error('Decision status renderer is unavailable')
 
@@ -625,10 +500,10 @@ describe('ReconciliationGrid', () => {
       unreviewableRow,
       { ...makeRow('B'), errors: ['Invalid target value'] },
     ]
-    const { wrapper } = mountGrid(vi.fn(), rows)
+    const { wrapper } = mountGrid(rows)
 
-    expect(wrapper.get('[data-testid="status-filter-unresolved"]').attributes('aria-label')).toBe('Unresolved (3)')
-    expect(wrapper.get('[data-testid="status-filter-errors"]').attributes('aria-label')).toBe('Errors (2)')
+    expect(filterTitle(wrapper, 'unresolved')).toBe('Unresolved (3)')
+    expect(filterTitle(wrapper, 'errors')).toBe('Errors (2)')
     expect(wrapper.findAll('[data-testid="row-status"]').map((status) => status.text())).toEqual([
       'Needs attention',
       'Unreviewable',
@@ -638,25 +513,224 @@ describe('ReconciliationGrid', () => {
     expect(wrapper.findAll('[data-testid="row-errors"]').map((error) => error.text())).toContain('Invalid target value')
   })
 
-  it('uses the clicked business key when the grid display order changes', async () => {
-    const submitDecision = vi.fn().mockResolvedValue(undefined)
-    const { wrapper } = mountGrid(submitDecision, [makeRow('A'), makeRow('B')])
+  describe('To review filter', () => {
+    const rows: ReconciliationPreviewRow[] = [
+      { local_key_value: 'none', status: null },
+      { local_key_value: 'proposed', status: 'proposed' },
+      { local_key_value: 'accepted', status: 'accepted', candidate_id: 'x/1' },
+      { local_key_value: 'rejected', status: 'rejected' },
+      { local_key_value: 'new', status: 'local-only' },
+      { local_key_value: null, status: 'accepted' },
+      { local_key_value: 'errors', status: 'rejected', errors: ['Bad value'] },
+      { local_key_value: 'invalid-reference', status: 'accepted', errors: ['The saved candidate is invalid'] },
+    ]
+    const needsReview = ['none', 'proposed', 'new', null, 'errors', 'invalid-reference']
 
-    await wrapper.get('button[data-action="reject"]').trigger('click')
-    await flushPromises()
+    it('is selected at first, counts its rows and replaces the Hide reviewed switch', async () => {
+      const { wrapper } = mountGrid(rows)
 
-    expect(submitDecision).toHaveBeenCalledWith({ local_key_value: 'B', status: 'rejected' })
+      expect(shownKeys(wrapper)).toEqual(needsReview)
+      expect(filterTitle(wrapper, 'to-review')).toBe('To review (6)')
+      expect(wrapper.text()).not.toContain('Hide reviewed')
+
+      await selectFilter(wrapper, 'all')
+      expect(shownKeys(wrapper)).toHaveLength(rows.length)
+    })
+
+    it('leaves the other filters to list every row they name', async () => {
+      const { wrapper } = mountGrid(rows)
+
+      await selectFilter(wrapper, 'accepted')
+
+      expect(shownKeys(wrapper)).toEqual(['accepted', null, 'invalid-reference'])
+      expect(filterTitle(wrapper, 'accepted')).toBe('Accepted (3)')
+    })
+
+    it('keeps a reviewed row visible while a decision is staged for it', async () => {
+      const { wrapper } = mountGrid(rows)
+
+      await wrapper.setProps({ stagedDecisions: { rejected: { status: 'rejected' } } })
+
+      expect(shownKeys(wrapper)).toContain('rejected')
+      expect(shownKeys(wrapper)).not.toContain('accepted')
+    })
   })
 
-  it('shows a failed decision and does not change the preview row', async () => {
-    const submitDecision = vi.fn().mockRejectedValue(new Error('Save failed'))
-    const { wrapper, row } = mountGrid(submitDecision)
+  it('shows the staged status and target, marked unsaved, while filters keep the saved status', () => {
+    const { wrapper } = mountGrid(
+      [makeRow('A'), makeRow('B')],
+      null,
+      {},
+      {
+        A: { status: 'accepted', id: 'x/105', target_id: 105, name: 'Picked' },
+      }
+    )
 
-    await wrapper.get('button[data-action="reject"]').trigger('click')
+    const staged = statusCell(wrapper, 0)
+    expect(staged.getAttribute('aria-label')).toBe('Accepted, unsaved')
+    expect(staged.querySelector('.mdi-circle-edit-outline')).not.toBeNull()
+    expect(statusCell(wrapper, 1).getAttribute('aria-label')).toBe('Proposed')
+    const target = column(wrapper, 'target_id').valueGetter as (params: unknown) => unknown
+    expect(target({ data: gridData(wrapper)[0] })).toBe(105)
+    const quick = column(wrapper, 'status_display').getQuickFilterText as (params: unknown) => string
+    expect(quick({ data: gridData(wrapper)[0] })).toBe('Proposed')
+    expect(filterTitle(wrapper, 'proposed')).toBe('Proposed (2)')
+  })
+
+  it('replaces only the grid row whose staged decision changed', async () => {
+    const { wrapper } = mountGrid([makeRow('A'), makeRow('B')])
+    const before = gridData(wrapper)
+
+    await wrapper.setProps({ stagedDecisions: { B: { status: 'rejected' } } })
+
+    expect(gridData(wrapper)[0]).toBe(before[0])
+    expect(gridData(wrapper)[1]).not.toBe(before[1])
+  })
+
+  it('identifies grid rows by business key, or by position when the key cannot', () => {
+    const { wrapper } = mountGrid([makeRow('A'), makeRow('B'), makeRow('B'), { site_name: 'No key' }])
+
+    expect(gridData(wrapper).map((row) => row.row_id)).toEqual(['key:A', 'row:1', 'row:2', 'row:3'])
+  })
+})
+
+describe('ReconciliationGrid columns', () => {
+  const key = 'shapeshifter.reconciliation.columnWidths.p/site'
+
+  function allColumns(wrapper: Wrapper) {
+    return columns(wrapper).flatMap((item) => (item as ColGroupDef).children ?? [item]) as ColDef[]
+  }
+
+  function byName(wrapper: Wrapper, id: string) {
+    return allColumns(wrapper).find((item) => (item.colId ?? item.field) === id)!
+  }
+
+  it('starts with narrow columns, whose widths a rebuild does not reset', () => {
+    const { wrapper } = mountGrid(undefined, undefined, { place_name: 'place_name' })
+
+    expect(
+      ['status_display', 'local_key_value', 'site_name', 'place_name', 'target_id', 'top_score', 'current_id'].map(
+        (id) => [id, byName(wrapper, id).initialWidth]
+      )
+    ).toEqual([
+      ['status_display', 56],
+      ['local_key_value', 130],
+      ['site_name', 220],
+      ['place_name', 120],
+      ['target_id', 100],
+      ['top_score', 80],
+      ['current_id', 110],
+    ])
+    expect(allColumns(wrapper).filter((item) => item.width !== undefined)).toEqual([])
+  })
+
+  it('explains every column in its header tooltip, and marks the search label with an icon', () => {
+    const { wrapper } = mountGrid()
+
+    expect(allColumns(wrapper).filter((item) => !item.headerTooltip)).toEqual([])
+    const label = byName(wrapper, 'site_name')
+    expect(label.headerName).toBe('site name')
+    expect(label.headerClass).toBe('search-label-header')
+    expect(label.headerTooltip).toContain('Search label')
+    expect(byName(wrapper, 'target_id').headerName).toBe('Selected ID')
+    expect(byName(wrapper, 'target_id').filter).toBe(false)
+  })
+
+  it('shows Row errors only when a row has an error', async () => {
+    const { wrapper } = mountGrid()
+    expect(byName(wrapper, 'errors_display').hide).toBe(true)
+
+    await wrapper.setProps({ previewData: [{ ...makeRow('A'), errors: ['Bad value'] }] })
+    expect(byName(wrapper, 'errors_display').hide).toBe(false)
+  })
+
+  /** The parts of the ag-Grid API that sizing uses. Auto-sizing gives every column the measured width. */
+  function fakeApi(measured: number) {
+    const widths: Record<string, number> = {}
+    const ids = ['status_display', 'local_key_value', 'site_name', 'target_id', 'top_score', 'current_id']
+    const column = (id: string) => ({ getColId: () => id, getActualWidth: () => widths[id] ?? 100 })
+    return {
+      widths,
+      getColumns: () => ids.map(column),
+      getColumn: (id: string) => column(id),
+      autoSizeColumns: vi.fn((sized: string[]) => sized.forEach((id) => (widths[id] = measured))),
+      applyColumnState: vi.fn(({ state }: { state: Array<{ colId: string; width: number }> }) =>
+        state.forEach((item) => (widths[item.colId] = item.width))
+      ),
+      getDisplayedRowCount: () => 1,
+      forEachNode: () => {},
+      forEachNodeAfterFilterAndSort: () => {},
+    }
+  }
+
+  async function mountSized(measured = 1000) {
+    const { wrapper } = mountGrid()
+    await wrapper.setProps({ widthKey: 'p/site' })
+    const api = fakeApi(measured)
+    const grid = wrapper.findComponent({ name: 'AgGridVue' })
+    grid.vm.$emit('grid-ready', { api })
+    grid.vm.$emit('first-data-rendered', { api })
+    await flushPromises()
+    return { wrapper, grid, api }
+  }
+
+  function resize(
+    grid: ReturnType<typeof mountSized> extends Promise<infer T> ? T : never,
+    width: number,
+    source: string
+  ) {
+    grid.grid.vm.$emit('column-resized', {
+      finished: true,
+      source,
+      columns: [{ getColId: () => 'site_name', getActualWidth: () => width }],
+    })
+  }
+
+  it('sizes columns to their content once, within limits', async () => {
+    storage.clear()
+    const { grid, api } = await mountSized()
+
+    expect(api.widths).toMatchObject({ local_key_value: 220, site_name: 320, target_id: 130, top_score: 90 })
+    expect(api.widths.status_display).toBeUndefined()
+    grid.vm.$emit('first-data-rendered', { api })
+    expect(api.autoSizeColumns).toHaveBeenCalledTimes(1)
+    expect(storage.has(key)).toBe(false)
+  })
+
+  it('saves only a width that the reviewer drags, and restores it', async () => {
+    storage.clear()
+    const first = await mountSized()
+    resize(first, 400, 'flex')
+    expect(storage.has(key)).toBe(false)
+    resize(first, 400, 'uiColumnResized')
+    expect(JSON.parse(storage.get(key)!)).toEqual({ site_name: 400 })
+
+    const second = await mountSized()
+    expect(second.api.widths.site_name).toBe(400)
+    expect(second.api.widths.target_id).toBe(130)
+  })
+
+  it('offers to reset saved widths', async () => {
+    storage.clear()
+    const sized = await mountSized()
+    expect(sized.wrapper.find('[data-testid="reset-column-widths"]').exists()).toBe(false)
+    resize(sized, 400, 'uiColumnResized')
     await flushPromises()
 
-    expect(wrapper.get('[data-testid="decision-error"]').text()).toContain('Save failed')
-    expect(row?.status).toBe('proposed')
+    await sized.wrapper.get('[data-testid="reset-column-widths"]').trigger('click')
+
+    expect(storage.has(key)).toBe(false)
+    expect(sized.api.widths.site_name).toBe(320)
+    expect(sized.wrapper.find('[data-testid="reset-column-widths"]').exists()).toBe(false)
+  })
+
+  it('ignores saved widths that cannot be read', async () => {
+    storage.clear()
+    storage.set(key, 'not json')
+
+    const { api } = await mountSized()
+
+    expect(api.widths.site_name).toBe(320)
   })
 })
 
@@ -736,44 +810,11 @@ describe('PreviewMatchedDataDialog', () => {
     expect(wrapper.get('[data-testid="grid-row-height"]').text()).toBe('32')
   })
 
-  it('assigns a row class name instead of a per-render style object', () => {
-    const previewData = [
-      { local_key_value: 'A', site_name: 'Same', status: 'accepted' as const, candidates: [] },
-      { local_key_value: 'B', site_name: 'Same', status: 'rejected' as const, candidates: [] },
-      { local_key_value: 'C', site_name: 'Same', status: 'proposed' as const, errors: ['Bad value'], candidates: [] },
-      { local_key_value: 'D', site_name: 'New row', status: 'local-only' as const, candidates: [] },
-      { local_key_value: 'E', site_name: 'Unresolved row', status: 'proposed' as const, candidates: [] },
-      makeRow('F'),
-    ]
-    const wrapper = mount(ReconciliationGrid, {
-      props: {
-        entitySpec: {
-          source: null,
-          property_mappings: {},
-          remote: { service_type: 'site' },
-          auto_accept_threshold: 0.95,
-          review_threshold: 0.7,
-          mapping: [],
-        },
-        previewData,
-        mappingData: null,
-        projectName: 'project',
-        entityName: 'site',
-        targetField: 'site_name',
-        submitDecision: vi.fn().mockResolvedValue(undefined),
-      },
-      global: { plugins: [vuetify], stubs },
-    })
+  it('colors no row by its status, so only the active row and group children are marked', () => {
+    const { wrapper } = mountGrid()
+    const gridProps = wrapper.findComponent({ name: 'AgGridVue' }).vm.$attrs as Record<string, unknown>
 
-    const rows = wrapper.findAll('[data-testid="grid-row"]')
-    const classes = rows.map((row) => row.find('[data-testid="row-class"]').text())
-    expect(classes).toContain('row-accepted')
-    expect(classes).toContain('row-rejected')
-    expect(classes).toContain('row-local-only')
-    expect(classes).toContain('row-proposed')
-    expect(classes).toContain('row-unresolved')
-    // An error takes precedence over the decision status.
-    expect(classes).toContain('row-needs-attention')
+    expect(Object.keys(gridProps.rowClassRules as object).sort()).toEqual(['row-active', 'row-group-child'])
   })
 
   it('shows an accessible state icon and matching row color in the preview dialog', () => {

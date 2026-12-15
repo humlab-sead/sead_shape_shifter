@@ -1,0 +1,656 @@
+version: '3.0'
+service_url: http://host.docker.internal:8024
+entities:
+  contact_type:
+    contact_type_name:
+      property_mappings: {}
+      remote:
+        service_type: contact_type
+        columns: []
+      auto_accept_threshold: 0.95
+      review_threshold: 0.7
+      mapping: []
+  site:
+    site_name:
+      property_mappings: {}
+      remote:
+        service_type: site
+        columns: []
+      auto_accept_threshold: 0.95
+      review_threshold: 0.7
+      mapping:
+      - local_key_value: Blaker kirkegård|224073
+        source_value: Blaker kirkegård
+        status: proposed
+        candidates: []
+      - local_key_value: Sandarna Gbg 15:1|L1969:1130
+        source_value: Sandarna Gbg 15:1
+        status: proposed
+        candidates: []
+      - local_key_value: Göteborg 342|L1960:2928
+        source_value: Göteborg 342
+        status: accepted
+        target_id: 152
+        candidate_id: https://w3id.org/sead/id/site/152
+        confidence: 0.5
+        candidates:
+        - id: https://w3id.org/sead/id/site/4420
+          name: Goteborg
+          score: 69.23
+          match: false
+          type:
+          - id: site
+            name: Goteborg
+        - id: https://w3id.org/sead/id/site/152
+          name: Göteborg Raä 365
+          score: 50.0
+          match: false
+          type:
+          - id: site
+            name: Göteborg Raä 365
+        - id: https://w3id.org/sead/id/site/173
+          name: Göteborg Raä 66
+          score: 45.0
+          match: false
+          type:
+          - id: site
+            name: Göteborg Raä 66
+        created_by: user
+        last_modified: '2026-11-16T13:22:17.518138+00:00'
+  feature_type:
+    feature_type_name:
+      property_mappings: {}
+      remote:
+        service_type: feature_type
+        columns: []
+      auto_accept_threshold: 0.95
+      review_threshold: 0.7
+      mapping:
+      - local_key_value: not chosen
+        source_value: not chosen
+        status: proposed
+        candidates: []
+      - local_key_value: deposition of dump/midden
+        source_value: deposition of dump/midden
+        status: proposed
+        candidates: []
+      - local_key_value: water pipe/aqueduct
+        source_value: water pipe/aqueduct
+        status: proposed
+        candidates:
+        - id: https://w3id.org/sead/id/feature_type/615
+          name: Water pipe
+          score: 55.0
+          match: false
+          type:
+          - id: feature_type
+            name: Water pipe
+      - local_key_value: water basin
+        source_value: water basin
+        status: proposed
+        candidates:
+        - id: https://w3id.org/sead/id/feature_type/538
+          name: Water gutter
+          score: 35.29
+          match: false
+          type:
+          - id: feature_type
+            name: Water gutter
+        - id: https://w3id.org/sead/id/feature_type/615
+          name: Water pipe
+          score: 35.29
+          match: false
+          type:
+          - id: feature_type
+            name: Water pipe
+        - id: https://w3id.org/sead/id/feature_type/517
+          name: Palisade(in water)
+          score: 30.43
+          match: false
+          type:
+          - id: feature_type
+            name: Palisade(in water)
+      - local_key_value: unknown type of  feature
+        source_value: unknown type of  feature
+        status: proposed
+        candidates:
+        - id: https://w3id.org/sead/id/feature_type/550
+          name: Unknown
+          score: 33.33
+          match: false
+          type:
+          - id: feature_type
+            name: Unknown
+          description: Feature type is either of a unknown character or not specified
+      - local_key_value: recipient
+        source_value: recipient
+        status: proposed
+        candidates: []
+      - local_key_value: ground floor of a building
+        source_value: ground floor of a building
+        status: proposed
+        candidates:
+        - id: https://w3id.org/sead/id/feature_type/1
+          name: Building
+          score: 33.33
+          match: false
+          type:
+          - id: feature_type
+            name: Building
+          description: Structure interpreted as having an enclosed space designated
+            for living or other activities.
+      - local_key_value: core
+        source_value: core
+        status: proposed
+        candidates: []
+      - local_key_value: burning horizon
+        source_value: burning horizon
+        status: proposed
+        candidates: []
+      - local_key_value: cremation
+        source_value: cremation
+        status: proposed
+        candidates: []
+      - local_key_value: well
+        source_value: well
+        status: proposed
+        candidates:
+        - id: https://w3id.org/sead/id/feature_type/9
+          name: Well
+          score: 100.0
+          match: true
+          type:
+          - id: feature_type
+            name: Well
+          description: Pit showing evidence of having contained standing water, often
+            evidenced archaeological by horizontal organic layers at the bottom and
+            collapsed steep sides. Sometimes intechangable with watering hole or dew
+            pond.
+      - local_key_value: attic
+        source_value: attic
+        status: proposed
+        candidates: []
+      - local_key_value: drying kiln
+        source_value: drying kiln
+        status: proposed
+        candidates:
+        - id: https://w3id.org/sead/id/feature_type/36
+          name: Kiln
+          score: 41.67
+          match: false
+          type:
+          - id: feature_type
+            name: Kiln
+          description: A type of oven (thermally insulated chamber) for heating in
+            the context of production or industry. E.g. brick kiln, pottery kiln.
+            A large variety of types exist and there is some overlap in definitions
+            between oven, kiln and furnace.
+      - local_key_value: dead floor
+        source_value: dead floor
+        status: proposed
+        candidates:
+        - id: https://w3id.org/sead/id/feature_type/580
+          name: Floor
+          score: 54.55
+          match: false
+          type:
+          - id: feature_type
+            name: Floor
+          description: 'A flat surface of a room or area which you walk on, it may
+            consist of compacted dirt or other material such as wood and stone. '
+        - id: https://w3id.org/sead/id/feature_type/604
+          name: Brick floor
+          score: 35.29
+          match: false
+          type:
+          - id: feature_type
+            name: Brick floor
+          description: 'Surface constructed from individual bricks (made from clay)
+            laid like tiles, with or without mortar or grouting. '
+        - id: https://w3id.org/sead/id/feature_type/512
+          name: Floor joist
+          score: 35.29
+          match: false
+          type:
+          - id: feature_type
+            name: Floor joist
+      - local_key_value: pit
+        source_value: pit
+        status: proposed
+        candidates:
+        - id: https://w3id.org/sead/id/feature_type/7
+          name: Pit
+          score: 100.0
+          match: true
+          type:
+          - id: feature_type
+            name: Pit
+          description: Natural or man made hole or depression of unspecified type
+        - id: https://w3id.org/sead/id/feature_type/592
+          name: Test pit
+          score: 44.44
+          match: false
+          type:
+          - id: feature_type
+            name: Test pit
+          description: 'An archaeological test pit to survey for cultural remains. '
+        - id: https://w3id.org/sead/id/feature_type/8
+          name: Cooking pit
+          score: 33.33
+          match: false
+          type:
+          - id: feature_type
+            name: Cooking pit
+          description: Pit interpreted as having been used for the heating of food.
+            Often used to loosly categorize pits showing evidence of heating.
+      - local_key_value: ditch
+        source_value: ditch
+        status: proposed
+        candidates:
+        - id: https://w3id.org/sead/id/feature_type/31
+          name: Ditch
+          score: 100.0
+          match: true
+          type:
+          - id: feature_type
+            name: Ditch
+          description: A linear depression feature of unspecified size.
+      - local_key_value: ditch system (larger enclosure)
+        source_value: ditch system (larger enclosure)
+        status: proposed
+        candidates:
+        - id: https://w3id.org/sead/id/feature_type/34
+          name: Enclosure
+          score: 33.33
+          match: false
+          type:
+          - id: feature_type
+            name: Enclosure
+          description: A generic term used to describe an area separated from its
+            surrounding by some form of boundary. The boundary may consist of an earthen
+            mound (which in itself may be the remains of an earlier construction),
+            stones, fences or walls, to name but a few.
+      - local_key_value: sunken hut
+        source_value: sunken hut
+        status: proposed
+        candidates: []
+      - local_key_value: pit in pit complex
+        source_value: pit in pit complex
+        status: proposed
+        candidates: []
+      - local_key_value: pit complex
+        source_value: pit complex
+        status: proposed
+        candidates:
+        - id: https://w3id.org/sead/id/feature_type/8
+          name: Cooking pit
+          score: 33.33
+          match: false
+          type:
+          - id: feature_type
+            name: Cooking pit
+          description: Pit interpreted as having been used for the heating of food.
+            Often used to loosly categorize pits showing evidence of heating.
+        - id: https://w3id.org/sead/id/feature_type/7
+          name: Pit
+          score: 33.33
+          match: false
+          type:
+          - id: feature_type
+            name: Pit
+          description: Natural or man made hole or depression of unspecified type
+      - local_key_value: charcoal pit kiln
+        source_value: charcoal pit kiln
+        status: proposed
+        candidates:
+        - id: https://w3id.org/sead/id/feature_type/586
+          name: Charcoal kiln
+          score: 77.78
+          match: false
+          type:
+          - id: feature_type
+            name: Charcoal kiln
+          description: Production of charcoal.
+      - local_key_value: hearth/fireplace
+        source_value: hearth/fireplace
+        status: proposed
+        candidates:
+        - id: https://w3id.org/sead/id/feature_type/19
+          name: Hearth
+          score: 41.18
+          match: false
+          type:
+          - id: feature_type
+            name: Hearth
+          description: Fireplace
+      - local_key_value: cellar
+        source_value: cellar
+        status: proposed
+        candidates:
+        - id: https://w3id.org/sead/id/feature_type/588
+          name: Cellar
+          score: 100.0
+          match: true
+          type:
+          - id: feature_type
+            name: Cellar
+          description: Room under the ground floor.
+      - local_key_value: clay coat
+        source_value: clay coat
+        status: proposed
+        candidates: []
+      - local_key_value: cesspit/latrine
+        source_value: cesspit/latrine
+        status: proposed
+        candidates:
+        - id: https://w3id.org/sead/id/feature_type/10
+          name: Cesspit
+          score: 50.0
+          match: false
+          type:
+          - id: feature_type
+            name: Cesspit
+          description: Pit or structure used for waste products and/or refuse.
+      - local_key_value: colluvium
+        source_value: colluvium
+        status: proposed
+        candidates: []
+      - local_key_value: culture layer
+        source_value: culture layer
+        status: proposed
+        candidates:
+        - id: https://w3id.org/sead/id/feature_type/40
+          name: Cultural layer
+          score: 70.59
+          match: false
+          type:
+          - id: feature_type
+            name: Cultural layer
+          description: A layer of earth containing traces of human activity or habitation.
+            Often represented by the inclusion of waste material (bone, wood etc.)
+            and/or artefacts and anomolously high values for indicator elements (e.g.
+            phosphates). The term is often used during excavation to describe layers
+            considered of particular archaeological interest, and as such often an
+            a-priori construct.
+        - id: https://w3id.org/sead/id/feature_type/5
+          name: Layer
+          score: 42.86
+          match: false
+          type:
+          - id: feature_type
+            name: Layer
+          description: Any constrained sedimentological unit
+        - id: https://w3id.org/sead/id/feature_type/567
+          name: City layer
+          score: 38.89
+          match: false
+          type:
+          - id: feature_type
+            name: City layer
+          description: A cultural layer of a city character.
+      - local_key_value: occupation layer (including former surface)
+        source_value: occupation layer (including former surface)
+        status: proposed
+        candidates: []
+      - local_key_value: inhumation
+        source_value: inhumation
+        status: proposed
+        candidates: []
+      - local_key_value: silt coat
+        source_value: silt coat
+        status: proposed
+        candidates: []
+      - local_key_value: pit alongside house (LBK)
+        source_value: pit alongside house (LBK)
+        status: proposed
+        candidates:
+        - id: https://w3id.org/sead/id/feature_type/42
+          name: Pit-house floor
+          score: 33.33
+          match: false
+          type:
+          - id: feature_type
+            name: Pit-house floor
+          description: Layer consisting of occupation material/debris or compacted
+            sediments interpreted as the floor of a subterranian dwelling, storage
+            building or building used for other cultural activities. The term sunken
+            featured building floor is sometimes used as equivalent or so as to avoid
+            the implication of habitation in the structure.
+      - local_key_value: '"natural" sediment'
+        source_value: '"natural" sediment'
+        status: proposed
+        candidates:
+        - id: https://w3id.org/sead/id/feature_type/22
+          name: Natural deposits
+          score: 30.77
+          match: false
+          type:
+          - id: feature_type
+            name: Natural deposits
+          description: Layer defined as having originated through natural processes
+            without the assistance of humans. Definition may be complicated by issues
+            relating to the extent and influence of human actions.
+      - local_key_value: oven
+        source_value: oven
+        status: proposed
+        candidates:
+        - id: https://w3id.org/sead/id/feature_type/37
+          name: Oven
+          score: 100.0
+          match: true
+          type:
+          - id: feature_type
+            name: Oven
+          description: A thermally insulated chamber used for heating, most often
+            used in the context of food preparation but may overlap with kiln or furnace
+            by usage.
+      - local_key_value: paleosol
+        source_value: paleosol
+        status: proposed
+        candidates: []
+      - local_key_value: post-hole
+        source_value: post-hole
+        status: proposed
+        candidates:
+        - id: https://w3id.org/sead/id/feature_type/26
+          name: Post hole
+          score: 100.0
+          match: true
+          type:
+          - id: feature_type
+            name: Post hole
+          description: A depression interpreted as having been made by a larger, often
+            wooden (but occasionally stone), object piercing the ground and subsequently
+            filled with sediment. The term is commonly used to describe impressions
+            left behind from fence posts or roof bearing posts and overlaps to an
+            extent with stake hole.
+        - id: https://w3id.org/sead/id/feature_type/523
+          name: Post
+          score: 50.0
+          match: false
+          type:
+          - id: feature_type
+            name: Post
+        - id: https://w3id.org/sead/id/feature_type/522
+          name: Pole
+          score: 36.36
+          match: false
+          type:
+          - id: feature_type
+            name: Pole
+      - local_key_value: yard/place
+        source_value: yard/place
+        status: proposed
+        candidates: []
+      - local_key_value: charcoal mound kiln
+        source_value: charcoal mound kiln
+        status: proposed
+        candidates:
+        - id: https://w3id.org/sead/id/feature_type/586
+          name: Charcoal kiln
+          score: 70.0
+          match: false
+          type:
+          - id: feature_type
+            name: Charcoal kiln
+          description: Production of charcoal.
+      - local_key_value: profile section
+        source_value: profile section
+        status: proposed
+        candidates:
+        - id: https://w3id.org/sead/id/feature_type/547
+          name: 'Profile '
+          score: 50.0
+          match: false
+          type:
+          - id: feature_type
+            name: 'Profile '
+          description: A wall of a trench/test pit in an archaeological excavation,
+            depicting the layers at the site and often sampled.
+      - local_key_value: sandy sediment
+        source_value: sandy sediment
+        status: proposed
+        candidates: []
+      - local_key_value: shaft
+        source_value: shaft
+        status: proposed
+        candidates: []
+      - local_key_value: layer (generally) - outside features
+        source_value: layer (generally) - outside features
+        status: proposed
+        candidates: []
+      - local_key_value: V-shaped pit (Neolithic)
+        source_value: V-shaped pit (Neolithic)
+        status: proposed
+        candidates: []
+      - local_key_value: bank/dam/mound
+        source_value: bank/dam/mound
+        status: proposed
+        candidates: []
+      - local_key_value: lake marl
+        source_value: lake marl
+        status: proposed
+        candidates: []
+      - local_key_value: silo/storage pit
+        source_value: silo/storage pit
+        status: proposed
+        candidates:
+        - id: https://w3id.org/sead/id/feature_type/533
+          name: Storage pit
+          score: 75.0
+          match: false
+          type:
+          - id: feature_type
+            name: Storage pit
+        - id: https://w3id.org/sead/id/feature_type/617
+          name: Storage
+          score: 50.0
+          match: false
+          type:
+          - id: feature_type
+            name: Storage
+        - id: https://w3id.org/sead/id/feature_type/536
+          name: Timber storage
+          score: 34.78
+          match: false
+          type:
+          - id: feature_type
+            name: Timber storage
+      - local_key_value: other type of feature
+        source_value: other type of feature
+        status: proposed
+        candidates: []
+      - local_key_value: other ritual feature
+        source_value: other ritual feature
+        status: proposed
+        candidates: []
+      - local_key_value: roadway/trackway
+        source_value: roadway/trackway
+        status: proposed
+        candidates:
+        - id: https://w3id.org/sead/id/feature_type/544
+          name: Wooden trackway
+          score: 40.91
+          match: false
+          type:
+          - id: feature_type
+            name: Wooden trackway
+      - local_key_value: road drain/gutter
+        source_value: road drain/gutter
+        status: proposed
+        candidates:
+        - id: https://w3id.org/sead/id/feature_type/595
+          name: Gutter
+          score: 38.89
+          match: false
+          type:
+          - id: feature_type
+            name: Gutter
+          description: 'A depression designed to collect fluids, but not necessarily
+            a street gutter. '
+        - id: https://w3id.org/sead/id/feature_type/11
+          name: Drain
+          score: 33.33
+          match: false
+          type:
+          - id: feature_type
+            name: Drain
+          description: Longitudinal pit or structure suggesting or showing evidence
+            of the transporation of liquids or other materials.
+        - id: https://w3id.org/sead/id/feature_type/33
+          name: Drain
+          score: 33.33
+          match: false
+          type:
+          - id: feature_type
+            name: Drain
+          description: Structure provided for the removal of water or water borne
+            material for either waste disposal or drainage.
+      - local_key_value: peat
+        source_value: peat
+        status: proposed
+        candidates: []
+      - local_key_value: wall ditch (belonging to a building)
+        source_value: wall ditch (belonging to a building)
+        status: proposed
+        candidates: []
+      - local_key_value: rampart/earthwork/fortification
+        source_value: rampart/earthwork/fortification
+        status: proposed
+        candidates:
+        - id: https://w3id.org/sead/id/feature_type/4
+          name: Fortification
+          score: 45.16
+          match: false
+          type:
+          - id: feature_type
+            name: Fortification
+          description: Defensive structure, e.g. wall, earthwork, tower, fort, castle,
+            fortified house
+      - local_key_value: wall construction
+        source_value: wall construction
+        status: proposed
+        candidates:
+        - id: https://w3id.org/sead/id/feature_type/585
+          name: Log construction
+          score: 59.09
+          match: false
+          type:
+          - id: feature_type
+            name: Log construction
+          description: Any kind of construction made out of logs.
+        - id: https://w3id.org/sead/id/feature_type/526
+          name: Road construction
+          score: 56.52
+          match: false
+          type:
+          - id: feature_type
+            name: Road construction
+      - local_key_value: boat/water craft
+        source_value: boat/water craft
+        status: proposed
+        candidates: []
+      - local_key_value: cistern
+        source_value: cistern
+        status: proposed
+        candidates: []

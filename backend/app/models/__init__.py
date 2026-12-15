@@ -48,6 +48,7 @@ from backend.app.models.link_troubleshooter import (
     LinkTroubleshootTotals,
 )
 from backend.app.models.mapping import (
+    MappingAliasResponse,
     MappingDeleteResponse,
     MappingEntityResponse,
     MappingLinkRecordResponse,

@@ -100,8 +100,11 @@ async def test_data_validation_orchestrator(ucanaccess_required: None, project: 
         "warning:dating:EMPTY_RESULT",
         "warning:dataset_submission:FK_DATA_INTEGRITY",
         "warning:dating_period:FK_ALL_NULL",
-        "warning:ecocode:FK_DATA_INTEGRITY",
+        "warning:feature_property:FK_DATA_INTEGRITY",
         "warning:site_natural_region:EMPTY_RESULT",
+        # Known finding: 'Anmerkung' is copied by extra_columns into the unnested column 'Remarks on the feature',
+        # so it is not in the unnested output. The validator still reports it as a configured column that is missing.
+        "error:feature_property:COLUMN_NOT_FOUND",
     }
 
     normalizer = ShapeShifter(project)
@@ -151,22 +154,16 @@ def test_target_model_conformance(project: ShapeShiftProject):
 def test_core_conformance_reports_known_gaps_for_full_arbodat_project(project: ShapeShiftProject) -> None:
     target_model: TargetModel = load_target_model()
 
-    # FIXME: Check old versions if test_data/projects/arbodat/shapeshifter.yml
-    # Some of the dataset issue are probably resolved in old version
+    # The analysis_entity and property_type gaps are resolved in the current test project.
 
     expected_issues: list[str] = [
         "UNEXPECTED_PUBLIC_ID;dataset_submission_type;Entity 'dataset_submission_type' declares public_id 'dataset_submission_type_id' but target model expects 'submission_type_id'",
         "DIRECT_FK_TARGET_CHECK_PENDING;dataset;Target ID values for 'dataset.data_type_id' will be checked against the target database during change-request validation.",
         "DIRECT_FK_TARGET_CHECK_PENDING;method;Target ID values for 'method.method_group_id' will be checked against the target database during change-request validation.",
-        "MISSING_REQUIRED_FOREIGN_KEY_TARGET;analysis_entity;Entity 'analysis_entity' is missing required foreign key target 'dataset'",
-        "MISSING_REQUIRED_FOREIGN_KEY_TARGET;property_type;Entity 'property_type' is missing required foreign key target 'property_type_group'",
         "MISSING_REQUIRED_FOREIGN_KEY_TARGET;relative_dating;Entity 'relative_dating' is missing required foreign key target 'analysis_entity'",
         "MISSING_REQUIRED_COLUMN;dataset_submission_type;Entity 'dataset_submission_type' is missing required target column 'submission_type'",
         "MISSING_REQUIRED_COLUMN;dataset_submission;Entity 'dataset_submission' is missing required target column 'contact_id'",
-        "MISSING_REQUIRED_COLUMN;analysis_entity;Entity 'analysis_entity' is missing required target column 'dataset_id'",
-        "MISSING_REQUIRED_COLUMN;property_type;Entity 'property_type' is missing required target column 'property_type_group_id'",
         "MISSING_REQUIRED_COLUMN;relative_dating;Entity 'relative_dating' is missing required target column 'analysis_entity_id'",
-        "MISSING_INDUCED_REQUIRED_ENTITY;property_type_group;Entity 'property_type_group' is required because entity 'property_type' is present and has a required foreign key chain to 'property_type_group'",
     ]
 
     issues: list[ConformanceIssue] = TargetModelConformanceValidator().validate(target_model, project)
@@ -177,10 +174,9 @@ def test_core_conformance_reports_known_gaps_for_full_arbodat_project(project: S
 
     assert issue_summary == Counter(
         {
-            "MISSING_REQUIRED_COLUMN": 5,
-            "MISSING_REQUIRED_FOREIGN_KEY_TARGET": 3,
+            "MISSING_REQUIRED_COLUMN": 3,
+            "MISSING_REQUIRED_FOREIGN_KEY_TARGET": 1,
             "DIRECT_FK_TARGET_CHECK_PENDING": 2,
             "UNEXPECTED_PUBLIC_ID": 1,
-            "MISSING_INDUCED_REQUIRED_ENTITY": 1,
         }
     )

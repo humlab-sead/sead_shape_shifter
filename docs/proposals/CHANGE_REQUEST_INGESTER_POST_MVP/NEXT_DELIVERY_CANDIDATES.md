@@ -16,7 +16,7 @@ This proposal records that candidate set so the closed MVP Delivery baseline can
 
 Provider-update scope remains in the lifecycle proposal set. The focused existing-row update proposal is listed separately in this post-MVP portfolio.
 
-Frontend workflow integration is tracked separately in [FRONTEND_UX_INTEGRATION_CR.md](../CHANGE_REQUEST_INGESTER/done/FRONTEND_UX_INTEGRATION_CR.md), with GitHub-ready issue drafts in [FRONTEND_UX_INTEGRATION_ISSUES.md](../CHANGE_REQUEST_INGESTER/done/FRONTEND_UX_INTEGRATION_ISSUES.md). The closed post-Delivery-1 follow-up record now lives in [MVP_FOLLOWUP_CR.md](../CHANGE_REQUEST_INGESTER/done/CHANGE_REQUEST_INGESTER_MVP/MVP_FOLLOWUP_CR.md).
+Frontend workflow integration is tracked separately in [FRONTEND_UX_INTEGRATION_CR.md](../done/CHANGE_REQUEST_INGESTER/done/FRONTEND_UX_INTEGRATION_CR.md), with GitHub-ready issue drafts in [FRONTEND_UX_INTEGRATION_ISSUES.md](../done/CHANGE_REQUEST_INGESTER/done/FRONTEND_UX_INTEGRATION_ISSUES.md). The closed post-Delivery-1 follow-up record now lives in [MVP_FOLLOWUP_CR.md](../done/CHANGE_REQUEST_INGESTER/done/CHANGE_REQUEST_INGESTER_MVP/MVP_FOLLOWUP_CR.md).
 
 ## Problem
 

@@ -7,7 +7,7 @@ They mirror the Pydantic DTO models but use dataclasses for flexibility and inde
 import math
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any
+from typing import Any, Mapping
 
 
 @dataclass
@@ -85,9 +85,9 @@ class ResolvedEntityPair:
                             value = item()
                         except (TypeError, ValueError):
                             pass
-                    if value is not None and type(value) not in {str, int, float, bool}:
+                    if value is not None and not isinstance(value, (str, int, float, bool)):
                         raise ValueError(f"Curated value for column '{column}' must be a scalar")
-                    if type(value) is float and not math.isfinite(value):
+                    if isinstance(value, float) and not math.isfinite(value):
                         raise ValueError(f"Curated value for column '{column}' must be finite")
 
     @property
@@ -130,23 +130,109 @@ class EntityResolutionMetadata:
             setattr(self, key, value)
 
 
+def index_groups(groups: Mapping[str, list[str]], statuses: Mapping[str, str]) -> dict[str, str]:
+    """Checks the shape of a specification's groups and returns a child key -> parent key index.
+
+    `groups` maps each parent key to its child keys. `statuses` maps each key with a decision
+    entry to its status. Raises ValueError for a blank key, an empty child list, a parent listed
+    as its own child, a child listed twice, a child that is also a parent, a child with a decision
+    entry, or a rejected parent.
+    """
+    parents: dict[str, str] = {}
+    for parent_key, child_keys in groups.items():
+        if not parent_key.strip():
+            raise ValueError("A reconciliation group requires a parent business key")
+        if not child_keys:
+            raise ValueError(f"Reconciliation group {parent_key!r} has no child keys")
+        if statuses.get(parent_key) == DecisionStatus.REJECTED.value:
+            raise ValueError(f"Rejected business key {parent_key!r} cannot be a group parent")
+        for child_key in child_keys:
+            if not child_key.strip():
+                raise ValueError(f"Reconciliation group {parent_key!r} has a blank child key")
+            if child_key == parent_key:
+                raise ValueError(f"Business key {parent_key!r} cannot be its own group child")
+            if child_key in parents:
+                raise ValueError(f"Business key {child_key!r} is listed as a group child more than once")
+            if child_key in groups:
+                raise ValueError(f"Business key {child_key!r} cannot be both a group parent and a child")
+            if child_key in statuses:
+                raise ValueError(f"Group child {child_key!r} cannot have its own decision")
+            parents[child_key] = parent_key
+    return parents
+
+
 @dataclass
 class EntityResolutionSet:
-    """Container for entity resolution data for an entity and field."""
+    """Container for entity resolution data for an entity and field.
+
+    `groups` maps a parent business key to the ordered keys of its children. A child has no
+    decision entry and follows its parent's decision. A parent needs no entry. Change groups
+    only through `group` and `ungroup`, which keep the child -> parent index current.
+    """
 
     metadata: EntityResolutionMetadata
     links: list[ResolvedEntityPair] = field(default_factory=list)
+    groups: dict[str, list[str]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         keys = [link.local_key_value for link in self.links]
         if len(keys) != len(set(keys)):
             raise ValueError("Duplicate reconciliation decision local_key_value")
+        self._parents: dict[str, str] = index_groups(self.groups, {link.local_key_value: link.status.value for link in self.links})
+
+    def parent_of(self, local_key_value: str) -> str | None:
+        """Returns the parent key of a group child, or None for any other key."""
+        return self._parents.get(local_key_value)
+
+    def group(self, parent_key: str, child_key: str) -> ResolvedEntityPair | None:
+        """Places a key under a parent and removes the child's decision entry.
+
+        Returns the removed entry, if any. Raises ValueError when the change would break the
+        grouping rules.
+        """
+        if not parent_key.strip() or not child_key.strip():
+            raise ValueError("Grouping requires a parent key and a child key")
+        if parent_key == child_key:
+            raise ValueError(f"Business key {parent_key!r} cannot be its own group child")
+        current_parent = self.parent_of(child_key)
+        if current_parent is not None:
+            raise ValueError(f"Business key {child_key!r} is already grouped under {current_parent!r}; ungroup it first")
+        if child_key in self.groups:
+            raise ValueError(f"Business key {child_key!r} has children and cannot become a child; ungroup its children first")
+        if self.parent_of(parent_key) is not None:
+            raise ValueError(f"Business key {parent_key!r} is a group child and cannot be a parent")
+        parent = self.get(parent_key)
+        if parent is not None and parent.status == DecisionStatus.REJECTED:
+            raise ValueError(f"Rejected business key {parent_key!r} cannot be a group parent")
+        removed = self.get(child_key)
+        self.remove(child_key)
+        self.groups.setdefault(parent_key, []).append(child_key)
+        self._parents[child_key] = parent_key
+        return removed
+
+    def ungroup(self, parent_key: str, child_key: str) -> None:
+        """Removes a child from its parent's group. The child is then undecided.
+
+        Raises ValueError when the key is not a child of that parent.
+        """
+        if self.parent_of(child_key) != parent_key:
+            raise ValueError(f"Business key {child_key!r} is not grouped under {parent_key!r}")
+        self.groups[parent_key].remove(child_key)
+        if not self.groups[parent_key]:
+            del self.groups[parent_key]
+        del self._parents[child_key]
 
     def add(self, item: ResolvedEntityPair) -> None:
         """Add or update a mapping item.
 
-        If a mapping for the same business key exists, it will be replaced.
+        If a mapping for the same business key exists, it will be replaced. Raises ValueError
+        for a decision on a group child and for rejecting a group parent.
         """
+        parent_key = self.parent_of(item.local_key_value)
+        if parent_key is not None:
+            raise ValueError(f"Business key {item.local_key_value!r} is grouped under {parent_key!r}; ungroup this row first")
+        if item.status == DecisionStatus.REJECTED and item.local_key_value in self.groups:
+            raise ValueError(f"Business key {item.local_key_value!r} has grouped rows; ungroup them before rejecting it")
         self.links = [m for m in self.links if m.local_key_value != item.local_key_value]
         self.links.append(item)
 
@@ -172,12 +258,12 @@ class EntityResolutionSet:
         return None
 
     def is_empty(self) -> bool:
-        """Check if this mapping has any items."""
-        return len(self.links) == 0
+        """Returns True when the specification has no decision entries and no groups."""
+        return not self.links and not self.groups
 
     def count(self) -> int:
-        """Get count of mapping items."""
-        return len(self.links)
+        """Returns the number of decision entries plus the number of grouped rows."""
+        return len(self.links) + len(self._parents)
 
 
 @dataclass

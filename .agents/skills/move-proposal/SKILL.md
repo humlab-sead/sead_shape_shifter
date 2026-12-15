@@ -90,7 +90,7 @@ A link from another document into the moved topic takes one change: insert the s
 
 Update the nearest README that actually indexes the source proposal or tracks its workstream. A nested proposal portfolio may own its own status table and completed-record list. Update `docs/proposals/README.md` only when it contains an entry affected by the move; do not add a duplicate root entry for a nested proposal.
 
-The root `docs/proposals/README.md` holds four tables: Open Proposals, Current Initiatives, Future Proposals, and On Hold.
+The root `docs/proposals/README.md` holds three tables: Open Proposals, Future Proposals, and On Hold.
 Apply the table below when the source has an entry in this root index. For nested indexes, preserve their existing table format and update only the matching proposal or workstream record.
 
 | Destination | Index change |

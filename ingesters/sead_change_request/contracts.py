@@ -62,6 +62,7 @@ class PlannedRowAction(StrEnum):
     ALLOCATE = "allocate"
     RESERVE_DATABASE_ID = "reserve_database_id"
     BLOCK_RECONCILIATION = "block_reconciliation"
+    SHARE_PARENT_IDENTITY = "share_parent_identity"
     EVALUATE_BRIDGE = "evaluate_bridge"
     INHERIT_AGGREGATE = "inherit_aggregate"
     DEFER_TO_DEPLOYMENT = "defer_to_deployment"
@@ -132,6 +133,8 @@ class TrustedProjectContext:
       confirms the matching reconciliation specification and local-only decision.
     - ``verified_reconciliation_links`` carries accepted target IDs whose owner and current
       accepted decision the backend verified.
+    - ``verified_local_only_aliases`` maps each entity's grouped child keys to their parent
+      key, for aliases whose group and New parent decision the backend verified.
 
     The ingester rejects conflicting caller values and never derives these values from
     request metadata.
@@ -148,15 +151,21 @@ class TrustedProjectContext:
     local_only_approvals: dict[str, dict[str, LocalOnlyApproval]] = field(default_factory=dict)
     verified_local_only_approval_owners: dict[str, dict[str, LinkOwner]] = field(default_factory=dict)
     verified_reconciliation_links: dict[str, dict[str, int]] = field(default_factory=dict)
+    verified_local_only_aliases: dict[str, dict[str, str]] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
 class SimsResolveItem:
-    """One row of SIMS work collected for a single resolve batch."""
+    """One row of SIMS work collected for a single resolve batch.
+
+    ``shares_identity_with`` is the zero-based position, in the same batch, of the item
+    whose identity this item shares.
+    """
 
     entity_name: str
     row: dict[str, Any]
     approved_aggregate_id: int | None = None
+    shares_identity_with: int | None = None
 
 
 @dataclass(slots=True)
@@ -169,6 +178,8 @@ class PlannedTable:
     mutable_fields: list[str] | None = None
     diagnostics: list[str] = field(default_factory=list)
     blocked_row_reasons: dict[object, str] = field(default_factory=dict)
+    group_parent_rows: dict[object, object] = field(default_factory=dict)
+    """Maps each row planned ``SHARE_PARENT_IDENTITY`` to its parent's row index in this table."""
 
 
 @dataclass(slots=True)
@@ -181,6 +192,7 @@ class IdentityWorkPlan:
     allocation_rows: dict[str, pd.DataFrame] = field(default_factory=dict)
     blocked_reconciliation_rows: dict[str, pd.DataFrame] = field(default_factory=dict)
     bridge_rows: dict[str, pd.DataFrame] = field(default_factory=dict)
+    group_child_rows: dict[str, pd.DataFrame] = field(default_factory=dict)
     inherit_rows: dict[str, pd.DataFrame] = field(default_factory=dict)
 
     @property
@@ -206,6 +218,10 @@ class IdentityWorkPlan:
     @property
     def total_bridge_rows(self) -> int:
         return sum(len(frame.index) for frame in self.bridge_rows.values())
+
+    @property
+    def total_group_child_rows(self) -> int:
+        return sum(len(frame.index) for frame in self.group_child_rows.values())
 
     @property
     def total_inherit_rows(self) -> int:
@@ -528,6 +544,7 @@ def classify_submission_outcomes(
     ]
 
     referenced_allocate_rows = 0
+    shared_group_rows = 0
     for planned_table in planned_tables:
         resolved_table = identity_result.tables.get(planned_table.entity_name)
         if resolved_table is None:
@@ -535,6 +552,8 @@ def classify_submission_outcomes(
         allocate_mask = planned_table.planned_actions == PlannedRowAction.ALLOCATE
         existing_mask = resolved_table.row_states == ChangeRowState.EXISTING_ENTITY
         referenced_allocate_rows += int((allocate_mask & existing_mask).sum())
+        group_child_mask = planned_table.planned_actions == PlannedRowAction.SHARE_PARENT_IDENTITY
+        shared_group_rows += int((group_child_mask & existing_mask).sum())
 
     if referenced_allocate_rows == 1:
         diagnostics.append("1 New row references an existing SEAD row after a matched SIMS outcome; it will not be inserted")
@@ -543,7 +562,12 @@ def classify_submission_outcomes(
             f"{referenced_allocate_rows} New rows reference existing SEAD rows after matched SIMS outcomes; they will not be inserted"
         )
 
-    if compared_reference_rows == 0 and referenced_allocate_rows == 0:
+    if shared_group_rows == 1:
+        diagnostics.append("1 grouped New row shares the ID of its parent row; it will not be inserted")
+    elif shared_group_rows > 1:
+        diagnostics.append(f"{shared_group_rows} grouped New rows share the IDs of their parent rows; they will not be inserted")
+
+    if compared_reference_rows == 0 and referenced_allocate_rows == 0 and shared_group_rows == 0:
         diagnostics.append("No existing-row references detected; no-op comparison skipped")
     elif no_op_rows == 0:
         diagnostics.append("No no-op rows detected from mutable-field comparison")

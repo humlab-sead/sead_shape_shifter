@@ -345,9 +345,15 @@ The declaration is not a shared target-model setting and does not waive a target
 - **Common Issues**:
   - Empty keys prevent proper duplicate detection
   - Keys not matching actual columns cause linking failures
-- **Suggested Additional Validation**:
-  - Warn if keys are not unique in source data
-  - Validate that all key columns are present after data extraction
+- **Key values must be present and unique**: Every key column needs a value in every row, and each key combination may appear only once. A value is missing when it is null, NaN, empty, or only whitespace. Zero and `"0"` are present values.
+  - **Bound project** (`metadata` has both `data_provider_code` and `provider_schema`): a missing or repeated key value is an error. Normalization stops with a message that names the entity, the column, the number of rows and the first row. Data validation reports a missing value as an error `MISSING_KEY_VALUE`. The editor preview and data validation still show every row.
+  - **Unbound project**: normalization only logs a repeated key, and a missing key value is reported as a warning (`MISSING_KEY_VALUE` in data validation).
+  - **Any project**: data validation reports repeated keys as the error `NON_UNIQUE_KEYS`.
+  - **Inline fixed rows**: structural validation checks the key columns in `values` with the same rule, as an error for a bound project and a warning for an unbound one. The managed `system_id` and `public_id` columns are not checked, because `public_id` is filled in later.
+  - **Saving a fixed entity** compares its rows with the mapping sidecar by key, so a missing key value also stops the save.
+  - **Change Request dispatch** applies the same rule and also rejects key types it cannot serialize, such as a datetime without a timezone.
+- **Fixing a missing key value**: fill in the source value, or choose keys that are always populated. Do not replace nulls with a placeholder in the query: the check then passes, and the placeholder is copied into any column that reads the key. Changing `keys` of a bound project is an identity change; see the provider binding notes above.
+- **Links on keys**: when a foreign key joins on keys that are guaranteed to be present, `null_keys_equal` is not needed. Keep it only for join keys that can really be null.
 
 ---
 
@@ -1179,9 +1185,10 @@ When the result is used for a foreign-key link, the existing FK linker still cre
 #### `filters`
 - **Type**: `list[dict]`
 - **Required**: No
-- **Description**: List of post-load filters to apply after data extraction. Filters run sequentially and can reference other entities in the data store.
+- **Description**: List of filters that keep or remove rows. Filters run after data extraction unless a later `stage` is set. Filters in the same stage run in the order listed and can reference other entities. See [Data Filters](#data-filters).
 - **Available Filters**:
   - `exists_in`: Keep only rows where a column value exists in another entity's column
+  - `query`: Keep only rows that match a pandas query expression
 - **Example**:
   ```yaml
   filters:
@@ -1190,6 +1197,8 @@ When the result is used for a foreign-key link, the existing FK linker still cre
       other_entity: "helper_pcodes"      # Entity to check against
       other_column: "PCODE"        # Column in other entity (optional, defaults to same name)
       drop_duplicates: ["PCODE"]  # Optional: drop duplicates after filtering
+    - type: query
+      query: "PCODE != 'TEST'"     # Rows that match are kept
   ```
 - **Validation Rules**:
   - **Type**: Must be `list` if provided
@@ -1199,6 +1208,7 @@ When the result is used for a foreign-key link, the existing FK linker still cre
     - `column`: Required, must be string referencing local column
     - `other_entity`: Required, must reference existing entity
     - `other_column`: Optional string (defaults to same as `column`)
+    - `entity` and `remote_column` are not read; validation reports them as errors. Use `other_entity` and `other_column`.
 - **Common Issues**:
   - Referenced entity doesn't exist
   - Column doesn't exist in current or other entity
@@ -3837,6 +3847,39 @@ measurements:
 
 ### Available Filter Types
 
+#### `query` Filter
+
+Keeps the rows that match a [pandas query](https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.query.html) expression. To exclude rows, negate the condition.
+
+**Parameters**:
+- `type`: `"query"` (required)
+- `query`: Pandas query expression (required)
+- `stage`: Optional execution stage (`extract`, `after_link`, or `after_unnest`)
+
+```yaml
+sample:
+  columns: [sample_name, site_code, status]
+  filters:
+    - type: query
+      query: "status != 'rejected'"
+    - type: query
+      query: "site_code not in ['TEST', 'DUMMY']"
+    - type: query
+      query: "sample_name.notna()"
+```
+
+**Text matching**: always pass `na=False` to `str.contains`, `str.startswith` and `str.endswith`. Without it, a missing value in the column makes the filter fail, and a [failed filter](#filter-errors) keeps all rows. With `na=False`, missing values count as no match, so a negated condition keeps them.
+
+```yaml
+sample:
+  columns: [sample_name]
+  filters:
+    - type: query
+      query: "not sample_name.str.contains('test', case=False, na=False)"
+```
+
+A `query` filter with a missing or empty `query` value logs a warning and keeps all rows.
+
 #### `exists_in` Filter
 
 Keeps only rows where a column's value exists in another entity's column. This is useful for filtering data based on values in a reference table.
@@ -3847,7 +3890,7 @@ Keeps only rows where a column's value exists in another entity's column. This i
 - `column`: Local column name to filter (required)
 - `other_entity`: Name of entity to check values against (required)
 - `other_column`: Column name in other entity (optional, defaults to same as `column`)
-- `drop_duplicates`: Optional list of columns to drop duplicates after filtering
+- `drop_duplicates`: Optional columns to drop duplicates on after filtering, as a list or comma-separated text
 
 **Example 1: Basic filtering**
 ```yaml
@@ -3882,21 +3925,28 @@ taxa:
 3. Filters can reference entities that appear earlier in dependency order
 4. Later stages are useful when filtering on columns added by linking or unnesting
 
-**Error Handling**:
-- Raises error if `other_entity` does not exist in data store
-- Raises error if `column` or `other_column` is missing
-- Logs warning if no rows match filter criteria
+### Filter Errors
+
+A filter that fails while running does **not** stop the run. Shape Shifter logs an error and continues with the rows that filter received, so the output can contain rows you meant to remove. This happens when, for example:
+
+- a `query` has invalid syntax or names a column that does not exist
+- an `exists_in` filter lacks `column` or `other_entity`
+- `other_entity` has not been processed, or `column` or `other_column` does not exist
+
+An unknown filter `type` or an invalid `stage` stops processing of the entity with an error. A filter without a `type` is skipped with a warning.
+
+Check the row count after adding or changing a filter.
 
 **Validation Notes**:
 - Shape Shifter validates filter stage values
 - `exists_in` filters validate explicit column references against the selected stage
-- `query` filters still use pandas query syntax at runtime; Phase 1 does not parse query expressions during validation
+- `query` filters are checked by running the expression on an empty table with the stage's columns. Invalid syntax and unavailable columns are errors. The column check is skipped for entities that do not declare their source columns.
 
 ### Custom Filter Development
 
 To add new filter types:
 
-1. Create a filter class in `src/arbodat/filter.py`
+1. Create a filter class in `src/transforms/filter.py`
 2. Register with `@Filters.register(key="filter_type")`
 3. Implement `apply(df, filter_cfg, data_store)` method
 
@@ -3904,7 +3954,7 @@ Example:
 ```python
 @Filters.register(key="my_filter")
 class MyFilter:
-    def apply(self, df: pd.DataFrame, filter_cfg: dict, data_store: dict) -> pd.DataFrame:
+    def apply(self, df: pd.DataFrame, filter_cfg: dict, data_store: TableStore) -> pd.DataFrame:
         # Filter logic here
         return filtered_df
 ```

@@ -1,25 +1,15 @@
 task_list:
-  todo: [analysis_entity_ages, dataset_contacts, contact_type, sample_description_type]
+  todo: [dataset_contacts]
   ongoing:
-  - abundance_modification
-  - contact
-  - coordinate_system
   - dataset_submission
   - method_group
   - sample_coordinate
-  - sample_description
-  - site_location
   - abundance
-  - dataset
   - coordinate_method_dimension
-  - analysis_entity
   - dimension
   - method
   - taxa
-  - sample
-  - sample_group
   - project
-  - feature
   done:
   - master_dataset
   - dataset_submission_type
@@ -45,6 +35,25 @@ task_list:
   - location
   - feature_type
   - feature_property
+  - data_provider
+  - submission
+  - submission_state
+  - property_type_group
+  - site_location
+  - coordinate_system
+  - abundance_ident_level
+  - abundance_modification
+  - sample
+  - sample_description_type
+  - sample_description
+  - feature
+  - sample_group
+  - tmp_analysis_entity_for_relative_dating
+  - dataset
+  - tmp_dataset_dating
+  - contact_type
+  - contact
+  - analysis_entity
   ignored:
   - taxa_briemle_characteristics
   - taxa_ecological_behaviour
@@ -63,16 +72,4 @@ task_list:
   - archaeological_period
   - dating
   - chronological_period
-notes:
-  location: |-
-    Foss Nordre was removed as a location from the imported locations due to being a site rather than a location. 
-    There are several hits for Göteborg in SEAD, the most common id was selected (also for Tanum).  
-    Deduplication does not work after the entity was materialized, therefore there are duplicates.
-  feature_property: |-
-    Possible values needs review
-    In the pilot project, okBefu is 1 for all features, gebäud is empty/0/1, okErh is 1 or 2
-
-    If drop emtpy rows is set for the column feature_property_value, string values in the column are displayed as "Invalid number" in the preview.
-
-    feature_property_value is the result of unnesting and has empty values for some feature properties.
-    One type of feature property is Anmerkung (notes). The notes should be displayed as text.
+  - analysis_entity_ages

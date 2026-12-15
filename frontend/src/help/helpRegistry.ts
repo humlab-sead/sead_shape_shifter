@@ -6,12 +6,7 @@
  * sub-tab means adding an entry here, not editing the help component.
  */
 
-import {
-  reconciliationHelp,
-  reconciliationWorkspaceHelp,
-  type ReconciliationHelpItem,
-} from '@/components/reconciliation/reconciliationHelp'
-import type { SelectionMode } from '@/types/reconciliation'
+import { reconciliationHelp, type ReconciliationHelpItem } from '@/components/reconciliation/reconciliationHelp'
 
 export interface HelpGroup {
   title: string
@@ -36,22 +31,6 @@ export interface HelpTopic {
 export interface HelpContext {
   routeName: string
   tab: string | null
-  workspaceActive: boolean
-  workspaceMode: SelectionMode
-}
-
-/** Workspace help follows the Search/Browse mode shown in the open workspace. */
-export function reconciliationWorkspaceTopic(mode: SelectionMode): HelpTopic {
-  const modeHelp = reconciliationWorkspaceHelp.modes[mode]
-  return {
-    title: reconciliationWorkspaceHelp.title,
-    description: reconciliationWorkspaceHelp.description,
-    groups: [
-      { title: modeHelp.label, tips: modeHelp.tips },
-      { title: reconciliationWorkspaceHelp.saving.label, tips: reconciliationWorkspaceHelp.saving.tips },
-    ],
-    shortcuts: reconciliationWorkspaceHelp.shortcuts,
-  }
 }
 
 /**
@@ -182,9 +161,6 @@ export const HELP_TOPICS: Record<string, HelpTopic> = {
 /** Resolve the sidebar topic for the current view, or null when there is none. */
 export function resolveHelpTopic(context: HelpContext): HelpTopic | null {
   if (context.routeName === 'project-detail' && context.tab) {
-    if (context.tab === 'reconciliation' && context.workspaceActive) {
-      return reconciliationWorkspaceTopic(context.workspaceMode)
-    }
     return HELP_TOPICS[`project-detail-${context.tab}`] ?? null
   }
 

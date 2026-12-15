@@ -19,14 +19,19 @@
 
 <script setup lang="ts">
 interface Props {
-  /** Width in pixels of the pane to the left of the divider. */
+  /** Width in pixels of the pane on `side` of the divider. */
   modelValue: number
   min: number
   max: number
   label: string
+  /** The side of the divider that the sized pane is on. */
+  side?: 'left' | 'right'
 }
 
-const props = defineProps<Props>()
+const props = withDefaults(defineProps<Props>(), { side: 'left' })
+
+/** Moving the divider right widens a pane on its left and narrows one on its right. */
+const direction = () => (props.side === 'right' ? -1 : 1)
 
 const emit = defineEmits<{
   'update:modelValue': [width: number]
@@ -44,7 +49,8 @@ function startDrag(event: PointerEvent) {
   if (event.button !== 0) return
   const divider = event.currentTarget as HTMLElement
   // The layout can show the pane narrower than the requested width, so start from what is on screen.
-  const shownWidth = (divider.previousElementSibling as HTMLElement | null)?.offsetWidth
+  const pane = props.side === 'right' ? divider.nextElementSibling : divider.previousElementSibling
+  const shownWidth = (pane as HTMLElement | null)?.offsetWidth
   dragStart = { x: event.clientX, width: shownWidth || props.modelValue }
   divider.setPointerCapture?.(event.pointerId)
   // Stops the drag from selecting text in the panes.
@@ -52,7 +58,7 @@ function startDrag(event: PointerEvent) {
 }
 
 function drag(event: PointerEvent) {
-  if (dragStart) resize(dragStart.width + event.clientX - dragStart.x)
+  if (dragStart) resize(dragStart.width + direction() * (event.clientX - dragStart.x))
 }
 
 function stopDrag() {
@@ -62,8 +68,8 @@ function stopDrag() {
 function onKeydown(event: KeyboardEvent) {
   if (event.altKey || event.ctrlKey || event.metaKey) return
   const widths: Record<string, number> = {
-    ArrowLeft: props.modelValue - KEY_STEP,
-    ArrowRight: props.modelValue + KEY_STEP,
+    ArrowLeft: props.modelValue - direction() * KEY_STEP,
+    ArrowRight: props.modelValue + direction() * KEY_STEP,
     Home: props.min,
     End: props.max,
   }

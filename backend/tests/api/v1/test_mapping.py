@@ -68,6 +68,20 @@ def _write_mapping_sidecar(tmp_path: Path) -> None:
         yaml.dump(sidecar, handle, sort_keys=False)
 
 
+def _write_alias_sidecar(tmp_path: Path) -> Path:
+    """Writes aliases for key "B", owned by site.site_code, and key "C", owned by another specification."""
+    _write_mapping_sidecar(tmp_path)
+    path = tmp_path / "test_project" / "shapeshifter.mapping.yml"
+    sidecar = yaml.safe_load(path.read_text(encoding="utf-8"))
+    sidecar["version"] = "2.2"
+    sidecar["entities"]["site"]["aliases"] = {
+        key: {"parent_key": "P", "owner": {"entity_name": "site", "target_field": field}, "committed_at": "2026-06-15T00:00:00Z"}
+        for key, field in (("B", "site_code"), ("C", "other_field"))
+    }
+    path.write_text(yaml.safe_dump(sidecar, sort_keys=False), encoding="utf-8")
+    return path
+
+
 def _reset_singletons() -> None:
     project_service._project_service = None
     validation_service._validation_service = None
@@ -381,6 +395,7 @@ class TestMappingApi:
             "local_key_value": "A",
             "deleted_link": True,
             "deleted_local_only_approval": True,
+            "deleted_alias": False,
         }
         saved = yaml.safe_load(sidecar_path.read_text(encoding="utf-8"))
         assert "A" not in saved["entities"]["site"]["links"]
@@ -420,6 +435,67 @@ class TestMappingApi:
         saved = yaml.safe_load(sidecar_path.read_text(encoding="utf-8"))
         assert saved["entities"]["site"]["links"] == {}
         assert saved["entities"]["site"]["local_only_approvals"] == {}
+
+    async def test_entity_mapping_lists_aliases_and_protects_those_of_another_specification(
+        self, tmp_path: Path, monkeypatch, authorized_client
+    ) -> None:
+        monkeypatch.setattr(settings, "PROJECTS_DIR", tmp_path)
+        await _create_project(authorized_client)
+        _write_alias_sidecar(tmp_path)
+
+        response = await authorized_client.get("/api/v1/projects/test_project/mapping/site", params={"target_field": "site_code"})
+
+        assert response.status_code == 200, response.text
+        aliases = response.json()["aliases"]
+        assert aliases["B"] == {
+            "parent_key": "P",
+            "owner": {"entity_name": "site", "target_field": "site_code"},
+            "committed_at": "2026-06-15T00:00:00Z",
+            "protected": False,
+        }
+        assert aliases["C"]["protected"] is True
+
+    async def test_deleting_a_key_removes_its_alias(self, tmp_path: Path, monkeypatch, authorized_client) -> None:
+        monkeypatch.setattr(settings, "PROJECTS_DIR", tmp_path)
+        await _create_project(authorized_client)
+        sidecar_path = _write_alias_sidecar(tmp_path)
+        params = {"local_key_value": "B", "target_field": "site_code"}
+
+        response = await authorized_client.delete("/api/v1/projects/test_project/mapping/site", params=params)
+
+        assert response.status_code == 200, response.text
+        assert response.json()["deleted_alias"] is True
+        assert response.json()["deleted_link"] is False
+        assert list(yaml.safe_load(sidecar_path.read_text(encoding="utf-8"))["entities"]["site"]["aliases"]) == ["C"]
+
+    async def test_deleting_an_alias_of_another_specification_requires_confirmation(
+        self, tmp_path: Path, monkeypatch, authorized_client
+    ) -> None:
+        monkeypatch.setattr(settings, "PROJECTS_DIR", tmp_path)
+        await _create_project(authorized_client)
+        sidecar_path = _write_alias_sidecar(tmp_path)
+        original = sidecar_path.read_bytes()
+        params = {"local_key_value": "C", "target_field": "site_code"}
+
+        response = await authorized_client.delete("/api/v1/projects/test_project/mapping/site", params=params)
+
+        assert response.status_code == 409, response.text
+        assert "alias owned by site.other_field" in response.json()["detail"]["message"]
+        assert sidecar_path.read_bytes() == original
+
+    async def test_manual_link_replaces_the_alias_of_its_key(self, tmp_path: Path, monkeypatch, authorized_client) -> None:
+        monkeypatch.setattr(settings, "PROJECTS_DIR", tmp_path)
+        await _create_project(authorized_client)
+        sidecar_path = _write_alias_sidecar(tmp_path)
+
+        response = await authorized_client.put("/api/v1/projects/test_project/mapping/site/B", json={"target_id": 42})
+
+        assert response.status_code == 200, response.text
+        entity = yaml.safe_load(sidecar_path.read_text(encoding="utf-8"))["entities"]["site"]
+        assert entity["links"]["B"]["target_id"] == 42
+        assert list(entity["aliases"]) == ["C"]
+        reloaded = await authorized_client.get("/api/v1/projects/test_project/mapping/site")
+        assert reloaded.status_code == 200, reloaded.text
 
     async def test_delete_legacy_mapping_link_for_key_named_entry(self, tmp_path: Path, monkeypatch, authorized_client) -> None:
         monkeypatch.setattr(settings, "PROJECTS_DIR", tmp_path)

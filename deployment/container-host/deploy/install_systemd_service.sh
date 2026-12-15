@@ -60,7 +60,10 @@ if [[ ! -f "$CONTAINER_DIR/Makefile" || ! -f "$CONTAINER_DIR/VERSION" ]]; then
   exit 1
 fi
 
-sudo -u "$USER" bash -lc '
+USER_UID="$(id -u "$USER")"
+sudo -u "$USER" \
+  env XDG_RUNTIME_DIR="/run/user/$USER_UID" \
+  bash -lc '
 set -euo pipefail
 cd ~/container
 make service-install
@@ -69,6 +72,6 @@ systemctl --user enable shape-shifter
 
 echo "Installed and enabled the systemd service for $USER"
 printf 'Commands:\n'
-printf '  systemctl --user -M %s@ status shape-shifter\n' "$USER"
-printf '  systemctl --user -M %s@ restart shape-shifter\n' "$USER"
-printf '  journalctl --user -M %s@ -u shape-shifter -f\n' "$USER"
+printf '  systemctl --user --machine=%s@.host status shape-shifter\n' "$USER"
+printf '  systemctl --user --machine=%s@.host restart shape-shifter\n' "$USER"
+printf '  journalctl --user --machine=%s@.host -u shape-shifter -f\n' "$USER"

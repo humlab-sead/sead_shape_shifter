@@ -134,7 +134,7 @@ Keep the PostgreSQL validation document as a handoff. No proposal, phase plan, o
 
 Do not add progress tracking to the proposal. Keep decisions and acceptance criteria in the trust-contract adoption proposal; keep execution status in plans.
 
-Before planning broader adoption, resolve and record the open operational decisions in the operational plan: confirm the tracked-entity set and sample versus physical_sample mapping; decide the missing UUID work; identify upstream schema and compatibility-view ownership; define writer-CR and cutover ordering; and specify the package withdrawal or supersession gate.
+Before planning broader adoption, resolve and record the open decisions in the backfill and trust-contract adoption proposals: confirm the tracked-entity set and sample versus physical_sample mapping; decide the missing UUID work; identify upstream schema and compatibility-view ownership; define writer-CR and cutover ordering; and specify the package withdrawal or supersession gate.
 
 Once those decisions are approved, create the operational phase plan described in the proposal’s Planning Handoff. Sequence the Change Control work, backfill, verification, deployment gates, and ownership there.
 

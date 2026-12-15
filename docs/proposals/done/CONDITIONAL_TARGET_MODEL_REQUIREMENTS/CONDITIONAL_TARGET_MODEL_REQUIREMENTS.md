@@ -14,7 +14,7 @@ Add `required_when` to an existing `foreign_keys` entry. `has_new_rows` becomes 
 
 ## Problem
 
-The SEAD target model currently marks `location_type`, the FK from `location`, and `location_type_id` as unconditionally required. A submission whose locations all reconcile to existing rows can therefore receive requirement errors even though it inserts no location. The [superset model](../../../../resources/target_models/sead_superset_model.yml) contains a commented conditional-FK example, but the format cannot parse or enforce it.
+The SEAD target model currently marks `location_type`, the FK from `location`, and `location_type_id` as unconditionally required. A submission whose locations all reconcile to existing rows can therefore receive requirement errors even though it inserts no location. The [superset model](../../../../resources/target_models/sead_standard_model.yml) contains a commented conditional-FK example, but the format cannot parse or enforce it.
 
 ## Scope
 
@@ -31,7 +31,7 @@ The SEAD target model currently marks `location_type`, the FK from `location`, a
 
 ## Current Behavior
 
-The [target-model schema](../../../../src/target_model/models.py) accepts only boolean `required` values for entities, columns, and FKs and rejects unknown fields. [Project conformance](../../../../src/target_model/conformance.py) checks required columns and links using project configuration; it has no reconciliation result. [Data conformance](../../../../src/target_model/data_validators.py) checks nulls in `required: true`, non-nullable columns on produced rows. [Target projection](../../../../ingesters/sead_change_request/target_projection.py) also checks required columns and FKs before the [package builder](../../../../ingesters/sead_change_request/package_builder.py) selects insert rows. The older SEAD [`Submission.has_new_rows()`](../../../../ingesters/sead/submission.py) checks for missing PK values before reconciliation, so it cannot determine this condition.
+The [target-model schema](../../../../src/target_model/models.py) accepts only boolean `required` values for entities, columns, and FKs and rejects unknown fields. [Project conformance](../../../../src/target_model/conformance.py) checks required columns and links using project configuration; it has no reconciliation result. [Data conformance](../../../../src/target_model/data_validators.py) checks nulls in `required: true`, non-nullable columns on produced rows. [Target projection](../../../../ingesters/sead_change_request/target_projection.py) also checks required columns and FKs before the [package builder](../../../../ingesters/sead_change_request/package_builder.py) selects insert rows. The older SEAD [`Submission.has_new_rows()`](https://github.com/humlab-sead/sead_shape_shifter/blob/af93abf17396092f8a5874a5cdc0d3f3f0d5f643/ingesters/sead/submission.py) checks for missing PK values before reconciliation, so it cannot determine this condition.
 
 ## Proposed Design
 

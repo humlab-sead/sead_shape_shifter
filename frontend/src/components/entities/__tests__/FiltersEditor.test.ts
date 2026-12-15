@@ -21,7 +21,10 @@ vi.mock('@/composables/useFilterSchema', () => ({
   useFilterSchema: () => ({
     loadFilterSchemas: vi.fn(async () => undefined),
     getFilterSchema: (key: string) => (key === querySchema.key ? querySchema : undefined),
-    getFilterTypes: () => [{ title: querySchema.display_name, value: querySchema.key }],
+    getFilterTypes: () => [
+      { title: 'Exists In', value: 'exists_in' },
+      { title: querySchema.display_name, value: querySchema.key },
+    ],
   }),
 }))
 
@@ -59,5 +62,14 @@ describe('FiltersEditor', () => {
     expect(wrapper.findAllComponents({ name: 'VTextField' })).toHaveLength(1)
     expect(wrapper.findAllComponents({ name: 'VTextField' })[0]?.props('label')).toBe('Column')
     expect(wrapper.findAllComponents({ name: 'VCombobox' })).toHaveLength(0)
+  })
+
+  it('adds a query filter by default, even when another type is listed first', async () => {
+    const wrapper = mount(FiltersEditor, { props: { modelValue: [] }, global: { stubs } })
+    await flushPromises()
+
+    await wrapper.find('button').trigger('click')
+
+    expect((wrapper.vm as unknown as { filters: unknown[] }).filters).toEqual([{ type: 'query' }])
   })
 })

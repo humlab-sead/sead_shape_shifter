@@ -1,0 +1,470 @@
+model:
+  name: SEAD Taxa Tree
+  format_version: "1"
+  version: 1.0.0
+  description: >-
+    SEAD taxonomy sub-model: the taxa tree (order, family, genus, taxon), synonyms, common names,
+    measured attributes, associations, seasonality, notes and taxonomic order systems. Entities and
+    columns are copied from sead_standard_model.yml. Foreign keys to entities outside this sub-model
+    (citation, contact, language, location, record_type, season) are not declared; their key columns
+    (biblio_id, contact_id, language_id, location_id, record_type_id, season_id) stay as plain columns.
+    tbl_taxa_images is left out, as in the standard model.
+
+entities:
+  taxa_tree_order:
+    role: classifier
+    required: false
+    description: Order-level taxonomy node above family in the SEAD taxonomy hierarchy.
+    domains: [taxonomy]
+    target_table: tbl_taxa_tree_orders
+    public_id: order_id
+    unique_sets:
+      - [order_name]
+    columns:
+      order_name:
+        type: string
+        nullable: true
+      record_type_id:
+        type: integer
+        nullable: true
+      sort_order:
+        type: integer
+        nullable: true
+
+  taxa_tree_family:
+    role: classifier
+    required: false
+    description: Family-level taxonomy node referenced by genera and taxon synonyms.
+    domains: [taxonomy]
+    target_table: tbl_taxa_tree_families
+    public_id: family_id
+    unique_sets:
+      - [family_name]
+    columns:
+      family_name:
+        type: string
+        nullable: true
+      order_id:
+        required: true
+        type: integer
+        nullable: false
+    foreign_keys:
+      - entity: taxa_tree_order
+        required_when:
+          has_new_rows: taxa_tree_family
+
+  taxa_tree_author:
+    role: classifier
+    required: false
+    description: Author or authority credited for a taxon name.
+    domains: [taxonomy]
+    target_table: tbl_taxa_tree_authors
+    public_id: author_id
+    unique_sets:
+      - [author_name]
+    columns:
+      author_name:
+        type: string
+        nullable: true
+
+  taxa_tree_genus:
+    role: classifier
+    required: false
+    description: Genus-level taxonomy node referenced by taxa and taxon synonyms.
+    domains: [taxonomy]
+    target_table: tbl_taxa_tree_genera
+    public_id: genus_id
+    unique_sets:
+      - [genus_name]
+    columns:
+      family_id:
+        type: integer
+        nullable: true
+      genus_name:
+        type: string
+        nullable: true
+    foreign_keys:
+      - entity: taxa_tree_family
+        required_when:
+          has_new_rows: taxa_tree_genus
+
+  taxa:
+    role: classifier
+    required: false
+    description: Canonical SEAD taxonomy entity referenced by abundance and other taxon-linked observations.
+    reconciliation: lookup-extensible
+    domains: [taxonomy]
+    target_table: tbl_taxa_tree_master
+    public_id: taxon_id
+    unique_sets:
+      - [genus_id, species]
+    columns:
+      genus_id:
+        required: true
+        type: integer
+        nullable: true
+      species:
+        required: true
+        type: string
+        nullable: true
+      author_id:
+        type: integer
+        nullable: true
+    foreign_keys:
+      - entity: taxa_tree_genus
+        required_when:
+          has_new_rows: taxa
+      - entity: taxa_tree_author
+        required_when:
+          has_new_rows: taxa
+
+  taxa_common_names:
+    role: lookup
+    required: false
+    description: Human-readable taxon names associated with SEAD taxonomy records.
+    aggregate_parent: taxa
+    domains: [taxonomy]
+    target_table: tbl_taxa_common_names
+    public_id: taxon_common_name_id
+    unique_sets:
+      - [taxon_id, common_name]
+    columns:
+      taxon_id:
+        required: true
+        type: integer
+        nullable: true
+      common_name:
+        required: true
+        type: string
+        nullable: true
+      language_id:
+        type: integer
+        nullable: true
+    foreign_keys:
+      - entity: taxa
+        required: true
+
+  taxa_synonyms:
+    role: lookup
+    required: false
+    description: Alternate taxon names recorded for SEAD taxonomy entries.
+    aggregate_parent: taxa
+    domains: [taxonomy]
+    target_table: tbl_taxa_synonyms
+    public_id: synonym_id
+    unique_sets:
+      - [taxon_id, biblio_id, synonym]
+      - [synonym_uuid]
+    columns:
+      biblio_id:
+        required: true
+        type: integer
+        nullable: false
+      family_id:
+        type: integer
+        nullable: true
+      genus_id:
+        type: integer
+        nullable: true
+      notes:
+        type: string
+        nullable: true
+      taxon_id:
+        required: true
+        type: integer
+        nullable: true
+      author_id:
+        type: integer
+        nullable: true
+      synonym:
+        required: true
+        type: string
+        nullable: true
+      reference_type:
+        type: string
+        nullable: true
+      synonym_uuid:
+        required: true
+        type: string
+        nullable: false
+    foreign_keys:
+      - entity: taxa
+        required: false
+      - entity: taxa_tree_genus
+        required_when:
+          has_new_rows: taxa_synonyms
+      - entity: taxa_tree_family
+        required_when:
+          has_new_rows: taxa_synonyms
+      - entity: taxa_tree_author
+        required_when:
+          has_new_rows: taxa_synonyms
+
+  taxa_measured_attributes:
+    role: fact
+    required: false
+    description: Measured attribute values attached to a taxon record.
+    aggregate_parent: taxa
+    domains: [taxonomy]
+    target_table: tbl_taxa_measured_attributes
+    public_id: measured_attribute_id
+    unique_sets:
+      - [taxon_id, attribute_type, attribute_measure]
+    columns:
+      attribute_measure:
+        required: true
+        type: string
+        nullable: true
+      attribute_type:
+        required: true
+        type: string
+        nullable: true
+      attribute_units:
+        type: string
+        nullable: true
+      data:
+        type: decimal
+        nullable: true
+      taxon_id:
+        required: true
+        type: integer
+        nullable: false
+    foreign_keys:
+      - entity: taxa
+        required: true
+
+  taxa_reference_specimen:
+    role: fact
+    required: false
+    description: A reference specimen contact associated with a taxon.
+    aggregate_parent: taxa
+    domains: [taxonomy]
+    target_table: tbl_taxa_reference_specimens
+    public_id: taxa_reference_specimen_id
+    unique_sets:
+      - [taxon_id, contact_id]
+    columns:
+      taxon_id:
+        required: true
+        type: integer
+        nullable: false
+      contact_id:
+        required: true
+        type: integer
+        nullable: false
+      notes:
+        type: string
+        nullable: true
+    foreign_keys:
+      - entity: taxa
+        required_when:
+          has_new_rows: taxa_reference_specimen
+
+  taxa_seasonality:
+    role: bridge
+    required: false
+    description: Seasonal activity for a taxon at a location.
+    aggregate_parent: taxa
+    domains: [taxonomy]
+    target_table: tbl_taxa_seasonality
+    public_id: seasonality_id
+    unique_sets:
+      - [activity_type_id, season_id, taxon_id, location_id]
+    columns:
+      activity_type_id:
+        required: true
+        type: integer
+        nullable: false
+      season_id:
+        type: integer
+        nullable: true
+      taxon_id:
+        required: true
+        type: integer
+        nullable: false
+      location_id:
+        required: true
+        type: integer
+        nullable: false
+    foreign_keys:
+      - entity: activity_type
+        required_when:
+          has_new_rows: taxa_seasonality
+      - entity: taxa
+        required_when:
+          has_new_rows: taxa_seasonality
+
+  taxonomy_note:
+    role: fact
+    required: false
+    description: Bibliographic notes associated with a taxon.
+    aggregate_parent: taxa
+    domains: [taxonomy]
+    target_table: tbl_taxonomy_notes
+    public_id: taxonomy_notes_id
+    unique_sets:
+      - [taxonomy_notes_uuid]
+    columns:
+      biblio_id:
+        required: true
+        type: integer
+        nullable: false
+      taxon_id:
+        required: true
+        type: integer
+        nullable: false
+      taxonomy_notes:
+        type: string
+        nullable: true
+      taxonomy_notes_uuid:
+        required: true
+        type: uuid
+        nullable: false
+    foreign_keys:
+      - entity: taxa
+        required_when:
+          has_new_rows: taxonomy_note
+
+  species_association_type:
+    role: classifier
+    required: false
+    description: Controlled vocabulary describing species associations.
+    domains: [taxonomy]
+    target_table: tbl_species_association_types
+    public_id: association_type_id
+    unique_sets:
+      - [association_type_name]
+    columns:
+      association_type_name:
+        type: string
+        nullable: true
+      association_description:
+        type: string
+        nullable: true
+
+  species_association:
+    role: fact
+    required: false
+    description: A taxonomic association recorded between species.
+    aggregate_parent: taxa
+    domains: [taxonomy]
+    target_table: tbl_species_associations
+    public_id: species_association_id
+    unique_sets:
+      - [species_association_uuid]
+    columns:
+      associated_taxon_id:
+        required: true
+        type: integer
+        nullable: false
+      biblio_id:
+        type: integer
+        nullable: true
+      taxon_id:
+        required: true
+        type: integer
+        nullable: false
+      association_type_id:
+        type: integer
+        nullable: true
+      referencing_type:
+        type: string
+        nullable: true
+      species_association_uuid:
+        required: true
+        type: uuid
+        nullable: false
+    foreign_keys:
+      - entity: taxa
+        required_when:
+          has_new_rows: species_association
+      - entity: species_association_type
+        required: false
+
+  activity_type:
+    role: classifier
+    required: false
+    description: Controlled vocabulary describing biological activities recorded for taxa.
+    domains: [taxonomy]
+    target_table: tbl_activity_types
+    public_id: activity_type_id
+    unique_sets:
+      - [activity_type]
+    columns:
+      activity_type:
+        type: string
+        nullable: true
+      description:
+        type: string
+        nullable: true
+
+  taxonomic_order_system:
+    role: lookup
+    required: false
+    description: Controlled system used to define taxonomic ordering codes.
+    domains: [taxonomy]
+    target_table: tbl_taxonomic_order_systems
+    public_id: taxonomic_order_system_id
+    columns:
+      system_name:
+        required: true
+        type: string
+        nullable: true
+      system_description:
+        type: string
+        nullable: true
+      taxonomic_order_system_uuid:
+        type: string
+        nullable: true
+    unique_sets:
+      - [system_name]
+      - [taxonomic_order_system_uuid]
+
+  taxonomic_order:
+    role: fact
+    required: false
+    description: Taxonomic ordering code assigned to a taxon under a named order system.
+    aggregate_parent: taxa
+    domains: [taxonomy]
+    target_table: tbl_taxonomic_order
+    public_id: taxonomic_order_id
+    columns:
+      taxon_id:
+        required: true
+        type: integer
+        nullable: false
+      taxonomic_order_system_id:
+        required: true
+        type: integer
+        nullable: false
+      taxonomic_code:
+        required: true
+        type: decimal
+        nullable: true
+    unique_sets:
+      - [taxon_id, taxonomic_order_system_id, taxonomic_code]
+    foreign_keys:
+      - entity: taxa
+        required: true
+      - entity: taxonomic_order_system
+        required: true
+
+  taxonomic_order_biblio:
+    role: bridge
+    required: false
+    description: Bibliographic references associated with taxonomic order systems.
+    domains: [taxonomy]
+    target_table: tbl_taxonomic_order_biblio
+    public_id: taxonomic_order_biblio_id
+    unique_sets:
+      - [biblio_id, taxonomic_order_system_id]
+    columns:
+      biblio_id:
+        type: integer
+        nullable: true
+      taxonomic_order_system_id:
+        type: integer
+        nullable: true
+    foreign_keys:
+      - entity: taxonomic_order_system
+        required: false
