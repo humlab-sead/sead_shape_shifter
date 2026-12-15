@@ -160,10 +160,18 @@ class TestDataValidationExecutor:
             linker=SimpleNamespace(validators=[SimpleNamespace(issues=[linker_issue])]),
             normalize=AsyncMock(),
         )
-        monkeypatch.setattr(validate_project, "ShapeShifter", lambda _project: normalizer)
+        created_with: list[bool] = []
+
+        def create_normalizer(_project, *, enforce_business_keys: bool):
+            created_with.append(enforce_business_keys)
+            return normalizer
+
+        monkeypatch.setattr(validate_project, "ShapeShifter", create_normalizer)
 
         result = validate_project.DataValidationExecutor()._execute(project, ignores=set())
 
+        # The data workflow must not stop at a missing business key value: the validators report it.
+        assert created_with == [False]
         assert result.passed is True
         assert [issue.code for issue in result.issues] == ["ROW_COUNT_MISMATCH"]
 

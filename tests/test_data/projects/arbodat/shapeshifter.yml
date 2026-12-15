@@ -1310,7 +1310,6 @@ entities:
         require_unique_left: false
         require_unique_right: false
         allow_row_decrease: true
-        null_keys_equal: true
     - entity: location
       local_keys: [location_name]
       remote_keys: [location_name]
@@ -1348,13 +1347,9 @@ entities:
     - entity: natural_region
       local_keys: '@value: entities.natural_region.keys'
       remote_keys: '@value: entities.natural_region.keys'
-      constraints:
-        null_keys_equal: true
     - entity: site
       local_keys: '@value: entities.site.keys'
       remote_keys: '@value: entities.site.keys'
-      constraints:
-        null_keys_equal: true
     depends_on: [site, natural_region]
     drop_duplicates: [Fustel]
     check_functional_dependency: true

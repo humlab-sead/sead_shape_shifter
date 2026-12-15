@@ -268,6 +268,7 @@ class ShapeShiftService:
                 table_store=initial_table_store,
                 default_entity=project.metadata.default_entity,
                 target_entities=set(entity_names),
+                enforce_business_keys=False,
             )
 
             await shapeshifter.normalize(continue_on_error=continue_on_error)
@@ -434,6 +435,7 @@ class ShapeShiftService:
                 table_store=initial_table_store,
                 default_entity=project.metadata.default_entity,
                 target_entities=target_entities,
+                enforce_business_keys=False,
             )
 
             # Log which entities will be processed
