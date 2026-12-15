@@ -79,6 +79,7 @@ declarations.
 |---|---|---|
 | `sead_standard_model.yml` | The standard target model | Current |
 | `sead_superset_model.yml` | Symlink to the standard model | Current |
+| `sead_taxa_tree_model.yml` | Taxa sub-model only (17 entities copied from the standard model) | Current |
 
 The review notes, gap triage, and conditional-FK inventory moved on 2026-11-12 to
 [docs/proposals/TARGET_MODEL_PROJECT_REQUIREMENTS/archive/](../../docs/proposals/TARGET_MODEL_PROJECT_REQUIREMENTS/archive/).
