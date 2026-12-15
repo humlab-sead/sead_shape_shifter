@@ -31,6 +31,7 @@ from src.transforms.link import ForeignKeyLinker, LinkPass
 from src.transforms.translate import translate
 from src.transforms.unnest import UnnestSkippedError, unnest
 from src.transforms.utility import add_system_id
+from src.types.fixed_entity_types import is_missing_fixed_entity_value
 
 INTERNAL_DATA_SOURCE = "@internal"
 
@@ -379,7 +380,7 @@ class ShapeShifter:
         )
 
     def _check_duplicate_keys(self, entity: str, table_cfg: TableConfig) -> None:
-        """Check that processed output contains every configured business key.
+        """Check that processed output contains every configured business key, with a value in every row.
 
         The managed identity columns (system_id and public_id) are permitted as
         keys even though they are added to the output after this check runs, so
@@ -415,10 +416,36 @@ class ShapeShifter:
         if not available_keys:
             return
 
-        has_duplicate_keys: bool = bool(self.table_store[entity].duplicated(subset=available_keys).any())
-        if has_duplicate_keys:
-            # raise ValueError(f"{entity}[keys]: Duplicate keys found for keys {table_cfg.keys}.")
+        data: pd.DataFrame = self.table_store[entity]
+
+        for key in available_keys:
+            missing_rows: pd.Series = data[key].map(is_missing_fixed_entity_value).astype(bool)
+            if not missing_rows.any():
+                continue
+            first_row: Any = data.index[missing_rows.to_numpy()][0]
+            message: str = (
+                f"Entity '{entity}': key column '{key}' has a missing or blank value in {int(missing_rows.sum())} row(s), "
+                f"first at row {first_row}. Every business key value must be present: fill in the source value "
+                "or choose keys that are always populated."
+            )
+            if not self._is_provider_bound():
+                logger.warning(f"{message} This is only a warning because the project has no data provider binding.")
+                continue
+            raise MissingBusinessKeyError(message, entity_name=entity, missing_keys=[key])
+
+        if bool(data.duplicated(subset=available_keys).any()):
+            # Still only logged: existing projects and tests use key lists that repeat. Making this an
+            # error is tracked in the issue on business key validation, after surveying real projects.
             logger.error(f"{entity}[keys]: DUPLICATE KEYS FOUND FOR KEYS {table_cfg.keys}.")
+
+    def _is_provider_bound(self) -> bool:
+        """Returns True when the project metadata names both a data provider code and a provider schema.
+
+        Business keys of a bound project identify rows in SIMS, so missing key values are errors there.
+        Unbound projects, such as older projects not yet migrated, only get a warning.
+        """
+        metadata: dict[str, Any] = self.project.cfg.get("metadata") or {}
+        return all(str(metadata.get(field) or "").strip() for field in ("data_provider_code", "provider_schema"))
 
     def _drop_empty_rows_if_ready(self, entity: str, table_cfg: TableConfig) -> bool:
         """Drop configured empty rows before post-unnest FK validation when the subset is available."""

@@ -32,29 +32,56 @@ entities:
     - FGewicht
     - EDatProb
     - AnmFrakt
-    query: select [Projekt], [Befu], [ProbNr], [PCODE], [Fraktion], [cf], [RTyp], [Zust], [rAnzahl], [rGewicht], [geschätzt], [rFrag], [Multiplikator], [FAnzahl], [FFragmente], [FGewicht], [EDatProb], [AnmFrakt] from [Details];
+    query: select [Projekt], [Befu], [ProbNr], [PCODE], [Fraktion], [cf], [RTyp], [Zust], [rAnzahl], [rGewicht], [geschätzt], [rFrag], [Multiplikator], [FAnzahl], [FFragmente], [FGewicht], [EDatProb], [AnmFrakt] from [Details] where [Projekt] in ('19_0013','19_0014', '22_0005', '18_0025', '22_0015');
     foreign_keys:
-    - entity: analysis_entity
-      local_keys: '@value: entities.analysis_entity.keys'
-      remote_keys: '@value: entities.analysis_entity.keys'
-      constraints:
-        allow_unmatched_left: false
-        allow_null_keys: false
-        cardinality: many_to_one
     - entity: taxa
       local_keys: [PCODE]
       remote_keys: [PCODE]
       constraints:
+        cardinality: many_to_one
+        allow_unmatched_right: true
+        require_unique_left: false
+        require_unique_right: false
+        allow_row_decrease: true
         allow_unmatched_left: false
         allow_null_keys: false
-        cardinality: many_to_one
     - entity: abundance_element
       local_keys: [RTyp]
       remote_keys: [RTyp]
       constraints:
+        cardinality: many_to_one
+        allow_unmatched_right: true
+        require_unique_left: false
+        require_unique_right: false
+        allow_row_decrease: true
         allow_unmatched_left: false
         allow_null_keys: false
+    - entity: analysis_entity
+      local_keys:
+      - Projekt
+      - Befu
+      - ProbNr
+      - PCODE
+      - Fraktion
+      - cf
+      - RTyp
+      - Zust
+      remote_keys:
+      - Projekt
+      - Befu
+      - ProbNr
+      - PCODE
+      - Fraktion
+      - cf
+      - RTyp
+      - Zust
+      how: inner
+      constraints:
         cardinality: many_to_one
+        allow_unmatched_right: true
+        require_unique_left: false
+        require_unique_right: false
+        allow_row_decrease: false
     depends_on: [analysis_entity]
     extra_columns:
       abundance: FAnzahl
@@ -205,13 +232,7 @@ entities:
     type: fixed
     public_id: property_type_id
     keys: [property_group, arbodat_code]
-    columns:
-    - system_id
-    - property_type_id
-    - property_group
-    - arbodat_code
-    - property_type_name
-    - description
+    columns: [property_group, arbodat_code, property_type_name, description]
     values:
     - [1, null, abundance_property_scope, rAnzahl, raw_count, Counted number of finds of one type of plant remains from a sieving fraction or parts of a sieving fraction]
     - [2, null, abundance_property_scope, rGewicht, raw_weight, Weight  of one type of plant remains from a sieving fraction or parts of a sieving fraction]
@@ -234,6 +255,17 @@ entities:
     - [19, null, feature_property_scope, BestJa, Determination year, Year of botanical determination]
     - [20, null, feature_property_scope, FlSchn, Excavation area, Used to distinguish between identical feature numbers in same excavation.]
     - [21, null, feature_property_scope, Anmerkung, Notes, Notes on the feature]
+    foreign_keys:
+    - entity: property_type_group
+      local_keys: [property_group]
+      remote_keys: [property_type_group]
+      how: inner
+      constraints:
+        cardinality: many_to_one
+        allow_unmatched_right: true
+        require_unique_left: false
+        require_unique_right: false
+        allow_row_decrease: true
   analysis_entity:
     type: sql
     data_source: arbodat_data
@@ -256,29 +288,56 @@ entities:
     - cf
     - RTyp
     - Zust
-    query: select [Projekt], [Befu], [ProbNr], [PCODE], [Fraktion], [cf], [RTyp], [Zust] from [Details];
+    - ArchDat
+    query: select [Projekt], [Befu], [ProbNr], [PCODE], [Fraktion], [cf], [RTyp], [Zust], null as [ArchDat] from [Details] where [Projekt] in ('19_0013','19_0014', '22_0005', '18_0025', '22_0015');
     foreign_keys:
     - entity: sample
       local_keys: [Projekt, Befu, ProbNr]
       remote_keys: [Projekt, Befu, ProbNr]
       constraints:
+        cardinality: many_to_one
+        allow_unmatched_right: true
+        require_unique_left: false
+        require_unique_right: false
+        allow_row_decrease: true
         allow_unmatched_left: false
         allow_null_keys: false
-        cardinality: many_to_one
     - entity: taxa
       local_keys: [PCODE]
       remote_keys: [PCODE]
       how: left
       constraints:
-        allow_unmatched_left: false
-        allow_null_keys: false
+        cardinality: many_to_one
+        allow_unmatched_right: true
+        require_unique_left: false
+        require_unique_right: false
+        allow_row_decrease: true
+        allow_unmatched_left: true
+        allow_null_keys: true
     - entity: method
       local_keys: [Fraktion]
       remote_keys: [arbodat_code]
       how: left
       constraints:
-        allow_unmatched_left: false
         cardinality: many_to_one
+        allow_unmatched_right: true
+        require_unique_left: false
+        require_unique_right: false
+        allow_row_decrease: true
+        allow_unmatched_left: true
+        allow_null_keys: true
+    - entity: dataset
+      local_keys: [Projekt, Fraktion]
+      remote_keys: [Projekt, Fraktion]
+      how: left
+      constraints:
+        cardinality: one_to_one
+        allow_unmatched_right: true
+        require_unique_left: false
+        require_unique_right: false
+        allow_row_decrease: false
+        allow_unmatched_left: true
+        allow_null_keys: true
     depends_on: [method, taxa, sample]
   archaeological_period:
     type: sql
@@ -316,17 +375,15 @@ entities:
       query: select distinct [BotBest], "BotBest" from [Befunde] where [BotBest] is not null ;
   contact_type:
     type: fixed
-    source:
     public_id: contact_type_id
     keys: [arbodat_code]
-    columns: [system_id, contact_type_id, contact_type_name, description, arbodat_code]
+    columns: [contact_type_name, description, arbodat_code]
     values:
-    - [1, null, Archaeologist, Name of scientist responsible for processing the archaeological material, ArchBear]
-    - [2, null, Botanist, Name of scientist responsible for the botanical determination (possibly several persons), BotBear]
+    - [1, null, Archaeologist, Name(s) of scientist(s) responsible for processing the archaeological material, ArchBear]
+    - [2, null, Botanist, Name(s) of scientist(s) responsible for the botanical determination, BotBear]
     - [3, null, 'Author(s) ', Publication/manuscript/short report, Aut]
     - [4, null, Bot. Determination, 'Name(s) of person(s) responsible for charcoal or seed/fruit determination, etc', BotBest]
     - [5, null, Site Director/Institution, Name of site director and/or institution, ArchAusg]
-    contact_types: [ArchAusg, ArchBear, BotBear, Aut, BotBest]
   citation:
     type: fixed
     public_id: biblio_id
@@ -342,7 +399,7 @@ entities:
     - full_reference
     - url
     values:
-    - [null, null, null, null, 'Arbodat pilot project', 2026, 'Swedigarch Team', 'Arbodat pilot project', null]
+    - [null, null, null, null, Arbodat pilot project, 2026, Swedigarch Team, Arbodat pilot project, null]
   coordinate_method_dimension:
     type: fixed
     source:
@@ -380,7 +437,7 @@ entities:
     public_id: coordinate_system_id
     keys: [Koordsys]
     columns: [Index, Koordsys, Bemerkung]
-    query: select distinct [Index], [Koordsys], [Bemerkung] from [KoordSys] ;
+    query: select distinct [Index], [Koordsys], [Bemerkung] from [KoordSys] where [Koordsys] is not null;
     depends_on: []
     drop_duplicates: true
   cultural_group:
@@ -394,13 +451,12 @@ entities:
     depends_on: []
     drop_duplicates: true
   dataset:
-    type: entity
-    source: analysis_entity
+    type: sql
+    data_source: arbodat_data
     public_id: dataset_id
     keys: [Projekt, Fraktion]
     columns: [Projekt, Fraktion]
-    foreign_key_value_sources:
-      data_type: public_id
+    query: select [Projekt], [Fraktion] from [Details] where [Projekt] in ('19_0013','19_0014', '22_0005', '18_0025', '22_0015');
     foreign_keys:
     - entity: project
       local_keys: [Projekt]
@@ -418,12 +474,13 @@ entities:
       remote_keys: [arbodat_code]
       how: left
       constraints:
-        allow_unmatched_left: false
-        require_unique_left: false
         cardinality: many_to_one
         allow_unmatched_right: true
+        require_unique_left: false
         require_unique_right: false
         allow_row_decrease: true
+        allow_unmatched_left: true
+        allow_null_keys: true
     - entity: master_dataset
       local_keys: [master_set_name]
       remote_keys: [master_name]
@@ -438,13 +495,12 @@ entities:
       remote_keys: [system_id]
       how: left
       constraints:
-        allow_unmatched_left: false
-        require_unique_left: false
         cardinality: many_to_one
         allow_unmatched_right: true
+        require_unique_left: false
         require_unique_right: false
         allow_row_decrease: true
-    depends_on: [method, project]
+        allow_unmatched_left: false
     drop_duplicates: true
     check_functional_dependency: true
     extra_columns:
@@ -456,6 +512,8 @@ entities:
       updated_dataset_id:
       master_set_name: ArboDat Pilot
       submission_id: 1
+    foreign_key_value_sources:
+      data_type: public_id
   dataset_contacts:
     type: entity
     source: dataset
@@ -513,7 +571,6 @@ entities:
     public_id: submission_id
     keys: [submission_identifier]
     columns:
-    - system_id
     - submission_state
     - upload_date
     - submission_date
@@ -526,7 +583,7 @@ entities:
     - source_name
     - data_types
     values:
-    - [1, PENDING, '2024-06-06', '2024-06-06', ARBODAT_PILOT, issue, An author, Some notes, arbodat-pilot, Arbodat pilot, datafile.xlsx, archeaobotany]
+    - [1, null, PENDING, '2024-06-06', '2024-06-06', ARBODAT_PILOT, issue, An author, 'Data imported as part of the Arbodat pilot. ', arbodat-pilot, Arbodat pilot, datafile.xlsx, archeaobotany]
     foreign_keys:
     - entity: data_provider
       local_keys: [data_provider_code]
@@ -667,7 +724,7 @@ entities:
     - BotBest
     - BestJa
     - Anmerkung
-    query: select [Projekt], [Befu], [FlSchn], [BefuTyp], [FuTypVermut], [gebäud], [okBefu], [okErh], [BotBest], [BestJa], [Anmerkung] from [Befunde]
+    query: select [Projekt], [Befu], [FlSchn], [BefuTyp], [FuTypVermut], [gebäud], [okBefu], [okErh], [BotBest], [BestJa], [Anmerkung] from [Befunde] where [Projekt] in  ('19_0013','19_0014', '22_0005', '18_0025', '22_0015');
     foreign_keys:
     - entity: project
       local_keys: [Projekt]
@@ -683,6 +740,7 @@ entities:
     check_functional_dependency: true
     extra_columns:
       feature_name: Befu
+      feature_description: Anmerkung
   feature_property:
     type: sql
     data_source: arbodat_data
@@ -697,7 +755,16 @@ entities:
     - okErh
     - BestJa
     - Anmerkung
-    query: "select [Projekt], [Befu], [FlSchn], [gebäud], [okBefu], [okErh], [BestJa], [Anmerkung] from [Befunde] where [Projekt] in ('19_0013', '19_0014', '22_0005', '18_0025', '22_0015'); "
+    query: |-
+      select [Projekt],
+        case when [Befu] is null then null else cstr([Befu]) end as [Befu],
+        case when [FlSchn] is null then null else cstr([FlSchn]) end as [FlSchn],
+        case when [gebäud] is null then null else cstr([gebäud]) end as [gebäud],
+        case when [okBefu] is null then null else cstr([okBefu]) end as [okBefu],
+        case when [okErh] is null then null else cstr([okErh]) end as [okErh],
+        [BestJa], [Anmerkung]
+      from [Befunde]
+      where [Projekt] in ('19_0013', '19_0014', '22_0005', '18_0025', '22_0015');
     foreign_keys:
     - entity: feature
       local_keys: [Projekt, Befu]
@@ -730,22 +797,22 @@ entities:
       - okBefu
       - okErh
       - BestJa
-      - Anmerkung
+      - Remarks on the feature
       var_name: property_type
       value_name: property_value
     extra_columns:
       property_group: feature_property_scope
+      Remarks on the feature: Anmerkung
+    replacements:
+      Befu: []
+      gebäud: []
+      Anmerkung: [{match: equals, from: '', to: Remarks on the feature}]
+      BestJa: []
   feature_type:
     type: fixed
     public_id: feature_type_id
-    keys: []
-    columns:
-    - system_id
-    - feature_type_id
-    - feature_type_description
-    - feature_type_name
-    - Befundtyp
-    - Beschreibung
+    keys: [feature_type_name]
+    columns: [feature_type_description, feature_type_name, Befundtyp, Beschreibung]
     values: '@load:materialized/feature_type.parquet'
     materialized:
       enabled: true
@@ -783,14 +850,7 @@ entities:
     type: fixed
     public_id: location_id
     keys: []
-    columns:
-    - system_id
-    - location_id
-    - location_type_id
-    - default_lat_dd
-    - default_long_dd
-    - location_name
-    - location_type
+    columns: [location_type_id, default_lat_dd, default_long_dd, location_name, location_type]
     values:
     - [1, 916, 1, null, null, Göteborg, Ort]
     - [2, 916, 1, null, null, Göteborgs stad, Ort]
@@ -840,19 +900,30 @@ entities:
           default_lat_dd:
           default_long_dd:
       materialized_at: '2026-10-09T14:50:23.152832'
+    foreign_keys:
+    - entity: location_type
+      local_keys: [location_type]
+      remote_keys: [location_type]
+      how: inner
+      constraints:
+        cardinality: one_to_one
+        allow_unmatched_right: true
+        require_unique_left: false
+        require_unique_right: false
+        allow_row_decrease: true
     drop_duplicates: [location_name]
     check_functional_dependency: false
   location_type:
     type: fixed
     public_id: location_type_id
     keys: [location_type]
-    columns: [system_id, location_type_id, location_type]
+    columns: [location_type]
     values:
-    - [1, null, Ort]
-    - [2, null, Kreis]
-    - [3, null, Land]
-    - [4, null, Staat]
-    - [5, null, FlurStr]
+    - [1, 2, Ort]
+    - [2, 2, Kreis]
+    - [3, 2, Land]
+    - [4, 1, Staat]
+    - [5, 10, FlurStr]
   master_dataset:
     type: fixed
     public_id: master_set_id
@@ -892,8 +963,6 @@ entities:
     - [9, 105, null, null, Local or unknown grid, null, 17, null]
     - [10, 76, null, null, Altitude above sea level, null, 17, null]
     - [11, 8, null, null, Plant macros, Plant macros, 1, SampleGroupMethod]
-    foreign_key_value_sources:
-      method_group: public_id
     depends_on: []
     arbodat_codes:
     - ORG2,0
@@ -904,6 +973,8 @@ entities:
     - MIN1,0
     - MIN0,5
     - MIN0,25
+    foreign_key_value_sources:
+      method_group: public_id
   natural_region:
     type: sql
     source:
@@ -948,11 +1019,11 @@ entities:
     public_id: relative_date_id
     keys: [Projekt, Befu, ProbNr]
     columns: [Projekt, Befu, ProbNr, ArchDat]
-    query: select [Projekt], [Befu], [ProbNr], [ArchDat] from [Proben] where [Projekt] in ('19_0014', '22_0005', '18_0025', '22_0015');
+    query: select [Projekt], [Befu], [ProbNr], [ArchDat] from [Proben] where [Projekt] in ('19_0013','19_0014', '22_0005', '18_0025', '22_0015');
     foreign_keys:
-    - entity: relative_ages
-      local_keys: [ArchDat]
-      remote_keys: [archdat]
+    - entity: tmp_analysis_entity_for_relative_dating
+      local_keys: [Projekt, Befu, ProbNr, ArchDat]
+      remote_keys: [Projekt, Befu, ProbNr, ArchDat]
       how: inner
       constraints:
         cardinality: many_to_one
@@ -960,12 +1031,12 @@ entities:
         require_unique_left: false
         require_unique_right: false
         allow_row_decrease: true
-    - entity: tmp_analysis_entity_for_relative_dating
-      local_keys: [Projekt, Befu, ProbNr, ArchDat]
-      remote_keys: [Projekt, Befu, ProbNr, ArchDat]
+    - entity: relative_ages
+      local_keys: [ArchDat]
+      remote_keys: [archdat]
       how: inner
       constraints:
-        cardinality: one_to_one
+        cardinality: many_to_one
         allow_unmatched_right: true
         require_unique_left: false
         require_unique_right: false
@@ -978,7 +1049,6 @@ entities:
       dating_uncertainty_id:
   sample:
     type: sql
-    source:
     data_source: arbodat_data
     public_id: physical_sample_id
     keys: [Projekt, Befu, ProbNr]
@@ -989,7 +1059,7 @@ entities:
     - ProbTyp
     - ArchDat
     - ChronoDat
-    query: select [Projekt], [Befu], [ProbNr], [ProbTyp], [ArchDat], [ChronoDat] from [Proben] ;
+    query: select [Projekt], [Befu], [ProbNr], [ProbTyp], [ArchDat], [ChronoDat] from [Proben] where [Projekt] in ('19_0013','19_0014', '22_0005', '18_0025', '22_0015');
     foreign_keys:
     - entity: feature
       local_keys: [Projekt, Befu]
@@ -1010,6 +1080,7 @@ entities:
       remote_keys: [ProbTyp]
     depends_on: [feature, sample_type, sample_group]
     drop_duplicates: [Projekt, Befu, ProbNr]
+    check_functional_dependency: true
     extra_columns:
       sample_name: Befu
       alt_ref_type_id:
@@ -1055,22 +1126,28 @@ entities:
       value_name: measurement
   sample_description_type:
     type: fixed
-    source:
     public_id: sample_description_type_id
     keys: []
-    columns: [system_id, sample_description_type_id, type_name, type_description, arbodat_code]
+    columns: [type_name, type_description, arbodat_code]
     values:
-    - [1, null, 'Is mass find?', Indicates of sample is a mass find., Vorfu]
-    - [2, null, Wet/dry, Ablagerungsbedingungen, Trocken]
-    - [3, null, Stratigraphy, Stratigraphic unit or description., Strat]
-    - [4, null, Layer, Layer identifier, Schi]
-    - [5, null, Square/Grid, Excavation square/grid square., Quadr]
-    - [6, null, Planum, Planum, Plan]
-    - [7, null, Elevation ASL, Elevation of sample above sea level., Prob_üNN]
-    - [8, null, Sediment, Indicates whether the sample is sediment., SedProb]
-    - [9, null, Cultural group, Cultural group, KultGr]
-    surrogate_name: type_name
-    type_names:
+    - [1, null, 'Is mass find?', 'Indicates if a sample is a mass find. Definition: >= 100 pieces seeds/fruits crops per litre.', Vorfu]
+    - [2, null, Wet/dry, Wet in case of permanently influenced by groundwater or by pond water, Trocken]
+    - [3, null, Stratum, Entry according to available information, Strat]
+    - [4, null, Layer, Entry according to available information, Schi]
+    - [5, null, Sector, Entry according to available information, Quadr]
+    - [6, null, Planum, Entry according to available information, Plan]
+    - [7, null, Elevation ASL, Elevation of sample above sea level. Negative values are possible., Prob_üNN]
+    - [8, null, Microremain Sample, If yes; subsample taken for analysis of micro-remains, SedProb]
+    - [9, null, Cultural group, 'Archaeological cultural group. ', KultGr]
+  sample_description:
+    type: sql
+    data_source: arbodat_data
+    public_id: sample_description_id
+    keys: []
+    columns:
+    - Projekt
+    - Befu
+    - ProbNr
     - Vorfu
     - Trocken
     - Strat
@@ -1080,18 +1157,11 @@ entities:
     - Prob_üNN
     - SedProb
     - KultGr
-  sample_description:
-    type: sql
-    source:
-    data_source: arbodat_data
-    public_id: sample_description_id
-    keys: []
-    columns: '@value: entities.sample.keys + @value: entities.sample_description_type.type_names'
     query: |-
       select distinct [Projekt], [Befu], [ProbNr],
              [Vorfu], [Trocken], [Strat], [Schi],
              [Quadr], [Plan], [Prob_üNN], [SedProb], [KultGr]
-      from [Proben] ;
+      from [Proben]  where [Projekt] in ('19_0013','19_0014', '22_0005', '18_0025', '22_0015');
     foreign_keys:
     - entity: sample_description_type
       local_keys: [type_name]
@@ -1102,9 +1172,19 @@ entities:
     depends_on: [sample, sample_description_type]
     drop_duplicates: true
     drop_empty_rows: [description_value]
+    check_functional_dependency: true
     unnest:
       id_vars: '@value: entities.sample.keys'
-      value_vars: '@value: entities.sample_description_type.type_names'
+      value_vars:
+      - Vorfu
+      - Trocken
+      - Strat
+      - Schi
+      - Quadr
+      - Plan
+      - Prob_üNN
+      - SedProb
+      - KultGr
       var_name: type_name
       value_name: description_value
   sample_group:
@@ -1138,11 +1218,18 @@ entities:
       sampling_context_id:
       method_id: 11
   site:
-    type: sql
-    data_source: arbodat_data
+    type: fixed
     public_id: site_id
-    keys: [Fustel, EVNr]
+    keys: [Fustel]
     columns:
+    - site_type_id
+    - site_name
+    - national_site_identifier
+    - coordinate_system
+    - latitude_dd
+    - longitude_dd
+    - altitude
+    - site_description
     - Fustel
     - EVNr
     - FustelTyp
@@ -1151,31 +1238,59 @@ entities:
     - hWert
     - üNN
     - Projekt
-    query: select distinct p.Fustel, p.EVNr, b.FustelTyp, p.KoordSys, p.rWert, p.hWert, p.[üNN], p.[Projekt] from Projekte as p inner join ( select distinct Projekt, FustelTyp from Befunde ) as b on p.Projekt = b.Projekt where p.Projekt in ('19_0013', '19_0014', '22_0005', '18_0025', '22_0015');
-    foreign_keys:
-    - entity: site_type
-      local_keys: [FustelTyp]
-      remote_keys: [FustelTyp]
-      how: left
-      constraints:
-        allow_unmatched_left: false
-        allow_null_keys: false
-        cardinality: many_to_one
-    depends_on: [site_type]
-    drop_duplicates: [Fustel, EVNr]
-    check_functional_dependency: false
-    extra_columns:
-      site_name: Fustel
-      national_site_identifier: EVNr
-      coordinate_system: KoordSys
-      latitude_dd: rWert
-      longitude_dd: hWert
-      altitude: üNN
+    - AnmFustel
+    column_types:
+      altitude: int
+      üNN: int
+    values:
+    - [1, 38, 28, Blaker kirkegård, '224073', null, null, null, 143, "Project number: 280246/280245\r\n500 BC-500AD\r\nSame archeological site as 19_0014", Blaker kirkegård, '224073', Siedl, null, null, null, 143, '19_0013', "Project number: 280246/280245\r\n500 BC-500AD\r\nSame archeological site as 19_0014"]
+    - [2, null, 30, Göteborg 342, 'L1960:2928', null, null, null, null, "Östman, S., Hristova, I., Eriksson, S., Linderholm, L., Buckland, P. Makrofossilanalys av prover från Masthuggskajen i Göteborg, L1960:2928, Göteborg stad Raä 342, Västergötland, Miljöarkeologiska Laboratoriets Rapporter, 2022-017\r\nDating 1620-1850", Göteborg 342, 'L1960:2928', Stadt, null, null, null, null, '22_0005', "Östman, S., Hristova, I., Eriksson, S., Linderholm, L., Buckland, P. Makrofossilanalys av prover från Masthuggskajen i Göteborg, L1960:2928, Göteborg stad Raä 342, Västergötland, Miljöarkeologiska Laboratoriets Rapporter, 2022-017\r\nDating 1620-1850"]
+    - [3, null, 25, Kville 1502, null, null, null, null, null, null, Kville 1502, null, Rin, null, null, null, null, '18_0025', null]
+    - [4, null, 9, 'Sandarna Gbg 15:1', 'L1969:1130', null, null, null, null, "Sandarna\r\nEaten by elephants", 'Sandarna Gbg 15:1', 'L1969:1130', FustelSo, null, null, null, null, '22_0015', "Sandarna\r\nEaten by elephants"]
+    materialized:
+      enabled: true
+      source_state:
+        type: sql
+        keys: [Fustel]
+        columns:
+        - Fustel
+        - EVNr
+        - FustelTyp
+        - KoordSys
+        - rWert
+        - hWert
+        - üNN
+        - Projekt
+        - AnmFustel
+        public_id: site_id
+        data_source: arbodat_data
+        query: select distinct p.Fustel, p.EVNr, b.FustelTyp, p.KoordSys, p.rWert, p.hWert, p.[üNN], p.[Projekt], p.[AnmFustel] from Projekte as p inner join ( select distinct Projekt, FustelTyp from Befunde ) as b on p.Projekt = b.Projekt where p.Projekt in ('19_0013', '19_0014', '22_0005', '18_0025', '22_0015');
+        foreign_keys:
+        - entity: site_type
+          local_keys: [FustelTyp]
+          remote_keys: [FustelTyp]
+          how: left
+          constraints:
+            allow_unmatched_left: false
+            allow_null_keys: false
+            cardinality: many_to_one
+        depends_on: [site_type]
+        drop_duplicates: [Fustel]
+        check_functional_dependency: false
+        extra_columns:
+          site_name: Fustel
+          national_site_identifier: EVNr
+          coordinate_system: KoordSys
+          latitude_dd: rWert
+          longitude_dd: hWert
+          altitude: üNN
+          site_description: AnmFustel
+      materialized_at: '2026-12-15T15:27:05.601105'
   site_location:
     type: sql
     data_source: arbodat_data
     public_id: site_location_id
-    keys: [Fustel, EVNr, location_type]
+    keys: [Fustel, location_type]
     columns:
     - Fustel
     - EVNr
@@ -1184,25 +1299,35 @@ entities:
     - Land
     - Staat
     - FlurStr
-    query: select distinct [Fustel], [EVNr], [Ort], [Kreis], [Land], [Staat], [FlurStr] from [Projekte];
+    query: select distinct [Fustel], [EVNr], [Ort], [Kreis], [Land], [Staat], [FlurStr] from [Projekte] where [Projekte].[Projekt] in ('19_0013','19_0014', '22_0005', '18_0025', '22_0015');
     foreign_keys:
     - entity: site
       local_keys: '@value: entities.site.keys'
       remote_keys: '@value: entities.site.keys'
       constraints:
         cardinality: many_to_one
+        allow_unmatched_right: true
         require_unique_left: false
+        require_unique_right: false
+        allow_row_decrease: true
         null_keys_equal: true
     - entity: location
-      local_keys: [location_type, location_name]
-      remote_keys: [location_type, location_name]
+      local_keys: [location_name]
+      remote_keys: [location_name]
+      how: left
       constraints:
         cardinality: many_to_one
+        allow_unmatched_right: true
         require_unique_left: false
-        allow_null_keys: false
+        require_unique_right: false
+        allow_row_decrease: true
     drop_duplicates: true
     drop_empty_rows: [location_name]
     check_functional_dependency: true
+    filters:
+    - type: query
+      stage: after_unnest
+      query: location_name != "Foss Nordre 121/5" and location_name != "2017/9030"
     unnest:
       id_vars: [Fustel, EVNr]
       value_vars: [Ort, Kreis, Land, Staat, FlurStr]
@@ -1212,7 +1337,7 @@ entities:
     type: sql
     data_source: arbodat_data
     public_id: site_natural_region_id
-    keys: [Fustel, EVNr]
+    keys: [Fustel]
     columns: [Fustel, EVNr, NaturE]
     query: |-
       select distinct [Fustel], [EVNr], [NaturE]
@@ -1231,13 +1356,13 @@ entities:
       constraints:
         null_keys_equal: true
     depends_on: [site, natural_region]
-    drop_duplicates: [Fustel, EVNr]
+    drop_duplicates: [Fustel]
     check_functional_dependency: true
   site_property:
     type: sql
     data_source: arbodat_data
     public_id: site_property_id
-    keys: [Fustel, EVNr, property_type]
+    keys: [Fustel, property_type]
     columns:
     - Fustel
     - EVNr
@@ -1245,7 +1370,7 @@ entities:
     - Limes
     - TK
     - AnmFustel
-    query: select distinct [Fustel], [EVNr], [okFustel], [Limes], [TK], [AnmFustel] from [Projekte] ;
+    query: select distinct [Fustel], [EVNr], [okFustel], [Limes], [TK], [AnmFustel] from [Projekte] where [Projekte].[Projekt] in ('19_0013','19_0014', '22_0005', '18_0025', '22_0015');
     foreign_keys:
     - entity: site
       local_keys: [Fustel]
@@ -1267,7 +1392,7 @@ entities:
         allow_unmatched_left: false
         allow_null_keys: false
     depends_on: [site, property_type]
-    drop_duplicates: [Fustel, EVNr, property_type]
+    drop_duplicates: [Fustel, property_type]
     drop_empty_rows: [Fustel]
     check_functional_dependency: false
     filters:
@@ -1406,7 +1531,7 @@ entities:
       other_entity: pcodes_helper
       other_column: PCODE
     extra_columns:
-      author_id:
+      author_id: TaxAut
       genus_id:
       species: BNam
   taxa_use_categories:
@@ -1588,7 +1713,6 @@ entities:
     public_id: relative_age_id
     keys: []
     columns:
-    - system_id
     - relative_age_id
     - relative_age_name
     - description
@@ -1746,12 +1870,15 @@ entities:
     columns: [Ökogruppe, Ökogruppe_u, PCODE]
     foreign_keys:
     - entity: ecocode_definition
-      local_keys: [ecocode_definition_id]
-      remote_keys: [system_id]
+      local_keys: [Ökogruppe]
+      remote_keys: [Ökogruppe]
       how: inner
       constraints:
         cardinality: many_to_one
+        allow_unmatched_right: true
         require_unique_left: false
+        require_unique_right: false
+        allow_row_decrease: true
         allow_null_keys: false
     - entity: taxa
       local_keys: [PCODE]
@@ -1759,11 +1886,16 @@ entities:
       how: inner
       constraints:
         cardinality: one_to_one
+        allow_unmatched_right: true
         require_unique_left: false
+        require_unique_right: false
+        allow_row_decrease: true
         allow_null_keys: false
     drop_empty_rows: [Ökogruppe]
     extra_columns:
       ecocode_definition_id: Ökogruppe
+    replacements:
+      ecocode_definition_id: [coerce: int]
   sample_type:
     type: fixed
     public_id: sample_type_id
@@ -1803,32 +1935,76 @@ entities:
     type: sql
     data_source: arbodat_data
     public_id: tmp_analysis_entity_for_relative_dating_id
-    keys: []
+    keys: [Projekt, Befu, ProbNr, ArchDat]
     columns: [Projekt, Befu, ProbNr, ArchDat]
-    query: select [Projekt], [Befu], [ProbNr], [ArchDat] from [Proben] where [Projekt] in ('19_0014', '22_0005', '18_0025', '22_0015');
+    query: |-
+      select [Projekt], [Befu], [ProbNr], [ArchDat] from [Proben] 
+      where [Projekt] in ('19_0013','19_0014', '22_0005', '18_0025', '22_0015')
     foreign_keys:
     - entity: sample
       local_keys: [Projekt, Befu, ProbNr]
       remote_keys: [Projekt, Befu, ProbNr]
       how: inner
       constraints:
-        cardinality: one_to_one
+        cardinality: many_to_one
         allow_unmatched_right: true
         require_unique_left: false
         require_unique_right: false
         allow_row_decrease: true
+  property_type_group:
+    type: fixed
+    public_id: property_type_group_id
+    keys: []
+    columns: [property_type_group, property_type_group_abbrev, description]
+    values:
+    - [1, null, abundance_property_scope, null, null]
+    - [2, null, site_property_scope, null, null]
+    - [3, null, feature_property_scope, null, null]
+  taxonomic_note:
+    type: sql
+    data_source: arbodat_lookup
+    public_id: taxonomic_note_id
+    keys: []
+    columns: [Ökogruppe_u, PCODE, Achtung]
+    query: |-
+      select [Ökogruppe_u], [PCODE], [Achtung] from [ÖkoSozDaten]
+      where [Achtung] is not NULL
+    extra_columns:
+      taxonomy_notes: The assignment of the Arbodat ecocode for this taxon is denoted as uncertain.
+      biblio_id:
+  tmp_taxonomic_note_achtung:
+    type: sql
+    data_source: arbodat_lookup
+    public_id: taxonomic_note_achtung_id
+    keys: []
+    columns: [Ökogruppe_u, PCODE, Achtung]
+    query: |-
+      select [Ökogruppe_u], [PCODE], [Achtung]  from [ÖkoSozDaten]
+      where [Achtung] is not NULL
+  tmp_proben_fraktionen:
+    type: sql
+    data_source: arbodat_data
+    public_id: proben_fraktionen_id
+    keys: []
+    columns: [Projekt, Befu, ProbNr, Fraktion]
+    query: |-
+      select distinct [Projekt], [Befu], [ProbNr], [Fraktion] from [Details] as d
+      where [Projekt] in ('19_0013','19_0014', '22_0005', '18_0025', '22_0015');
+  tmp_proben_archdat:
+    type: sql
+    data_source: arbodat_data
+    public_id: proben_dat_id
+    keys: []
+    columns: [Projekt, Befu, ProbNr, ArchDat]
+    query: select distinct [Projekt], [Befu], [ProbNr], [ArchDat] from [Proben] where [Projekt] in ('19_0013','19_0014', '22_0005', '18_0025', '22_0015');
 options:
   validation:
     disabled_rules: [no_orphan_facts]
-  # translations:
-  #   filename: translations.tsv
-  #   delimiter: "\t"
   data_sources:
     sead: '@include: ${GLOBAL_DATA_SOURCE_DIR}/sead-options.yml'
     arbodat_data: '@include: ${GLOBAL_DATA_SOURCE_DIR}/arbodat-data-options.yml'
     arbodat_lookup: '@include: ${GLOBAL_DATA_SOURCE_DIR}/arbodat-lookup-options.yml'
-  # translation: '@load: options.translations'
-  reconciliation: '@include: reconciliation.yml'
+  reconciliation: '@include: shapeshifter.reconciliation.yml'
   finally:
     drop:
       tables: [pcodes_helper, project_contact_helper]
