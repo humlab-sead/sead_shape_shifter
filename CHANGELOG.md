@@ -1,3 +1,43 @@
+# [2.11.0](https://github.com/humlab-sead/sead_shape_shifter/compare/v2.10.0...v2.11.0) (2026-12-15)
+
+
+### Bug Fixes
+
+* **reconciliation:** allow absent optional source values ([b1c9dbd](https://github.com/humlab-sead/sead_shape_shifter/commit/b1c9dbd6606d96f372656cd1917d2b1896ae05ed)), closes [#891](https://github.com/humlab-sead/sead_shape_shifter/issues/891)
+* **ingester:** block stale or unsupported reconciliation groups ([1df0d46](https://github.com/humlab-sead/sead_shape_shifter/commit/1df0d465e2f2f1a0940778d0ba2e3cd1884ab280))
+* **reconciliation:** count groups when deleting a specification ([437cb4f](https://github.com/humlab-sead/sead_shape_shifter/commit/437cb4ff04e395d7772321e084fe16cba9e567f5))
+* **test-data:** deduplicate site entities on their keys ([9fbbca6](https://github.com/humlab-sead/sead_shape_shifter/commit/9fbbca64dcc205fa2537640641ffdca39ee2b171)), closes [#941](https://github.com/humlab-sead/sead_shape_shifter/issues/941)
+* **filters:** log skipped filters and reject ignored exists_in keys ([b31a30a](https://github.com/humlab-sead/sead_shape_shifter/commit/b31a30a4fbe223489dd439c541d9406cc3c73ee8)), closes [#934](https://github.com/humlab-sead/sead_shape_shifter/issues/934)
+* **reconciliation:** protect staged decisions while a review save runs ([9480c96](https://github.com/humlab-sead/sead_shape_shifter/commit/9480c962395a833413596bfb515e91f608262f2e)), closes [#902](https://github.com/humlab-sead/sead_shape_shifter/issues/902) [#903](https://github.com/humlab-sead/sead_shape_shifter/issues/903) [#904](https://github.com/humlab-sead/sead_shape_shifter/issues/904)
+* **normalizer:** reject missing business key values in bound projects ([0199e6c](https://github.com/humlab-sead/sead_shape_shifter/commit/0199e6c8079dc2d7913a294c2313fe6e7a186cd5)), closes [#941](https://github.com/humlab-sead/sead_shape_shifter/issues/941)
+* **frontend:** repair the type check broken by the filter config type ([9728221](https://github.com/humlab-sead/sead_shape_shifter/commit/97282219ab1aca8291237c068a88dfd5bc9687b0))
+* **tests:** restore resolver directory variables after each backend test ([772995d](https://github.com/humlab-sead/sead_shape_shifter/commit/772995d0d738d5b340a54e0fcb8e441c7e092507)), closes [#946](https://github.com/humlab-sead/sead_shape_shifter/issues/946)
+* **reconciliation:** reword the suggestions-only note on the Search tab ([ca73a0e](https://github.com/humlab-sead/sead_shape_shifter/commit/ca73a0e7a766ad0e3054ad70981cca45921f9d30))
+* **deployment:** set XDG_RUNTIME_DIR when installing the user service ([9d9d7af](https://github.com/humlab-sead/sead_shape_shifter/commit/9d9d7afb385596fc644182f1b5a807468c4a74b0))
+* **filters:** split exists_in columns and default new filters to query ([9373003](https://github.com/humlab-sead/sead_shape_shifter/commit/9373003e98926c9e150891beabb79f83d8d902b3)), closes [#936](https://github.com/humlab-sead/sead_shape_shifter/issues/936)
+
+
+### Features
+
+* **reconciliation:** accept reject in batch save, check submitted rows ([e442cfa](https://github.com/humlab-sead/sead_shape_shifter/commit/e442cfaf1f5877e7a653026df596364c27705f54))
+* **reconciliation:** add an Info tab to the decision pane ([41f6ba8](https://github.com/humlab-sead/sead_shape_shifter/commit/41f6ba874a59dfef96150549517eb9685e13442a))
+* **target-model:** add taxa tree target model ([283d573](https://github.com/humlab-sead/sead_shape_shifter/commit/283d573aa79670601aad8ec3bcb41216f7c6b01c))
+* **reconciliation:** compare a source row with its SEAD record ([67f7d7b](https://github.com/humlab-sead/sead_shape_shifter/commit/67f7d7b9226cc9694d160b0c4647550a2a7d33b3))
+* **reconciliation:** compare candidates below the table, tidy info tab ([1e8f505](https://github.com/humlab-sead/sead_shape_shifter/commit/1e8f505c6feed86e6dcf3565e2884ac50b3f2a64))
+* **reconciliation:** group variant labels under a parent row ([baa6e28](https://github.com/humlab-sead/sead_shape_shifter/commit/baa6e282f18fae241fee3ff86d97433116805478))
+* **ingester:** insert one row for a new reconciliation label group ([fbbf844](https://github.com/humlab-sead/sead_shape_shifter/commit/fbbf844b2388b2927924783068c0846aee711593))
+* **reconciliation:** let a selected row be the parent when grouping ([b2baca3](https://github.com/humlab-sead/sead_shape_shifter/commit/b2baca3efff4d4913ef5bf8181a04a2b53ab3c91))
+* **reconciliation:** make the restored-decisions notice closable ([92b2c93](https://github.com/humlab-sead/sead_shape_shifter/commit/92b2c93f685d2a669005870fc0fbbd50448bc965))
+* **reconciliation:** merge the Info tab tables into one ([c91c5fd](https://github.com/humlab-sead/sead_shape_shifter/commit/c91c5fd7c8dcaab0ae32e92c337e078cf4f28c5e))
+* **reconciliation:** move tab notes to an icon, show the key on Info ([e7ffcba](https://github.com/humlab-sead/sead_shape_shifter/commit/e7ffcbac22ac8b90bf2c15ce78be218891f4eccf))
+* **reconciliation:** open decision pane by row state, rename Current ID ([3f1a6e5](https://github.com/humlab-sead/sead_shape_shifter/commit/3f1a6e5f73a7a098a758d450312de18c29032a98))
+* **reconciliation:** remove the old review views ([3af196f](https://github.com/humlab-sead/sead_shape_shifter/commit/3af196f7804e689408e0c60940db1c7ec91eb843))
+* **reconciliation:** replace the review grid with a single review view ([c3f8001](https://github.com/humlab-sead/sead_shape_shifter/commit/c3f8001c9d52fd06d6adcd3c0c1608a174b80c77))
+* **validation:** report and enforce business key values consistently ([6cd3a7d](https://github.com/humlab-sead/sead_shape_shifter/commit/6cd3a7d56b141ca47cb0ab72add8e9b846aaa6fc)), closes [#943](https://github.com/humlab-sead/sead_shape_shifter/issues/943)
+* **reconciliation:** return one SEAD record's values ([934de5b](https://github.com/humlab-sead/sead_shape_shifter/commit/934de5b3599aebecaaf3749d417f6d411886651e))
+* **reconciliation:** show the Info status as chips above the table ([3a66bdc](https://github.com/humlab-sead/sead_shape_shifter/commit/3a66bdc409d70590df0a3b019d9918398d4b1ab5))
+* **reconciliation:** show the Unsaved badge beside the header label ([77da4da](https://github.com/humlab-sead/sead_shape_shifter/commit/77da4daba2eeffdbdedda794efc9b6e775a50098))
+
 # [2.10.0](https://github.com/humlab-sead/sead_shape_shifter/compare/v2.9.0...v2.10.0) (2026-12-06)
 
 
