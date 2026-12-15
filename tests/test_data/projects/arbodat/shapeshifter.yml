@@ -1275,7 +1275,7 @@ entities:
             allow_null_keys: false
             cardinality: many_to_one
         depends_on: [site_type]
-        drop_duplicates: [Fustel, EVNr]
+        drop_duplicates: [Fustel]
         check_functional_dependency: false
         extra_columns:
           site_name: Fustel
@@ -1356,7 +1356,7 @@ entities:
       constraints:
         null_keys_equal: true
     depends_on: [site, natural_region]
-    drop_duplicates: [Fustel, EVNr]
+    drop_duplicates: [Fustel]
     check_functional_dependency: true
   site_property:
     type: sql
@@ -1392,7 +1392,7 @@ entities:
         allow_unmatched_left: false
         allow_null_keys: false
     depends_on: [site, property_type]
-    drop_duplicates: [Fustel, EVNr, property_type]
+    drop_duplicates: [Fustel, property_type]
     drop_empty_rows: [Fustel]
     check_functional_dependency: false
     filters:
