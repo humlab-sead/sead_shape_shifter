@@ -10,6 +10,7 @@ from typing import Any, Self
 import pandas as pd
 from loguru import logger
 
+from src.business_keys import find_missing_key_values, is_provider_bound
 from src.dispatch import Dispatcher, Dispatchers
 from src.exceptions import MissingBusinessKeyError
 from src.extract import SubsetService
@@ -31,7 +32,6 @@ from src.transforms.link import ForeignKeyLinker, LinkPass
 from src.transforms.translate import translate
 from src.transforms.unnest import UnnestSkippedError, unnest
 from src.transforms.utility import add_system_id
-from src.types.fixed_entity_types import is_missing_fixed_entity_value
 
 INTERNAL_DATA_SOURCE = "@internal"
 
@@ -103,11 +103,21 @@ class ShapeShifter:
         default_entity: str | None = None,
         table_store: TableStore | None = None,
         target_entities: set[str] | None = None,
+        enforce_business_keys: bool = True,
     ) -> None:
+        """Creates a normalizer for one project.
+
+        Args:
+            enforce_business_keys: When True, a missing business key value in a provider-bound
+                project raises ``MissingBusinessKeyError``. When False, the finding is only
+                logged as a warning, so validation and preview can show every row and report
+                the finding themselves.
+        """
         if not project or not isinstance(project, (ShapeShiftProject, str)):
             raise ValueError("A valid configuration must be provided")
 
         self.default_entity: str | None = default_entity
+        self.enforce_business_keys: bool = enforce_business_keys
 
         self.table_store: TableStore = table_store if isinstance(table_store, TableStore) else TableStore(table_store or {})
         self.duckdb_workspace: DuckDbWorkspace = DuckDbWorkspace(database=":memory:")
@@ -380,7 +390,7 @@ class ShapeShifter:
         )
 
     def _check_duplicate_keys(self, entity: str, table_cfg: TableConfig) -> None:
-        """Check that processed output contains every configured business key, with a value in every row.
+        """Check that processed output contains every configured business key, with a value in every row and no repeated key combination.
 
         The managed identity columns (system_id and public_id) are permitted as
         keys even though they are added to the output after this check runs, so
@@ -418,34 +428,35 @@ class ShapeShifter:
 
         data: pd.DataFrame = self.table_store[entity]
 
-        for key in available_keys:
-            missing_rows: pd.Series = data[key].map(is_missing_fixed_entity_value).astype(bool)
-            if not missing_rows.any():
-                continue
-            first_row: Any = data.index[missing_rows.to_numpy()][0]
+        for missing in find_missing_key_values(data, available_keys):
             message: str = (
-                f"Entity '{entity}': key column '{key}' has a missing or blank value in {int(missing_rows.sum())} row(s), "
-                f"first at row {first_row}. Every business key value must be present: fill in the source value "
+                f"Entity '{entity}': key column '{missing.column}' has a missing or blank value in {missing.row_count} row(s), "
+                f"first at row {missing.first_row}. Every business key value must be present: fill in the source value "
                 "or choose keys that are always populated."
             )
-            if not self._is_provider_bound():
-                logger.warning(f"{message} This is only a warning because the project has no data provider binding.")
+            if not (self.enforce_business_keys and self._is_provider_bound()):
+                logger.warning(f"{message} This is only a warning because the project is not enforcing business keys.")
                 continue
-            raise MissingBusinessKeyError(message, entity_name=entity, missing_keys=[key])
+            raise MissingBusinessKeyError(message, entity_name=entity, missing_keys=[missing.column])
 
         if bool(data.duplicated(subset=available_keys).any()):
-            # Still only logged: existing projects and tests use key lists that repeat. Making this an
-            # error is tracked in the issue on business key validation, after surveying real projects.
+            if self.enforce_business_keys and self._is_provider_bound():
+                raise MissingBusinessKeyError(
+                    f"Entity '{entity}': more than one row has the same value for keys {available_keys}. "
+                    "Each row must be identified by a unique key combination: remove the repeated rows "
+                    "or add a key column that tells them apart.",
+                    entity_name=entity,
+                    missing_keys=[],
+                )
             logger.error(f"{entity}[keys]: DUPLICATE KEYS FOUND FOR KEYS {table_cfg.keys}.")
 
     def _is_provider_bound(self) -> bool:
         """Returns True when the project metadata names both a data provider code and a provider schema.
 
-        Business keys of a bound project identify rows in SIMS, so missing key values are errors there.
+        Business keys of a bound project identify rows in SIMS, so missing and repeated key values are errors there.
         Unbound projects, such as older projects not yet migrated, only get a warning.
         """
-        metadata: dict[str, Any] = self.project.cfg.get("metadata") or {}
-        return all(str(metadata.get(field) or "").strip() for field in ("data_provider_code", "provider_schema"))
+        return is_provider_bound(self.project.cfg.get("metadata"))
 
     def _drop_empty_rows_if_ready(self, entity: str, table_cfg: TableConfig) -> bool:
         """Drop configured empty rows before post-unnest FK validation when the subset is available."""

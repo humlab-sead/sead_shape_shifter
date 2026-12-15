@@ -345,9 +345,15 @@ The declaration is not a shared target-model setting and does not waive a target
 - **Common Issues**:
   - Empty keys prevent proper duplicate detection
   - Keys not matching actual columns cause linking failures
-- **Suggested Additional Validation**:
-  - Warn if keys are not unique in source data
-  - Validate that all key columns are present after data extraction
+- **Key values must be present and unique**: Every key column needs a value in every row, and each key combination may appear only once. A value is missing when it is null, NaN, empty, or only whitespace. Zero and `"0"` are present values.
+  - **Bound project** (`metadata` has both `data_provider_code` and `provider_schema`): a missing or repeated key value is an error. Normalization stops with a message that names the entity, the column, the number of rows and the first row. Data validation reports a missing value as an error `MISSING_KEY_VALUE`. The editor preview and data validation still show every row.
+  - **Unbound project**: normalization only logs a repeated key, and a missing key value is reported as a warning (`MISSING_KEY_VALUE` in data validation).
+  - **Any project**: data validation reports repeated keys as the error `NON_UNIQUE_KEYS`.
+  - **Inline fixed rows**: structural validation checks the key columns in `values` with the same rule, as an error for a bound project and a warning for an unbound one. The managed `system_id` and `public_id` columns are not checked, because `public_id` is filled in later.
+  - **Saving a fixed entity** compares its rows with the mapping sidecar by key, so a missing key value also stops the save.
+  - **Change Request dispatch** applies the same rule and also rejects key types it cannot serialize, such as a datetime without a timezone.
+- **Fixing a missing key value**: fill in the source value, or choose keys that are always populated. Do not replace nulls with a placeholder in the query: the check then passes, and the placeholder is copied into any column that reads the key. Changing `keys` of a bound project is an identity change; see the provider binding notes above.
+- **Links on keys**: when a foreign key joins on keys that are guaranteed to be present, `null_keys_equal` is not needed. Keep it only for join keys that can really be null.
 
 ---
 

@@ -31,6 +31,8 @@ from typing import Any
 
 import pandas as pd
 
+from src.types.fixed_entity_types import is_missing_fixed_entity_value
+
 BUSINESS_ID_FORMAT_VERSION = 1
 """Version marker used as the first element of every serialized business ID."""
 
@@ -52,6 +54,59 @@ class BusinessKeyError(ValueError):
         self.column = column
         self.reason = reason
         super().__init__(f"Business key column '{column}': {reason}")
+
+
+def is_missing_key_value(value: Any) -> bool:
+    """Returns True when a business key value is absent.
+
+    A value is absent when it is ``None``, a pandas missing value (NaN, ``NA``, ``NaT``), or
+    text that is empty or only whitespace. Zero, ``False`` and ``"0"`` are present values.
+
+    This is the one rule for "the key value is present". The normalizer, the fixed-entity
+    save, structural and data validation, and Change Request dispatch all use it. Dispatch
+    adds stricter type checks on top, because it must serialize the value.
+    """
+    return is_missing_fixed_entity_value(value)
+
+
+def is_provider_bound(metadata: Mapping[str, Any] | None) -> bool:
+    """Returns True when project metadata names both a data provider code and a provider schema.
+
+    Business keys of a bound project identify rows in SIMS, so a missing key value is an error
+    there. An unbound project, such as an older project that is not migrated yet, only gets a
+    warning. The check reads the two metadata fields and does not consult the provider registry.
+    """
+    if not metadata:
+        return False
+    return all(str(metadata.get(field) or "").strip() for field in ("data_provider_code", "provider_schema"))
+
+
+@dataclass(frozen=True, slots=True)
+class MissingKeyValue:
+    """Missing values found in one business key column of one table."""
+
+    column: str
+    row_count: int
+    first_row: Any
+    """Index label of the first row with a missing value in this column."""
+
+
+def find_missing_key_values(frame: pd.DataFrame, keys: Sequence[str]) -> list[MissingKeyValue]:
+    """Returns the key columns that have missing values, in key order.
+
+    Key columns that are not in the frame are skipped, because a separate check reports a key
+    that the entity does not produce.
+    """
+    found: list[MissingKeyValue] = []
+    for column in keys:
+        if column not in frame.columns:
+            continue
+        missing_rows: pd.Series = frame[column].map(is_missing_key_value).astype(bool)
+        if missing_rows.any():
+            found.append(
+                MissingKeyValue(column=column, row_count=int(missing_rows.sum()), first_row=frame.index[missing_rows.to_numpy()][0])
+            )
+    return found
 
 
 @dataclass(frozen=True, slots=True)
@@ -184,8 +239,8 @@ def _declaration_errors(
 
 def _part_for(column: str, raw_value: Any) -> BusinessKeyPart:
     """Return the normalized type tag and text for one raw value."""
-    if raw_value is None or raw_value is pd.NaT or raw_value is pd.NA:
-        raise BusinessKeyError(column, "value is missing")
+    if is_missing_key_value(raw_value):
+        raise BusinessKeyError(column, "value is blank" if isinstance(raw_value, str) else "value is missing")
 
     value = raw_value.item() if hasattr(raw_value, "item") and not isinstance(raw_value, (date, datetime)) else raw_value
 
@@ -210,8 +265,6 @@ def _part_for(column: str, raw_value: Any) -> BusinessKeyPart:
         return BusinessKeyPart(column, DATE_TYPE, value.isoformat())
 
     if isinstance(value, str):
-        if not value.strip():
-            raise BusinessKeyError(column, "value is blank")
         return BusinessKeyPart(column, STRING_TYPE, value)
 
     raise BusinessKeyError(column, f"unsupported value type '{type(value).__name__}'")

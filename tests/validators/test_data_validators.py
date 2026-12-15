@@ -6,6 +6,7 @@ import pytest
 
 from src.validators.data_validators import (
     BusinessKeyProducedValidator,
+    BusinessKeyValuesValidator,
     ColumnExistsValidator,
     DataTypeCompatibilityValidator,
     DataValidationIssue,
@@ -232,6 +233,44 @@ class TestBusinessKeyProducedValidator:
         issues = BusinessKeyProducedValidator.validate(df, [], "test_entity")
 
         assert issues == []
+
+
+class TestBusinessKeyValuesValidator:
+    """Tests for BusinessKeyValuesValidator."""
+
+    def test_passes_when_every_key_value_is_present(self):
+        df = pd.DataFrame({"a": ["x", "y"], "b": [0, 1]})
+
+        assert BusinessKeyValuesValidator.validate(df, ["a", "b"], "test_entity", bound=True) == []
+
+    def test_reports_each_key_column_with_missing_values(self):
+        df = pd.DataFrame({"a": ["x", None, ""], "b": [1, 2, None]}, index=[5, 6, 7])
+
+        issues = BusinessKeyValuesValidator.validate(df, ["a", "b"], "test_entity", bound=True)
+
+        assert [(i.code, i.column) for i in issues] == [("MISSING_KEY_VALUE", "a"), ("MISSING_KEY_VALUE", "b")]
+        first = issues[0]
+        assert first.entity == "test_entity"
+        assert first.field == "keys"
+        assert first.category == "data"
+        assert "2 row(s)" in first.message and "row 6" in first.message
+        assert first.suggestion is not None and "source value" in first.suggestion and "always populated" in first.suggestion
+        assert first.auto_fixable is False
+
+    def test_is_an_error_for_a_bound_project_and_a_warning_otherwise(self):
+        df = pd.DataFrame({"a": ["x", None]})
+
+        assert BusinessKeyValuesValidator.validate(df, ["a"], "e", bound=True)[0].severity == "error"
+        assert BusinessKeyValuesValidator.validate(df, ["a"], "e", bound=False)[0].severity == "warning"
+
+    def test_leaves_keys_that_are_not_produced_to_the_produced_check(self):
+        df = pd.DataFrame({"a": [None]})
+
+        assert BusinessKeyValuesValidator.validate(df, ["absent"], "e", bound=True) == []
+
+    def test_ignores_an_empty_table_and_empty_keys(self):
+        assert BusinessKeyValuesValidator.validate(pd.DataFrame({"a": []}), ["a"], "e", bound=True) == []
+        assert BusinessKeyValuesValidator.validate(pd.DataFrame({"a": [None]}), [], "e", bound=True) == []
 
 
 class TestNaturalKeyUniquenessValidator:

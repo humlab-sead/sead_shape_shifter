@@ -5,6 +5,7 @@ from typing import Any, ClassVar
 
 import pandas as pd
 
+from src.business_keys import is_missing_key_value, is_provider_bound
 from src.model import TableConfig
 from src.transforms.dsl import FormulaEngine, extract_column_references
 from src.transforms.extra_columns import EscapedEqualsStrategy, FormulaStrategy, InterpolationStrategy
@@ -114,6 +115,36 @@ class FixedEntityFieldsSpecification(DataEntityFieldsSpecification):
                         field="values",
                         column=col_name,
                     )
+
+    def _validate_key_values(self, entity_name: str, keys: list[str], values: list[Any], columns: list[str], public_id: str) -> None:
+        """Report business key columns that have a missing value in the inline rows.
+
+        A row is either data-only (it matches ``columns``) or a full row that starts with the
+        managed ``system_id`` and ``public_id``. A missing key value is an error for a project
+        bound to a data provider and a warning for an unbound project. The managed identity
+        columns are not checked: ``public_id`` is filled in later from the mapping.
+        """
+        full_columns: list[str] = build_fixed_entity_full_columns(columns, public_id)
+        managed_columns: set[str] = {"system_id", public_id}
+        bound: bool = is_provider_bound(self.project_cfg.get("metadata"))
+
+        for key in keys:
+            if key in managed_columns:
+                continue
+            missing_rows: list[int] = []
+            for row_idx, row in enumerate(values):
+                row_columns: list[str] = columns if len(row) == len(columns) else full_columns
+                if key in row_columns and is_missing_key_value(row[row_columns.index(key)]):
+                    missing_rows.append(row_idx)
+            if not missing_rows:
+                continue
+
+            message: str = (
+                f"Fixed entity '{entity_name}': business key '{key}' has a missing or blank value in {len(missing_rows)} row(s) "
+                f"of 'values', first at row {missing_rows[0]}. Fill in the source value, or choose keys that are always populated."
+            )
+            report = self.add_error if bound else self.add_warning
+            report(message, entity=entity_name, field="values", column=key)
 
     def _validate_fixed_duplicate_columns(self, entity_name: str, entity_cfg: dict[str, Any]) -> None:
         """Check that a fixed entity does not declare the same column twice.
@@ -299,6 +330,7 @@ class FixedEntityFieldsSpecification(DataEntityFieldsSpecification):
 
         if values and not dict_rows and shape_is_valid:
             self._validate_column_types(entity_name, values, columns, public_id, column_types, conventions)
+            self._validate_key_values(entity_name, table.safe_keys, values, columns, public_id)
 
         return not self.has_errors()
 

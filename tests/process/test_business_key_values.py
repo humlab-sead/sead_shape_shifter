@@ -19,7 +19,9 @@ from src.model import ShapeShiftProject
 from src.normalizer import ShapeShifter
 
 
-def _normalizer(keys: list[str], source: pd.DataFrame, monkeypatch: pytest.MonkeyPatch, *, bound: bool = True) -> ShapeShifter:
+def _normalizer(
+    keys: list[str], source: pd.DataFrame, monkeypatch: pytest.MonkeyPatch, *, bound: bool = True, enforce: bool = True
+) -> ShapeShifter:
     """Returns a ShapeShifter with one entity named `site` whose extracted rows are `source`.
 
     A bound project names a data provider code and provider schema, as SIMS-tracked projects do.
@@ -38,7 +40,7 @@ def _normalizer(keys: list[str], source: pd.DataFrame, monkeypatch: pytest.Monke
             },
         }
     )
-    normalizer = ShapeShifter(project=project)
+    normalizer = ShapeShifter(project=project, enforce_business_keys=enforce)
     monkeypatch.setattr(normalizer, "get_subset", AsyncMock(return_value=source))
     return normalizer
 
@@ -88,19 +90,40 @@ class TestBusinessKeyValues:
 
         assert len(output) == 2
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=pytest.fail.Exception,
-        reason="Duplicate keys are only logged until real projects are surveyed (issue #941, step 3 and 5).",
-    )
     @pytest.mark.asyncio
-    async def test_duplicate_key_values_are_rejected(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def test_bound_project_keeps_rows_when_enforcement_is_off(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Validation and preview turn enforcement off, so they can show every row and report the finding."""
+        source = pd.DataFrame({"Fustel": ["A", "B"], "EVNr": ["1", None]})
+        normalizer = _normalizer(["Fustel", "EVNr"], source, monkeypatch, bound=True, enforce=False)
+
+        output = await _process_site(normalizer)
+
+        assert len(output) == 2
+
+    @pytest.mark.asyncio
+    async def test_duplicate_key_values_are_rejected_in_a_bound_project(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Two rows with the same key combination fail instead of only logging an error."""
         source = pd.DataFrame({"Fustel": ["A", "A"], "EVNr": ["1", "1"]})
         normalizer = _normalizer(["Fustel", "EVNr"], source, monkeypatch)
 
-        with pytest.raises(MissingBusinessKeyError):
+        with pytest.raises(MissingBusinessKeyError) as excinfo:
             await _process_site(normalizer)
+
+        assert excinfo.value.entity_name == "site"
+        assert "same value" in str(excinfo.value)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("bound, enforce", [(False, True), (True, False)])
+    async def test_duplicate_key_values_only_log_when_not_enforced(
+        self, monkeypatch: pytest.MonkeyPatch, bound: bool, enforce: bool
+    ) -> None:
+        """An unbound project, or a run with enforcement off, keeps the rows and logs the duplicate."""
+        source = pd.DataFrame({"Fustel": ["A", "A"], "EVNr": ["1", "1"]})
+        normalizer = _normalizer(["Fustel", "EVNr"], source, monkeypatch, bound=bound, enforce=enforce)
+
+        output = await _process_site(normalizer)
+
+        assert len(output) == 2
 
     @pytest.mark.asyncio
     async def test_nullable_column_outside_keys_is_accepted(self, monkeypatch: pytest.MonkeyPatch) -> None:

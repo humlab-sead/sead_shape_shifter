@@ -12,6 +12,9 @@ from src.business_keys import (
     business_id_for_row,
     business_key_errors,
     encode_business_key,
+    find_missing_key_values,
+    is_missing_key_value,
+    is_provider_bound,
     serialize_business_key,
 )
 
@@ -71,9 +74,13 @@ class TestEncodeBusinessKey:
         with pytest.raises(BusinessKeyError, match="value is blank"):
             encode_business_key(["code"], {"code": "   "})
 
-    def test_nan_is_rejected(self):
-        with pytest.raises(BusinessKeyError, match="not a finite number"):
+    def test_nan_is_rejected_as_missing(self):
+        with pytest.raises(BusinessKeyError, match="value is missing"):
             encode_business_key(["amount"], {"amount": float("nan")})
+
+    def test_infinity_is_rejected_as_not_finite(self):
+        with pytest.raises(BusinessKeyError, match="not a finite number"):
+            encode_business_key(["amount"], {"amount": float("inf")})
 
     def test_naive_datetime_is_rejected(self):
         with pytest.raises(BusinessKeyError, match="naive datetimes"):
@@ -174,3 +181,60 @@ class TestBusinessKeyErrors:
 
         assert not business_key_errors("site", ["site_code"], first)
         assert not business_key_errors("other_site", ["site_code"], second)
+
+
+class TestIsMissingKeyValue:
+    """One rule decides whether a business key value is present."""
+
+    @pytest.mark.parametrize("value", [None, float("nan"), pd.NA, pd.NaT, "", "   ", "\t\n"])
+    def test_missing_values(self, value):
+        assert is_missing_key_value(value) is True
+
+    @pytest.mark.parametrize("value", [0, 0.0, False, "0", "x", " x ", Decimal("0"), date(2020, 1, 1)])
+    def test_present_values(self, value):
+        assert is_missing_key_value(value) is False
+
+    def test_dispatch_encoding_uses_the_same_rule(self):
+        """A NaN key is reported as missing, not as an unsupported number."""
+        with pytest.raises(BusinessKeyError, match="value is missing"):
+            encode_business_key(["code"], {"code": float("nan")})
+
+    def test_dispatch_encoding_reports_blank_text_as_blank(self):
+        with pytest.raises(BusinessKeyError, match="value is blank"):
+            encode_business_key(["code"], {"code": "  "})
+
+
+class TestFindMissingKeyValues:
+    """Counts missing key values per key column, with the first affected row."""
+
+    def test_reports_each_column_with_count_and_first_row(self):
+        frame = pd.DataFrame({"a": ["x", None, "z", ""], "b": [1, 2, None, 4]}, index=[10, 11, 12, 13])
+
+        found = find_missing_key_values(frame, ["a", "b"])
+
+        assert [(m.column, m.row_count, m.first_row) for m in found] == [("a", 2, 11), ("b", 1, 12)]
+
+    def test_returns_nothing_when_all_values_are_present(self):
+        assert not find_missing_key_values(pd.DataFrame({"a": ["x", "y"]}), ["a"])
+
+    def test_skips_key_columns_that_are_not_in_the_frame(self):
+        assert find_missing_key_values(pd.DataFrame({"a": [None]}), ["a", "absent"])[0].column == "a"
+        assert not find_missing_key_values(pd.DataFrame({"a": [None]}), ["absent"])
+
+    def test_empty_key_list_and_empty_frame(self):
+        assert not find_missing_key_values(pd.DataFrame({"a": [None]}), [])
+        assert not find_missing_key_values(pd.DataFrame({"a": []}), ["a"])
+
+
+class TestIsProviderBound:
+    """A project is bound when it names both a data provider code and a provider schema."""
+
+    def test_bound_with_both_values(self):
+        assert is_provider_bound({"data_provider_code": "p", "provider_schema": "s"}) is True
+
+    @pytest.mark.parametrize(
+        "metadata",
+        [None, {}, {"data_provider_code": "p"}, {"provider_schema": "s"}, {"data_provider_code": "p", "provider_schema": "  "}],
+    )
+    def test_not_bound_when_a_value_is_missing_or_blank(self, metadata):
+        assert is_provider_bound(metadata) is False
