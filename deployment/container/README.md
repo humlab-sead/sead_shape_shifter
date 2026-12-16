@@ -162,11 +162,14 @@ directory is never used for configuration or data. Explicit overrides exist for
 tests and alternate layouts:
 `make CONFIG_DIR=/tmp/shape-config DATA_DIR=/tmp/shape-data config`.
 
-`make build` tags its output from the git ref when the ref is not a release
-version, so `GIT_REF=dev` produces `shape-shifter:dev`. Set `IMAGE_NAME` to that
-same tag: `make up` starts `IMAGE_NAME`, not the image that was just built, and
-`make build` warns when the two differ. `GIT_REF` accepts a branch or a release
-tag.
+`make build` names the image after `IMAGE_NAME`. When `IMAGE_NAME` has no tag or
+the tag `latest`, the tag comes from the git ref instead, so `GIT_REF=dev`
+produces `shape-shifter:dev`. Set `IMAGE_NAME` to the tag you build: `make up`
+starts `IMAGE_NAME`, not the image that was just built, and `make build` warns
+when the two differ. `GIT_REF` accepts a branch or a release tag. A build from a
+release tag such as `v2.11.0` is always also tagged `shape-shifter:v2.11.0`, even
+when `IMAGE_NAME` names another tag, so the release image stays available when a
+later build reuses that other tag.
 
 `~/config/deployment.env` is never tracked by git, and
 `deployment/container/.env.example` is tracked and holds the defaults. There is

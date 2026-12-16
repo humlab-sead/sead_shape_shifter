@@ -6,6 +6,7 @@
 #   Local:  ./build.sh --local                  (build from the repository checkout)
 #   Branch: ./build.sh --git-ref main           (clone from GitHub, auto cache-bust)
 #   Tag:    ./build.sh --git-ref v1.2.0         (clone a release tag, no cache-bust)
+#                                               (also tagged with the version, whatever IMAGE_NAME says)
 #
 # GitHub builds always run in standalone mode: the build context is this script's
 # directory, so the deployment host only needs Containerfile, build.sh and lib/.
@@ -182,6 +183,13 @@ g_additional_tags=()
 if [ "$g_source" = "github" ]; then
     if [[ "$g_git_ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+ ]]; then
         echo "info: building from release tag $g_git_ref (no cache invalidation)"
+
+        # Always keep a tag with the release version. When IMAGE_NAME names another
+        # tag (for example staging), that tag moves to the next build, and the
+        # release image would have no name left to start or roll back to.
+        if [ "$g_image_tag" != "$g_git_ref" ]; then
+            g_additional_tags+=("$g_image_name:$g_git_ref")
+        fi
 
         main_commit="$(git ls-remote "$g_git_repo" refs/heads/main 2>/dev/null | cut -f1)"
         tag_commit="$(git ls-remote "$g_git_repo" "refs/tags/$g_git_ref" 2>/dev/null | cut -f1)"
