@@ -1,0 +1,214 @@
+# Allow Declared Business Key Columns To Hold NULL
+
+## Status
+
+- Proposed change request — draft for review
+- Scope: business-key declaration, key presence and uniqueness checks, business ID encoding, and project guidance
+- Goal: let a project keep a data provider's missing values in business keys as `NULL`, with a stable SIMS identity, without editing the delivery
+- Alternative to [Carry Missing Source Values Through As A System Marker](MISSING_VALUE_MARKER.md), which solves the same problem with a marker string
+
+## Summary
+
+Add an entity field, `nullable_keys`, that lists the business key columns allowed to be empty. For those columns, normalization and data validation accept a missing value and report a warning instead. The business ID encodes the missing value with its own type tag. The data stays `NULL` all the way through: in Core linking, in the Change Request, and in SEAD.
+
+The marker proposal puts a reserved string into the data and converts it back to `NULL` at the end. This proposal keeps `NULL` in the data and changes only the identity encoding. Nothing needs converting, no source value can collide with a marker, and the existing null handling in linking and in the Change Request keeps working. The marker's one advantage, a visible value in previews, does not justify the extra design.
+
+## Problem
+
+A real delivery from the `strucke` provider (project `Strucke_zenodo_v3_MS`) has a blank `material` in 1 row and a blank `species` in 12,061 rows. Both reach business keys: `element_name` in `abundance_element` and `abundance`, and `species_split` in `abundance`. The 12,061 rows are kept on purpose because they are material-only records.
+
+For a provider-bound project a missing key value stops normalization, is an error in data validation (`MISSING_KEY_VALUE`), and blocks dispatch, because the business ID cannot be built. The data manager cannot edit the provider's CSV, and the curator has not decided what these rows should become.
+
+Today the only workaround is a hand-typed placeholder through `replacements`. This has three problems:
+- The spelling varies between projects.
+- The placeholder reaches SEAD as real data.
+- The rule must target a column that exists before unnest, not the key column itself.
+
+The repository guidance currently forbids such placeholders, so a provider-bound project with missing key values has no supported path.
+
+## Scope
+
+- An entity field, `nullable_keys`, that declares which business key columns may be empty, and its structural validation.
+- Every place that checks or encodes business keys of a normal entity honors the declaration:
+  - normalization
+  - data validation
+  - the Change Request's own key check (`business_key_errors`)
+  - dispatch identity (`ingester_runtime`)
+- The field is carried through the API entity model and `ProjectMapper` like other entity fields.
+- In declared columns, every kind of missing value is treated as one value before keys are checked.
+- The normalizer checks keys after `drop_empty_rows`.
+- The Change Request checks required target values that are already known from local data before it calls SIMS, so a dispatch that will fail leaves no binding set. This applies to every project, not only to projects that use `nullable_keys`.
+- Updated configuration guidance and documentation.
+
+## Non-Goals
+
+- Fixed entities. The inline fixed-row check (`src/specifications/entity.py`) and the fixed-entity mapping check (`src/reconciliation/fixed_entity_mapping_changes.py`) keep their current rules, and `nullable_keys` on a fixed entity is a structural error.
+- Deciding what the curator should do with the missing values.
+- A general policy for missing foreign-key join values. See [FK Null-Key Policy Model](future/FK_NULL_KEY_POLICY_MODEL.md). This proposal uses the existing `allow_null_keys` and `null_keys_equal` options as they are.
+- Changing the target model or the SEAD schema to make columns nullable that SEAD does not allow to be null.
+- New Change Request behavior beyond the key check and the earlier required-value check. Existing null rendering and diagnostics are used as they are.
+- A SIMS operation to reject a `proposed` binding set. It would also cover failures found after SIMS has resolved identities, and is a separate SIMS change.
+- Treating an all-missing key as a valid identity. At least one key column of a row must have a value.
+
+## Current Behavior
+
+Verified in the source:
+
+- `is_missing_key_value` (`src/business_keys.py`) treats `None`, `NaN`, `NA`, `NaT`, empty text and whitespace-only text as missing. It is used by normalization, data validation, the inline fixed-row check, the fixed-entity mapping check, and, through `business_id_for_row`, the Change Request.
+- Normalization (`src/normalizer.py`, `_check_duplicate_keys`) raises `MissingBusinessKeyError` for a provider-bound project on a missing key value or on repeated keys. Data validation reports `MISSING_KEY_VALUE` as an error for a bound project and a warning for an unbound one, and repeated keys as `NON_UNIQUE_KEYS`.
+- Both repeated-key checks use pandas duplicate detection. It treats `NaN` as equal to `NaN`, but `""`, whitespace and `NaN` as different values.
+- For an entity without unnest, `_check_duplicate_keys` runs before `drop_empty_rows`. A row the project asks to drop can therefore still fail the key check. For an entity with unnest, `drop_empty_rows` can run earlier, right after unnest.
+- The business ID is a versioned JSON array of `[column, type_tag, value]` parts (`serialize_business_key`, `BUSINESS_ID_FORMAT_VERSION = 1`). Type tags are `string`, `number`, `boolean`, `date` and `datetime`. `_part_for` raises `BusinessKeyError` for a missing value. The Change Request ingester checks every row with `business_key_errors` (`ingesters/sead_change_request/ingester.py`), which also rejects two rows with the same business ID. Dispatch builds SIMS identities with `business_id_for_row` (`backend/app/services/ingester_runtime.py`).
+- The SIMS scope contract registers only the ordered list of key column names for each entity (`EntityContractDeclaration.business_keys`). Type tags and values are not part of the contract.
+- Core FK linking has documented null-key options: `allow_null_keys` (nulls allowed, never matched) and `null_keys_equal` (nulls matched). `drop_empty_rows` drops rows whose listed columns are empty and treats blank text as empty.
+- The Change Request ingester renders missing values as SQL `NULL` (`render_literal`). `target_projection.py` reports nulls in target columns that are required and not nullable, and missing values in required FK columns. These reports are package diagnostics, not row-level skips.
+- SIMS (`sead_authority_service`, `src/identity/`) receives the business ID as `identity_value` and stores it as text in `source_identity_keys.key_value`. It matches it by equality and does not parse the parts or check type tags. The contract check only requires a registered contract per entity type.
+- The Change Request ingester resolves identities in SIMS (`orchestrate_identity_assignments`, `preparation.py`) before it projects target IDs and reports missing required values (`project_target_ids`). SIMS `resolve_batch` commits a `proposed` binding set in that call.
+- SIMS refuses to resolve a source identity that already has a `proposed` binding (`IdentityBindingConflict`), and has no endpoint to reject a binding set. A dispatch without a stored `run_id` gets a new one, so it does not replay an earlier resolve.
+
+The SEAD schema (`docs/sead/columns.csv`) and the target model agree on the two columns that matter:
+- `tbl_abundance_elements.element_name` and `tbl_abundances.taxon_id` are `NOT NULL`.
+- `tbl_abundances.abundance_element_id` is nullable, and the target model's `abundance → abundance_element` FK is not required.
+
+## Proposed Design
+
+### 1. Declaration
+
+Illustrative example. The key list is not taken from the Strucke project.
+
+```yaml
+abundance:
+  keys: [sample_name, element_name, species_split]
+  nullable_keys: [element_name, species_split]
+```
+
+- `nullable_keys` is optional and defaults to empty.
+- Structural validation reports an error when:
+  - a listed column is not in `keys`
+  - `nullable_keys` covers every column in `keys`. A row whose whole key is missing is never valid, so declaring all key columns would accept nothing.
+  - the entity is a fixed entity
+- The declaration sits on the key column as it appears in the entity's output, after extra columns, unnest and linking. No rule has to be placed on an earlier column.
+- `nullable_keys` is project configuration, not part of the SIMS contract. Adding or removing a column does not change the registered key list.
+
+### 2. Presence and uniqueness checks
+
+- **One missing value.** In declared columns, every value that `is_missing_key_value` treats as missing (`None`, `NaN`, `NA`, empty or whitespace-only text) is set to `NA` before the key checks run. The repeated-key checks in normalization and `NON_UNIQUE_KEYS` then treat all missing values in a column as equal. The Change Request's check on business IDs does the same, so all three agree.
+- **Presence.** For a declared column, normalization does not raise `MissingBusinessKeyError`, and data validation reports `MISSING_KEY_VALUE` as a **warning** with the count of missing values. The warning names the entity and column so the curator can see how many rows depend on a decision.
+- For undeclared columns, the current rules are unchanged.
+- A row where every key column is missing is an error, declared or not.
+
+### 3. Order of the key check
+
+The normalizer runs `_check_duplicate_keys` after `drop_empty_rows`, for entities with and without unnest. A row the project has asked to drop is no longer checked. Every row that remains is checked as today. `drop_empty_rows` already treats blank text as empty, so a project can drop a row built from a missing value without listing the column in `nullable_keys`.
+
+### 4. Business ID encoding
+
+- A missing value in a declared column is encoded as the part `[column, "null", ""]`. The `null` type tag cannot be produced by any real value, so it cannot collide with source text.
+- A missing value in an undeclared column still raises `BusinessKeyError`. A project therefore cannot create an identity from a key it did not declare.
+- `BUSINESS_ID_FORMAT_VERSION` stays `1`. No existing business ID changes, because rows with missing values cannot be encoded today.
+- The encoding does not depend on how the value went missing, so identity is stable across re-runs.
+
+### 5. Data, linking and the Change Request
+
+The data stays `NULL`, so no new data handling is needed after normalization; section 6 only moves an existing check earlier. Projects handle the effects with existing options:
+
+- **Linking.** An FK whose join key includes a declared column sets `allow_null_keys: true`, so a null child row stays unlinked. It sets `null_keys_equal: true` only when null-to-null matches are intended.
+- **Parent rows built from the missing value.** `abundance_element` drops the row without a material with `drop_empty_rows: [element_name]`. With the order in section 3, the key check no longer sees that row, so `abundance_element` does not need `nullable_keys`. The `abundance → abundance_element` link uses `allow_null_keys: true`. Abundance rows without a material then get `NULL` in `abundance_element_id`, which SEAD allows.
+- **Non-nullable target columns.** Abundance rows without a species have no `taxon_id`. The Change Request reports the missing required FK values as package diagnostics, so the whole Change Request for the project is not dispatched. The other rows are not dispatched either. The project can be dispatched once the curator assigns a taxon to those rows, or filters them out. This stop is intended: normalization, validation and review can proceed, but dispatch cannot. With section 6 the stop comes before SIMS is called.
+
+### 6. Required-value check before SIMS
+
+The Change Request runs the required-column and required-FK checks of `project_target_ids` for known values before `orchestrate_identity_assignments` calls SIMS. When an early check fails, preparation stops with the same diagnostic text as today, and SIMS is not called.
+
+- A value is known early when it comes from the row's own data or from a Core link (`system_id`). In the Strucke case the abundance row without a species has no link to `species`, so the missing `taxon_id` is known before projection.
+- A value that comes from identity assignment or a target-ID lookup is not known early. It is checked after projection, as today.
+- The check after projection stays. The early check only moves failures that can be found without SIMS to before the SIMS call.
+
+### 7. Guidance
+
+- Update the key rule in `.github/instructions/shapeshifter-configuration.instructions.md`, and its generated `.claude/rules` copy:
+  - A hand-made placeholder stays forbidden.
+  - `nullable_keys` is the supported way to keep a provider's missing key values.
+- Document `nullable_keys` in `docs/CONFIGURATION_GUIDE.md`, with the parent-entity pattern from section 5, and note that a declared missing value blocks dispatch where the target column is not nullable.
+
+## Alternatives Considered
+
+- **System marker string converted to `NULL` in the Change Request** ([MISSING_VALUE_MARKER.md](MISSING_VALUE_MARKER.md)). Rejected. It needs several pieces this design avoids:
+  - a reserved value and a source collision check
+  - a conversion step and a nullability check in the Change Request
+  - a skip rule for parent rows made only of markers
+  - a guard against the marker being built into other strings
+
+  It also bypasses the null-key rules in Core linking, because the marker is not null. Its only advantage is visibility in previews, which the warning counts already give.
+- **Drop the parent row with a `query` filter instead of moving the key check.** Works without a code change, because filters at the `extract` stage run before the key check. Rejected as the documented pattern: a pandas query that also drops blank and whitespace-only text is awkward to write, while `drop_empty_rows` already handles both.
+- **Keep hand-typed placeholders.** Rejected. They are inconsistent and reach SEAD as data.
+- **Key on a row identifier such as `abundance_key`.** Avoids missing values, but changes the provider-schema identity of a bound project. Still the right choice when a natural row identifier exists and keys are not yet registered.
+- **Make target columns nullable to fit the data.** Rejected. SEAD rejects `NULL` in these columns.
+
+## Risks And Tradeoffs
+
+- A missing value is part of the business ID. When the curator later supplies a value, the key changes, which for a bound project is an identity migration. The same holds for the marker design.
+- `nullable_keys` lets a project accept missing keys on purpose. Misuse can hide a delivery problem. The per-column warning and the structural rules in section 1 limit this, but the decision stays with the project author.
+- Moving the key check after `drop_empty_rows` changes behavior for every project that uses both. It only removes errors for rows that are dropped anyway, but a project that relied on the error to notice such rows no longer gets it.
+- Projects must set `allow_null_keys` and `drop_empty_rows` themselves where a declared column feeds a link or a parent entity. A missing setting shows up as the existing FK null-key error, as a key error on the parent entity, or as a Change Request required-column error, not as wrong data.
+- A project with missing values in a column that maps to a non-nullable target column cannot be dispatched at all until the curator decides. The proposal makes that state valid for normalization and review, not for dispatch.
+- The early check covers only values known from local data. A failure found after SIMS has resolved identities still leaves a `proposed` binding set that blocks later dispatches, as today. A SIMS reject operation would close this; it is a Non-Goal here.
+- The early check must not report a value that projection would supply. If it classifies a column wrongly, it blocks a valid dispatch. Tests must cover FK columns filled by projection, including `foreign_key_value_sources: public_id`.
+- In previews, a missing key value looks like any other null.
+
+## Testing And Validation
+
+- Encoding: a declared column with `None`, `NaN`, `NA`, empty and whitespace-only values gives one identical part with the `null` tag. An undeclared column still raises. A row with all key columns missing raises. Business IDs of rows without missing values are unchanged.
+- Normalization: a provider-bound project with a blank key passes when the column is declared and fails when it is not.
+- Check order: an entity without unnest, with a missing key and `drop_empty_rows` on that column, passes normalization in a bound project, and the row is dropped.
+- Uniqueness: two rows that differ only in `""` and `NaN` in a declared column are reported as duplicates by normalization, `NON_UNIQUE_KEYS` and `business_key_errors`.
+- Data validation: one `MISSING_KEY_VALUE` warning per declared column with the correct count, an error for undeclared columns, and the structural errors in section 1.
+- Change Request: `business_key_errors` and dispatch identity accept a missing value in a declared column and reject one in an undeclared column.
+- Early check: a missing required value from row data or a missing Core link stops preparation before SIMS is called, with the same diagnostic as after projection. A required FK filled by projection, including through `foreign_key_value_sources: public_id`, does not stop it.
+- Project check: replace the two manual `<missing>` rules in `Strucke_zenodo_v3_MS` with `nullable_keys`, `drop_empty_rows` and `allow_null_keys`, and confirm the following in a dry run:
+  - normalization and validation pass with warnings
+  - `abundance_element` has no row without a material, and the matching abundance row has a null `abundance_element_id`
+  - the Change Request reports the missing `taxon_id` values before SIMS is called, and is not dispatched
+
+## Acceptance Criteria
+
+- `P-AC-1` An entity can declare `nullable_keys`. Structural validation reports an error when a listed column is not in `keys`, when the list covers every key column, or when the entity is a fixed entity.
+- `P-AC-2` A provider-bound project with a missing value in a declared key column passes normalization. Without the declaration it fails with `MissingBusinessKeyError`, as today.
+- `P-AC-3` Data validation reports a `MISSING_KEY_VALUE` warning per declared column with the number of missing values, and keeps the error for undeclared columns.
+- `P-AC-4` In a declared column, every kind of missing value is treated as one value. Normalization, `NON_UNIQUE_KEYS` and `business_key_errors` all report two rows that differ only in the kind of missing value as duplicates.
+- `P-AC-5` A missing value in a declared column encodes as `[column, "null", ""]`. A missing value in an undeclared column, or a row with every key column missing, still raises `BusinessKeyError`, in both the Change Request key check and dispatch identity.
+- `P-AC-6` Business IDs of rows without missing key values are byte-identical to the current encoding.
+- `P-AC-7` The normalizer checks keys after `drop_empty_rows`. A row removed by `drop_empty_rows` never causes a key error, with or without unnest.
+- `P-AC-8` SIMS resolves the same identity for a row with a missing declared value across two dispatch runs.
+- `P-AC-9` The Strucke dry run passes normalization and validation with warnings, writes no placeholder text, gives the abundance row without a material a null `abundance_element_id`, and ends with a Change Request that reports the missing `taxon_id` values before SIMS is called and is not dispatched.
+- `P-AC-10` `shapeshifter-configuration.instructions.md` and `docs/CONFIGURATION_GUIDE.md` describe `nullable_keys`, keep the ban on hand-made placeholders, show the parent-entity pattern, and state that a missing value in a non-nullable target column blocks dispatch.
+- `P-AC-11` The Change Request reports a missing required value that is known from row data or a Core link before it calls SIMS, and then calls no SIMS operation. A required value that projection supplies is not reported early.
+
+## Planning Handoff
+
+Confirmed decisions:
+- Missing values stay `NULL` in the data. There is no marker value.
+- Identity uses a `null` type tag in the business ID, and the format version stays `1`.
+- Columns must be declared on purpose through `nullable_keys`: a proper subset of `keys`, on normal entities only. Undeclared columns and fixed entities keep today's rules.
+- In declared columns, every kind of missing value is treated as one value before the key checks.
+- The normalizer checks keys after `drop_empty_rows`.
+- The target model and SEAD schema are not changed. A missing value in a non-nullable target column blocks dispatch of the whole Change Request.
+- Linking and parent rows use the existing `allow_null_keys`, `null_keys_equal` and `drop_empty_rows` options.
+- The Change Request checks required values known from local data before it calls SIMS, for every project. SIMS accepts the `null` type tag without change; it stores the business ID as opaque text.
+
+Preserve:
+- `is_missing_key_value` as the one rule for presence.
+- Business IDs of all rows that encode today.
+- The SIMS contract, which stays the ordered key list.
+- Existing Change Request null rendering, required-column and required-FK checks.
+- Directives in saved YAML. `nullable_keys` goes through `ProjectMapper` like other entity fields.
+
+Expected validation: the tests above and the Strucke dry run.
+
+Ordering: the early required-value check must ship no later than the phase that enables dispatch with the new encoding. It does not depend on `nullable_keys` and can ship first.
+
+No open questions. Resolved in this draft (2026-12-16, from the `sead_authority_service` `dev` source): SIMS accepts the `null` type tag, and a failed dispatch is stopped before SIMS by the early check. `P-AC-8` confirms the SIMS behavior with a real resolve.
+
+## Final Recommendation
+
+Adopt `nullable_keys` with a `null` type tag in the business ID, in place of the marker design. Move the normalizer key check after `drop_empty_rows`, and treat all missing values in declared columns as one value before checking keys. Ship the declaration, checks, encoding and guidance together, because the encoding is what makes the declaration safe to dispatch. Add the required-value check before SIMS, so that a dispatch stopped by a missing required value does not leave a binding set that blocks later dispatches.
