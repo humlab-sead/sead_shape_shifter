@@ -90,7 +90,7 @@ entities:
 
   taxa:
     role: classifier
-    required: false
+    required: true
     description: Canonical SEAD taxonomy entity referenced by abundance and other taxon-linked observations.
     reconciliation: lookup-extensible
     domains: [taxonomy]
