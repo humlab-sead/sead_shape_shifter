@@ -17,7 +17,7 @@ After the backfill, SIMS is the only issuer of IDs and UUIDs for tracked entitie
 - SIMS binds an accepted link (`approved_aggregate_id`) only to a `materialized` identity. No Authority Service code outside its tests sets that state, so a row created by one delivery cannot be linked by ID in a later one.
 - Setting the state needs a step that reads SEAD after each deployment. With one [shared identity database](https://github.com/humlab-sead/sead_authority_service/blob/dev/docs/proposals/SIMS_SHARED_IDENTITY_DATABASE/SIMS_SHARED_IDENTITY_DATABASE.md), the state could not say whether a row is in staging or in production.
 - Shape Shifter generates `submission_uuid` itself and its change request builder (`package_builder.py`) does not use the SIMS `tracked_identity_uuid`. New rows therefore get UUIDs that differ from SIMS.
-- Writers that call a SEAD sequence or choose their own IDs can still use IDs that SIMS will also allocate. Change requests up to `@2026.10` no longer do, but writers outside change control can, and staging and production keep their ID defaults until they are rebuilt.
+- Writers that call a SEAD sequence or choose their own IDs can still use IDs that SIMS will also allocate. Change requests up to `@2026.10` no longer do, but writers outside change control can, and databases not rebuilt from v1.24.0 or later keep their ID defaults. Staging was rebuilt on 2026-12-17; production was not checked.
 
 ## Scope
 

@@ -12,7 +12,7 @@ Related: the [cutover plan](SEAD_IDENTITY_CUTOVER.md) orders this work, and [ide
 
 Prepare SEAD in a fixed state, called S, where every tracked row has an explicit integer ID and UUID. A dump of S becomes the new starting point for SEAD builds. One generic procedure, driven by a list of `(entity type, table, ID column, UUID column)`, then copies those IDs and UUIDs into SIMS in one transaction on the identity database. It changes nothing in SEAD. Any conflict rolls back the whole backfill.
 
-The backfill makes the IDs and UUIDs in S permanent. ID corrections, currently the [BugsCEP site realignment](https://github.com/humlab-sead/sead_change_control/issues/460), must therefore be part of S. The realignment is complete and released in `sead_change_control` v1.24.0, but not deployed to staging or production.
+The backfill makes the IDs and UUIDs in S permanent. ID corrections, currently the [BugsCEP site realignment](https://github.com/humlab-sead/sead_change_control/issues/460), must therefore be part of S. The realignment is complete and released in `sead_change_control` v1.24.0. Staging was rebuilt with it on 2026-12-17; production was not checked.
 
 ## Problem
 
@@ -56,7 +56,7 @@ Checked on 2026-12-04 against the standard target model, [docs/sead/columns.csv]
 - Some change control payloads supply UUID values, for example for value types, value classes and the datasets of the Lund living trees submission. No other UUIDs have been published from SEAD.
 - Six tables are empty: `chronology`, `colour`, `data_provider`, `dating_material`, `submission` and `submission_task`.
 - Sequences do not reliably follow the data. Of 68 tables with a sequence, 23 sequences are behind the highest ID, and 3 are past it (all on empty tables). Sequences of tables outside the entity set were not checked.
-- Since v1.24.0 of `sead_change_control` ([fixed IDs](https://github.com/humlab-sead/sead_change_control/blob/dev/docs/proposals/done/FIXED_IDS_FOR_TRACKED_TABLES/FIXED_IDS_FOR_TRACKED_TABLES.md), checked 2026-12-17), a build from empty to `@2026.10` gives the ID column of every table in the set no default and no sequence, and every change writes tracked IDs as literal values. UUID defaults are unchanged. Existing databases, including the snapshot, keep their ID defaults and sequences until they are rebuilt.
+- Since v1.24.0 of `sead_change_control` ([fixed IDs](https://github.com/humlab-sead/sead_change_control/blob/dev/docs/proposals/done/FIXED_IDS_FOR_TRACKED_TABLES/FIXED_IDS_FOR_TRACKED_TABLES.md), checked 2026-12-17), a build from empty to `@2026.10` gives the ID column of every table in the set no default and no sequence, and every change writes tracked IDs as literal values. UUID defaults are unchanged. Existing databases, including the snapshot, keep their ID defaults and sequences until they are rebuilt. Staging, rebuilt on 2026-12-17, has none on any of the 75 tables (checked 2026-12-17).
 - The identity policy lists 9 of the 75 entities, and names the taxon entity `taxa_tree_master` where the target model says `taxa`.
 - Backfilled identities have no content hash. SIMS answers the first change detection for such an identity with `insert` and stores the hash. The Shape Shifter ingester was not seen to call change detection.
 
@@ -68,8 +68,8 @@ From the [site identity mismatch investigation](https://github.com/humlab-sead/s
 - 1,297 sites are to move from IDs in `4235–5531` back to their 2019 IDs in `2101–3402`. 113 newer sites keep IDs in `5532–5644`.
 - The 2019 rows no longer exist, so this is a renumbering, not a merge of duplicates.
 - The correction is complete ([proposal](https://github.com/humlab-sead/sead_change_control/blob/dev/docs/proposals/done/REALIGN_BUGS_SITE_IDS/REALIGN_BUGS_SITE_IDS.md), checked 2026-12-17). The released 2023 payload now carries the 2019 IDs, so a fresh build is realigned. The change request `bugs:20261030_DML_REALIGN_BUGS_SITE_IDS`, in the plan under `@2026.10` and released in v1.24.0, renumbers databases that applied the original payload. Two builds from empty to `@2026.10` agreed with the crosswalk for all 1,410 site links.
-- Renumbering existing rows was tested only in a scratch container. The staging build started from empty, where the change request moves no IDs.
-- Nothing was deployed to staging or production, so neither is realigned. Issue [#460](https://github.com/humlab-sead/sead_change_control/issues/460) was closed on 2026-12-09.
+- Renumbering existing rows was tested only in a scratch container. Staging was rebuilt from empty at v1.24.0 on 2026-12-17, where the change request moves no IDs. Checked the same day: none of its sites is in `4235–5531` and 1,297 are in `2101–3402`. Production was not checked.
+- Issue [#460](https://github.com/humlab-sead/sead_change_control/issues/460) was closed on 2026-12-09.
 - The snapshot used above is not realigned: 1,297 sites are in `4235–5531` and none in `2101–3402`.
 - The 2023 payload inserts no `site_uuid`. The column defaults to `uuid_generate_v4()`. Two full builds from the same plan had the same site IDs and different `site_uuid` values, so a rebuilt database gets different site UUIDs.
 
@@ -167,7 +167,7 @@ Accept `approved_aggregate_id = 0` in the resolve request. Allocation still neve
 - The effect of the new UUID columns on SEAD views, Clearinghouse functions and other consumers has not been checked.
 - Verification detects later drift but does not prevent it.
 - Backfilled identities are normal SIMS records. Removing them means deleting or invalidating them and resetting allocators.
-- The backfill needs a realigned database. A build from empty is realigned; staging and production are not.
+- The backfill needs a realigned database. A build from empty, such as staging since 2026-12-17, is realigned. Production was not checked.
 - IDs stored outside SEAD before the realignment, such as target IDs in Shape Shifter mapping files, become stale for the moved sites.
 - The findings come from one snapshot. Counts and conflicts can differ on a target instance.
 
