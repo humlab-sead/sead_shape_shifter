@@ -345,15 +345,63 @@ The declaration is not a shared target-model setting and does not waive a target
 - **Common Issues**:
   - Empty keys prevent proper duplicate detection
   - Keys not matching actual columns cause linking failures
-- **Key values must be present and unique**: Every key column needs a value in every row, and each key combination may appear only once. A value is missing when it is null, NaN, empty, or only whitespace. Zero and `"0"` are present values. The check runs after `drop_empty_rows`, so a row that `drop_empty_rows` removes is not checked.
+- **Key values must be present and unique**: Every key column needs a value in every row, and each key combination may appear only once. The one exception is a column listed in [`nullable_keys`](#nullable_keys). A value is missing when it is null, NaN, empty, or only whitespace. Zero and `"0"` are present values. The check runs after `drop_empty_rows`, so a row that `drop_empty_rows` removes is not checked.
   - **Bound project** (`metadata` has both `data_provider_code` and `provider_schema`): a missing or repeated key value is an error. Normalization stops with a message that names the entity, the column, the number of rows and the first row. Data validation reports a missing value as an error `MISSING_KEY_VALUE`. The editor preview and data validation still show every row.
   - **Unbound project**: normalization only logs a repeated key, and a missing key value is reported as a warning (`MISSING_KEY_VALUE` in data validation).
   - **Any project**: data validation reports repeated keys as the error `NON_UNIQUE_KEYS`.
   - **Inline fixed rows**: structural validation checks the key columns in `values` with the same rule, as an error for a bound project and a warning for an unbound one. The managed `system_id` and `public_id` columns are not checked, because `public_id` is filled in later.
   - **Saving a fixed entity** compares its rows with the mapping sidecar by key, so a missing key value also stops the save.
   - **Change Request dispatch** applies the same rule and also rejects key types it cannot serialize, such as a datetime without a timezone.
-- **Fixing a missing key value**: fill in the source value, or choose keys that are always populated. Do not replace nulls with a placeholder in the query: the check then passes, and the placeholder is copied into any column that reads the key. Changing `keys` of a bound project is an identity change; see the provider binding notes above.
+- **Fixing a missing key value**: fill in the source value, choose keys that are always populated, or declare the column in [`nullable_keys`](#nullable_keys) when the provider really has no value. Do not replace nulls with a placeholder in the query: the check then passes, and the placeholder is copied into any column that reads the key. Changing `keys` of a bound project is an identity change; see the provider binding notes above.
 - **Links on keys**: when a foreign key joins on keys that are guaranteed to be present, `null_keys_equal` is not needed. Keep it only for join keys that can really be null.
+
+#### `nullable_keys`
+- **Type**: `list[string]`
+- **Required**: No (default: empty list)
+- **Description**: Business key columns that may hold a missing value. Use it when the provider has rows with no value in a key column and the row must still be identified by its other key columns. The missing values stay `NULL` in the data; nothing is written in their place.
+- **Example**:
+  ```yaml
+  keys: [sample_name, material, species]
+  nullable_keys: [material, species]
+  ```
+- **Validation Rules** (structural validation; every error names the entity and the field `nullable_keys`):
+  - A listed column that is not in `keys` is an error.
+  - A list that covers every column in `keys` is an error. At least one key column must always have a value.
+  - A fixed entity cannot declare `nullable_keys`. Fixed entities keep their own key rules.
+  - The value must be a list of strings. An empty list is valid.
+- **What changes for a declared column**:
+  - **Normalization** accepts a missing value in a provider-bound project. Every kind of missing value (null, NaN, empty text, whitespace-only text) counts as one value, and is written as `NULL`. Two rows that differ only in the kind of missing value are repeated rows, and normalization, `NON_UNIQUE_KEYS` in data validation and the Change Request key check all report them. A row in which every key column is missing is an error.
+  - **Data validation** reports one `MISSING_KEY_VALUE` warning for each declared column, with the number of missing values. A missing value in an undeclared key column is still an error in a bound project.
+  - **Business ID**: the missing value becomes the part `[column, "null", ""]`. The IDs of rows without a missing key value do not change. The list in `nullable_keys` is not part of the SIMS contract, which stays the ordered `keys` list.
+  - **Links**: a foreign key that joins on a declared column needs `constraints: {allow_null_keys: true}`; see [`allow_null_keys`](#allow_null_keys).
+  - **Output expectations**: `distinct_key_count` counts a row with a missing value in a declared column, with the missing value as one key value.
+- **Do not use a placeholder**: Do not write a text such as `unknown` or `<missing>` in place of a missing value. The text becomes a real value in the data, in the business ID and in SEAD.
+- **Parent entities**: when a separate entity is built from a column that can be empty, do not declare the column nullable on that parent. Remove the empty row with `drop_empty_rows`, and let the child's link stay empty:
+  ```yaml
+  entities:
+    abundance_element:
+      type: entity
+      source: raw
+      columns: [element_name]
+      keys: [element_name]
+      public_id: abundance_element_id
+      drop_empty_rows: [element_name]      # no parent row for a missing element
+    abundance:
+      type: entity
+      source: raw
+      columns: [sample_name, element_name, count]
+      keys: [sample_name, element_name]
+      nullable_keys: [element_name]
+      public_id: abundance_id
+      foreign_keys:
+        - entity: abundance_element
+          local_keys: [element_name]
+          remote_keys: [element_name]
+          how: left
+          constraints:
+            allow_null_keys: true          # abundance_element_id stays NULL for these rows
+  ```
+- **Limit at dispatch**: `nullable_keys` lets a row with a missing key value be identified. It does not make the target column optional. If the missing value ends up in a target column that is not nullable, such as a required foreign key (`taxon_id`), the Change Request reports it before SIMS is called and the whole Change Request is not dispatched until the values are supplied or the rows are removed.
 
 ---
 
@@ -2491,7 +2539,7 @@ options:
 Each expectation must have a unique, non-empty `name`, a configured `entity`, and one supported `metric`:
 
 - `row_count` counts all rows in the entity output.
-- `distinct_key_count` counts distinct combinations of the entity's configured business keys and requires at least one key.
+- `distinct_key_count` counts distinct combinations of the entity's configured business keys and requires at least one key. A row with a null in a key column is not counted, unless the column is listed in [`nullable_keys`](#nullable_keys): there a missing value is part of the key, and every kind of missing value counts as one value.
 - `grouped_row_count` checks the count for each explicitly named value in `groups`. Its `column` must be a configured pre-translation output column; for an unnested entity, the column must survive unnesting or be generated afterward.
 
 Grouped values must be JSON scalars: strings, booleans, finite numbers, or `null`. YAML timestamps and binary values, as well as `NaN` and `Infinity`, fail structural validation. Quote date-like values when they are intended to be strings.

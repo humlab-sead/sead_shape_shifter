@@ -168,6 +168,10 @@ class Entity(BaseModel):
         default=None, description="DEPRECATED: Use system_id/public_id instead. Kept for backward compatibility."
     )
     keys: list[str] = Field(default_factory=list, description="Business/natural key columns from source data")
+    nullable_keys: list[str] = Field(
+        default_factory=list,
+        description="Business key columns that may hold a missing value. A proper subset of keys; not allowed on fixed entities.",
+    )
 
     columns: list[str] = Field(default_factory=list, description="Columns to extract")
     column_types: dict[str, str] | None = Field(

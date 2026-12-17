@@ -314,6 +314,7 @@ def _resolve_trusted_project_context(config: IngesterConfig) -> TrustedProjectCo
     scope_name = raw_context.get("scope_name")
     data_provider_id = raw_context.get("data_provider_id")
     raw_keys = raw_context.get("business_keys") or {}
+    raw_nullable_keys = raw_context.get("nullable_keys") or {}
     mapping_project_name, local_key_columns_by_entity, local_only_approvals = _resolve_local_only_approval_metadata(
         project_name,
         raw_context.get("mapping_project_name"),
@@ -340,6 +341,8 @@ def _resolve_trusted_project_context(config: IngesterConfig) -> TrustedProjectCo
         raise SubmissionContextError("Trusted project context requires a positive integer data_provider_id")
     if not isinstance(raw_keys, dict):
         raise SubmissionContextError("Trusted project context business_keys must map entity names to key lists")
+    if not isinstance(raw_nullable_keys, dict):
+        raise SubmissionContextError("Trusted project context nullable_keys must map entity names to key lists")
     if verified_reconciliation_links and mapping_project_name != project_name:
         raise ReconciliationApprovalError("Verified reconciliation links require mapping sidecar metadata for the trusted project")
     if verified_local_only_aliases and mapping_project_name != project_name:
@@ -353,6 +356,14 @@ def _resolve_trusted_project_context(config: IngesterConfig) -> TrustedProjectCo
             raise SubmissionContextError(f"Trusted project context business_keys['{entity_name}'] must be a list of column names")
         business_keys[entity_name] = tuple(str(column) for column in key_columns)
 
+    nullable_keys: dict[str, tuple[str, ...]] = {}
+    for entity_name, key_columns in raw_nullable_keys.items():
+        if not isinstance(entity_name, str) or not entity_name.strip():
+            raise SubmissionContextError("Trusted project context nullable_keys requires non-empty entity names")
+        if not isinstance(key_columns, (list, tuple)):
+            raise SubmissionContextError(f"Trusted project context nullable_keys['{entity_name}'] must be a list of column names")
+        nullable_keys[entity_name] = tuple(str(column) for column in key_columns)
+
     return TrustedProjectContext(
         project_name=project_name.strip(),
         provider_code=provider_code.strip(),
@@ -360,6 +371,7 @@ def _resolve_trusted_project_context(config: IngesterConfig) -> TrustedProjectCo
         scope_name=scope_name.strip(),
         data_provider_id=data_provider_id,
         business_keys=business_keys,
+        nullable_keys=nullable_keys,
         mapping_project_name=mapping_project_name,
         local_key_columns_by_entity=local_key_columns_by_entity,
         local_only_approvals=local_only_approvals,

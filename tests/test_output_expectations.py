@@ -57,6 +57,43 @@ def test_distinct_key_count_excludes_rows_with_any_null_key_component() -> None:
     assert evaluation.results[0].expected_limit == {"equals": 2}
 
 
+def test_distinct_key_count_counts_a_missing_value_in_a_nullable_key_column_as_one_value() -> None:
+    project = ShapeShiftProject(
+        cfg={
+            "entities": {"sample": {"keys": ["sample_name", "material"], "nullable_keys": ["material"]}},
+            "options": {"output_expectations": [{"name": "samples", "entity": "sample", "metric": "distinct_key_count", "equals": 3}]},
+        }
+    )
+    table = pd.DataFrame(
+        {
+            "sample_name": ["a", "a", "a", "a", "b", pd.NA],
+            "material": pd.Series(["wood", pd.NA, None, "  ", pd.NA, "wood"], dtype=object),
+        }
+    )
+
+    evaluation = evaluate_output_expectations(project, {"sample": table}, {})
+
+    # (a, wood), (a, missing) and (b, missing). Every kind of missing material counts as one value,
+    # and the row without the undeclared key sample_name is not counted.
+    assert evaluation.results[0].measured_value == 3
+    assert evaluation.passed is True
+
+
+def test_distinct_key_count_with_a_numeric_nullable_key_column_does_not_change_the_table() -> None:
+    project = ShapeShiftProject(
+        cfg={
+            "entities": {"sample": {"keys": ["sample_name", "depth"], "nullable_keys": ["depth"]}},
+            "options": {"output_expectations": [{"name": "samples", "entity": "sample", "metric": "distinct_key_count", "equals": 3}]},
+        }
+    )
+    table = pd.DataFrame({"sample_name": ["a", "a", "a", "b"], "depth": [1.5, None, float("nan"), None]})
+
+    evaluation = evaluate_output_expectations(project, {"sample": table}, {})
+
+    assert evaluation.results[0].measured_value == 3
+    assert table["depth"].dtype == "float64"
+
+
 def test_grouped_count_evaluates_only_configured_groups_including_null() -> None:
     project = project_with(
         [

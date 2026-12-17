@@ -427,6 +427,22 @@ class TableConfig:
         return [key for key in keys if isinstance(key, str)]
 
     @property
+    def nullable_keys(self) -> list[str]:
+        """Return the business key columns that may hold a missing value, in declared order.
+
+        A scalar string becomes a one-item list and items that are not strings are dropped. The list is
+        empty when the field is absent and for a fixed entity, which keeps its own key rules.
+        """
+        if self.type == "fixed":
+            return []
+        declared: str | list[Any] = self.entity_cfg.get("nullable_keys", []) or []
+        if isinstance(declared, str):
+            return [declared]
+        if not isinstance(declared, list):
+            return []
+        return [column for column in declared if isinstance(column, str)]
+
+    @property
     def columns(self) -> list[str]:
         """Return the configured columns.
 

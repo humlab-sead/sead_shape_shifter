@@ -357,6 +357,13 @@ class DataValidationOrchestrator:
         return core_project.get_table(entity_name).foreign_keys
 
     @staticmethod
+    def _nullable_keys(core_project: ShapeShiftProject, entity_name: str) -> list[str]:
+        """Return the business key columns the entity declares in `nullable_keys`, or an empty list."""
+        if not isinstance(core_project, ShapeShiftProject) or not core_project.has_table(entity_name):
+            return []
+        return core_project.get_table(entity_name).nullable_keys
+
+    @staticmethod
     def _attach_saved_fk_identity(
         integrity_issues: list[DataValidationIssue],
         saved_foreign_keys: list[ForeignKeyConfig],
@@ -482,12 +489,19 @@ class DataValidationOrchestrator:
 
         keys: list[str] = entity_cfg.get("keys", [])
         if keys:
+            nullable_keys: list[str] = self._nullable_keys(core_project, entity_name)
             issues.extend(BusinessKeyProducedValidator.validate(df, keys, entity_name))
             issues.extend(
-                BusinessKeyValuesValidator.validate(df, keys, entity_name, bound=is_provider_bound(core_project.cfg.get("metadata")))
+                BusinessKeyValuesValidator.validate(
+                    df,
+                    keys,
+                    entity_name,
+                    bound=is_provider_bound(core_project.cfg.get("metadata")),
+                    nullable_keys=nullable_keys,
+                )
             )
             if self._validator_enabled("natural_key_uniqueness"):
-                issues.extend(NaturalKeyUniquenessValidator.validate(df, keys, entity_name))
+                issues.extend(NaturalKeyUniquenessValidator.validate(df, keys, entity_name, nullable_keys=nullable_keys))
 
         fk_configs: list[dict[str, Any]] = entity_cfg.get("foreign_keys", [])
         saved_foreign_keys: list[ForeignKeyConfig] = self._saved_foreign_keys(core_project, entity_name)
