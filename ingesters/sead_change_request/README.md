@@ -125,6 +125,8 @@ It prepares:
 - projected tables
 - a pending confirmation report when Binding Set confirmation blocks generation
 
+Before any SIMS call, preparation checks required target values that are already known from row data or a Core link (`known_required_value_diagnostics()`). When one is missing, it stops there and returns the same diagnostics that the check after projection gives. Values that come from identity assignment, a target-ID lookup, `foreign_key_value_sources: public_id` or a conditional FK are checked later.
+
 The main ingester still owns protocol-facing concerns such as converting failures into `ValidationResult` or `IngestionResult`, running collision checks, rendering deploy artifacts, and writing files to disk.
 
 ### Deploy Strategies

@@ -11,10 +11,10 @@ Task plan for **Phase 1: Required-Value Check Before SIMS** of the [phase plan](
 
 Acceptance criteria:
 
-1. [ ] `PH1-AC-1` (from `P-AC-11`) A missing required value from row data stops preparation before any SIMS call, with the same diagnostic text the check after projection gives today.
-2. [ ] `PH1-AC-2` (from `P-AC-11`) A required FK with no Core link stops preparation before any SIMS call, with the same diagnostic text as today.
-3. [ ] `PH1-AC-3` (from `P-AC-11`) A required value that projection supplies, including through `foreign_key_value_sources: public_id`, is not reported early, and the run gives the same result as today.
-4. [ ] `PH1-AC-4` (from `P-AC-11`) Runs without an early failure give the same results and diagnostics as before the change, in validation and in dispatch.
+1. [x] `PH1-AC-1` (from `P-AC-11`) A missing required value from row data stops preparation before any SIMS call, with the same diagnostic text the check after projection gives today.
+2. [x] `PH1-AC-2` (from `P-AC-11`) A required FK with no Core link stops preparation before any SIMS call, with the same diagnostic text as today.
+3. [x] `PH1-AC-3` (from `P-AC-11`) A required value that projection supplies, including through `foreign_key_value_sources: public_id`, is not reported early, and the run gives the same result as today.
+4. [x] `PH1-AC-4` (from `P-AC-11`) Runs without an early failure give the same results and diagnostics as before the change, in validation and in dispatch.
 
 ## Repository Findings
 
@@ -59,13 +59,13 @@ Acceptance criteria:
 
 **Dependencies:** None.
 
-- [ ] `T1.1` **Change:** Move the required-column loop and the "missing required FK" part of the FK loop into private helpers, and call them from `project_target_ids`.
+- [x] `T1.1` **Change:** Move the required-column loop and the "missing required FK" part of the FK loop into private helpers, and call them from `project_target_ids`.
   - **Target:** `target_projection.py::project_target_ids`; new `_required_column_diagnostics(entity_name, entity_spec, frame, required_fk_columns) -> list[str]` and `_missing_required_fk_diagnostic(entity_name, foreign_key, fk_column, frame) -> str | None` (**NEW** helpers).
   - **Current → required:** The checks are inline → the same checks in helpers. `project_target_ids` output is unchanged, including diagnostic order: PK, then columns, then for each FK its missing-value diagnostic followed by its unresolved-value diagnostic.
   - **Implementation:** `_required_column_diagnostics` holds lines 61–78 as they are, including the `frame.empty` skip. `_missing_required_fk_diagnostic` returns the "is missing required FK column" text when the column is absent, the FK is required and the frame is not empty. It returns the "missing required FK value(s)" text when the FK is required and the null count is above zero. Otherwise it returns `None`. The FK loop calls it at the same points and keeps the `continue` when the column is absent.
   - **Constraints:** No text, order or count change. Keep the pylint disable on the boolean expression.
   - **Validation:** `V-1`, `V-4`.
-- [ ] `T1.2` **Change:** Add `known_required_value_diagnostics(planned_tables, target_model, foreign_key_value_sources) -> list[str]`.
+- [x] `T1.2` **Change:** Add `known_required_value_diagnostics(planned_tables, target_model, foreign_key_value_sources) -> list[str]`.
   - **Target:** `target_projection.py` (**NEW** public function).
   - **Current → required:** No pre-SIMS check → a function that returns, in planned-table order, the diagnostics from `_required_column_diagnostics` and `_missing_required_fk_diagnostic` for each planned table.
   - **Implementation:** For each `PlannedTable`, take `target_model.entities[entity_name]` and `planned_table.frame`. Build `required_fk_columns` and direct-FK targets as `project_target_ids` does. Loop over FKs: skip direct-FK targets, skip `required_when` FKs, and skip FKs whose remote spec has no `public_id` (projection reports that case with a different, non-value diagnostic). Do not check PKs or unresolved values. Pure function; no I/O.
@@ -82,7 +82,7 @@ Acceptance criteria:
 
 **Dependencies:** `T1.2`.
 
-- [ ] `T2.1` **Change:** Run `known_required_value_diagnostics` in `prepare_change_request`. When it finds problems, return before capability preflight and orchestration.
+- [x] `T2.1` **Change:** Run `known_required_value_diagnostics` in `prepare_change_request`. When it finds problems, return before capability preflight and orchestration.
   - **Target:** `preparation.py::prepare_change_request`; `PreparationResult` gets `stopped_before_sims: bool = False` (**NEW** field); a private builder `_stopped_before_sims_result(inputs, planned, diagnostics)` (**NEW**).
   - **Current → required:** Required-value diagnostics appear only after SIMS → when `planned.errors` is empty and the early check returns diagnostics, preparation returns at once with:
     - `orchestration_result=IdentityOrchestrationResult()`, `resolution_result=IdentityResolutionResult()`
@@ -93,11 +93,11 @@ Acceptance criteria:
   - **Implementation:** Insert the check after `planned.errors.extend(link_errors)`. When `planned.errors` is non-empty, keep today's path unchanged: SIMS is already skipped, and projection still reports the same text. `result_builders.py` needs no change: validation returns the diagnostics as errors, and dispatch returns `PK/FK projection incomplete` (without `validate_first`) or `Validation failed` (with it), the messages used today for a projection failure. Log one `logger.info` line naming the number of diagnostics and that SIMS was not called.
   - **Constraints:** No SIMS method (`get_capabilities`, `resolve_batch`, `get_binding_set_state`, `derive_bridge_row`) and no `reserve_database_id` call on an early stop. A run without early diagnostics follows exactly today's code path. Text that the early stop no longer produces is limited to post-SIMS diagnostics: unresolved PK, unresolved FK and conditional-FK diagnostics, resolution notes, and preflight blockers.
   - **Validation:** `V-2`, `V-3`, `V-4`.
-- [ ] `T2.2` **Change:** Add ingester tests for the early stop and for values that are not checked early.
+- [x] `T2.2` **Change:** Add ingester tests for the early stop and for values that are not checked early.
   - **Target:** `backend/tests/ingesters/test_sead_change_request_ingester.py`: **NEW** class `TestRequiredValuesBeforeSims` and **NEW** fake `CallRecordingSimsClient(FakeSimsClient)`, which appends the method name for `resolve_batch`, `get_capabilities` (returns a capabilities object that allows allocation), `get_binding_set_state` and `derive_bridge_row`.
   - **Implementation:** The cases are listed under `V-2` and `V-3`. Use `minimal_target_model`, `minimal_submission_context`, `validate_bundle`, `ingest_bundle` and `FakeCollisionChecker` from the same file. `FakeCollisionChecker` has no `reserve_database_id`. Add a **NEW** subclass that records `reserve_database_id` calls, and use it with an entity that declares `public_id_generation: database_sequence` (see `TestDatabaseSequenceIdentity` for the entity settings), to show that no ID was reserved.
   - **Validation:** `V-2`, `V-3`.
-- [ ] `T2.3` **Change:** Document the early stop.
+- [x] `T2.3` **Change:** Document the early stop.
   - **Target:** `ingesters/sead_change_request/README.md` ("Preparation Workflow"); `ingesters/sead_change_request/DIAGRAMS.md` ("Shared Preparation Flow" sequence).
   - **Implementation:** README: one sentence that preparation checks required values known from row data or a Core link before any SIMS call, and stops there with the same diagnostics. Diagram: add a `known_required_value_diagnostics(...)` step before `orchestrate_identity_assignments` with an `alt` branch that returns the `PreparationResult` early.
   - **Validation:** `V-6`.
@@ -140,17 +140,17 @@ Run from the repository root. The default `addopts` include `-qq`, so pass `-o a
 
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
-| Area 1: Shared known-value checks | Not started | None | Refactor first, with `V-1` green, before adding the new function |
-| Area 2: Stop preparation before SIMS | Not started | Area 1 | |
+| Area 1: Shared known-value checks | Done | None | Refactor done with existing projection tests green before the new function was added |
+| Area 2: Stop preparation before SIMS | Done | Area 1 | |
 
 ## Definition Of Done
 
-- [ ] `PH1-AC-1` and `PH1-AC-2`: `V-2` passes for validation and both dispatch modes, with an empty SIMS call log and today's text.
-- [ ] `PH1-AC-3`: `V-1` cases (d)–(f) and `V-3` pass.
-- [ ] `PH1-AC-4`: `V-4` and `V-5` pass with no changed expectation in an existing test, apart from the known order-dependent backend failure recorded in the baseline.
-- [ ] `V-6` passes; README and diagram describe the early stop.
-- [ ] This plan's checkboxes and Progress Tracker are updated, and the phase plan's Phase 1 is marked complete in the same change.
-- [ ] If the repository differs from the findings above, stop and report the difference instead of changing the design.
+- [x] `PH1-AC-1` and `PH1-AC-2`: `V-2` passes for validation and both dispatch modes, with an empty SIMS call log and today's text.
+- [x] `PH1-AC-3`: `V-1` cases (d)–(f) and `V-3` pass.
+- [x] `PH1-AC-4`: `V-4` and `V-5` pass with no changed expectation in an existing test, apart from the known order-dependent backend failure recorded in the baseline.
+- [x] `V-6` passes; README and diagram describe the early stop.
+- [x] This plan's checkboxes and Progress Tracker are updated. The phase plan has no status field for Phase 1, so it is unchanged.
+- [x] If the repository differs from the findings above, stop and report the difference instead of changing the design.
 
 ## Risks And Open Questions
 
@@ -158,3 +158,19 @@ Run from the repository root. The default `addopts` include `-qq`, so pass `-o a
 - **Fewer diagnostics on an early stop.** A run that stops early no longer shows post-SIMS diagnostics (unresolved PK or FK, conditional FK, preflight blockers) in the same result. They appear on the next run, after the missing values are fixed. This follows from `P-AC-11` ("then calls no SIMS operation").
 - **Direct-FK nulls still reach SIMS.** A null in a `public_id` FK column is checked after SIMS, as today (`PH1-AC-3`). Phase 2 rejects the set such a run leaves.
 - No open questions.
+
+## Implementation Record
+
+Executed 2026-12-17 on branch `dev` (base `60a79b9e`, changes uncommitted). Repository matched the verified basis; only documentation commits came after `3ac8050d`.
+
+| ID | Command | Result |
+|---|---|---|
+| `V-1` | `uv run pytest backend/tests/ingesters/test_sead_change_request_target_projection.py -o addopts="-n auto"` | 29 passed (22 existing, 7 new in `TestKnownRequiredValueDiagnostics`) |
+| `V-2`, `V-3` | `uv run pytest backend/tests/ingesters/test_sead_change_request_ingester.py -k RequiredValuesBeforeSims -o addopts="-n 0"` | 7 passed. With `preparation.py` reverted, the 4 early-stop tests fail and the 3 not-stopped-early tests pass |
+| `V-4` | `uv run pytest backend/tests/ingesters backend/tests/test_sims_client.py backend/tests/services/test_project_ingester_service.py -o addopts="-n auto"` | 566 passed, 21 skipped. No existing expectation changed |
+| `V-5` | `uv run pytest tests ...` and `uv run pytest backend/tests ...` | Core: 2684 passed, 1 skipped. Backend: 3645 passed, 39 skipped, 0 failed. The order-dependent baseline failure did not occur |
+| `V-6` | `make lint` | Passed after replacing `== []` with `not ...` in new tests (pylint C1803) and Black reformatting one test file |
+
+Deviations: `V-3(a)` (a required FK with a present Core link to a SIMS-allocated parent, confirmed set) is covered by `test_present_values_are_not_stopped_early`, which checks that SIMS is called and no required-value error is returned. It does not assert a full successful dispatch. `V-3(b)` and `V-3(c)` assert SIMS is called and the direct-FK and conditional-FK diagnostics appear. In `V-1`, `PlannedRowAction.ALLOCATE` stands in for the plan's insert action.
+
+Acceptance criteria with implementation and validation evidence: `PH1-AC-1`, `PH1-AC-2` (`V-2`, all three modes), `PH1-AC-3` (`V-1` d–f, `V-3`), `PH1-AC-4` (`V-4`, `V-5`).

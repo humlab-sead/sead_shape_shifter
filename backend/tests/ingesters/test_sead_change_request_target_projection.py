@@ -10,6 +10,7 @@ from ingesters.sead_change_request.contracts import (
     ResolvedIdentityTable,
 )
 from ingesters.sead_change_request.staging_eligibility import PendingDeploymentMap
+from ingesters.sead_change_request.target_projection import known_required_value_diagnostics
 from src.target_model.models import TargetModel
 
 
@@ -595,3 +596,88 @@ class TestProjectPendingDeploymentValues:
         result = project_target_ids(identity_result, _staging_model(), pending=PendingDeploymentMap())
 
         assert "Entity 'analysis_value' has 1 unresolved FK value(s) for 'analysis_entity_id'" in result.diagnostics
+
+
+def _sample_model_with_required_columns() -> TargetModel:
+    """Build a sample entity with a required column and two required foreign keys."""
+    return minimal_target_model(
+        sample_group={"role": "fact", "public_id": "sample_group_id"},
+        sample_type={"role": "lookup", "public_id": "sample_type_id"},
+        sample={
+            "role": "fact",
+            "public_id": "physical_sample_id",
+            "columns": {"sample_name": {"type": "string", "required": True, "nullable": False}},
+            "foreign_keys": [
+                {"entity": "sample_group", "required": True},
+                {"entity": "sample_type", "required": True},
+            ],
+        },
+    )
+
+
+def _planned_sample(frame: pd.DataFrame) -> PlannedTable:
+    return make_planned_table("sample", frame, [PlannedRowAction.ALLOCATE] * len(frame))
+
+
+def _resolved_sample(frame: pd.DataFrame) -> IdentityResolutionResult:
+    return IdentityResolutionResult(
+        tables={"sample": make_resolved_table("sample", frame, [ChangeRowState.NEWLY_ALLOCATED_ENTITY] * len(frame), [601] * len(frame))}
+    )
+
+
+class TestKnownRequiredValueDiagnostics:
+    """Tests for the required-value check that runs before any SIMS call."""
+
+    def test_matches_value_diagnostics_of_project_target_ids(self):
+        frame = pd.DataFrame(
+            {"system_id": [10], "physical_sample_id": [None], "sample_name": [None], "sample_group_id": [None], "sample_type_id": [None]}
+        )
+        model = _sample_model_with_required_columns()
+
+        early = known_required_value_diagnostics([_planned_sample(frame)], model)
+        projected = project_target_ids(_resolved_sample(frame), model).diagnostics
+
+        assert early
+        assert early == projected
+
+    def test_reports_null_required_column(self):
+        frame = pd.DataFrame({"system_id": [10, 11], "sample_name": ["a", None], "sample_group_id": [1, 1], "sample_type_id": [1, 1]})
+
+        result = known_required_value_diagnostics([_planned_sample(frame)], _sample_model_with_required_columns())
+
+        assert result == ["Entity 'sample' has 1 null value(s) in required target column 'sample_name'"]
+
+    def test_reports_absent_required_fk_column(self):
+        frame = pd.DataFrame({"system_id": [10], "sample_name": ["a"], "sample_type_id": [1]})
+
+        result = known_required_value_diagnostics([_planned_sample(frame)], _sample_model_with_required_columns())
+
+        assert result == ["Entity 'sample' is missing required FK column 'sample_group_id' for 'sample_group'"]
+
+    def test_direct_fk_target_with_null_value_is_not_reported(self):
+        frame = pd.DataFrame({"system_id": [10], "location_id": [None], "location_type_id": [None]})
+        model = minimal_target_model(
+            location_type={"role": "lookup", "public_id": "location_type_id"},
+            location={"role": "fact", "public_id": "location_id", "foreign_keys": [{"entity": "location_type", "required": True}]},
+        )
+        planned = make_planned_table("location", frame, [PlannedRowAction.ALLOCATE])
+
+        result = known_required_value_diagnostics([planned], model, foreign_key_value_sources={"location": {"location_type": "public_id"}})
+
+        assert not result
+
+    def test_conditional_fk_with_null_value_is_not_reported(self):
+        frame = pd.DataFrame({"system_id": [10], "location_id": [None], "location_type_id": [None]})
+        planned = make_planned_table("location", frame, [PlannedRowAction.ALLOCATE])
+
+        assert not known_required_value_diagnostics([planned], conditional_location_target_model())
+
+    def test_present_core_link_is_not_reported(self):
+        frame = pd.DataFrame({"system_id": [10], "sample_name": ["a"], "sample_group_id": [1], "sample_type_id": [2]})
+
+        assert not known_required_value_diagnostics([_planned_sample(frame)], _sample_model_with_required_columns())
+
+    def test_empty_frame_is_not_reported(self):
+        frame = pd.DataFrame({"system_id": []})
+
+        assert not known_required_value_diagnostics([_planned_sample(frame)], _sample_model_with_required_columns())

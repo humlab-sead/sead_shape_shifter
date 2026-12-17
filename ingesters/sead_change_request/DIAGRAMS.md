@@ -67,6 +67,7 @@ sequenceDiagram
     participant Inputs as Input resolution
     participant Planning as Table planning
     participant Prep as prepare_change_request()
+    participant Known as Known required values
     participant Orch as Identity orchestration
     participant Resolve as Identity resolution
     participant Project as PK/FK target projection
@@ -78,6 +79,13 @@ sequenceDiagram
     Ingester->>Planning: plan_bundle(bundle, target_model.entities)
     Planning-->>Ingester: PlannedBundle
     Ingester->>Prep: prepare_change_request(inputs, planned)
+    Prep->>Known: known_required_value_diagnostics(...)
+    Known-->>Prep: diagnostics
+
+    alt A required value is known to be missing
+        Prep-->>Ingester: PreparationResult (stopped_before_sims, no SIMS call)
+    end
+
     Prep->>Orch: orchestrate_identity_assignments(...)
     Orch-->>Prep: assignments and Binding Set state
     Prep->>Resolve: resolve_planned_tables(...)

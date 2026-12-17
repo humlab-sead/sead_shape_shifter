@@ -4,6 +4,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 import pandas as pd
+from loguru import logger
 
 from ingesters.sead_change_request.capability_preflight import has_sims_identity_operations, preflight_capabilities
 from ingesters.sead_change_request.contracts import (
@@ -36,7 +37,7 @@ from ingesters.sead_change_request.staging_eligibility import (
     collect_pending_deployment,
     resolve_staged_children,
 )
-from ingesters.sead_change_request.target_projection import project_target_ids
+from ingesters.sead_change_request.target_projection import known_required_value_diagnostics, project_target_ids
 from src.reconciliation.mapping_model import encode_local_key
 from src.target_model.models import TargetModel
 
@@ -94,6 +95,7 @@ class PreparationResult:
     pending_deployment: PendingDeploymentMap = field(default_factory=PendingDeploymentMap)
     change_package: ChangeRequestPackage | None = None
     direct_fk_diagnostics: list[str] = field(default_factory=list)
+    stopped_before_sims: bool = False
 
 
 async def prepare_change_request(
@@ -106,6 +108,15 @@ async def prepare_change_request(
     """Run the shared preparation workflow after inputs are resolved."""
     approved_existing_target_ids, link_errors = _verified_reconciliation_link_targets(inputs, planned.tables)
     planned.errors.extend(link_errors)
+    if not planned.errors:
+        early_diagnostics = known_required_value_diagnostics(
+            planned.tables,
+            inputs.target_model,
+            foreign_key_value_sources=inputs.foreign_key_value_sources,
+        )
+        if early_diagnostics:
+            logger.info(f"Stopped before SIMS: {len(early_diagnostics)} required-value diagnostic(s); SIMS was not called")
+            return _stopped_before_sims_result(inputs, planned, early_diagnostics)
     preflight_result: CapabilityPreflightResult | None = None
     orchestration_result: IdentityOrchestrationResult
     if planned.errors:
@@ -210,6 +221,23 @@ async def prepare_change_request(
         pending_deployment=pending_deployment,
         change_package=change_package,
         direct_fk_diagnostics=direct_fk_diagnostics,
+    )
+
+
+def _stopped_before_sims_result(inputs: ResolvedInputs, planned: PlannedBundle, diagnostics: list[str]) -> PreparationResult:
+    """Build the result for a run that stopped before any SIMS call.
+
+    The diagnostics are placed in the projection result, so validation and dispatch
+    report them with the same messages as a failure found after projection.
+    """
+    return PreparationResult(
+        inputs=inputs,
+        planned=planned,
+        orchestration_result=IdentityOrchestrationResult(),
+        resolution_result=IdentityResolutionResult(),
+        projection_result=TargetProjectionResult(diagnostics=diagnostics),
+        outcome_summary=SubmissionOutcomeSummary(),
+        stopped_before_sims=True,
     )
 
 

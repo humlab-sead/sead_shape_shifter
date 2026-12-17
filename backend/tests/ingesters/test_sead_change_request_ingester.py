@@ -2853,6 +2853,206 @@ class TestDatabaseSequenceIdentity:
         assert sims_client.batch_calls == 0
 
 
+class CallRecordingSimsClient(FakeSimsClient):
+    """Fake SIMS client that records the name of every SIMS method that is called."""
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.calls: list[str] = []
+
+    async def resolve_batch(self, items, submission_context):
+        self.calls.append("resolve_batch")
+        return await super().resolve_batch(items, submission_context)
+
+    async def get_capabilities(self) -> CapabilitiesResponse:
+        self.calls.append("get_capabilities")
+        return CapabilitiesResponse(
+            version="1.0",
+            entities=[
+                EntityCapabilityResponse(
+                    entity_type=entity_type,
+                    entity_subtype="shared_metadata",
+                    bind_existing=True,
+                    allocate_new=True,
+                    auto_confirm=True,
+                    accept_uuid=False,
+                )
+                for entity_type in ("sample", "sample_group", "location", "location_type")
+            ],
+        )
+
+    async def get_binding_set_state(self, binding_set_uuid: str) -> str:
+        self.calls.append("get_binding_set_state")
+        return await super().get_binding_set_state(binding_set_uuid)
+
+    async def derive_bridge_row(self, entity_name: str, row: dict, submission_context) -> dict:
+        self.calls.append("derive_bridge_row")
+        return await super().derive_bridge_row(entity_name, row, submission_context)
+
+
+class ReservationRecordingCollisionChecker(FakeCollisionChecker):
+    """Fake collision checker that records database-sequence reservations."""
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.reservations: list[tuple[str, str]] = []
+
+    async def reserve_database_id(self, table_name: str, public_id_column: str) -> int:
+        self.reservations.append((table_name, public_id_column))
+        return 9000 + len(self.reservations)
+
+
+def required_sample_target_model(**sample_overrides: Any) -> dict:
+    """Build a sample entity with a required name column and a required sample_group FK."""
+    sample: dict[str, Any] = {
+        "role": "fact",
+        "public_id": "physical_sample_id",
+        "target_table": "tbl_physical_samples",
+        "columns": {"sample_name": {"required": True, "type": "string", "nullable": False}},
+        "foreign_keys": [{"entity": "sample_group", "required": True}],
+    }
+    sample.update(sample_overrides)
+    return minimal_target_model(
+        sample_group={"role": "fact", "public_id": "sample_group_id", "target_table": "tbl_sample_groups"},
+        sample=sample,
+    )
+
+
+class TestRequiredValuesBeforeSims:
+    """A known missing required value stops preparation before any SIMS call."""
+
+    @staticmethod
+    def _ingester(
+        tmp_path: Path,
+        frame: pd.DataFrame,
+        sims_client: FakeSimsClient,
+        *,
+        target_model: dict | None = None,
+        collision_checker: object | None = None,
+    ) -> SeadChangeRequestIngester:
+        extra: dict[str, Any] = {
+            "tables": {"sample": frame},
+            "target_model": target_model or required_sample_target_model(),
+            "submission_context": minimal_submission_context(),
+            "sims_client": sims_client,
+        }
+        if collision_checker is not None:
+            extra["collision_checker"] = collision_checker
+        return SeadChangeRequestIngester(
+            IngesterConfig(host="localhost", port=5432, dbname="test_db", user="test_user", output_folder=str(tmp_path), extra=extra)
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("frame", "expected"),
+        [
+            pytest.param(
+                pd.DataFrame({"physical_sample_id": [None], "sample_name": [None], "sample_group_id": [1]}),
+                ["Entity 'sample' has 1 null value(s) in required target column 'sample_name'"],
+                id="null-required-column",
+            ),
+            pytest.param(
+                pd.DataFrame({"physical_sample_id": [None], "sample_name": ["A"], "sample_group_id": [None]}),
+                ["Entity 'sample' has 1 missing required FK value(s) for 'sample_group_id'"],
+                id="null-required-fk",
+            ),
+            pytest.param(
+                pd.DataFrame({"physical_sample_id": [None], "sample_name": ["A"]}),
+                ["Entity 'sample' is missing required FK column 'sample_group_id' for 'sample_group'"],
+                id="absent-required-fk-column",
+            ),
+        ],
+    )
+    async def test_missing_required_value_makes_no_sims_call(self, tmp_path, frame, expected):
+        sims_client = CallRecordingSimsClient(binding_set_state="proposed")
+        ingester = self._ingester(tmp_path, frame, sims_client)
+
+        validation = await validate_bundle(ingester)
+        dispatch = await ingest_bundle(ingester, validate_first=False)
+        dispatch_validated = await ingest_bundle(ingester, validate_first=True)
+
+        assert not sims_client.calls
+        assert validation.is_valid is False
+        assert validation.errors == expected
+        assert dispatch.success is False
+        assert dispatch.message == "PK/FK projection incomplete"
+        assert dispatch.error_details == "\n".join(expected)
+        assert dispatch_validated.success is False
+        assert dispatch_validated.message == "Validation failed"
+        assert dispatch_validated.error_details == "\n".join(expected)
+        assert not list(Path(tmp_path).iterdir())
+
+    @pytest.mark.asyncio
+    async def test_missing_required_value_reserves_no_database_id(self, tmp_path):
+        sims_client = CallRecordingSimsClient(binding_set_state="proposed")
+        checker = ReservationRecordingCollisionChecker()
+        frame = pd.DataFrame({"physical_sample_id": [None], "sample_name": [None], "sample_group_id": [1]})
+        model = required_sample_target_model(public_id_generation="database_sequence", identity_tracking="derived", reconciliation="derive")
+        ingester = self._ingester(tmp_path, frame, sims_client, target_model=model, collision_checker=checker)
+
+        validation = await validate_bundle(ingester)
+        dispatch = await ingest_bundle(ingester, validate_first=True)
+
+        assert validation.is_valid is False
+        assert dispatch.success is False
+        assert not checker.reservations
+        assert not sims_client.calls
+
+    @pytest.mark.asyncio
+    async def test_present_values_are_not_stopped_early(self, tmp_path):
+        sims_client = CallRecordingSimsClient()
+        frame = pd.DataFrame({"physical_sample_id": [None], "sample_name": ["A"], "sample_group_id": [1]})
+        ingester = self._ingester(tmp_path, frame, sims_client)
+
+        validation = await validate_bundle(ingester)
+
+        assert "resolve_batch" in sims_client.calls
+        assert not any("required" in error for error in validation.errors)
+
+    @pytest.mark.asyncio
+    async def test_direct_fk_null_value_still_reaches_sims(self, tmp_path):
+        sims_client = CallRecordingSimsClient()
+        tables = {"location": pd.DataFrame({"location_id": [None], "location_type_id": [None]})}
+        ingester = make_direct_fk_ingester(
+            tables,
+            collision_checker=FakeCollisionChecker(),
+            extra={"sims_client": sims_client},
+            output_folder=str(tmp_path),
+        )
+
+        result = await ingester.validate_tables(tables)
+
+        assert sims_client.calls
+        assert result.is_valid is False
+        assert any("missing direct FK value" in error for error in result.errors)
+
+    @pytest.mark.asyncio
+    async def test_conditional_fk_null_value_still_reaches_sims(self, tmp_path):
+        sims_client = CallRecordingSimsClient()
+        tables = {"location": pd.DataFrame({"location_id": [None], "location_type_id": [None]})}
+        ingester = SeadChangeRequestIngester(
+            IngesterConfig(
+                host="localhost",
+                port=5432,
+                dbname="test_db",
+                user="test_user",
+                output_folder=str(tmp_path),
+                extra={
+                    "tables": tables,
+                    "target_model": conditional_location_target_model(),
+                    "submission_context": minimal_submission_context(),
+                    "sims_client": sims_client,
+                },
+            )
+        )
+
+        result = await ingester.validate_tables(tables)
+
+        assert sims_client.calls
+        assert result.is_valid is False
+        assert any("conditional FK" in error for error in result.errors)
+
+
 class TestSeadChangeRequestIngesterStagingValidation:
     """Tests for inline-staging configuration and eligibility."""
 
