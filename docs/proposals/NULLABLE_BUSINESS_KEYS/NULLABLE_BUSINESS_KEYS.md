@@ -5,7 +5,7 @@
 - Proposed change request — draft for review
 - Scope: business-key declaration, key presence and uniqueness checks, business ID encoding, and project guidance
 - Goal: let a project keep a data provider's missing values in business keys as `NULL`, with a stable SIMS identity, without editing the delivery
-- Alternative to [Carry Missing Source Values Through As A System Marker](MISSING_VALUE_MARKER.md), which solves the same problem with a marker string
+- Alternative to [Carry Missing Source Values Through As A System Marker](../MISSING_VALUE_MARKER.md), which solves the same problem with a marker string
 
 ## Summary
 
@@ -44,7 +44,7 @@ The repository guidance currently forbids such placeholders, so a provider-bound
 
 - Fixed entities. The inline fixed-row check (`src/specifications/entity.py`) and the fixed-entity mapping check (`src/reconciliation/fixed_entity_mapping_changes.py`) keep their current rules, and `nullable_keys` on a fixed entity is a structural error.
 - Deciding what the curator should do with the missing values.
-- A general policy for missing foreign-key join values. See [FK Null-Key Policy Model](future/FK_NULL_KEY_POLICY_MODEL.md). This proposal uses the existing `allow_null_keys` and `null_keys_equal` options as they are.
+- A general policy for missing foreign-key join values. See [FK Null-Key Policy Model](../future/FK_NULL_KEY_POLICY_MODEL.md). This proposal uses the existing `allow_null_keys` and `null_keys_equal` options as they are.
 - Changing the target model or the SEAD schema to make columns nullable that SEAD does not allow to be null.
 - New Change Request behavior beyond the key check and the earlier required-value check. Existing null rendering and diagnostics are used as they are.
 - A SIMS operation to reject a `proposed` binding set. It would also cover failures found after SIMS has resolved identities, and is a separate SIMS change.
@@ -133,7 +133,7 @@ The Change Request runs the required-column and required-FK checks of `project_t
 
 ## Alternatives Considered
 
-- **System marker string converted to `NULL` in the Change Request** ([MISSING_VALUE_MARKER.md](MISSING_VALUE_MARKER.md)). Rejected. It needs several pieces this design avoids:
+- **System marker string converted to `NULL` in the Change Request** ([MISSING_VALUE_MARKER.md](../MISSING_VALUE_MARKER.md)). Rejected. It needs several pieces this design avoids:
   - a reserved value and a source collision check
   - a conversion step and a nullability check in the Change Request
   - a skip rule for parent rows made only of markers
