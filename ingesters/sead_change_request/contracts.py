@@ -127,6 +127,9 @@ class TrustedProjectContext:
     - ``data_provider_id`` is the operator-reconciled SEAD provider ID from the project's
       fixed row;
     - ``business_keys`` maps each tracked entity to its ordered ``EntityConfig.keys``.
+    - ``nullable_keys`` maps each entity that declares ``nullable_keys`` to those key columns. A
+      missing value in one of them is allowed and gets a ``null`` part in the business ID. It is
+      not part of the SIMS contract, which stays the ordered key list.
     - ``mapping_project_name``, ``local_key_columns_by_entity``, and
       ``local_only_approvals`` carry committed approvals from the normalized sidecar.
     - ``verified_local_only_approval_owners`` records each approval owner after the backend
@@ -146,6 +149,7 @@ class TrustedProjectContext:
     scope_name: str
     data_provider_id: int
     business_keys: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    nullable_keys: dict[str, tuple[str, ...]] = field(default_factory=dict)
     mapping_project_name: str | None = None
     local_key_columns_by_entity: dict[str, tuple[str, ...]] = field(default_factory=dict)
     local_only_approvals: dict[str, dict[str, LocalOnlyApproval]] = field(default_factory=dict)

@@ -2,6 +2,7 @@
 
 import pytest
 
+from src.model import TableConfig
 from src.specifications.entity import (
     AppendSpecification,
     DependsOnSpecification,
@@ -17,6 +18,7 @@ from src.specifications.entity import (
     FixedEntitySystemIdSpecification,
     ForeignKeySpecification,
     NonFixedIdentityColumnsSpecification,
+    NullableKeysSpecification,
     PublicIdSpecification,
     SqlColumnConfigurationSpecification,
     SqlEntityFieldsSpecification,
@@ -2240,3 +2242,101 @@ class TestFixedEntityKeyValues:
         spec = self._check([[1, None, "A", "1", "x"]], keys=("site_id", "Fustel"), metadata=self.BOUND)
 
         assert not [i for i in spec.errors + spec.warnings if i.column == "site_id"]
+
+
+class TestNullableKeysSpecification:
+    """Tests for the structural rules of `nullable_keys`."""
+
+    @staticmethod
+    def _project_cfg(**entity: object) -> dict:
+        return {"entities": {"abundance": {"type": "entity", "columns": ["a", "b", "c"], "keys": ["a", "b", "c"], **entity}}}
+
+    def test_proper_subset_of_keys_is_valid(self):
+        spec = NullableKeysSpecification(self._project_cfg(nullable_keys=["b", "c"]))
+
+        assert spec.is_satisfied_by(entity_name="abundance")
+        assert not spec.errors
+
+    def test_empty_list_is_valid(self):
+        spec = NullableKeysSpecification(self._project_cfg(nullable_keys=[]))
+
+        assert spec.is_satisfied_by(entity_name="abundance")
+
+    def test_absent_field_is_valid(self):
+        spec = NullableKeysSpecification(self._project_cfg())
+
+        assert spec.is_satisfied_by(entity_name="abundance")
+        assert not spec.errors
+
+    def test_column_that_is_not_a_key_is_an_error(self):
+        spec = NullableKeysSpecification(self._project_cfg(nullable_keys=["b", "z", "y"]))
+
+        assert not spec.is_satisfied_by(entity_name="abundance")
+        assert [(e.field, e.message) for e in spec.errors] == [
+            ("nullable_keys", "Entity 'abundance': nullable_keys lists column(s) ['y', 'z'] that are not in 'keys'.")
+        ]
+
+    def test_covering_every_key_column_is_an_error(self):
+        spec = NullableKeysSpecification(self._project_cfg(nullable_keys=["c", "b", "a"]))
+
+        assert not spec.is_satisfied_by(entity_name="abundance")
+        assert [(e.field, e.message) for e in spec.errors] == [
+            (
+                "nullable_keys",
+                "Entity 'abundance': nullable_keys covers every column in 'keys'; at least one key column must always have a value.",
+            )
+        ]
+
+    def test_fixed_entity_is_an_error(self):
+        cfg = {"entities": {"unit": {"type": "fixed", "columns": ["a", "b"], "keys": ["a", "b"], "values": [], "nullable_keys": ["b"]}}}
+        spec = NullableKeysSpecification(cfg)
+
+        assert not spec.is_satisfied_by(entity_name="unit")
+        assert [(e.field, e.message) for e in spec.errors] == [
+            ("nullable_keys", "Entity 'unit': fixed entities cannot declare nullable_keys.")
+        ]
+
+    @pytest.mark.parametrize("value", ["b", 5, {"b": 1}, ["b", 1]])
+    def test_value_that_is_not_a_string_list_is_an_error(self, value):
+        spec = NullableKeysSpecification(self._project_cfg(nullable_keys=value))
+
+        assert not spec.is_satisfied_by(entity_name="abundance")
+        assert all(e.field == "nullable_keys" for e in spec.errors)
+        assert "must be a list of strings" in spec.errors[0].message
+
+    def test_unresolved_value_directive_is_not_compared_with_keys(self):
+        spec = NullableKeysSpecification(self._project_cfg(nullable_keys="@value: entities.template.nullable_keys"))
+
+        assert spec.is_satisfied_by(entity_name="abundance")
+
+    def test_specification_is_registered_for_every_entity(self):
+        cfg = self._project_cfg(nullable_keys=["z"])
+
+        spec = EntitySpecification(cfg)
+        spec.is_satisfied_by(entity_name="abundance")
+
+        assert any(e.field == "nullable_keys" for e in spec.errors)
+
+
+class TestTableConfigNullableKeys:
+    """Tests for `TableConfig.nullable_keys`."""
+
+    @staticmethod
+    def _table(**entity: object):
+        cfg = {"x": {"type": "entity", "columns": ["a", "b"], "keys": ["a", "b"], **entity}}
+        return TableConfig(entity_name="x", entities_cfg=cfg)
+
+    def test_keeps_declared_order(self):
+        assert self._table(nullable_keys=["b", "a"]).nullable_keys == ["b", "a"]
+
+    def test_scalar_string_becomes_a_one_item_list(self):
+        assert self._table(nullable_keys="b").nullable_keys == ["b"]
+
+    def test_non_string_items_are_dropped(self):
+        assert self._table(nullable_keys=["b", 3, None]).nullable_keys == ["b"]
+
+    def test_absent_field_gives_an_empty_list(self):
+        assert self._table().nullable_keys == []
+
+    def test_fixed_entity_gives_an_empty_list(self):
+        assert self._table(type="fixed", values=[], nullable_keys=["b"]).nullable_keys == []

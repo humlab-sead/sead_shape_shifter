@@ -67,10 +67,12 @@ sequenceDiagram
     participant Inputs as Input resolution
     participant Planning as Table planning
     participant Prep as prepare_change_request()
+    participant Known as Known required values
     participant Orch as Identity orchestration
     participant Resolve as Identity resolution
     participant Project as PK/FK target projection
     participant Confirm as Pending confirmation report
+    participant Reject as Binding Set reject
 
     Caller->>Ingester: validate_tables(tables) or _validate_bundle(bundle) or _ingest_bundle(bundle)
     Ingester->>Inputs: resolve_inputs(config, bundle)
@@ -78,6 +80,13 @@ sequenceDiagram
     Ingester->>Planning: plan_bundle(bundle, target_model.entities)
     Planning-->>Ingester: PlannedBundle
     Ingester->>Prep: prepare_change_request(inputs, planned)
+    Prep->>Known: known_required_value_diagnostics(...)
+    Known-->>Prep: diagnostics
+
+    alt A required value is known to be missing
+        Prep-->>Ingester: PreparationResult (stopped_before_sims, no SIMS call)
+    end
+
     Prep->>Orch: orchestrate_identity_assignments(...)
     Orch-->>Prep: assignments and Binding Set state
     Prep->>Resolve: resolve_planned_tables(...)
@@ -88,6 +97,12 @@ sequenceDiagram
     alt Binding Set is not confirmed and rows remain blocked
         Prep->>Confirm: build_pending_confirmation_report(...)
         Confirm-->>Prep: PendingConfirmationReport
+    end
+
+    alt Binding Set is proposed and confirming it would not fix the run
+        Prep->>Reject: reject_binding_set(binding_set_uuid)
+        Reject-->>Prep: rejected or could-not-reject message
+        Note right of Prep: Report removed after a reject. The next run needs a new run_id.
     end
 
     Prep-->>Ingester: PreparationResult
@@ -115,6 +130,8 @@ sequenceDiagram
         Ingester->>Result: include diagnostics as validation errors
     else Identity resolution is blocked
         Ingester->>Result: include blocked-row diagnostics and pending report
+    else Binding Set was rejected or could not be rejected
+        Ingester->>Result: add the Binding Set message to the errors
     else Validation succeeds
         Ingester->>Result: include warnings, infos, and pending report if present
     end

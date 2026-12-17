@@ -6,12 +6,12 @@ They contain only business logic and can be used in Core, Backend, or CLI contex
 
 import math
 from dataclasses import dataclass
-from typing import Any, Iterable, Literal
+from typing import Any, Iterable, Literal, Sequence
 
 import numpy as np
 import pandas as pd
 
-from src.business_keys import find_missing_key_values
+from src.business_keys import find_missing_key_values, normalize_missing_key_values
 from src.issues import CoreIssue
 from src.validation_messages import format_validation_message_with_context
 
@@ -325,7 +325,14 @@ class BusinessKeyValuesValidator:
     """
 
     @staticmethod
-    def validate(df: pd.DataFrame, key_columns: list[str], entity_name: str, *, bound: bool) -> list[DataValidationIssue]:
+    def validate(
+        df: pd.DataFrame,
+        key_columns: list[str],
+        entity_name: str,
+        *,
+        bound: bool,
+        nullable_keys: Sequence[str] = (),
+    ) -> list[DataValidationIssue]:
         """Return one issue for each key column that has missing values.
 
         Args:
@@ -334,6 +341,8 @@ class BusinessKeyValuesValidator:
             entity_name: Entity name used for error reporting.
             bound: True when the project names a data provider code and provider schema. The
                 issue is an error for a bound project and a warning for an unbound one.
+            nullable_keys: Key columns declared in ``nullable_keys``. A missing value in one of
+                these is a warning in every project.
 
         Returns:
             One issue per key column with missing values. A key column that is not in the
@@ -342,34 +351,61 @@ class BusinessKeyValuesValidator:
         if not key_columns or df.empty:
             return []
 
-        return [
-            DataValidationIssue(
-                severity="error" if bound else "warning",
-                entity=entity_name,
-                field="keys",
-                column=missing.column,
-                message=(
-                    f"Entity '{entity_name}': business key '{missing.column}' has a missing or blank value in "
-                    f"{missing.row_count} row(s), first at row {missing.first_row}."
-                ),
-                code="MISSING_KEY_VALUE",
-                suggestion=(
-                    f"Fill in the source value for '{missing.column}', or choose keys that are always populated. "
-                    "A key value must be present to identify the row."
-                ),
-                category="data",
-                priority="high",
-                auto_fixable=False,
+        issues: list[DataValidationIssue] = []
+        for missing in find_missing_key_values(df, key_columns):
+            if missing.column in nullable_keys:
+                issues.append(
+                    DataValidationIssue(
+                        severity="warning",
+                        entity=entity_name,
+                        field="keys",
+                        column=missing.column,
+                        message=(
+                            f"Entity '{entity_name}': nullable business key '{missing.column}' has a missing value in "
+                            f"{missing.row_count} row(s), first at row {missing.first_row}."
+                        ),
+                        code="MISSING_KEY_VALUE",
+                        suggestion=(
+                            f"These rows keep NULL in '{missing.column}' and get a null key part in their identity. "
+                            "Where the target column is not nullable, the Change Request is not dispatched until the "
+                            "values are supplied or the rows are removed."
+                        ),
+                        category="data",
+                        priority="high",
+                        auto_fixable=False,
+                    )
+                )
+                continue
+            issues.append(
+                DataValidationIssue(
+                    severity="error" if bound else "warning",
+                    entity=entity_name,
+                    field="keys",
+                    column=missing.column,
+                    message=(
+                        f"Entity '{entity_name}': business key '{missing.column}' has a missing or blank value in "
+                        f"{missing.row_count} row(s), first at row {missing.first_row}."
+                    ),
+                    code="MISSING_KEY_VALUE",
+                    suggestion=(
+                        f"Fill in the source value for '{missing.column}', or choose keys that are always populated. "
+                        "A key value must be present to identify the row."
+                    ),
+                    category="data",
+                    priority="high",
+                    auto_fixable=False,
+                )
             )
-            for missing in find_missing_key_values(df, key_columns)
-        ]
+        return issues
 
 
 class NaturalKeyUniquenessValidator:
     """Validate that natural keys are unique in DataFrame."""
 
     @staticmethod
-    def validate(df: pd.DataFrame, key_columns: list[str], entity_name: str) -> list[DataValidationIssue]:
+    def validate(
+        df: pd.DataFrame, key_columns: list[str], entity_name: str, *, nullable_keys: Sequence[str] = ()
+    ) -> list[DataValidationIssue]:
         """
         Check that natural keys are unique.
 
@@ -377,6 +413,8 @@ class NaturalKeyUniquenessValidator:
             df: DataFrame to validate
             key_columns: List of column names forming the natural key
             entity_name: Entity name for error reporting
+            nullable_keys: Key columns declared in ``nullable_keys``. Every kind of missing value
+                in these columns counts as the same value.
 
         Returns:
             List of validation issues for duplicate keys
@@ -389,6 +427,8 @@ class NaturalKeyUniquenessValidator:
         if missing_keys:
             # Missing keys are reported by BusinessKeyProducedValidator.
             return []
+
+        df = normalize_missing_key_values(df, [column for column in nullable_keys if column in key_columns])
 
         # Check for duplicates
         duplicates = df[df.duplicated(subset=key_columns, keep=False)]

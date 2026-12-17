@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 import pandas as pd
 
+from src.business_keys import normalize_missing_key_values
 from src.model import ShapeShiftProject
 
 
@@ -124,9 +125,7 @@ def evaluate_output_expectations(
                 )
                 continue
 
-            key_values = table.loc[:, key_columns]
-            complete_keys = key_values.loc[key_values.notna().all(axis=1)]
-            measured_value = int(len(complete_keys.drop_duplicates()))
+            measured_value = _distinct_key_count(table, key_columns, project.get_table(entity).nullable_keys)
 
         results.append(
             _compared_result(
@@ -156,6 +155,21 @@ def _entity_failure_reason(
     if entity not in tables:
         return f"Expected entity '{entity}' is missing from completed output."
     return None
+
+
+def _distinct_key_count(table: pd.DataFrame, key_columns: list[str], nullable_keys: list[str]) -> int:
+    """Returns the number of distinct business key combinations in an entity table.
+
+    A row with a null in a key column that is not in ``nullable_keys`` is not counted. A missing
+    value in a column declared in ``nullable_keys`` is part of the key, and every kind of missing
+    value there (null, NaN, empty text, whitespace) counts as one value, as in the normalizer's
+    repeated-key check.
+    """
+    declared: list[str] = [column for column in key_columns if column in nullable_keys]
+    required: list[str] = [column for column in key_columns if column not in nullable_keys]
+    key_values: pd.DataFrame = normalize_missing_key_values(table.loc[:, key_columns], declared)
+    counted_keys: pd.DataFrame = key_values.loc[key_values[required].notna().all(axis=1)]
+    return int(len(counted_keys.drop_duplicates()))
 
 
 def _expected_limit(comparison: Mapping[str, int]) -> dict[str, int]:

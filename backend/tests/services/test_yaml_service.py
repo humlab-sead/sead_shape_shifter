@@ -369,6 +369,26 @@ class TestYamlServiceEntityKeyOrdering:
         assert public_id_idx < keys_idx < columns_idx < values_idx
         assert values_idx < materialized_idx < foreign_keys_idx
 
+    def test_order_entity_keys_writes_nullable_keys_right_after_keys(self, yaml_service, tmp_path):
+        """Test that `nullable_keys` is written directly after `keys`."""
+        data = {
+            "entities": {
+                "test_entity": {
+                    "columns": ["a", "b"],
+                    "nullable_keys": ["b"],
+                    "foreign_keys": [],
+                    "keys": ["a", "b"],
+                    "type": "entity",
+                }
+            }
+        }
+        file_path = tmp_path / "test_nullable_order.yml"
+
+        yaml_service.save(data, file_path, create_backup=False)
+
+        saved = yaml_service.load(file_path)
+        assert list(saved["entities"]["test_entity"]) == ["type", "keys", "nullable_keys", "columns", "foreign_keys"]
+
     def test_order_entity_keys_unknown_alphabetical(self, yaml_service, tmp_path):
         """Test that unknown keys are appended alphabetically."""
         data = {

@@ -168,7 +168,7 @@ public,tbl_coordinate_method_dimensions,method_id,3,integer,32,0,NULL,NO,NO,YES,
 public,tbl_coordinate_method_dimensions,limit_upper,4,numeric,18,10,NULL,YES,NO,NO,NULL,NULL
 public,tbl_coordinate_method_dimensions,limit_lower,5,numeric,18,10,NULL,YES,NO,NO,NULL,NULL
 public,tbl_data_providers,data_provider_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
-public,tbl_data_providers,data_provider_code,2,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
+public,tbl_data_providers,data_provider_code,2,text,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_data_providers,data_provider_uuid,3,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_data_providers,data_provider_name,4,text,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_data_providers,notes,5,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL

@@ -586,6 +586,14 @@
       "title": "Keys",
       "type": "array"
     },
+    "nullable_keys": {
+      "description": "Business key columns that may hold a missing value. A proper subset of keys; not allowed on fixed entities.",
+      "items": {
+        "type": "string"
+      },
+      "title": "Nullable Keys",
+      "type": "array"
+    },
     "columns": {
       "description": "Columns to extract",
       "items": {
