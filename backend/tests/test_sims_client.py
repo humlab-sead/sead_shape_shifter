@@ -2,6 +2,7 @@
 
 import json
 from typing import Any
+from uuid import UUID
 
 import httpx
 import pytest
@@ -181,4 +182,42 @@ async def test_conflict_response_raises_status_error_with_detail():
     assert error.value.response.status_code == 409
     assert "Business-key contract conflict" in error.value.response.text
 
+    await client.close()
+
+
+def _binding_set_payload(state: str) -> dict[str, Any]:
+    return {
+        "binding_set_uuid": BINDING_SET_UUID,
+        "lifecycle_state": state,
+        "binding_count": 1,
+        "created_at": "2026-12-17T10:00:00Z",
+    }
+
+
+BINDING_SET_UUID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+
+
+@pytest.mark.asyncio
+async def test_reject_binding_set_posts_empty_body_and_returns_rejected_state():
+    client, requests = _recording_client(_binding_set_payload("rejected"))
+
+    response = await client.reject_binding_set(UUID(BINDING_SET_UUID))
+
+    assert len(requests) == 1
+    assert requests[0].method == "POST"
+    assert str(requests[0].url) == f"http://sims.test/identity/binding-sets/{BINDING_SET_UUID}/reject"
+    assert json.loads(requests[0].content) == {}
+    assert response.lifecycle_state.value == "rejected"
+    await client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status_code", [404, 409])
+async def test_reject_binding_set_raises_on_unknown_or_confirmed_set(status_code):
+    client, _ = _recording_client({"detail": "no"}, status_code=status_code)
+
+    with pytest.raises(httpx.HTTPStatusError) as raised:
+        await client.reject_binding_set(UUID(BINDING_SET_UUID))
+
+    assert raised.value.response.status_code == status_code
     await client.close()

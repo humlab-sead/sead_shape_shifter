@@ -127,6 +127,12 @@ It prepares:
 
 Before any SIMS call, preparation checks required target values that are already known from row data or a Core link (`known_required_value_diagnostics()`). When one is missing, it stops there and returns the same diagnostics that the check after projection gives. Values that come from identity assignment, a target-ID lookup, `foreign_key_value_sources: public_id` or a conditional FK are checked later.
 
+After SIMS returns a `proposed` Binding Set, preparation decides whether confirming the set could still make the run succeed. It runs projection again with the assignments from before the rows were blocked for confirmation (`orchestration_result.assignments_if_confirmed`).
+
+- **Rejected:** the run has a direct-FK diagnostic, a projection diagnostic that remains in that second projection, or an exception after the SIMS resolve. Preparation calls `reject_binding_set` once. The result names the set, says the next run needs a new `run_id`, and has no pending-confirmation report. An exception is raised as before, with the message added as a note.
+- **Kept:** the only failure is that rows wait for confirmation. The result is the pending-confirmation report. A `confirmed` set is never rejected, and neither is a set whose state is unknown.
+- **Reject fails** (for example SIMS answers `409` or is unreachable): the original failure stays, and a message with the set UUID asks for a manual reject in SIMS.
+
 The main ingester still owns protocol-facing concerns such as converting failures into `ValidationResult` or `IngestionResult`, running collision checks, rendering deploy artifacts, and writing files to disk.
 
 ### Deploy Strategies

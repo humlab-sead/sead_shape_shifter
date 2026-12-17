@@ -19,6 +19,7 @@ def build_validation_result(preparation: PreparationResult) -> ValidationResult:
         validation_errors.extend(preparation.resolution_result.diagnostics)
     else:
         warnings.extend(preparation.resolution_result.diagnostics)
+    validation_errors.extend(preparation.binding_set_diagnostics)
 
     return ValidationResult(
         is_valid=len(validation_errors) == 0,
@@ -108,19 +109,19 @@ def check_ingestion_preconditions(preparation: PreparationResult) -> IngestionRe
     if preparation.preflight_result is not None and preparation.preflight_result.has_blockers:
         return IngestionResult.create_failed_result(
             message="SIMS capability preflight failed",
-            details=failure_details(preparation.preflight_result.diagnostics),
+            details=failure_details(preparation.preflight_result.diagnostics + preparation.binding_set_diagnostics),
         )
 
     if preparation.planned.errors:
         return IngestionResult.create_failed_result(
             message="Validation failed",
-            details=failure_details(preparation.planned.errors),
+            details=failure_details(preparation.planned.errors + preparation.binding_set_diagnostics),
         )
 
     if preparation.direct_fk_diagnostics:
         return IngestionResult.create_failed_result(
             message="Direct foreign-key validation failed",
-            details=failure_details(preparation.direct_fk_diagnostics),
+            details=failure_details(preparation.direct_fk_diagnostics + preparation.binding_set_diagnostics),
         )
 
     if preparation.resolution_result.blocked_rows:
@@ -129,14 +130,14 @@ def check_ingestion_preconditions(preparation: PreparationResult) -> IngestionRe
                 preparation.resolution_result.diagnostics,
                 preparation.pending_confirmation_report,
             ),
-            details=failure_details(preparation.resolution_result.diagnostics),
+            details=failure_details(preparation.resolution_result.diagnostics + preparation.binding_set_diagnostics),
             pending_confirmation_report=preparation.pending_confirmation_report,
         )
 
     if preparation.projection_result.diagnostics:
         return IngestionResult.create_failed_result(
             message="PK/FK projection incomplete",
-            details=failure_details(preparation.projection_result.diagnostics),
+            details=failure_details(preparation.projection_result.diagnostics + preparation.binding_set_diagnostics),
         )
 
     return None

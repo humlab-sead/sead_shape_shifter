@@ -6,6 +6,11 @@ from typing import Any
 import pandas as pd
 from loguru import logger
 
+from ingesters.sead_change_request.binding_set_rejection import (
+    confirming_cannot_fix,
+    is_rejectable_binding_set,
+    reject_binding_set,
+)
 from ingesters.sead_change_request.capability_preflight import has_sims_identity_operations, preflight_capabilities
 from ingesters.sead_change_request.contracts import (
     CapabilityPreflightResult,
@@ -28,7 +33,9 @@ from ingesters.sead_change_request.direct_fk_validation import validate_direct_f
 from ingesters.sead_change_request.identity_resolution import resolve_planned_tables
 from ingesters.sead_change_request.identity_work import build_identity_work_plan
 from ingesters.sead_change_request.orchestration import (
+    BindingSetRunInterrupted,
     IdentityOrchestrationResult,
+    binding_set_confirmation_note,
     orchestrate_identity_assignments,
 )
 from ingesters.sead_change_request.package_builder import build_change_request_package, build_staging_package
@@ -96,6 +103,8 @@ class PreparationResult:
     change_package: ChangeRequestPackage | None = None
     direct_fk_diagnostics: list[str] = field(default_factory=list)
     stopped_before_sims: bool = False
+    binding_set_diagnostics: list[str] = field(default_factory=list)
+    rejected_binding_set_uuid: str | None = None
 
 
 async def prepare_change_request(
@@ -131,96 +140,175 @@ async def prepare_change_request(
         if preflight_result is not None and preflight_result.has_blockers:
             orchestration_result = IdentityOrchestrationResult(assignments=inputs.fallback_assignments)
         else:
-            orchestration_result = await orchestrate_identity_assignments(
-                planned.tables,
-                inputs.submission_context,
-                sims_client=sims_client,
-                database_sequence_reserver=collision_checker,
-                target_row_lookup=collision_checker,
-                target_model_entities=inputs.target_model.entities,
-                fallback_assignments=inputs.fallback_assignments,
-                approved_existing_target_ids=approved_existing_target_ids,
+            try:
+                orchestration_result = await orchestrate_identity_assignments(
+                    planned.tables,
+                    inputs.submission_context,
+                    sims_client=sims_client,
+                    database_sequence_reserver=collision_checker,
+                    target_row_lookup=collision_checker,
+                    target_model_entities=inputs.target_model.entities,
+                    fallback_assignments=inputs.fallback_assignments,
+                    approved_existing_target_ids=approved_existing_target_ids,
+                )
+            except BindingSetRunInterrupted as interrupted:
+                original_error = interrupted.__cause__ or interrupted
+                await _reject_after_exception(original_error, sims_client, interrupted.binding_set_uuid, interrupted.binding_set_state)
+                raise original_error from None
+    reject_state = {"attempted": False}
+    try:
+        if orchestration_result.binding_set_uuid and not inputs.submission_context.binding_set_uuid:
+            inputs.submission_context.binding_set_uuid = orchestration_result.binding_set_uuid
+
+        if inputs.is_staging:
+            staged_children = resolve_staged_children(planned.tables, inputs.target_model, orchestration_result.assignments)
+            for entity_name, entity_assignments in staged_children.assignments.items():
+                orchestration_result.assignments.setdefault(entity_name, {}).update(entity_assignments)
+
+        resolution_result: IdentityResolutionResult = resolve_planned_tables(
+            planned.tables,
+            inputs.target_model,
+            orchestration_result.assignments,
+            approved_existing_target_ids=approved_existing_target_ids,
+        )
+        pending_deployment = (
+            collect_pending_deployment(
+                resolution_result,
+                inputs.target_model,
+                foreign_key_value_sources=inputs.foreign_key_value_sources,
             )
-    if orchestration_result.binding_set_uuid and not inputs.submission_context.binding_set_uuid:
-        inputs.submission_context.binding_set_uuid = orchestration_result.binding_set_uuid
-
-    if inputs.is_staging:
-        staged_children = resolve_staged_children(planned.tables, inputs.target_model, orchestration_result.assignments)
-        for entity_name, entity_assignments in staged_children.assignments.items():
-            orchestration_result.assignments.setdefault(entity_name, {}).update(entity_assignments)
-
-    resolution_result: IdentityResolutionResult = resolve_planned_tables(
-        planned.tables,
-        inputs.target_model,
-        orchestration_result.assignments,
-        approved_existing_target_ids=approved_existing_target_ids,
-    )
-    pending_deployment = (
-        collect_pending_deployment(
+            if inputs.is_staging
+            else PendingDeploymentMap()
+        )
+        projection_result: TargetProjectionResult = project_target_ids(
             resolution_result,
             inputs.target_model,
+            planned_tables=planned.tables,
+            pending=pending_deployment,
             foreign_key_value_sources=inputs.foreign_key_value_sources,
         )
+        change_package = (
+            build_staging_package(
+                resolution_result,
+                planned.tables,
+                inputs.target_model,
+                str(inputs.staging_target_schema),
+                foreign_key_value_sources=inputs.foreign_key_value_sources,
+                local_key_columns_by_entity=inputs.local_key_columns_by_entity,
+                local_only_approvals=inputs.local_only_approvals,
+            )
+            if inputs.is_staging
+            else build_change_request_package(
+                projection_result,
+                resolution_result,
+                planned.tables,
+                foreign_key_value_sources=inputs.foreign_key_value_sources,
+                target_model=inputs.target_model,
+                local_key_columns_by_entity=inputs.local_key_columns_by_entity,
+                local_only_approvals=inputs.local_only_approvals,
+            )
+        )
+        direct_fk_diagnostics = await validate_direct_foreign_keys(
+            change_package,
+            inputs.target_model,
+            collision_checker,
+        )
+        pending_confirmation_report = _build_pending_confirmation_report(
+            inputs.submission_context,
+            orchestration_result,
+            resolution_result,
+        )
+        binding_set_diagnostics: list[str] = []
+        rejected_binding_set_uuid: str | None = None
+        if is_rejectable_binding_set(sims_client, orchestration_result.binding_set_uuid, orchestration_result.binding_set_state):
+            binding_set_uuid = str(orchestration_result.binding_set_uuid)
+            projection_if_confirmed = _project_as_if_confirmed(inputs, planned, orchestration_result, approved_existing_target_ids)
+            if confirming_cannot_fix(direct_fk_diagnostics, projection_if_confirmed):
+                logger.warning(
+                    f"Rejecting Binding Set '{binding_set_uuid}': the run fails for a reason that confirming the set would not fix"
+                )
+                reject_state["attempted"] = True
+                message = await reject_binding_set(sims_client, binding_set_uuid)
+                binding_set_diagnostics.append(message)
+                if message.startswith(f"Binding Set '{binding_set_uuid}' was rejected"):
+                    rejected_binding_set_uuid = binding_set_uuid
+                    pending_confirmation_report = None
+                    confirmation_note = binding_set_confirmation_note(binding_set_uuid, "proposed")
+                    resolution_result.diagnostics[:] = [entry for entry in resolution_result.diagnostics if confirmation_note not in entry]
+        outcome_summary = classify_submission_outcomes(
+            planned.tables,
+            resolution_result,
+            has_pending_review=pending_confirmation_report is not None,
+            mutable_fields_by_entity=inputs.mutable_fields_by_entity,
+        )
+
+        return PreparationResult(
+            inputs=inputs,
+            planned=planned,
+            orchestration_result=orchestration_result,
+            resolution_result=resolution_result,
+            projection_result=projection_result,
+            outcome_summary=outcome_summary,
+            pending_confirmation_report=pending_confirmation_report,
+            preflight_result=preflight_result,
+            pending_deployment=pending_deployment,
+            change_package=change_package,
+            direct_fk_diagnostics=direct_fk_diagnostics,
+            binding_set_diagnostics=binding_set_diagnostics,
+            rejected_binding_set_uuid=rejected_binding_set_uuid,
+        )
+    except Exception as exc:
+        if not reject_state["attempted"]:
+            await _reject_after_exception(exc, sims_client, orchestration_result.binding_set_uuid, orchestration_result.binding_set_state)
+        raise
+
+
+async def _reject_after_exception(
+    error: BaseException,
+    sims_client: Any | None,
+    binding_set_uuid: str | None,
+    binding_set_state: str | None,
+) -> None:
+    """Rejects a proposed Binding Set after an exception and adds the outcome to the exception as a note."""
+    if is_rejectable_binding_set(sims_client, binding_set_uuid, binding_set_state):
+        error.add_note(await reject_binding_set(sims_client, str(binding_set_uuid)))
+
+
+def _project_as_if_confirmed(
+    inputs: ResolvedInputs,
+    planned: PlannedBundle,
+    orchestration_result: IdentityOrchestrationResult,
+    approved_existing_target_ids: dict[str, dict[object, int]],
+) -> TargetProjectionResult:
+    """Projects target IDs with the assignments from before rows were blocked for an unconfirmed Binding Set.
+
+    Does not change the orchestration result. Returns an empty projection when no earlier assignments exist.
+    """
+    assignments = orchestration_result.assignments_if_confirmed
+    if assignments is None:
+        return TargetProjectionResult()
+    if inputs.is_staging:
+        assignments = {entity_name: dict(entity_assignments) for entity_name, entity_assignments in assignments.items()}
+        staged_children = resolve_staged_children(planned.tables, inputs.target_model, assignments)
+        for entity_name, entity_assignments in staged_children.assignments.items():
+            assignments.setdefault(entity_name, {}).update(entity_assignments)
+    resolution = resolve_planned_tables(
+        planned.tables,
+        inputs.target_model,
+        assignments,
+        approved_existing_target_ids=approved_existing_target_ids,
+    )
+    pending = (
+        collect_pending_deployment(resolution, inputs.target_model, foreign_key_value_sources=inputs.foreign_key_value_sources)
         if inputs.is_staging
         else PendingDeploymentMap()
     )
-    projection_result: TargetProjectionResult = project_target_ids(
-        resolution_result,
+    return project_target_ids(
+        resolution,
         inputs.target_model,
         planned_tables=planned.tables,
-        pending=pending_deployment,
+        pending=pending,
         foreign_key_value_sources=inputs.foreign_key_value_sources,
-    )
-    change_package = (
-        build_staging_package(
-            resolution_result,
-            planned.tables,
-            inputs.target_model,
-            str(inputs.staging_target_schema),
-            foreign_key_value_sources=inputs.foreign_key_value_sources,
-            local_key_columns_by_entity=inputs.local_key_columns_by_entity,
-            local_only_approvals=inputs.local_only_approvals,
-        )
-        if inputs.is_staging
-        else build_change_request_package(
-            projection_result,
-            resolution_result,
-            planned.tables,
-            foreign_key_value_sources=inputs.foreign_key_value_sources,
-            target_model=inputs.target_model,
-            local_key_columns_by_entity=inputs.local_key_columns_by_entity,
-            local_only_approvals=inputs.local_only_approvals,
-        )
-    )
-    direct_fk_diagnostics = await validate_direct_foreign_keys(
-        change_package,
-        inputs.target_model,
-        collision_checker,
-    )
-    pending_confirmation_report = _build_pending_confirmation_report(
-        inputs.submission_context,
-        orchestration_result,
-        resolution_result,
-    )
-    outcome_summary = classify_submission_outcomes(
-        planned.tables,
-        resolution_result,
-        has_pending_review=pending_confirmation_report is not None,
-        mutable_fields_by_entity=inputs.mutable_fields_by_entity,
-    )
-
-    return PreparationResult(
-        inputs=inputs,
-        planned=planned,
-        orchestration_result=orchestration_result,
-        resolution_result=resolution_result,
-        projection_result=projection_result,
-        outcome_summary=outcome_summary,
-        pending_confirmation_report=pending_confirmation_report,
-        preflight_result=preflight_result,
-        pending_deployment=pending_deployment,
-        change_package=change_package,
-        direct_fk_diagnostics=direct_fk_diagnostics,
     )
 
 

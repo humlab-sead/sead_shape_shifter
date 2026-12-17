@@ -118,6 +118,10 @@ class FakeBackendSimsClient:
         self.lifecycle_state = "confirmed"
         return FakeBindingSetResponse(str(binding_set_uuid), self.lifecycle_state)
 
+    async def reject_binding_set(self, binding_set_uuid: UUID) -> FakeBindingSetResponse:
+        self.lifecycle_state = "rejected"
+        return FakeBindingSetResponse(str(binding_set_uuid), self.lifecycle_state)
+
     async def associate_change_request(self, binding_set_uuid: UUID, change_request_name: str) -> FakeBindingSetResponse:
         self.associated_change_requests.append((binding_set_uuid, change_request_name))
         return FakeBindingSetResponse(str(binding_set_uuid), self.lifecycle_state)
@@ -360,6 +364,14 @@ class TestSeadChangeRequestSimsAdapter:
         state = await adapter.confirm_binding_set("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
 
         assert state == "confirmed"
+
+    @pytest.mark.asyncio
+    async def test_reject_binding_set_returns_rejected_state(self):
+        adapter = SeadChangeRequestSimsAdapter(cast(Any, FakeBackendSimsClient(lifecycle_state="proposed")))
+
+        state = await adapter.reject_binding_set("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
+
+        assert state == "rejected"
 
     @pytest.mark.asyncio
     async def test_associate_change_request_calls_backend_client(self):

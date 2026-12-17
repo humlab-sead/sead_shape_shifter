@@ -5,6 +5,7 @@ Wraps the six /identity endpoints exposed by sead_authority_service:
   POST   /identity/resolve                                         Resolve + bind a batch
   GET    /identity/binding-sets/{uuid}                             Get binding set status
   POST   /identity/binding-sets/{uuid}/confirm                     Confirm a proposed binding set
+  POST   /identity/binding-sets/{uuid}/reject                      Reject a proposed binding set
   POST   /identity/binding-sets/{uuid}/change-request              Associate a Sqitch CR name
   POST   /identity/detect-change                                   Content-hash change detection
   GET    /identity/scopes                                          List known source scopes
@@ -155,6 +156,25 @@ class SimsClient:
             httpx.HTTPStatusError: 404 if the UUID is unknown.
         """
         data = await self._post(f"binding-sets/{binding_set_uuid}/confirm", {})
+        return BindingSetResponse.model_validate(data)
+
+    async def reject_binding_set(self, binding_set_uuid: UUID) -> BindingSetResponse:
+        """Reject a proposed Binding Set (POST /identity/binding-sets/{uuid}/reject).
+
+        A rejected set no longer blocks a later run from resolving the same rows with
+        a new ``run_id``. A set that is already rejected is returned unchanged.
+
+        Args:
+            binding_set_uuid: UUID of the Binding Set to reject.
+
+        Returns:
+            Updated BindingSetResponse.
+
+        Raises:
+            httpx.HTTPStatusError: 404 if the UUID is unknown, 409 if the set is
+                neither proposed nor rejected.
+        """
+        data = await self._post(f"binding-sets/{binding_set_uuid}/reject", {})
         return BindingSetResponse.model_validate(data)
 
     async def associate_change_request(self, binding_set_uuid: UUID, change_request_name: str) -> BindingSetResponse:

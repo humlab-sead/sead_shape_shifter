@@ -320,6 +320,14 @@ class SeadChangeRequestSimsAdapter:
         binding_set = await self._sims_client.confirm_binding_set(UUID(binding_set_uuid))
         return binding_set.lifecycle_state.value
 
+    async def reject_binding_set(self, binding_set_uuid: str) -> str:
+        """Reject the Binding Set and return the resulting lifecycle state.
+
+        HTTP errors from SIMS (404, 409) are not caught here.
+        """
+        binding_set = await self._sims_client.reject_binding_set(UUID(binding_set_uuid))
+        return binding_set.lifecycle_state.value
+
     async def associate_change_request(self, binding_set_uuid: str, change_request_name: str) -> None:
         """Associate the generated change request name with the Binding Set."""
         await self._sims_client.associate_change_request(UUID(binding_set_uuid), change_request_name)
