@@ -11,10 +11,10 @@ Task plan for **Phase 3: Key Check After `drop_empty_rows`** of the [phase plan]
 
 Acceptance criteria:
 
-1. [ ] `PH3-AC-1` (from `P-AC-7`) In a provider-bound project, an entity without unnest whose missing key row is removed by `drop_empty_rows` passes normalization, and the row is not in the output.
-2. [ ] `PH3-AC-2` (from `P-AC-7`) The same holds for an entity with unnest.
-3. [ ] `PH3-AC-3` (from `P-AC-7`) A missing or repeated key on a row that `drop_empty_rows` keeps still fails normalization in a bound project, as today.
-4. [ ] `PH3-AC-4` (from `P-AC-7`) Data validation reports no `MISSING_KEY_VALUE` for a row that `drop_empty_rows` removes.
+1. [x] `PH3-AC-1` (from `P-AC-7`) In a provider-bound project, an entity without unnest whose missing key row is removed by `drop_empty_rows` passes normalization, and the row is not in the output.
+2. [x] `PH3-AC-2` (from `P-AC-7`) The same holds for an entity with unnest.
+3. [x] `PH3-AC-3` (from `P-AC-7`) A missing or repeated key on a row that `drop_empty_rows` keeps still fails normalization in a bound project, as today.
+4. [x] `PH3-AC-4` (from `P-AC-7`) Data validation reports no `MISSING_KEY_VALUE` for a row that `drop_empty_rows` removes.
 
 ## Repository Findings
 
@@ -59,17 +59,17 @@ Acceptance criteria:
 
 **Dependencies:** None.
 
-- [ ] `T1.1` **Change:** Call `_check_duplicate_keys` after the final `drop_empty_rows` block.
+- [x] `T1.1` **Change:** Call `_check_duplicate_keys` after the final `drop_empty_rows` block.
   - **Target:** `src/normalizer.py::ShapeShifter._process_entity`.
   - **Current → required:** The order is `drop_duplicates` (delayed), key check, `drop_empty_rows` (if not applied). It becomes `drop_duplicates` (delayed), `drop_empty_rows` (if not applied), key check. Nothing else moves; `system_id`, `public_id` and the mapping sidecar links still come after the key check.
   - **Implementation:** Swap the `self._check_duplicate_keys(entity, table_cfg)` line with the `if table_cfg.drop_empty_rows and not drop_empty_rows_applied:` block. Add one sentence to the `_check_duplicate_keys` docstring: it runs after `drop_empty_rows`, so rows the project drops are not checked.
   - **Constraints:** Error text, warning text, enforcement and provider-bound rules stay the same.
   - **Validation:** `V-1`, `V-3`.
-- [ ] `T1.2` **Change:** Add normalization tests for dropped and kept rows, with and without unnest.
+- [x] `T1.2` **Change:** Add normalization tests for dropped and kept rows, with and without unnest.
   - **Target:** `tests/process/test_business_key_values.py`. Extend `_normalizer` with a keyword `entity_config: dict | None = None` that is merged into the `site` entity config. Add a **NEW** class `TestKeyCheckAfterDropEmptyRows`.
   - **Implementation:** Cases are listed under `V-1`. Follow `test_process_entity_marks_after_unnest_pass` for the unnest config.
   - **Validation:** `V-1`.
-- [ ] `T1.3` **Change:** Add a data validation test for dropped rows.
+- [x] `T1.3` **Change:** Add a data validation test for dropped rows.
   - **Target:** `tests/process/test_business_key_values.py`, **NEW** test in `TestKeyCheckAfterDropEmptyRows`.
   - **Implementation:** Normalize with `enforce=False`, as the data validation strategies do. Then call `BusinessKeyValuesValidator.validate(output, keys, "site", bound=True)` from `src/validators/data_validators.py` and assert `[]`. Add a control case: the same data without `drop_empty_rows` gives one `MISSING_KEY_VALUE` error.
   - **Validation:** `V-2`.
@@ -88,12 +88,12 @@ Acceptance criteria:
 
 **Dependencies:** `T1.1`.
 
-- [ ] `T2.1` **Change:** Update step 6 of "Order Inside `_process_entity()`".
+- [x] `T2.1` **Change:** Update step 6 of "Order Inside `_process_entity()`".
   - **Target:** `.github/instructions/features/execution.instructions.md`, then run `make claude-rules` to regenerate `.claude/rules/features/execution.md`.
   - **Current → required:** "Run delayed `drop_duplicates`, check duplicate keys, apply `drop_empty_rows` if not already applied." becomes "Run delayed `drop_duplicates`, apply `drop_empty_rows` if not already applied, then check business keys on the remaining rows."
   - **Constraints:** Edit only the source; never edit the generated file by hand.
   - **Validation:** `V-4`.
-- [ ] `T2.2` **Change:** State the order in the configuration guide.
+- [x] `T2.2` **Change:** State the order in the configuration guide.
   - **Target:** `docs/CONFIGURATION_GUIDE.md`, the `keys` entry ("Key values must be present and unique") and the `drop_empty_rows` entry ("Stage").
   - **Implementation:** In `keys`, add: "The check runs after `drop_empty_rows`, so a row that `drop_empty_rows` removes is not checked." In `drop_empty_rows`, add the same order to the "Stage" note, and state that whitespace-only text is not treated as empty.
   - **Validation:** `V-4`.
@@ -133,17 +133,27 @@ Run from the repository root. Use `-o addopts="-n auto"` to see the summary line
 
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
-| Area 1: Check keys after `drop_empty_rows` | Not started | None | Write `V-1` (a), (b), (d) first and see them fail |
-| Area 2: Documentation | Not started | Area 1 | |
+| Area 1: Check keys after `drop_empty_rows` | Done | None | `T1.1`–`T1.3` done; `V-1`, `V-2`, `V-3` pass (see Execution Record) |
+| Area 2: Documentation | Done | Area 1 | `T2.1`, `T2.2` done; `make check-claude-rules` passes |
 
 ## Definition Of Done
 
-- [ ] `PH3-AC-1`–`PH3-AC-3`: `V-1` passes; cases (a), (b) and (d) were seen failing before `T1.1`.
-- [ ] `PH3-AC-4`: `V-2` passes.
-- [ ] `V-3` shows no new failures; any changed expectation is a removed error for a dropped row and is listed in this plan.
-- [ ] `V-4` passes; the instruction source, its generated copy and the guide describe the new order.
+- [x] `PH3-AC-1`–`PH3-AC-3`: `V-1` passes; cases (a), (b) and (d) were seen failing before `T1.1`.
+- [x] `PH3-AC-4`: `V-2` passes.
+- [x] `V-3` shows no new failures; the one changed expectation is listed in the Execution Record (it is a stage-order swap, not a removed error, and was approved).
+- [x] `V-4` passes; the instruction source, its generated copy and the guide describe the new order.
 - [ ] This plan's checkboxes and Progress Tracker are updated, and the phase plan's Phase 3 is marked complete in the same change.
-- [ ] If the repository differs from the findings above, stop and report the difference instead of changing the design.
+- [x] If the repository differs from the findings above, stop and report the difference instead of changing the design.
+
+## Execution Record
+
+Executed 2026-12-17 on branch `dev`, starting from a clean working tree.
+
+- **`V-1`, `V-2`:** Before `T1.1`, cases (a), (b) and (d) failed, as did case (g) (it hit the missing-value error first). After `T1.1`: `uv run pytest tests/process/test_business_key_values.py -o addopts="-n auto"` gives 19 passed (10 existing, 9 new).
+- **`V-3`:** the four focused files pass (109 passed). Core suite: 2693 passed, 1 skipped. Backend suite: 3684 passed, 40 skipped, 1 failed, the known order-dependent `test_project_service.py::TestProjectService::test_load_configuration_multiple_entities` (same as baseline; 119 passed when its file runs alone).
+- **Changed expectation (approved by the user):** `tests/process/test_shapeshifter.py::test_process_entity_post_link_stages_match_the_baseline_projection_contract` lists the stages after the last link in order. `T1.1` swaps `_check_duplicate_keys` and `drop_empty_rows`, so its expected list swapped those two entries. This is not a removed error for a dropped row. `backend/app/services/link_baseline_service.py::build_replay_project` sets `keys = []`, so the swap does not change the link baseline.
+- **`V-4`:** `make claude-rules` regenerated `.claude/rules/features/execution.md`; `make check-claude-rules` reports 37 rule files up to date. `black --check` and `isort --check` pass on `src/normalizer.py` and `tests/process/test_business_key_values.py`. `make lint` was not run because `tidy` rewrites files.
+- **Acceptance criteria with evidence:** `PH3-AC-1` and `PH3-AC-2` (`V-1`), `PH3-AC-3` (`V-1` cases (e)–(g) and `V-3`), `PH3-AC-4` (`V-2`).
 
 ## Risks And Open Questions
 

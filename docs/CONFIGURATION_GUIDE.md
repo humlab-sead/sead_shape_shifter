@@ -345,7 +345,7 @@ The declaration is not a shared target-model setting and does not waive a target
 - **Common Issues**:
   - Empty keys prevent proper duplicate detection
   - Keys not matching actual columns cause linking failures
-- **Key values must be present and unique**: Every key column needs a value in every row, and each key combination may appear only once. A value is missing when it is null, NaN, empty, or only whitespace. Zero and `"0"` are present values.
+- **Key values must be present and unique**: Every key column needs a value in every row, and each key combination may appear only once. A value is missing when it is null, NaN, empty, or only whitespace. Zero and `"0"` are present values. The check runs after `drop_empty_rows`, so a row that `drop_empty_rows` removes is not checked.
   - **Bound project** (`metadata` has both `data_provider_code` and `provider_schema`): a missing or repeated key value is an error. Normalization stops with a message that names the entity, the column, the number of rows and the first row. Data validation reports a missing value as an error `MISSING_KEY_VALUE`. The editor preview and data validation still show every row.
   - **Unbound project**: normalization only logs a repeated key, and a missing key value is reported as a warning (`MISSING_KEY_VALUE` in data validation).
   - **Any project**: data validation reports repeated keys as the error `NON_UNIQUE_KEYS`.
@@ -1128,8 +1128,8 @@ When the result is used for a foreign-key link, the existing FK linker still cre
   - `false`: Keep all rows
   - `list[string]`: Drop rows where all specified columns are empty
   - `dict[string, list[any]]`: Drop rows where specified columns contain the given values. Keys are column names, values are lists of values to treat as empty for that column (e.g., `[null, ""]`)
-- **Stage**: For an entity with unnesting, a list or mapping subset runs after unnest and before the second foreign-key link when all selected columns are present. An enabled `true` setting, or a list or mapping whose columns are not all present at that point, runs during final cleanup after linking and post-unnest filters. This allows configured empty rows to be removed before strict foreign-key null validation when the cleanup columns are available.
-- **Note**: Empty strings are automatically treated as `pd.NA` before checking for empty rows (unless using dict format with custom empty values)
+- **Stage**: For an entity with unnesting, a list or mapping subset runs after unnest and before the second foreign-key link when all selected columns are present. An enabled `true` setting, or a list or mapping whose columns are not all present at that point, runs during final cleanup after linking and post-unnest filters. This allows configured empty rows to be removed before strict foreign-key null validation when the cleanup columns are available. The business key check runs after `drop_empty_rows`, so a removed row is not checked for missing or repeated keys.
+- **Note**: Empty strings are automatically treated as `pd.NA` before checking for empty rows (unless using dict format with custom empty values). Text that contains only whitespace is **not** treated as empty, so such a row is kept.
 - **Example**:
   ```yaml
   # Drop completely empty rows (including rows with only empty strings)

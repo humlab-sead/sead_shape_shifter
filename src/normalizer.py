@@ -321,10 +321,10 @@ class ShapeShifter:
         if delay_drop_duplicates and table_cfg.drop_duplicates:
             self.table_store[entity] = self.drop_duplicates(entity, table_cfg, self.table_store[entity])
 
-        self._check_duplicate_keys(entity, table_cfg)
-
         if table_cfg.drop_empty_rows and not drop_empty_rows_applied:
             self.table_store[entity] = drop_empty_rows(data=self.table_store[entity], entity_name=entity, subset=table_cfg.drop_empty_rows)
+
+        self._check_duplicate_keys(entity, table_cfg)
 
         # Add system_id if requested and not present (always uses "system_id" column name)
         if table_cfg.system_id and table_cfg.system_id not in self.table_store[entity].columns:
@@ -396,6 +396,8 @@ class ShapeShifter:
         keys even though they are added to the output after this check runs, so
         they never count as missing. This matches the structural validator,
         which treats them as produced columns.
+
+        This runs after `drop_empty_rows`, so rows the project drops are not checked.
         """
 
         if not table_cfg.keys:
