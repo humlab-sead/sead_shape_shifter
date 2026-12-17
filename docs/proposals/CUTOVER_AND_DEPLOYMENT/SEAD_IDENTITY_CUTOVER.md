@@ -6,6 +6,8 @@
 - Scope: the order and gates for switching SEAD to SIMS-issued identities
 - Goal: one ordered list of prerequisites that several owners can follow
 
+Delivery: [phase plan](SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md).
+
 Replaces the SIMS-SEAD trust-contract adoption proposal. The designs are in the [backfill](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), [identity lifecycle](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md) and [project scope](PROJECT_PROVIDER_SCOPE_CUTOVER.md) documents. Builds on two completed `sead_change_control` proposals, both released in its v1.24.0: [Write fixed IDs for tracked tables in all Sqitch changes](https://github.com/humlab-sead/sead_change_control/blob/dev/docs/proposals/done/FIXED_IDS_FOR_TRACKED_TABLES/FIXED_IDS_FOR_TRACKED_TABLES.md) and [Realign Bugs site IDs](https://github.com/humlab-sead/sead_change_control/blob/dev/docs/proposals/done/REALIGN_BUGS_SITE_IDS/REALIGN_BUGS_SITE_IDS.md).
 
 ## Summary
@@ -30,7 +32,7 @@ The work spans Shape Shifter, the Authority Service and SEAD change control. Don
 
 ## Current Behavior
 
-- SEAD still issues IDs from its own sequences.
+- SEAD still issues IDs from its own sequences for untracked tables, and for tracked tables in databases not rebuilt from v1.24.0 or later.
 - The submission model change requests (`20260830_*`) are in the `sead_model` plan under `@2026.10`, released in `sead_change_control` v1.24.0.
 - Since v1.24.0 the submission migration inserts a fixed list of ten provider rows, each with a `data_provider_code`, and the column is `NOT NULL` (checked 2026-12-17). Issues [sead_change_control#484](https://github.com/humlab-sead/sead_change_control/issues/484) and [#485](https://github.com/humlab-sead/sead_change_control/issues/485) are still open. The codes do not all match the Shape Shifter provider registry: the registry has `afl` and `strucke`, while the migration has `afl_sth` and no Strucke row. The SEAD snapshot of 2026-11-19 has no provider rows.
 - The [BugsCEP site realignment](https://github.com/humlab-sead/sead_change_control/blob/dev/docs/proposals/done/REALIGN_BUGS_SITE_IDS/REALIGN_BUGS_SITE_IDS.md) is complete. Its change request is under `@2026.10` in the `bugs` plan, released in v1.24.0, and issue [#460](https://github.com/humlab-sead/sead_change_control/issues/460) was closed on 2026-12-09. A build from empty is realigned. Renumbering an existing database was tested only in a scratch container.
@@ -41,18 +43,18 @@ The work spans Shape Shifter, the Authority Service and SEAD change control. Don
 
 ## Proposed Design
 
-Each gate must pass before the next starts. Record who passed it and when.
+Each gate must pass before the next starts. Record who passed it and when. What each gate delivers, and when it passes, is in the [phase plan](SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md).
 
-| Gate | Work | Passes when |
-|---|---|---|
-| 1. Decisions | Resolve the open questions of the identity lifecycle proposal | Each has a recorded answer |
-| 2. SEAD prerequisites | The fixed tracked IDs, the site realignment and the submission schema, which a build from empty at v1.24.0 or later already has; an existing database needs the realignment change request and its tracked ID defaults dropped. Also any required legacy compatibility behavior, provider rows whose codes match the provider registry (issues [#484](https://github.com/humlab-sead/sead_change_control/issues/484) and [#485](https://github.com/humlab-sead/sead_change_control/issues/485) closed), and a UUID column on every tracked table | Present in the database that becomes S |
-| 3. Software | Release the backfill procedure, coverage check, the [guards in generated change requests](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md#links-to-rows-from-earlier-deliveries), the SIMS rule for approved IDs, SIMS support for ID `0`, identity policy changes, SIMS UUIDs in generated change requests, and generated change requests without the [sequence step](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md#sims-issues-the-ids-and-uuids); change the writers outside change control that issue tracked IDs or rely on ID defaults, and the change requests that rely on UUID defaults | Acceptance checks pass on a disposable database |
-| 4. Freeze | Stop all inserts into tracked tables, in staging and production | No pending change request inserts tracked rows |
-| 5. Starting point | Drop the UUID defaults and any remaining ID defaults, dump the database, make the dump the new starting point, and replace production and every other database that must match SIMS with a copy | [State S](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md#starting-state-s) is met, and a later change request deploys on a build from the dump |
-| 6. Backfill | Backfill and initialize allocators | Coverage check is clean |
-| 7. Enable allocation | Enable the required operations in the Authority Service identity policy | A test change request with live SIMS allocation deploys and the coverage check is clean |
-| 8. Projects | Enable one project at a time, using the [project checklist](PROJECT_PROVIDER_SCOPE_CUTOVER.md) | Each project's checklist is complete |
+| Gate | Work |
+|---|---|
+| 1. Decisions | Record the decisions later gates need, with an owner for each gate |
+| 2. SEAD prerequisites | Make the database that becomes S contain everything the backfill and lifecycle need from SEAD |
+| 3. Software | Release the backfill procedure, the coverage check and the SIMS and Shape Shifter changes of the backfill and lifecycle proposals |
+| 4. Freeze | Stop all inserts into tracked tables, in staging and production |
+| 5. Starting point | Create [state S](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md#starting-state-s), make its dump the new starting point, and replace production and every other database that must match SIMS with a copy |
+| 6. Backfill | Backfill and initialize allocators |
+| 7. Enable allocation | Enable the required operations in the Authority Service identity policy |
+| 8. Projects | Enable one project at a time, using the [project checklist](PROJECT_PROVIDER_SCOPE_CUTOVER.md) |
 
 ### Staging and production
 

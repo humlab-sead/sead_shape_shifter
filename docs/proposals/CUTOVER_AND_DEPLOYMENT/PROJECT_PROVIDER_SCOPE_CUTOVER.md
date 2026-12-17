@@ -6,7 +6,7 @@
 - Scope: a per-project checklist for using a provider-schema scope in production; no application code
 - Goal: enable projects one at a time, with a recorded check for each
 
-Related: [cutover plan](SEAD_IDENTITY_CUTOVER.md) (this checklist is its gate 8) and the completed [provider scope proposal](../done/PROJECT_DATA_PROVIDER_SCOPE/PROJECT_DATA_PROVIDER_SCOPE.md).
+Related: [cutover proposal](SEAD_IDENTITY_CUTOVER.md) (this checklist is its gate 8 and phase 8 of the [phase plan](SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md)) and the completed [provider scope proposal](../done/PROJECT_DATA_PROVIDER_SCOPE/PROJECT_DATA_PROVIDER_SCOPE.md).
 
 ## Summary
 
@@ -25,7 +25,7 @@ A project's pair decides its SIMS scope. Scope names cannot be changed once used
 
 - application changes; report needed changes as separate development work
 - migrating, merging or renaming SIMS scopes
-- backfill and other prerequisites in the cutover plan
+- backfill and other prerequisites in the cutover proposal
 
 ## Current Behavior
 

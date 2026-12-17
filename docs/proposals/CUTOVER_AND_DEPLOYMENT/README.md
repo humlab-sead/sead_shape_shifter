@@ -1,17 +1,18 @@
 # Cutover And Deployment
 
-Proposals for switching SEAD to SIMS-issued identities. Only the backfill is approved. Start with the cutover plan, which gives the order and gates.
+Documents for switching SEAD to SIMS-issued identities. Start with the cutover proposal for the order of the work, then the phase plan for what each step delivers. Only the backfill proposal is approved.
 
-| Document | Decides |
-|---|---|
-| [Cutover plan](SEAD_IDENTITY_CUTOVER.md) | Order, gates, SEAD release prerequisites and regenerated change requests |
-| [Backfill](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md) | How existing SEAD identities get into SIMS |
-| [Identity lifecycle after cutover](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md) | Who issues IDs and UUIDs, and how later deliveries link to new rows |
-| [Provider-schema scopes](PROJECT_PROVIDER_SCOPE_CUTOVER.md) | Checklist for enabling each project |
+| Document | Type | Decides or covers |
+|---|---|---|
+| [Cutover](SEAD_IDENTITY_CUTOVER.md) | Proposal | The eight gates and their order, the freeze, the rule for regenerated change requests |
+| [Cutover phase plan](SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md) | Phase plan | One phase per gate: what it delivers, when it passes, and which decisions it waits for |
+| [Backfill](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md) | Proposal | How existing SEAD identities get into SIMS (gates 2, 3, 5 and 6) |
+| [Identity lifecycle after cutover](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md) | Proposal | Who issues IDs and UUIDs, and how later deliveries link to new rows (gates 3 and 7) |
+| [Provider-schema scopes](PROJECT_PROVIDER_SCOPE_CUTOVER.md) | Proposal | Checklist for enabling each project (gate 8) |
 
 Background:
 
-- [Review of the current versions](background/CUTOVER_AND_DEPLOYMENT_REVIEW.md), 2026-12-09
+- [Review of the proposals](background/CUTOVER_AND_DEPLOYMENT_REVIEW.md), 2026-12-09
 - [How Sqitch changes give IDs to tracked rows](https://github.com/humlab-sead/sead_change_control/blob/dev/docs/proposals/done/FIXED_IDS_FOR_TRACKED_TABLES/SQITCH_CHANGE_ID_CLASSIFICATION.md), 2026-12-09, in `sead_change_control`
 - [PostgreSQL contract validation](../done/CHANGE_REQUEST_INGESTER/done/POSTGRESQL_CONTRACT_VALIDATION.md)
 - [Submission metadata proposal](../done/CHANGE_REQUEST_INGESTER/done/REFACTOR_SEAD_SUBMISSION_METADATA/REFACTOR_SEAD_SUBMISSION_METADATA.md)
