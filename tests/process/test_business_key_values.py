@@ -284,3 +284,73 @@ class TestKeyCheckAfterDropEmptyRows:
 
         issues = BusinessKeyValuesValidator.validate(output, ["Fustel", "EVNr"], "site", bound=True)
         assert [issue.code for issue in issues] == ["MISSING_KEY_VALUE"]
+
+
+class TestNullableKeys:
+    """A column declared in `nullable_keys` may hold a missing value; the data stays NULL."""
+
+    @pytest.mark.asyncio
+    async def test_blank_in_declared_column_passes_and_becomes_na(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A bound, enforced project accepts a blank in a declared column and writes NA to the output."""
+        source = pd.DataFrame({"a": ["A", "B"], "b": ["", "x"]})
+        normalizer = _normalizer(["a", "b"], source, monkeypatch, entity_config={"nullable_keys": ["b"]})
+
+        output = await _process_site(normalizer)
+
+        assert pd.isna(output.loc[0, "b"])
+        assert output.loc[1, "b"] == "x"
+
+    @pytest.mark.asyncio
+    async def test_same_data_without_the_declaration_is_rejected(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Control: without `nullable_keys` the blank is a missing key value."""
+        source = pd.DataFrame({"a": ["A", "B"], "b": ["", "x"]})
+        normalizer = _normalizer(["a", "b"], source, monkeypatch)
+
+        with pytest.raises(MissingBusinessKeyError) as excinfo:
+            await _process_site(normalizer)
+
+        assert excinfo.value.missing_keys == ["b"]
+
+    @pytest.mark.asyncio
+    async def test_missing_value_in_undeclared_column_is_still_rejected(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Only the declared column is allowed to be missing."""
+        source = pd.DataFrame({"a": [None, "B"], "b": ["", "x"]})
+        normalizer = _normalizer(["a", "b"], source, monkeypatch, entity_config={"nullable_keys": ["b"]})
+
+        with pytest.raises(MissingBusinessKeyError) as excinfo:
+            await _process_site(normalizer)
+
+        assert excinfo.value.missing_keys == ["a"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("first", "second"),
+        [("", float("nan")), ("  ", None), ("", "   "), (None, float("nan"))],
+        ids=["empty-nan", "whitespace-none", "empty-whitespace", "none-nan"],
+    )
+    async def test_kinds_of_missing_value_count_as_one_value(self, monkeypatch: pytest.MonkeyPatch, first, second) -> None:
+        """Two rows that differ only in the kind of missing value are repeated rows."""
+        source = pd.DataFrame({"a": ["A", "A"], "b": pd.Series([first, second], dtype=object)})
+        normalizer = _normalizer(["a", "b"], source, monkeypatch, entity_config={"nullable_keys": ["b"]})
+
+        with pytest.raises(MissingBusinessKeyError, match="more than one row has the same value"):
+            await _process_site(normalizer)
+
+    @pytest.mark.asyncio
+    async def test_row_with_every_key_column_missing_is_rejected(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """At least one key column must have a value in every row."""
+        source = pd.DataFrame({"a": ["A", None], "b": ["x", ""], "c": ["p", "q"]})
+        normalizer = _normalizer(["a", "b"], source, monkeypatch, entity_config={"nullable_keys": ["a", "b"]})
+
+        with pytest.raises(MissingBusinessKeyError, match="no value in any key column"):
+            await _process_site(normalizer)
+
+    @pytest.mark.asyncio
+    async def test_unbound_project_logs_and_does_not_raise(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """An unbound project only gets warnings for a row with no key value."""
+        source = pd.DataFrame({"a": ["A", None], "b": ["x", ""]})
+        normalizer = _normalizer(["a", "b"], source, monkeypatch, bound=False, entity_config={"nullable_keys": ["a", "b"]})
+
+        output = await _process_site(normalizer)
+
+        assert len(output) == 2

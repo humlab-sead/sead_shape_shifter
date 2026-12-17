@@ -632,6 +632,67 @@ class TestTrustedScopeAndBusinessKeys:
         assert identity_value == '[1,[["site_name","string","A"],["site_code","number","7"]]]'
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("missing", [None, float("nan"), "", "   "], ids=repr)
+    async def test_declared_nullable_key_serializes_a_null_part(self, missing):
+        sims_client = FakeBackendSimsClient(lifecycle_state="confirmed", target_id=501)
+        adapter = SeadChangeRequestSimsAdapter(
+            cast(Any, sims_client),
+            business_keys={"site": ("site_name", "site_code")},
+            nullable_keys={"site": ("site_code",)},
+        )
+
+        await adapter.allocate_entity("site", {"site_name": "A", "site_code": missing}, minimal_submission_context())
+
+        identity_value = sims_client.resolve_requests[0].requests[0].primary_signal.identity_value  # type: ignore
+        assert identity_value == '[1,[["site_name","string","A"],["site_code","null",""]]]'
+
+    @pytest.mark.asyncio
+    async def test_undeclared_missing_key_fails_before_any_sims_request(self):
+        sims_client = FakeBackendSimsClient(lifecycle_state="confirmed", target_id=501)
+        adapter = SeadChangeRequestSimsAdapter(
+            cast(Any, sims_client),
+            business_keys={"site": ("site_name", "site_code")},
+            nullable_keys={"site": ("site_code",)},
+        )
+
+        with pytest.raises(ValueError, match="Cannot serialize declared business key"):
+            await adapter.allocate_entity("site", {"site_name": None, "site_code": 7}, minimal_submission_context())
+
+        assert not sims_client.contract_requests
+        assert not sims_client.resolve_requests
+
+    @pytest.mark.asyncio
+    async def test_row_with_every_key_missing_fails_before_any_sims_request(self):
+        sims_client = FakeBackendSimsClient(lifecycle_state="confirmed", target_id=501)
+        adapter = SeadChangeRequestSimsAdapter(
+            cast(Any, sims_client),
+            business_keys={"site": ("site_name", "site_code")},
+            nullable_keys={"site": ("site_name", "site_code")},
+        )
+
+        with pytest.raises(ValueError, match="every business key value is missing"):
+            await adapter.allocate_entity("site", {"site_name": None, "site_code": None}, minimal_submission_context())
+
+        assert not sims_client.resolve_requests
+
+    @pytest.mark.asyncio
+    async def test_registered_contract_lists_only_the_ordered_keys_when_columns_are_nullable(self):
+        sims_client = FakeBackendSimsClient(lifecycle_state="confirmed", target_id=501)
+        adapter = SeadChangeRequestSimsAdapter(
+            cast(Any, sims_client),
+            business_keys={"site": ("site_name", "site_code")},
+            nullable_keys={"site": ("site_code",)},
+        )
+
+        await adapter.allocate_entity("site", {"site_name": "A", "site_code": None}, minimal_submission_context())
+
+        registration = sims_client.contract_requests[0]
+        assert [(declaration.entity_type, declaration.business_keys) for declaration in registration.entities] == [
+            ("site", ["site_name", "site_code"])
+        ]
+        assert "nullable" not in str(registration.model_dump())
+
+    @pytest.mark.asyncio
     async def test_adapter_registers_the_ordered_contract_before_resolve(self):
         sims_client = FakeBackendSimsClient(lifecycle_state="confirmed", target_id=501)
         adapter = SeadChangeRequestSimsAdapter(

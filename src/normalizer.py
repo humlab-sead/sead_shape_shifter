@@ -10,7 +10,7 @@ from typing import Any, Self
 import pandas as pd
 from loguru import logger
 
-from src.business_keys import find_missing_key_values, is_provider_bound
+from src.business_keys import find_missing_key_values, is_missing_key_value, is_provider_bound, normalize_missing_key_values
 from src.dispatch import Dispatcher, Dispatchers
 from src.exceptions import MissingBusinessKeyError
 from src.extract import SubsetService
@@ -430,7 +430,20 @@ class ShapeShifter:
 
         data: pd.DataFrame = self.table_store[entity]
 
+        # Missing values in declared nullable columns are kept as NULL. Every kind of missing value
+        # (None, NaN, empty text, whitespace) becomes NA, so the repeated-key check below sees one value.
+        declared: list[str] = [key for key in table_cfg.nullable_keys if key in available_keys]
+        if declared:
+            data = normalize_missing_key_values(data, declared)
+            self.table_store[entity] = data
+
         for missing in find_missing_key_values(data, available_keys):
+            if missing.column in declared:
+                logger.info(
+                    f"Entity '{entity}': nullable key column '{missing.column}' has a missing value in {missing.row_count} row(s); "
+                    "the rows keep NULL."
+                )
+                continue
             message: str = (
                 f"Entity '{entity}': key column '{missing.column}' has a missing or blank value in {missing.row_count} row(s), "
                 f"first at row {missing.first_row}. Every business key value must be present: fill in the source value "
@@ -440,6 +453,9 @@ class ShapeShifter:
                 logger.warning(f"{message} This is only a warning because the project is not enforcing business keys.")
                 continue
             raise MissingBusinessKeyError(message, entity_name=entity, missing_keys=[missing.column])
+
+        if declared:
+            self._check_rows_with_no_key_value(entity, data, available_keys)
 
         if bool(data.duplicated(subset=available_keys).any()):
             if self.enforce_business_keys and self._is_provider_bound():
@@ -451,6 +467,27 @@ class ShapeShifter:
                     missing_keys=[],
                 )
             logger.error(f"{entity}[keys]: DUPLICATE KEYS FOUND FOR KEYS {table_cfg.keys}.")
+
+    def _check_rows_with_no_key_value(self, entity: str, data: pd.DataFrame, available_keys: list[str]) -> None:
+        """Reports rows in which every key column is missing.
+
+        A row needs at least one key value to be identified. Raises `MissingBusinessKeyError` when the project
+        enforces business keys and is provider bound; otherwise logs a warning.
+        """
+        all_missing: pd.Series = pd.Series(True, index=data.index)
+        for column in available_keys:
+            all_missing &= data[column].map(is_missing_key_value).astype(bool)
+        if not all_missing.any():
+            return
+
+        message: str = (
+            f"Entity '{entity}': {int(all_missing.sum())} row(s) have no value in any key column {available_keys}, "
+            f"first at row {data.index[all_missing.to_numpy()][0]}. At least one key column must have a value."
+        )
+        if not (self.enforce_business_keys and self._is_provider_bound()):
+            logger.warning(f"{message} This is only a warning because the project is not enforcing business keys.")
+            return
+        raise MissingBusinessKeyError(message, entity_name=entity, missing_keys=list(available_keys))
 
     def _is_provider_bound(self) -> bool:
         """Returns True when the project metadata names both a data provider code and a provider schema.

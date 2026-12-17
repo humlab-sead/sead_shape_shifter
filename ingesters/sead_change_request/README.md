@@ -207,7 +207,7 @@ Common inputs include:
 
 ### Trusted Project Inputs
 
-`trusted_project_context` carries four values the caller cannot set:
+`trusted_project_context` carries five values the caller cannot set:
 
 - `scope_name`: the registered `provider://<provider-code>/<provider-schema>` scope for the
   saved pair. SIMS requests use this value, so no `sead-change-request:<project>` fallback
@@ -219,6 +219,10 @@ Common inputs include:
 - `business_keys`: the ordered `EntityConfig.keys` per entity. For every tracked project
   entity, the transformed delivery must contain each declared key column with a non-blank,
   unique value. A failure blocks the run before any SIMS request or bundle write.
+- `nullable_keys`: for each entity that declares it, the key columns that may hold a missing
+  value. The context lists only entities with a declaration. A missing value in one of these
+  columns passes the key check; a missing value in any other key column, or a row in which every
+  key column is missing, still blocks the run. This list is not part of the SIMS contract.
 - `provider_code` and `provider_schema`: the saved pair, used to reject a conflicting nested
   `submission_context`.
 
@@ -226,6 +230,12 @@ Declared keys become one deterministic SIMS business key serialized as
 `[1, [[column, type, value], ...]]` in declared order. Entities without declared keys keep the
 field-based identity value. Within the same provider-schema scope, matching declared keys resolve
 to the same SIMS identity across runs, even when the run ID changes.
+
+A missing value in a column declared in `nullable_keys` is serialized as `[column, "null", ""]`,
+whatever kind of missing value it was (null, NaN, empty text, whitespace). The registered SIMS
+contract stays the ordered key list, so SIMS needs no change. A row that still has a missing value
+in a required target column, such as a required foreign key, is reported before any SIMS request
+and the Change Request is not dispatched.
 
 The context also carries committed reconciliation data from the mapping sidecar, after the backend
 has checked it against the saved reconciliation specification. For grouped labels,

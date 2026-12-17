@@ -244,6 +244,9 @@ class ProjectDataProviderService:
         core_project: ShapeShiftProject = ProjectMapper.to_core(project)
         fixed_row = self.require_fixed_row(core_project, provider_code)
         business_keys = {entity_name: tuple(table.safe_keys) for entity_name, table in core_project.tables.items()}
+        nullable_keys = {
+            entity_name: tuple(table.nullable_keys) for entity_name, table in core_project.tables.items() if table.nullable_keys
+        }
 
         return TrustedProjectContext(
             project_name=project.metadata.name,
@@ -252,6 +255,7 @@ class ProjectDataProviderService:
             scope_name=scope_name,
             data_provider_id=fixed_row.data_provider_id,
             business_keys=business_keys,
+            nullable_keys=nullable_keys,
         )
 
     def _scope_name(self, provider_code: str, provider_schema: str) -> str:

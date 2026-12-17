@@ -81,6 +81,7 @@ def inject_ingester_runtime_dependencies(ingester_key: str | None, extra: dict[s
             ),
             created_by=resolved_extra.get("sims_created_by"),
             business_keys=trusted_project_context.business_keys if trusted_project_context is not None else None,
+            nullable_keys=trusted_project_context.nullable_keys if trusted_project_context is not None else None,
         ),
     )
     return resolved_extra
@@ -118,6 +119,9 @@ class SeadChangeRequestSimsAdapter:
     ``business_keys`` carries the saved project's ordered ``EntityConfig.keys`` per entity.
     When an entity declares keys, the adapter serializes them into one deterministic
     ``business_id``; otherwise it keeps the earlier field-based identity value.
+    ``nullable_keys`` lists, per entity, the key columns that may hold a missing value. A missing
+    value in one of them is serialized as a ``null`` part. The registered SIMS contract still
+    lists only the ordered keys.
 
     Before any identity work, the adapter registers the trusted provider-scope contract
     with SIMS for the entity types in the resolve request. SIMS accepts an exact ordered
@@ -131,10 +135,12 @@ class SeadChangeRequestSimsAdapter:
         *,
         created_by: str | None = None,
         business_keys: dict[str, tuple[str, ...]] | None = None,
+        nullable_keys: dict[str, tuple[str, ...]] | None = None,
     ) -> None:
         self._sims_client = sims_client
         self._created_by = created_by
         self._business_keys = business_keys or {}
+        self._nullable_keys = nullable_keys or {}
 
     async def allocate_entity(self, entity_name: str, row: dict[str, Any], submission_context: SubmissionContext) -> dict[str, Any]:
         """Resolve the row in SIMS as a new or already-bound identity."""
@@ -393,7 +399,7 @@ class SeadChangeRequestSimsAdapter:
         declared_keys = self._business_keys.get(entity_name)
         if declared_keys:
             try:
-                return business_id_for_row(declared_keys, row)
+                return business_id_for_row(declared_keys, row, nullable_keys=self._nullable_keys.get(entity_name, ()))
             except BusinessKeyError as exc:
                 raise ValueError(f"Cannot serialize declared business key for entity '{entity_name}': {exc}") from exc
 

@@ -170,6 +170,22 @@ class TestBuildTrustedContext:
 
         assert context.business_keys["site"] == ("site_name", "site_code")
 
+    def test_carries_nullable_keys_only_for_entities_that_declare_them(self, service: ProjectDataProviderService):
+        entities = _entities()
+        entities["abundance"] = {
+            "type": "entity",
+            "source": "raw",
+            "columns": ["sample_name", "material"],
+            "keys": ["sample_name", "material"],
+            "nullable_keys": ["material"],
+        }
+        entities["sample"] = {"type": "entity", "source": "raw", "columns": ["sample_name"], "keys": ["sample_name"]}
+
+        context = service.build_trusted_context(_api_project(entities))
+
+        assert context.nullable_keys == {"abundance": ("material",)}
+        assert context.business_keys["abundance"] == ("sample_name", "material")
+
     def test_uses_the_saved_schema_scope(self, service: ProjectDataProviderService):
         project = _api_project()
         assert project.metadata is not None

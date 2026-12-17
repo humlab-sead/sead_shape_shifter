@@ -162,6 +162,7 @@ class SeadChangeRequestIngester:
                 frame,
                 public_id=entity_spec.public_id,
                 entity_label="Reconciled entity" if identity_tracking == "reconciled" else "Tracked entity",
+                nullable_keys=trusted_project_context.nullable_keys.get(entity_name, ()),
             )
             errors.extend(entity_errors)
             if not entity_errors:

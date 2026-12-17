@@ -434,6 +434,7 @@ def minimal_trusted_project_context(
     provider_code: str = "SEAD",
     data_provider_id: int = 51,
     business_keys: dict[str, tuple[str, ...]] | None = None,
+    nullable_keys: dict[str, tuple[str, ...]] | None = None,
     mapping_project_name: str | None = None,
     local_key_columns_by_entity: dict[str, tuple[str, ...]] | None = None,
     local_only_approvals: dict[str, dict[str, LocalOnlyApproval]] | None = None,
@@ -447,6 +448,7 @@ def minimal_trusted_project_context(
         scope_name=TEST_SCOPE_NAME,
         data_provider_id=data_provider_id,
         business_keys=business_keys if business_keys is not None else {},
+        nullable_keys=nullable_keys if nullable_keys is not None else {},
         mapping_project_name=mapping_project_name,
         local_key_columns_by_entity=local_key_columns_by_entity if local_key_columns_by_entity is not None else {},
         local_only_approvals=local_only_approvals if local_only_approvals is not None else {},
@@ -3330,12 +3332,15 @@ class TestDeclaredBusinessKeys:
         frame: pd.DataFrame,
         sims_client: CountingSimsClient,
         deploy_strategy: str | None = None,
+        nullable_keys: tuple[str, ...] = (),
     ):
         extra = {
             "tables": {"sample": frame},
             "target_model": minimal_target_model(sample={"role": "fact", "public_id": "sample_id", "target_table": "tbl_samples"}),
             "submission_context": minimal_submission_context(),
-            "trusted_project_context": minimal_trusted_project_context(business_keys={"sample": keys}),
+            "trusted_project_context": minimal_trusted_project_context(
+                business_keys={"sample": keys}, nullable_keys={"sample": nullable_keys} if nullable_keys else {}
+            ),
             "sims_client": sims_client,
         }
         if deploy_strategy is not None:
@@ -3465,6 +3470,59 @@ class TestDeclaredBusinessKeys:
         assert sims_client.batch_calls == 1
         assert result.deploy_artifact is not None
         assert "'001'" in result.deploy_artifact["deploy_sql"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("missing", [None, "", "   "], ids=["none", "empty", "whitespace"])
+    async def test_declared_nullable_key_may_be_missing_and_reaches_sims(self, tmp_path, missing):
+        sims_client = CountingSimsClient(target_id=501)
+        ingester = self._ingester(
+            tmp_path,
+            keys=("sample_code", "sample_note"),
+            nullable_keys=("sample_note",),
+            frame=pd.DataFrame({"sample_id": [None], "sample_code": ["S1"], "sample_note": [missing]}),
+            sims_client=sims_client,
+        )
+
+        result = await ingest_bundle(ingester)
+
+        assert result.success is True
+        assert sims_client.batch_calls == 1
+
+    @pytest.mark.asyncio
+    async def test_undeclared_missing_key_still_fails_before_sims(self, tmp_path):
+        sims_client = CountingSimsClient(target_id=501)
+        ingester = self._ingester(
+            tmp_path,
+            keys=("sample_code", "sample_note"),
+            nullable_keys=("sample_note",),
+            frame=pd.DataFrame({"sample_id": [None], "sample_code": [None], "sample_note": ["n"]}),
+            sims_client=sims_client,
+        )
+
+        result = await validate_bundle(ingester)
+
+        assert result.is_valid is False
+        assert any("Business key column 'sample_code'" in error for error in result.errors)
+        assert sims_client.batch_calls == 0
+
+    @pytest.mark.asyncio
+    async def test_empty_text_and_nan_in_a_declared_column_are_repeated_rows(self, tmp_path):
+        sims_client = CountingSimsClient(target_id=501)
+        ingester = self._ingester(
+            tmp_path,
+            keys=("sample_code", "sample_note"),
+            nullable_keys=("sample_note",),
+            frame=pd.DataFrame(
+                {"sample_id": [None, None], "sample_code": ["S1", "S1"], "sample_note": pd.Series(["", float("nan")], dtype=object)}
+            ),
+            sims_client=sims_client,
+        )
+
+        result = await validate_bundle(ingester)
+
+        assert result.is_valid is False
+        assert any("share one business key value" in error for error in result.errors)
+        assert sims_client.batch_calls == 0
 
 
 class TestLocalOnlyApprovals:

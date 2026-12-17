@@ -647,6 +647,7 @@ class YamlService:
             "public_id",
             # Business keys
             "keys",
+            "nullable_keys",
             # Schema
             "columns",
             "column_types",

@@ -19,6 +19,7 @@ from ingesters.sead_change_request.input_resolution import (
     DeployStrategyError,
     ReconciliationApprovalError,
     SourceBundleError,
+    SubmissionContextError,
     TargetModelError,
     _build_source_bundle,
     _resolve_deploy_strategy,
@@ -491,6 +492,44 @@ def test_trusted_context_rejects_invalid_aliases(typed: bool, overrides: dict, e
 
     with pytest.raises(ReconciliationApprovalError, match=expected_error):
         _resolve_trusted_project_context(IngesterConfig(host="h", port=1, dbname="d", user="u", extra={"trusted_project_context": raw}))
+
+
+def test_trusted_context_types_nullable_keys_from_a_dict():
+    values = _alias_context_values(
+        business_keys={"abundance": ["sample_name", "material"]},
+        nullable_keys={"abundance": ["material"]},
+    )
+
+    context = _resolve_trusted_project_context(
+        IngesterConfig(host="h", port=1, dbname="d", user="u", extra={"trusted_project_context": values})
+    )
+
+    assert context is not None
+    assert context.nullable_keys == {"abundance": ("material",)}
+
+
+def test_trusted_context_nullable_keys_default_to_empty():
+    context = _resolve_trusted_project_context(
+        IngesterConfig(host="h", port=1, dbname="d", user="u", extra={"trusted_project_context": _alias_context_values()})
+    )
+
+    assert context is not None
+    assert context.nullable_keys == {}
+
+
+@pytest.mark.parametrize(
+    ("nullable_keys", "expected_error"),
+    [
+        (["material"], "nullable_keys must map entity names to key lists"),
+        ({" ": ["material"]}, "nullable_keys requires non-empty entity names"),
+        ({"abundance": "material"}, r"nullable_keys\['abundance'\] must be a list of column names"),
+    ],
+)
+def test_trusted_context_rejects_invalid_nullable_keys(nullable_keys: object, expected_error: str):
+    values = _alias_context_values(nullable_keys=nullable_keys)
+
+    with pytest.raises(SubmissionContextError, match=expected_error):
+        _resolve_trusted_project_context(IngesterConfig(host="h", port=1, dbname="d", user="u", extra={"trusted_project_context": values}))
 
 
 def test_resolve_inputs_copies_verified_aliases():
