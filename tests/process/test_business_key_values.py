@@ -337,6 +337,26 @@ class TestNullableKeys:
             await _process_site(normalizer)
 
     @pytest.mark.asyncio
+    async def test_numeric_declared_column_keeps_its_dtype(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A missing value in a numeric declared column stays NaN, so the output column stays numeric."""
+        source = pd.DataFrame({"a": ["A", "B", "C"], "depth": [1.5, None, 2.0]})
+        normalizer = _normalizer(["a", "depth"], source, monkeypatch, entity_config={"nullable_keys": ["depth"]})
+
+        output = await _process_site(normalizer)
+
+        assert output["depth"].dtype == "float64"
+        assert output["depth"].isna().tolist() == [False, True, False]
+
+    @pytest.mark.asyncio
+    async def test_two_missing_values_in_a_numeric_declared_column_are_repeated_keys(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Two NaN values in a numeric declared column count as the same value."""
+        source = pd.DataFrame({"a": ["A", "A"], "depth": [None, float("nan")]}).astype({"depth": "float64"})
+        normalizer = _normalizer(["a", "depth"], source, monkeypatch, entity_config={"nullable_keys": ["depth"]})
+
+        with pytest.raises(MissingBusinessKeyError, match="more than one row has the same value"):
+            await _process_site(normalizer)
+
+    @pytest.mark.asyncio
     async def test_row_with_every_key_column_missing_is_rejected(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """At least one key column must have a value in every row."""
         source = pd.DataFrame({"a": ["A", None], "b": ["x", ""], "c": ["p", "q"]})

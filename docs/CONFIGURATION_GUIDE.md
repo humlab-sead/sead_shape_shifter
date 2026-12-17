@@ -374,6 +374,7 @@ The declaration is not a shared target-model setting and does not waive a target
   - **Data validation** reports one `MISSING_KEY_VALUE` warning for each declared column, with the number of missing values. A missing value in an undeclared key column is still an error in a bound project.
   - **Business ID**: the missing value becomes the part `[column, "null", ""]`. The IDs of rows without a missing key value do not change. The list in `nullable_keys` is not part of the SIMS contract, which stays the ordered `keys` list.
   - **Links**: a foreign key that joins on a declared column needs `constraints: {allow_null_keys: true}`; see [`allow_null_keys`](#allow_null_keys).
+  - **Output expectations**: `distinct_key_count` counts a row with a missing value in a declared column, with the missing value as one key value.
 - **Do not use a placeholder**: Do not write a text such as `unknown` or `<missing>` in place of a missing value. The text becomes a real value in the data, in the business ID and in SEAD.
 - **Parent entities**: when a separate entity is built from a column that can be empty, do not declare the column nullable on that parent. Remove the empty row with `drop_empty_rows`, and let the child's link stay empty:
   ```yaml
@@ -2538,7 +2539,7 @@ options:
 Each expectation must have a unique, non-empty `name`, a configured `entity`, and one supported `metric`:
 
 - `row_count` counts all rows in the entity output.
-- `distinct_key_count` counts distinct combinations of the entity's configured business keys and requires at least one key.
+- `distinct_key_count` counts distinct combinations of the entity's configured business keys and requires at least one key. A row with a null in a key column is not counted, unless the column is listed in [`nullable_keys`](#nullable_keys): there a missing value is part of the key, and every kind of missing value counts as one value.
 - `grouped_row_count` checks the count for each explicitly named value in `groups`. Its `column` must be a configured pre-translation output column; for an unnested entity, the column must survive unnesting or be generated afterward.
 
 Grouped values must be JSON scalars: strings, booleans, finite numbers, or `null`. YAML timestamps and binary values, as well as `NaN` and `Infinity`, fail structural validation. Quote date-like values when they are intended to be strings.

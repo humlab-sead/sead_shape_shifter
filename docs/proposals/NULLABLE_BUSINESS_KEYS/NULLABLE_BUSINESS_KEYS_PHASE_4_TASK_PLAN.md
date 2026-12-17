@@ -127,7 +127,7 @@ Acceptance criteria:
   - **Validation:** `V-1`.
 - [x] `T2.2` **Change:** Add a helper that turns every kind of missing value into `pd.NA`.
   - **Target:** `src/business_keys.py`, **NEW** function `normalize_missing_key_values(frame: pd.DataFrame, columns: Sequence[str]) -> pd.DataFrame`.
-  - **Implementation:** Return `frame` itself when no listed column (present in the frame) has a missing value. Otherwise return a copy in which each cell where `is_missing_key_value` is true, in the listed columns only, is `pd.NA`. Rewrite only columns that contain a missing value, so other columns keep their dtype. Do not mutate the input.
+  - **Implementation:** Return `frame` itself when no listed column (present in the frame) has a missing value. Otherwise return a copy in which each cell where `is_missing_key_value` is true, in the listed columns only, is `pd.NA`. Rewrite only columns that contain a missing value, so other columns keep their dtype. Do not mutate the input. Follow-up after review of PR #959: rewrite only object, string and categorical columns, and keep each column's dtype. Numeric, boolean and datetime columns can only hold NaN or `NaT`, which already count as one value, and converting them to `object` made database output store a numeric key column as `TEXT`.
   - **Validation:** `V-1`.
 - [x] `T2.3` **Change:** Make `business_key_errors` honor declared columns.
   - **Target:** `src/business_keys.py::business_key_errors`, `_declaration_errors`.
@@ -322,7 +322,7 @@ Focused baselines run during planning: `uv run pytest tests/test_business_keys.p
 
 ## Execution Record
 
-Implemented on branch `dev` from `3fe31059` on 2026-12-17. Nothing was committed or staged.
+Implemented on 2026-12-17 from `dev` at `3fe31059`, on branch `feat/nullable-business-keys-phase-4`. Committed as `59100e33` and opened as pull request #959. The two follow-ups after review of PR #959 (`T2.2` and the deviation list below) are later changes on the same branch.
 
 | Check | Command | Result |
 |---|---|---|
@@ -347,13 +347,14 @@ Implemented on branch `dev` from `3fe31059` on 2026-12-17. Nothing was committed
 - `T3.4`: the orchestrator reads the declaration through a small helper, `DataValidationOrchestrator._nullable_keys`. Like `_saved_foreign_keys`, it returns an empty list when the project is not a `ShapeShiftProject` or does not have the entity, instead of calling `get_table` directly.
 - `T5.2`: the target model sets `feature_type` to `role: fact` (tracked identity) and drops the group test's `reconcile-exact` and local-only approvals, because this test needs no approvals. The model ran without change against the local SIMS, so no model fix was needed. (A check through the in-repo fake client, run before `V-7`, was inconclusive because the fake returns no target ID for `feature_type`.)
 - `T6.3`: besides the two planned edits, the README paragraph also states the dispatch limit for required target columns.
+- Follow-up after review of PR #959 (outside the planned tasks): the `distinct_key_count` output expectation (`src/output_expectations.py`) skipped every row with a null key part, so it undercounted entities with `nullable_keys`. It now requires a value only in undeclared key columns and counts every kind of missing value in a declared column as one value. Tests: `tests/test_output_expectations.py`; documented under `nullable_keys` and output expectations in `docs/CONFIGURATION_GUIDE.md`.
 
 **Remaining work:** none for this phase. The local service used for `V-7` is disposable; remove it with `podman rm -f sead-sims-nullable-e2e` and by stopping the service process when it is no longer needed.
 
 ## Risks And Open Questions
 
 - **Output values change in declared columns.** `T3.1` writes `NA` over `""` and whitespace-only text in declared key columns of the normalized output. This follows the proposal ("set to `NA`", "the data stays `NULL`") and keeps the Change Request from writing blank text into SEAD. Previews show these cells as null. Undeclared columns are not touched.
-- **Dtype changes.** Writing `pd.NA` into a numeric or boolean column can change its dtype. `T2.2` rewrites only columns that contain a missing value; `V-1` checks that other columns are untouched.
+- **Dtype changes.** Writing `pd.NA` into a numeric or boolean column through `object` changed its dtype, and `to_sql` then created the column as `TEXT`. Resolved: `T2.2` rewrites only object, string and categorical columns and keeps every column's dtype. `tests/test_business_keys.py::TestNormalizeMissingKeyValues` and `tests/process/test_business_key_values.py::TestNullableKeys` check float, nullable integer, nullable boolean, datetime, string and categorical columns.
 - **End-to-end target model.** `T5.1` uses a small test target model. The ingester may report problems that come from the model's shape rather than from this phase; fix the test model, not product code, and record what changed.
 - **Real SIMS check.** `V-7` needs a local Authority Service at `v2.1.0` or later with a disposable database. It mints IDs. A skipped run does not count as evidence.
 - No open questions.

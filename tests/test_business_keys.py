@@ -327,6 +327,33 @@ class TestNormalizeMissingKeyValues:
 
         assert result["n"].dtype == frame["n"].dtype
 
+    @pytest.mark.parametrize(
+        "values",
+        [
+            pd.Series([1.5, None, 2.0]),
+            pd.Series([1, None, 3], dtype="Int64"),
+            pd.Series([True, None, False], dtype="boolean"),
+            pd.Series([pd.Timestamp("2026-01-01"), pd.NaT, pd.Timestamp("2026-01-03")]),
+        ],
+        ids=["float", "nullable-int", "nullable-boolean", "datetime"],
+    )
+    def test_column_that_cannot_hold_text_keeps_its_dtype_and_values(self, values):
+        frame = pd.DataFrame({"a": values})
+
+        result = normalize_missing_key_values(frame, ["a"])
+
+        assert result["a"].dtype == values.dtype
+        assert result["a"].isna().tolist() == [False, True, False]
+
+    @pytest.mark.parametrize("dtype", ["string", "category"])
+    def test_string_and_categorical_columns_keep_their_dtype(self, dtype):
+        frame = pd.DataFrame({"a": pd.Series(["", "x", "  "], dtype=dtype)})
+
+        result = normalize_missing_key_values(frame, ["a"])
+
+        assert result["a"].dtype == frame["a"].dtype
+        assert result["a"].isna().tolist() == [True, False, True]
+
 
 class TestBusinessKeyErrorsWithNullableKeys:
     """Tests for `business_key_errors` with declared nullable columns."""
