@@ -443,9 +443,13 @@ The deploy helper configures those application image settings from its `--repo`,
 `make build-local` to build from a local checkout. A `VAR=value make build`
 override takes precedence over `~/config/deployment.env`.
 
-`make build` tags a branch build after the ref, so `GIT_REF=dev` produces
+`make build` names the image after `IMAGE_NAME`. Only when `IMAGE_NAME` has no tag
+or the tag `latest` does it use the ref, so `GIT_REF=dev` then produces
 `shape-shifter:dev`. Keep `IMAGE_NAME` in `~/config/deployment.env` in step with
-`GIT_REF`, otherwise `make restart` starts the previous image.
+the tag you build, otherwise `make restart` starts the previous image. A build
+from a release tag such as `v2.11.0` is always also tagged
+`shape-shifter:v2.11.0`, so a later build that reuses another tag, such as
+`staging`, does not leave the release image without a name.
 
 Before the first build on a host, check prerequisites with
 `deployment/container-host/deploy/get-install.sh`: it verifies Podman,

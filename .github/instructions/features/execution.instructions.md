@@ -30,7 +30,7 @@ Never reorder these stages. `ShapeShifter.normalize()` covers Extract to Unnest 
 3. Apply `extract` filters, then `drop_duplicates` (delayed when it depends on unnest output).
 4. Link foreign keys, retry deferred `extra_columns`, apply `after_link` filters.
 5. If the entity has `unnest`: unnest, retry `extra_columns`, link again (`after_unnest` pass), retry `extra_columns`, apply `after_unnest` filters.
-6. Run delayed `drop_duplicates`, check duplicate keys, apply `drop_empty_rows` if not already applied.
+6. Run delayed `drop_duplicates`, apply `drop_empty_rows` if not already applied, then check business keys on the remaining rows.
 7. Add `system_id` and the `public_id` column, then apply committed mapping sidecar links.
 8. Retry deferred foreign keys, verify `extra_columns`, reorder columns.
 

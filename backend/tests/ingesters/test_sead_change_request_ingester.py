@@ -48,7 +48,10 @@ class FakeSimsClient:
         target_id: int | None = 501,
         target_ids: dict[str, int] | None = None,
         outcome: str | None = None,
+        reject_error: Exception | None = None,
     ) -> None:
+        self.reject_error = reject_error
+        self.reject_calls: list[str] = []
         self.binding_set_uuid = binding_set_uuid
         self.binding_set_state = binding_set_state
         self.confirmed_binding_set_state = confirmed_binding_set_state or binding_set_state
@@ -118,6 +121,13 @@ class FakeSimsClient:
     async def confirm_binding_set(self, binding_set_uuid: str) -> str:
         self.binding_set_state = self.confirmed_binding_set_state
         return self.binding_set_state
+
+    async def reject_binding_set(self, binding_set_uuid: str) -> str:
+        self.reject_calls.append(binding_set_uuid)
+        if self.reject_error is not None:
+            raise self.reject_error
+        self.binding_set_state = "rejected"
+        return "rejected"
 
     async def associate_change_request(self, binding_set_uuid: str, change_request_name: str) -> None:
         self.associated_change_requests.append((binding_set_uuid, change_request_name))
@@ -424,6 +434,7 @@ def minimal_trusted_project_context(
     provider_code: str = "SEAD",
     data_provider_id: int = 51,
     business_keys: dict[str, tuple[str, ...]] | None = None,
+    nullable_keys: dict[str, tuple[str, ...]] | None = None,
     mapping_project_name: str | None = None,
     local_key_columns_by_entity: dict[str, tuple[str, ...]] | None = None,
     local_only_approvals: dict[str, dict[str, LocalOnlyApproval]] | None = None,
@@ -437,6 +448,7 @@ def minimal_trusted_project_context(
         scope_name=TEST_SCOPE_NAME,
         data_provider_id=data_provider_id,
         business_keys=business_keys if business_keys is not None else {},
+        nullable_keys=nullable_keys if nullable_keys is not None else {},
         mapping_project_name=mapping_project_name,
         local_key_columns_by_entity=local_key_columns_by_entity if local_key_columns_by_entity is not None else {},
         local_only_approvals=local_only_approvals if local_only_approvals is not None else {},
@@ -2853,6 +2865,400 @@ class TestDatabaseSequenceIdentity:
         assert sims_client.batch_calls == 0
 
 
+class CallRecordingSimsClient(FakeSimsClient):
+    """Fake SIMS client that records the name of every SIMS method that is called."""
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.calls: list[str] = []
+
+    async def resolve_batch(self, items, submission_context):
+        self.calls.append("resolve_batch")
+        return await super().resolve_batch(items, submission_context)
+
+    async def get_capabilities(self) -> CapabilitiesResponse:
+        self.calls.append("get_capabilities")
+        return CapabilitiesResponse(
+            version="1.0",
+            entities=[
+                EntityCapabilityResponse(
+                    entity_type=entity_type,
+                    entity_subtype="shared_metadata",
+                    bind_existing=True,
+                    allocate_new=True,
+                    auto_confirm=True,
+                    accept_uuid=False,
+                )
+                for entity_type in ("sample", "sample_group", "location", "location_type")
+            ],
+        )
+
+    async def get_binding_set_state(self, binding_set_uuid: str) -> str:
+        self.calls.append("get_binding_set_state")
+        return await super().get_binding_set_state(binding_set_uuid)
+
+    async def derive_bridge_row(self, entity_name: str, row: dict, submission_context) -> dict:
+        self.calls.append("derive_bridge_row")
+        return await super().derive_bridge_row(entity_name, row, submission_context)
+
+
+class ReservationRecordingCollisionChecker(FakeCollisionChecker):
+    """Fake collision checker that records database-sequence reservations."""
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.reservations: list[tuple[str, str]] = []
+
+    async def reserve_database_id(self, table_name: str, public_id_column: str) -> int:
+        self.reservations.append((table_name, public_id_column))
+        return 9000 + len(self.reservations)
+
+
+def required_sample_target_model(**sample_overrides: Any) -> dict:
+    """Build a sample entity with a required name column and a required sample_group FK."""
+    sample: dict[str, Any] = {
+        "role": "fact",
+        "public_id": "physical_sample_id",
+        "target_table": "tbl_physical_samples",
+        "columns": {"sample_name": {"required": True, "type": "string", "nullable": False}},
+        "foreign_keys": [{"entity": "sample_group", "required": True}],
+    }
+    sample.update(sample_overrides)
+    return minimal_target_model(
+        sample_group={"role": "fact", "public_id": "sample_group_id", "target_table": "tbl_sample_groups"},
+        sample=sample,
+    )
+
+
+class TestRequiredValuesBeforeSims:
+    """A known missing required value stops preparation before any SIMS call."""
+
+    @staticmethod
+    def _ingester(
+        tmp_path: Path,
+        frame: pd.DataFrame,
+        sims_client: FakeSimsClient,
+        *,
+        target_model: dict | None = None,
+        collision_checker: object | None = None,
+    ) -> SeadChangeRequestIngester:
+        extra: dict[str, Any] = {
+            "tables": {"sample": frame},
+            "target_model": target_model or required_sample_target_model(),
+            "submission_context": minimal_submission_context(),
+            "sims_client": sims_client,
+        }
+        if collision_checker is not None:
+            extra["collision_checker"] = collision_checker
+        return SeadChangeRequestIngester(
+            IngesterConfig(host="localhost", port=5432, dbname="test_db", user="test_user", output_folder=str(tmp_path), extra=extra)
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("frame", "expected"),
+        [
+            pytest.param(
+                pd.DataFrame({"physical_sample_id": [None], "sample_name": [None], "sample_group_id": [1]}),
+                ["Entity 'sample' has 1 null value(s) in required target column 'sample_name'"],
+                id="null-required-column",
+            ),
+            pytest.param(
+                pd.DataFrame({"physical_sample_id": [None], "sample_name": ["A"], "sample_group_id": [None]}),
+                ["Entity 'sample' has 1 missing required FK value(s) for 'sample_group_id'"],
+                id="null-required-fk",
+            ),
+            pytest.param(
+                pd.DataFrame({"physical_sample_id": [None], "sample_name": ["A"]}),
+                ["Entity 'sample' is missing required FK column 'sample_group_id' for 'sample_group'"],
+                id="absent-required-fk-column",
+            ),
+        ],
+    )
+    async def test_missing_required_value_makes_no_sims_call(self, tmp_path, frame, expected):
+        sims_client = CallRecordingSimsClient(binding_set_state="proposed")
+        ingester = self._ingester(tmp_path, frame, sims_client)
+
+        validation = await validate_bundle(ingester)
+        dispatch = await ingest_bundle(ingester, validate_first=False)
+        dispatch_validated = await ingest_bundle(ingester, validate_first=True)
+
+        assert not sims_client.calls
+        assert validation.is_valid is False
+        assert validation.errors == expected
+        assert dispatch.success is False
+        assert dispatch.message == "PK/FK projection incomplete"
+        assert dispatch.error_details == "\n".join(expected)
+        assert dispatch_validated.success is False
+        assert dispatch_validated.message == "Validation failed"
+        assert dispatch_validated.error_details == "\n".join(expected)
+        assert not list(Path(tmp_path).iterdir())
+
+    @pytest.mark.asyncio
+    async def test_missing_required_value_reserves_no_database_id(self, tmp_path):
+        sims_client = CallRecordingSimsClient(binding_set_state="proposed")
+        checker = ReservationRecordingCollisionChecker()
+        frame = pd.DataFrame({"physical_sample_id": [None], "sample_name": [None], "sample_group_id": [1]})
+        model = required_sample_target_model(public_id_generation="database_sequence", identity_tracking="derived", reconciliation="derive")
+        ingester = self._ingester(tmp_path, frame, sims_client, target_model=model, collision_checker=checker)
+
+        validation = await validate_bundle(ingester)
+        dispatch = await ingest_bundle(ingester, validate_first=True)
+
+        assert validation.is_valid is False
+        assert dispatch.success is False
+        assert not checker.reservations
+        assert not sims_client.calls
+
+    @pytest.mark.asyncio
+    async def test_present_values_are_not_stopped_early(self, tmp_path):
+        sims_client = CallRecordingSimsClient()
+        frame = pd.DataFrame({"physical_sample_id": [None], "sample_name": ["A"], "sample_group_id": [1]})
+        ingester = self._ingester(tmp_path, frame, sims_client)
+
+        validation = await validate_bundle(ingester)
+
+        assert "resolve_batch" in sims_client.calls
+        assert not any("required" in error for error in validation.errors)
+
+    @pytest.mark.asyncio
+    async def test_direct_fk_null_value_still_reaches_sims(self, tmp_path):
+        sims_client = CallRecordingSimsClient()
+        tables = {"location": pd.DataFrame({"location_id": [None], "location_type_id": [None]})}
+        ingester = make_direct_fk_ingester(
+            tables,
+            collision_checker=FakeCollisionChecker(),
+            extra={"sims_client": sims_client},
+            output_folder=str(tmp_path),
+        )
+
+        result = await ingester.validate_tables(tables)
+
+        assert sims_client.calls
+        assert result.is_valid is False
+        assert any("missing direct FK value" in error for error in result.errors)
+
+    @pytest.mark.asyncio
+    async def test_conditional_fk_null_value_still_reaches_sims(self, tmp_path):
+        sims_client = CallRecordingSimsClient()
+        tables = {"location": pd.DataFrame({"location_id": [None], "location_type_id": [None]})}
+        ingester = SeadChangeRequestIngester(
+            IngesterConfig(
+                host="localhost",
+                port=5432,
+                dbname="test_db",
+                user="test_user",
+                output_folder=str(tmp_path),
+                extra={
+                    "tables": tables,
+                    "target_model": conditional_location_target_model(),
+                    "submission_context": minimal_submission_context(),
+                    "sims_client": sims_client,
+                },
+            )
+        )
+
+        result = await ingester.validate_tables(tables)
+
+        assert sims_client.calls
+        assert result.is_valid is False
+        assert any("conditional FK" in error for error in result.errors)
+
+
+def direct_fk_failure_model() -> dict:
+    """Build a model with a SIMS-allocated sample and a location whose required direct FK can be null."""
+    return minimal_target_model(
+        sample={"role": "fact", "public_id": "sample_id", "target_table": "tbl_samples"},
+        location_type={"role": "lookup", "public_id": "location_type_id", "target_table": "tbl_location_types"},
+        location={
+            "role": "fact",
+            "public_id": "location_id",
+            "target_table": "tbl_locations",
+            "columns": {"location_type_id": {"nullable": False}},
+            "foreign_keys": [{"entity": "location_type", "required": True}],
+        },
+    )
+
+
+def direct_fk_failure_tables() -> dict[str, pd.DataFrame]:
+    """Build tables where the location row is assigned locally and fails the direct FK check."""
+    return {
+        "sample": pd.DataFrame({"sample_id": [None]}),
+        "location": pd.DataFrame({"location_id": [None], "location_type_id": [None]}),
+    }
+
+
+class TestRejectAbandonedBindingSet:
+    """A proposed Binding Set is rejected only when confirming it would not fix the run."""
+
+    ENTRY_POINTS = ["validate", "ingest_validate_first", "ingest_without_validate_first"]
+
+    @staticmethod
+    def _ingester(tables: dict[str, pd.DataFrame], model: dict, sims_client: FakeSimsClient, tmp_path: Path, **extra: Any):
+        config_extra: dict[str, Any] = {
+            "tables": tables,
+            "target_model": model,
+            "submission_context": minimal_submission_context(),
+            "sims_client": sims_client,
+            "collision_checker": FakeCollisionChecker(),
+        }
+        if "location" in model["entities"]:
+            config_extra["foreign_key_value_sources"] = {"location": {"location_type": "public_id"}}
+        config_extra.update(extra)
+        return SeadChangeRequestIngester(
+            IngesterConfig(host="localhost", port=5432, dbname="test_db", user="test_user", output_folder=str(tmp_path), extra=config_extra)
+        )
+
+    @staticmethod
+    async def _run(ingester: SeadChangeRequestIngester, entry_point: str) -> tuple[str, dict | None]:
+        """Run one entry point and return its failure text and pending-confirmation report."""
+        if entry_point == "validate":
+            validation = await validate_bundle(ingester)
+            assert validation.is_valid is False
+            return "\n".join(validation.errors), validation.pending_confirmation_report
+        ingestion = await ingest_bundle(ingester, validate_first=entry_point == "ingest_validate_first")
+        assert ingestion.success is False
+        return ingestion.error_details or "", ingestion.pending_confirmation_report
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("entry_point", ENTRY_POINTS)
+    async def test_direct_fk_failure_rejects_the_set(self, tmp_path, entry_point):
+        sims_client = FakeSimsClient(binding_set_state="proposed")
+        ingester = self._ingester(
+            direct_fk_failure_tables(),
+            direct_fk_failure_model(),
+            sims_client,
+            tmp_path,
+            identity_assignments={"location": {0: {"state": ChangeRowState.NEWLY_ALLOCATED_ENTITY, "target_id": 601}}},
+        )
+
+        text, report = await self._run(ingester, entry_point)
+
+        assert sims_client.reject_calls == ["binding-123"]
+        assert "Binding Set 'binding-123' was rejected" in text
+        assert "new run_id" in text
+        assert "missing direct FK value" in text
+        assert "must be confirmed" not in text
+        assert report is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("entry_point", ENTRY_POINTS)
+    async def test_projection_failure_for_an_unblocked_row_rejects_the_set(self, tmp_path, entry_point):
+        sims_client = FakeSimsClient(binding_set_state="proposed", target_id=None)
+        ingester = self._ingester(
+            {"sample": pd.DataFrame({"sample_id": [None]})},
+            minimal_target_model(sample={"role": "fact", "public_id": "sample_id"}),
+            sims_client,
+            tmp_path,
+        )
+
+        text, report = await self._run(ingester, entry_point)
+
+        assert sims_client.reject_calls == ["binding-123"]
+        assert "was rejected" in text
+        assert "must be confirmed" not in text
+        assert report is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("entry_point", ENTRY_POINTS)
+    async def test_rows_blocked_only_by_the_proposed_set_are_not_rejected(self, tmp_path, entry_point):
+        sims_client = FakeSimsClient(binding_set_state="proposed", target_id=501)
+        model = minimal_target_model(
+            sample_group={"role": "fact", "public_id": "sample_group_id", "target_table": "tbl_sample_groups"},
+            sample={
+                "role": "fact",
+                "public_id": "sample_id",
+                "target_table": "tbl_samples",
+                "foreign_keys": [{"entity": "sample_group", "required": True}],
+            },
+        )
+        tables = {
+            "sample_group": pd.DataFrame({"system_id": [1], "sample_group_id": [None]}),
+            "sample": pd.DataFrame({"system_id": [10], "sample_id": [None], "sample_group_id": [1]}),
+        }
+        ingester = self._ingester(tables, model, sims_client, tmp_path)
+
+        text, report = await self._run(ingester, entry_point)
+
+        assert not sims_client.reject_calls
+        assert "must be confirmed" in text
+        assert "rejected" not in text
+        if entry_point != "ingest_validate_first":
+            assert report is not None
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("entry_point", ENTRY_POINTS)
+    async def test_confirmed_set_is_never_rejected(self, tmp_path, entry_point):
+        sims_client = FakeSimsClient(binding_set_state="confirmed")
+        ingester = self._ingester(
+            direct_fk_failure_tables(),
+            direct_fk_failure_model(),
+            sims_client,
+            tmp_path,
+            identity_assignments={"location": {0: {"state": ChangeRowState.NEWLY_ALLOCATED_ENTITY, "target_id": 601}}},
+        )
+
+        text, _ = await self._run(ingester, entry_point)
+
+        assert not sims_client.reject_calls
+        assert "missing direct FK value" in text
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("entry_point", ENTRY_POINTS)
+    @pytest.mark.parametrize(
+        "reject_error",
+        [
+            httpx.HTTPStatusError(
+                "conflict", request=httpx.Request("POST", "http://sims.test"), response=httpx.Response(409, text="not proposed")
+            ),
+            httpx.ConnectError("refused"),
+        ],
+        ids=["http-409", "connect-error"],
+    )
+    async def test_failed_reject_keeps_the_original_failure(self, tmp_path, entry_point, reject_error):
+        sims_client = FakeSimsClient(binding_set_state="proposed", reject_error=reject_error)
+        ingester = self._ingester(
+            direct_fk_failure_tables(),
+            direct_fk_failure_model(),
+            sims_client,
+            tmp_path,
+            identity_assignments={"location": {0: {"state": ChangeRowState.NEWLY_ALLOCATED_ENTITY, "target_id": 601}}},
+        )
+
+        text, report = await self._run(ingester, entry_point)
+
+        assert sims_client.reject_calls == ["binding-123"]
+        assert "missing direct FK value" in text
+        assert "Binding Set 'binding-123' could not be rejected" in text
+        if entry_point == "validate":
+            # Validation lists every failure, so the set's confirmation note and the pending report stay.
+            assert "must be confirmed" in text
+            assert report is not None
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("entry_point", ENTRY_POINTS)
+    async def test_exception_after_resolve_rejects_the_set_and_adds_a_note(self, tmp_path, entry_point):
+        sims_client = FakeSimsClient(binding_set_state="proposed")
+        ingester = self._ingester(
+            {"sample": pd.DataFrame({"sample_id": [None]})},
+            minimal_target_model(sample={"role": "fact", "public_id": "sample_id"}),
+            sims_client,
+            tmp_path,
+        )
+
+        with patch("ingesters.sead_change_request.preparation.project_target_ids", side_effect=RuntimeError("forced")):
+            with pytest.raises(RuntimeError, match="forced") as raised:
+                if entry_point == "validate":
+                    await validate_bundle(ingester)
+                else:
+                    await ingest_bundle(ingester, validate_first=entry_point == "ingest_validate_first")
+
+        assert sims_client.reject_calls == ["binding-123"]
+        notes = "\n".join(raised.value.__notes__)
+        assert "binding-123" in notes
+        assert "new run_id" in notes
+
+
 class TestSeadChangeRequestIngesterStagingValidation:
     """Tests for inline-staging configuration and eligibility."""
 
@@ -2926,12 +3332,15 @@ class TestDeclaredBusinessKeys:
         frame: pd.DataFrame,
         sims_client: CountingSimsClient,
         deploy_strategy: str | None = None,
+        nullable_keys: tuple[str, ...] = (),
     ):
         extra = {
             "tables": {"sample": frame},
             "target_model": minimal_target_model(sample={"role": "fact", "public_id": "sample_id", "target_table": "tbl_samples"}),
             "submission_context": minimal_submission_context(),
-            "trusted_project_context": minimal_trusted_project_context(business_keys={"sample": keys}),
+            "trusted_project_context": minimal_trusted_project_context(
+                business_keys={"sample": keys}, nullable_keys={"sample": nullable_keys} if nullable_keys else {}
+            ),
             "sims_client": sims_client,
         }
         if deploy_strategy is not None:
@@ -3061,6 +3470,59 @@ class TestDeclaredBusinessKeys:
         assert sims_client.batch_calls == 1
         assert result.deploy_artifact is not None
         assert "'001'" in result.deploy_artifact["deploy_sql"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("missing", [None, "", "   "], ids=["none", "empty", "whitespace"])
+    async def test_declared_nullable_key_may_be_missing_and_reaches_sims(self, tmp_path, missing):
+        sims_client = CountingSimsClient(target_id=501)
+        ingester = self._ingester(
+            tmp_path,
+            keys=("sample_code", "sample_note"),
+            nullable_keys=("sample_note",),
+            frame=pd.DataFrame({"sample_id": [None], "sample_code": ["S1"], "sample_note": [missing]}),
+            sims_client=sims_client,
+        )
+
+        result = await ingest_bundle(ingester)
+
+        assert result.success is True
+        assert sims_client.batch_calls == 1
+
+    @pytest.mark.asyncio
+    async def test_undeclared_missing_key_still_fails_before_sims(self, tmp_path):
+        sims_client = CountingSimsClient(target_id=501)
+        ingester = self._ingester(
+            tmp_path,
+            keys=("sample_code", "sample_note"),
+            nullable_keys=("sample_note",),
+            frame=pd.DataFrame({"sample_id": [None], "sample_code": [None], "sample_note": ["n"]}),
+            sims_client=sims_client,
+        )
+
+        result = await validate_bundle(ingester)
+
+        assert result.is_valid is False
+        assert any("Business key column 'sample_code'" in error for error in result.errors)
+        assert sims_client.batch_calls == 0
+
+    @pytest.mark.asyncio
+    async def test_empty_text_and_nan_in_a_declared_column_are_repeated_rows(self, tmp_path):
+        sims_client = CountingSimsClient(target_id=501)
+        ingester = self._ingester(
+            tmp_path,
+            keys=("sample_code", "sample_note"),
+            nullable_keys=("sample_note",),
+            frame=pd.DataFrame(
+                {"sample_id": [None, None], "sample_code": ["S1", "S1"], "sample_note": pd.Series(["", float("nan")], dtype=object)}
+            ),
+            sims_client=sims_client,
+        )
+
+        result = await validate_bundle(ingester)
+
+        assert result.is_valid is False
+        assert any("share one business key value" in error for error in result.errors)
+        assert sims_client.batch_calls == 0
 
 
 class TestLocalOnlyApprovals:

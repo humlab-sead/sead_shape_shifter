@@ -10,7 +10,11 @@ from ingesters.sead_change_request.contracts import (
     PlannedTable,
     SimsResolveItem,
 )
-from ingesters.sead_change_request.orchestration import SIMS_AGGREGATE_ID_CAPABILITY_NOTE
+from ingesters.sead_change_request.orchestration import (
+    SIMS_AGGREGATE_ID_CAPABILITY_NOTE,
+    BindingSetRunInterrupted,
+    binding_set_confirmation_note,
+)
 from src.reconciliation.mapping_model import encode_local_key
 from src.target_model.models import EntitySpec
 
@@ -934,3 +938,58 @@ class TestGroupChildOrchestration:
         await orchestrate_identity_assignments([planned_table], minimal_submission_context(), sims_client=sims_client)  # type: ignore
 
         assert sims_client.batch_calls == [[SimsResolveItem(entity_name="site", row={"site_id": None, "site_name": "A"})]]
+
+
+class TestAssignmentsIfConfirmed:
+    """The orchestration result keeps the assignments from before rows were blocked for an unconfirmed set."""
+
+    @staticmethod
+    def _planned_sample():
+        return plan_table("sample", pd.DataFrame({"sample_id": [None]}), EntitySpec(role="fact", public_id="sample_id"))
+
+    @pytest.mark.asyncio
+    async def test_proposed_set_keeps_target_ids_before_blocking(self):
+        result = await orchestrate_identity_assignments(
+            [self._planned_sample()],
+            minimal_submission_context(),
+            sims_client=FakeSimsClient(binding_set_state="proposed", target_id=501),  # type: ignore
+        )
+
+        assert result.assignments_if_confirmed is not None
+        kept = result.assignments_if_confirmed["sample"][0]
+        assert kept.state == ChangeRowState.NEWLY_ALLOCATED_ENTITY
+        assert kept.target_id == 501
+        blocked = result.assignments["sample"][0]
+        assert blocked.state == ChangeRowState.BLOCKED_UNRESOLVED
+        assert blocked.note == binding_set_confirmation_note("binding-123", "proposed")
+
+    @pytest.mark.asyncio
+    async def test_confirmed_set_leaves_it_empty(self):
+        result = await orchestrate_identity_assignments(
+            [self._planned_sample()],
+            minimal_submission_context(),
+            sims_client=FakeSimsClient(binding_set_state="confirmed"),  # type: ignore
+        )
+
+        assert result.assignments_if_confirmed is None
+
+    @pytest.mark.asyncio
+    async def test_error_after_the_batch_carries_the_binding_set(self):
+        class FailingStateClient(FakeSimsClient):
+            async def resolve_batch(self, items, submission_context):
+                batch = await super().resolve_batch(items, submission_context)
+                batch.pop("binding_set_state")
+                return batch
+
+            async def get_binding_set_state(self, binding_set_uuid: str) -> str:
+                raise RuntimeError("state lookup failed")
+
+        with pytest.raises(BindingSetRunInterrupted) as raised:
+            await orchestrate_identity_assignments(
+                [self._planned_sample()],
+                minimal_submission_context(),
+                sims_client=FailingStateClient(),  # type: ignore
+            )
+
+        assert raised.value.binding_set_uuid == "binding-123"
+        assert isinstance(raised.value.__cause__, RuntimeError)

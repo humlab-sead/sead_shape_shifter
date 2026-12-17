@@ -14,6 +14,11 @@ Type tags are ``string``, ``number``, ``boolean``, ``date``, and ``datetime``. S
 their case and contents, numbers become decimal text, dates become ISO text, and
 timezone-aware datetimes become UTC ISO text.
 
+A column declared in ``nullable_keys`` may hold a missing value. Every kind of missing value
+(``None``, NaN, ``NA``, empty text, whitespace-only text) in such a column becomes the part
+``[column, "null", ""]``. The ``null`` tag is used only for declared columns. A missing value
+in any other key column, or a row in which every key column is missing, raises ``BusinessKeyError``.
+
 This module does not read project files, call SIMS, or write output. Callers pass the
 declared key columns and the row values, so the same encoding is used in validation and
 in identity work.
@@ -22,7 +27,7 @@ in identity work.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
@@ -41,6 +46,8 @@ NUMBER_TYPE = "number"
 BOOLEAN_TYPE = "boolean"
 DATE_TYPE = "date"
 DATETIME_TYPE = "datetime"
+NULL_TYPE = "null"
+"""Type tag of a missing value in a column declared in ``nullable_keys``. Not a value type."""
 SUPPORTED_TYPE_TAGS: tuple[str, ...] = (STRING_TYPE, NUMBER_TYPE, BOOLEAN_TYPE, DATE_TYPE, DATETIME_TYPE)
 
 MANAGED_IDENTIFIER_COLUMN = "system_id"
@@ -128,12 +135,51 @@ def serialize_business_key(parts: Sequence[BusinessKeyPart]) -> str:
     return json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
 
 
-def encode_business_key(keys: Sequence[str], row: Mapping[str, Any]) -> list[BusinessKeyPart]:
+def normalize_missing_key_values(frame: pd.DataFrame, columns: Sequence[str]) -> pd.DataFrame:
+    """Returns a frame in which every missing value in the listed text columns is one pandas missing value.
+
+    In an object or string column, ``None``, NaN, ``NaT``, empty text and whitespace-only text
+    (every value ``is_missing_key_value`` treats as missing) become ``pd.NA``; a categorical
+    column stores it as NaN. Numeric, boolean and datetime columns are left as they are: they can
+    only hold NaN or ``NaT``, which already count as one value, and rewriting them would change
+    their dtype in the output. Every column keeps its dtype. Columns that are not in the frame
+    are skipped. Returns ``frame`` itself when nothing needs to change. Does not change the input frame.
+    """
+    to_rewrite: dict[str, pd.Series] = {}
+    for column in columns:
+        if column not in frame.columns or not _can_hold_text(frame[column].dtype):
+            continue
+        missing_rows: pd.Series = frame[column].map(is_missing_key_value).astype(bool)
+        if missing_rows.any():
+            to_rewrite[column] = missing_rows
+    if not to_rewrite:
+        return frame
+
+    result: pd.DataFrame = frame.copy()
+    for column, missing_rows in to_rewrite.items():
+        result[column] = result[column].mask(missing_rows, pd.NA)
+    return result
+
+
+def _can_hold_text(dtype: Any) -> bool:
+    """Returns True for an object, string or categorical dtype, the dtypes that can hold empty or whitespace text."""
+    return pd.api.types.is_object_dtype(dtype) or isinstance(dtype, (pd.StringDtype, pd.CategoricalDtype))
+
+
+def encode_business_key(
+    keys: Sequence[str],
+    row: Mapping[str, Any],
+    *,
+    nullable_keys: Collection[str] = (),
+) -> list[BusinessKeyPart]:
     """Return normalized key parts for one row, in declared key order.
 
+    A missing value in a column listed in ``nullable_keys`` becomes a part with the ``null`` tag
+    and empty text.
+
     Raises:
-        BusinessKeyError: A declared key is missing, blank, or holds a value that cannot
-            be normalized to a supported type.
+        BusinessKeyError: A key that is not in ``nullable_keys`` is missing or blank, a value
+            cannot be normalized to a supported type, or every key value is missing.
     """
     if not keys:
         raise BusinessKeyError("<none>", "at least one business key column is required")
@@ -142,13 +188,18 @@ def encode_business_key(keys: Sequence[str], row: Mapping[str, Any]) -> list[Bus
     for column in keys:
         if column not in row:
             raise BusinessKeyError(column, "the row does not contain this column")
-        parts.append(_part_for(column, row[column]))
+        parts.append(_part_for(column, row[column], nullable=column in nullable_keys))
+    if all(part.type_tag == NULL_TYPE for part in parts):
+        raise BusinessKeyError(", ".join(keys), "every business key value is missing")
     return parts
 
 
-def business_id_for_row(keys: Sequence[str], row: Mapping[str, Any]) -> str:
-    """Return the serialized business ID for one row."""
-    return serialize_business_key(encode_business_key(keys, row))
+def business_id_for_row(keys: Sequence[str], row: Mapping[str, Any], *, nullable_keys: Collection[str] = ()) -> str:
+    """Return the serialized business ID for one row.
+
+    ``nullable_keys`` lists the key columns that may hold a missing value; see ``encode_business_key``.
+    """
+    return serialize_business_key(encode_business_key(keys, row, nullable_keys=nullable_keys))
 
 
 def business_key_errors(
@@ -159,12 +210,14 @@ def business_key_errors(
     public_id: str | None = None,
     system_id_column: str = MANAGED_IDENTIFIER_COLUMN,
     entity_label: str = "Tracked entity",
+    nullable_keys: Sequence[str] = (),
 ) -> list[str]:
     """Return validation messages for one entity table's declared business keys.
 
     Checks the declaration itself (nonempty, unique, no managed identifiers), the key
     columns (present in the frame), every row value (present and normalizable), and the
-    computed values (unique within this table).
+    computed values (unique within this table). A missing value in a column listed in
+    ``nullable_keys`` is allowed and counts as one value, whatever kind of missing value it is.
 
     Returns an empty list when the table passes. Never raises for bad data.
     """
@@ -174,6 +227,7 @@ def business_key_errors(
         public_id=public_id,
         system_id_column=system_id_column,
         entity_label=entity_label,
+        nullable_keys=nullable_keys,
     )
     if messages:
         return messages
@@ -191,7 +245,7 @@ def business_key_errors(
     for row_index in frame.index:
         row = {column: frame.at[row_index, column] for column in keys}
         try:
-            business_id = business_id_for_row(keys, row)
+            business_id = business_id_for_row(keys, row, nullable_keys=nullable_keys)
         except BusinessKeyError as exc:
             return [f"{entity_label} '{entity_name}' row '{row_index}': {exc}"]
 
@@ -216,6 +270,7 @@ def _declaration_errors(
     public_id: str | None,
     system_id_column: str,
     entity_label: str,
+    nullable_keys: Sequence[str] = (),
 ) -> list[str]:
     """Return validation messages for a declared key list itself."""
     messages: list[str] = []
@@ -234,12 +289,25 @@ def _declaration_errors(
     managed = [column for column in trimmed if column == system_id_column or (public_id and column == public_id)]
     if managed:
         messages.append(f"{entity_label} '{entity_name}' cannot use managed identifier column(s) as business keys: " + ", ".join(managed))
+
+    not_keys = [column for column in nullable_keys if column not in keys]
+    if not_keys:
+        messages.append(f"{entity_label} '{entity_name}' declares nullable business key column(s) not in its keys: " + ", ".join(not_keys))
+    elif nullable_keys and set(keys) <= set(nullable_keys):
+        messages.append(
+            f"{entity_label} '{entity_name}' declares every business key column nullable; at least one key column must have a value"
+        )
     return messages
 
 
-def _part_for(column: str, raw_value: Any) -> BusinessKeyPart:
-    """Return the normalized type tag and text for one raw value."""
+def _part_for(column: str, raw_value: Any, *, nullable: bool = False) -> BusinessKeyPart:
+    """Return the normalized type tag and text for one raw value.
+
+    A missing value gives the ``null`` part when ``nullable`` is true and raises ``BusinessKeyError`` otherwise.
+    """
     if is_missing_key_value(raw_value):
+        if nullable:
+            return BusinessKeyPart(column, NULL_TYPE, "")
         raise BusinessKeyError(column, "value is blank" if isinstance(raw_value, str) else "value is missing")
 
     value = raw_value.item() if hasattr(raw_value, "item") and not isinstance(raw_value, (date, datetime)) else raw_value

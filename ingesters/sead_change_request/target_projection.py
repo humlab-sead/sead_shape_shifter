@@ -53,29 +53,8 @@ def project_target_ids(
                     f"Entity '{entity_name}' has {unresolved_pk_count} row(s) without a resolved target ID for '{entity_spec.public_id}'"
                 )
 
-        required_fk_columns = {
-            remote_spec.public_id
-            for foreign_key in entity_spec.foreign_keys
-            if foreign_key.required and (remote_spec := target_model.entities.get(foreign_key.entity)) is not None and remote_spec.public_id
-        }
-        for column_name, column_spec in entity_spec.columns.items():
-            if (
-                frame.empty  # pylint: disable=too-many-boolean-expressions
-                or not column_spec.required
-                or column_spec.nullable is True
-                or column_spec.generated
-                or column_name == entity_spec.public_id
-                or column_name in required_fk_columns
-            ):
-                continue
-            if column_name not in frame.columns:
-                table_diagnostics.append(f"Entity '{entity_name}' is missing required target column '{column_name}'")
-                continue
-            missing_value_count = int(frame[column_name].isna().sum())
-            if missing_value_count:
-                table_diagnostics.append(
-                    f"Entity '{entity_name}' has {missing_value_count} null value(s) in required target column '{column_name}'"
-                )
+        required_fk_columns = _required_fk_columns(entity_spec, target_model)
+        table_diagnostics.extend(_required_column_diagnostics(entity_name, entity_spec, frame, required_fk_columns))
 
         for foreign_key in entity_spec.foreign_keys:
             if foreign_key.entity in direct_fk_targets.get(entity_name, set()):
@@ -104,15 +83,11 @@ def project_target_ids(
                 continue
 
             fk_column = remote_spec.public_id
+            missing_fk_diagnostic = _missing_required_fk_diagnostic(entity_name, foreign_key, fk_column, frame)
+            if missing_fk_diagnostic is not None:
+                table_diagnostics.append(missing_fk_diagnostic)
             if fk_column not in frame.columns:
-                if foreign_key.required and not frame.empty:
-                    table_diagnostics.append(f"Entity '{entity_name}' is missing required FK column '{fk_column}' for '{remote_entity}'")
                 continue
-            missing_required_fk_count = int(frame[fk_column].isna().sum())
-            if foreign_key.required and missing_required_fk_count:
-                table_diagnostics.append(
-                    f"Entity '{entity_name}' has {missing_required_fk_count} missing required FK value(s) for '{fk_column}'"
-                )
             if not bool(frame[fk_column].notna().any()):
                 continue
 
@@ -143,6 +118,99 @@ def project_target_ids(
         diagnostics.extend(table_diagnostics)
 
     return TargetProjectionResult(tables=tables, diagnostics=diagnostics)
+
+
+def _required_fk_columns(entity_spec: EntitySpec, target_model: TargetModel) -> set[str]:
+    """Return the FK column names of required foreign keys that have a target public_id."""
+    return {
+        remote_spec.public_id
+        for foreign_key in entity_spec.foreign_keys
+        if foreign_key.required and (remote_spec := target_model.entities.get(foreign_key.entity)) is not None and remote_spec.public_id
+    }
+
+
+def _required_column_diagnostics(
+    entity_name: str,
+    entity_spec: EntitySpec,
+    frame: pd.DataFrame,
+    required_fk_columns: set[str],
+) -> list[str]:
+    """Return diagnostics for required target columns that are absent or hold null values.
+
+    Skips nullable and generated columns, the entity's own public ID, and the columns of required foreign keys.
+    Reads only the frame; does not call SIMS.
+    """
+    diagnostics: list[str] = []
+    for column_name, column_spec in entity_spec.columns.items():
+        if (
+            frame.empty  # pylint: disable=too-many-boolean-expressions
+            or not column_spec.required
+            or column_spec.nullable is True
+            or column_spec.generated
+            or column_name == entity_spec.public_id
+            or column_name in required_fk_columns
+        ):
+            continue
+        if column_name not in frame.columns:
+            diagnostics.append(f"Entity '{entity_name}' is missing required target column '{column_name}'")
+            continue
+        missing_value_count = int(frame[column_name].isna().sum())
+        if missing_value_count:
+            diagnostics.append(f"Entity '{entity_name}' has {missing_value_count} null value(s) in required target column '{column_name}'")
+    return diagnostics
+
+
+def _missing_required_fk_diagnostic(
+    entity_name: str,
+    foreign_key: ForeignKeySpec,
+    fk_column: str,
+    frame: pd.DataFrame,
+) -> str | None:
+    """Return a diagnostic when a required FK column is absent or holds null values, otherwise None."""
+    if not foreign_key.required:
+        return None
+    if fk_column not in frame.columns:
+        if frame.empty:
+            return None
+        return f"Entity '{entity_name}' is missing required FK column '{fk_column}' for '{foreign_key.entity}'"
+    missing_required_fk_count = int(frame[fk_column].isna().sum())
+    if missing_required_fk_count:
+        return f"Entity '{entity_name}' has {missing_required_fk_count} missing required FK value(s) for '{fk_column}'"
+    return None
+
+
+def known_required_value_diagnostics(
+    planned_tables: list[PlannedTable],
+    target_model: TargetModel,
+    foreign_key_value_sources: dict[str, dict[str, str]] | None = None,
+) -> list[str]:
+    """Return required-value diagnostics that need no SIMS result.
+
+    Checks required target columns and required foreign key columns in the planned
+    row data, and returns the same text as ``project_target_ids``. Does not check
+    identity assignment, target-ID lookup, foreign keys declared as
+    ``foreign_key_value_sources: public_id``, or conditional foreign keys
+    (``required_when``); those are checked after SIMS. Does not call SIMS or change the tables.
+    """
+    direct_fk_targets = _direct_fk_targets(foreign_key_value_sources)
+    diagnostics: list[str] = []
+    for planned_table in planned_tables:
+        entity_name = planned_table.entity_name
+        entity_spec = target_model.entities.get(entity_name)
+        if entity_spec is None:
+            continue
+        frame = planned_table.frame
+        diagnostics.extend(_required_column_diagnostics(entity_name, entity_spec, frame, _required_fk_columns(entity_spec, target_model)))
+        for foreign_key in entity_spec.foreign_keys:
+            if foreign_key.entity in direct_fk_targets.get(entity_name, set()) or foreign_key.required_when is not None:
+                continue
+            remote_spec = target_model.entities.get(foreign_key.entity)
+            if remote_spec is None or not remote_spec.public_id:
+                continue
+            fk_diagnostic = _missing_required_fk_diagnostic(entity_name, foreign_key, remote_spec.public_id, frame)
+            if fk_diagnostic is not None:
+                diagnostics.append(fk_diagnostic)
+    return diagnostics
 
 
 def _direct_fk_targets(foreign_key_value_sources: dict[str, dict[str, str]] | None) -> dict[str, set[str]]:

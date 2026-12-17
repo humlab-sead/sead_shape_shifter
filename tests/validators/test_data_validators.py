@@ -719,3 +719,40 @@ class TestDataValidationIssue:
         """Test that DataValidationIssue enforces the code invariant in __post_init__."""
         with pytest.raises(ValueError, match="requires a non-empty code"):
             DataValidationIssue(severity="error", entity="entity1", field="field1", message="Custom message", code=None)
+
+
+class TestNullableKeyValidators:
+    """Tests for the validators when `nullable_keys` declares columns."""
+
+    def test_declared_column_gives_one_warning_with_its_count_in_a_bound_project(self):
+        df = pd.DataFrame({"a": ["A", "B", "C"], "b": [None, "", "x"]})
+
+        issues = BusinessKeyValuesValidator.validate(df, ["a", "b"], "abundance", bound=True, nullable_keys=["b"])
+
+        assert [(i.code, i.severity, i.column) for i in issues] == [("MISSING_KEY_VALUE", "warning", "b")]
+        assert "has a missing value in 2 row(s)" in issues[0].message
+        assert "not dispatched" in issues[0].suggestion
+
+    def test_undeclared_column_keeps_the_error_in_a_bound_project(self):
+        df = pd.DataFrame({"a": [None, "B"], "b": [None, "x"]})
+
+        issues = BusinessKeyValuesValidator.validate(df, ["a", "b"], "abundance", bound=True, nullable_keys=["b"])
+
+        assert [(i.column, i.severity) for i in issues] == [("a", "error"), ("b", "warning")]
+
+    def test_declared_column_without_missing_values_gives_no_issue(self):
+        df = pd.DataFrame({"a": ["A", "B"], "b": ["x", "y"]})
+
+        assert not BusinessKeyValuesValidator.validate(df, ["a", "b"], "abundance", bound=True, nullable_keys=["b"])
+
+    def test_uniqueness_treats_every_kind_of_missing_value_as_one_value(self):
+        df = pd.DataFrame({"a": ["A", "A"], "b": pd.Series(["", float("nan")], dtype=object)})
+
+        issues = NaturalKeyUniquenessValidator.validate(df, ["a", "b"], "abundance", nullable_keys=["b"])
+
+        assert [i.code for i in issues] == ["NON_UNIQUE_KEYS"]
+
+    def test_uniqueness_keeps_the_kinds_apart_when_the_column_is_not_declared(self):
+        df = pd.DataFrame({"a": ["A", "A"], "b": pd.Series(["", float("nan")], dtype=object)})
+
+        assert not NaturalKeyUniquenessValidator.validate(df, ["a", "b"], "abundance")

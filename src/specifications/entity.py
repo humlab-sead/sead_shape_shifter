@@ -725,6 +725,59 @@ class DropDuplicatesSpecification(ProjectSpecification):
         return not self.has_errors()
 
 
+@ENTITY_SPECIFICATION.register(key="nullable_keys")
+class NullableKeysSpecification(ProjectSpecification):
+    """Validates the ``nullable_keys`` declaration of an entity.
+
+    ``nullable_keys`` lists business key columns that may hold a missing value. The list must be a
+    proper subset of ``keys``, so at least one key column always has a value, and a fixed entity
+    cannot declare it. An empty list is valid.
+    """
+
+    def is_satisfied_by(self, *, entity_name: str = "unknown", **kwargs) -> bool:
+        """Reports an error for a malformed, non-key, all-key or fixed-entity declaration."""
+        self.clear()
+
+        declared: Any = self.get_entity_cfg(entity_name).get("nullable_keys")
+        if declared is None:
+            return True
+
+        self.check_fields(entity_name, ["nullable_keys"], "is_string_list/E")
+        if self.has_errors():
+            return False
+
+        if isinstance(declared, str):
+            # An unresolved directive such as "@value: ..." cannot be compared with 'keys' until it is resolved.
+            return True
+
+        table: TableConfig = self.get_entity(entity_name)
+        columns: list[str] = list(declared)
+
+        if table.type == "fixed":
+            self.add_error(
+                f"Entity '{entity_name}': fixed entities cannot declare nullable_keys.", entity=entity_name, field="nullable_keys"
+            )
+            return False
+
+        key_columns: list[str] = table.safe_keys
+        not_keys: list[str] = sorted(set(columns) - set(key_columns))
+        if not_keys:
+            self.add_error(
+                f"Entity '{entity_name}': nullable_keys lists column(s) {not_keys} that are not in 'keys'.",
+                entity=entity_name,
+                field="nullable_keys",
+            )
+
+        if key_columns and set(key_columns) <= set(columns):
+            self.add_error(
+                f"Entity '{entity_name}': nullable_keys covers every column in 'keys'; at least one key column must always have a value.",
+                entity=entity_name,
+                field="nullable_keys",
+            )
+
+        return not self.has_errors()
+
+
 @ENTITY_SPECIFICATION.register(key="foreign_keys")
 class ForeignKeySpecification(ProjectSpecification):
     """Validates active foreign key setups and their constraints.

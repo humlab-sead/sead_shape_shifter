@@ -15,6 +15,7 @@ from src.business_keys import (
     find_missing_key_values,
     is_missing_key_value,
     is_provider_bound,
+    normalize_missing_key_values,
     serialize_business_key,
 )
 
@@ -238,3 +239,161 @@ class TestIsProviderBound:
     )
     def test_not_bound_when_a_value_is_missing_or_blank(self, metadata):
         assert is_provider_bound(metadata) is False
+
+
+MISSING_VALUES = [None, float("nan"), pd.NA, pd.NaT, "", "   "]
+
+
+class TestNullableKeyEncoding:
+    """Tests for the `null` part of a column declared in `nullable_keys`."""
+
+    @pytest.mark.parametrize("missing", MISSING_VALUES, ids=repr)
+    def test_every_kind_of_missing_value_gives_the_same_id_in_a_declared_column(self, missing):
+        business_id = business_id_for_row(["a", "b"], {"a": "A", "b": missing}, nullable_keys=["b"])
+
+        assert business_id == '[1,[["a","string","A"],["b","null",""]]]'
+
+    @pytest.mark.parametrize("missing", MISSING_VALUES, ids=repr)
+    def test_missing_value_in_an_undeclared_column_raises(self, missing):
+        with pytest.raises(BusinessKeyError) as excinfo:
+            business_id_for_row(["a", "b"], {"a": missing, "b": "B"}, nullable_keys=["b"])
+
+        assert excinfo.value.column == "a"
+
+    def test_missing_value_without_a_declaration_still_raises(self):
+        with pytest.raises(BusinessKeyError):
+            business_id_for_row(["a", "b"], {"a": "A", "b": None})
+
+    def test_row_with_every_key_missing_raises(self):
+        with pytest.raises(BusinessKeyError, match="every business key value is missing"):
+            business_id_for_row(["a", "b"], {"a": None, "b": ""}, nullable_keys=["a", "b"])
+
+    def test_declared_column_with_a_value_encodes_as_before(self):
+        assert business_id_for_row(["a", "b"], {"a": "A", "b": "B"}, nullable_keys=["b"]) == '[1,[["a","string","A"],["b","string","B"]]]'
+
+    @pytest.mark.parametrize(
+        ("row", "expected"),
+        [
+            ({"a": "Site", "b": "x"}, '[1,[["a","string","Site"],["b","string","x"]]]'),
+            ({"a": 7, "b": 2.5}, '[1,[["a","number","7"],["b","number","2.5"]]]'),
+            ({"a": True, "b": False}, '[1,[["a","boolean","true"],["b","boolean","false"]]]'),
+            ({"a": date(2024, 5, 6), "b": "x"}, '[1,[["a","date","2024-05-06"],["b","string","x"]]]'),
+            (
+                {"a": datetime(2024, 5, 6, 12, 0, tzinfo=timezone(timedelta(hours=2))), "b": "x"},
+                '[1,[["a","datetime","2024-05-06T10:00:00+00:00"],["b","string","x"]]]',
+            ),
+        ],
+    )
+    def test_ids_of_complete_rows_are_unchanged(self, row, expected):
+        assert business_id_for_row(["a", "b"], row) == expected
+        assert business_id_for_row(["a", "b"], row, nullable_keys=["b"]) == expected
+
+
+class TestNormalizeMissingKeyValues:
+    """Tests for turning every kind of missing value into `pd.NA`."""
+
+    def test_blanks_become_na_in_listed_columns_only(self):
+        frame = pd.DataFrame({"a": ["", "x", None], "b": ["", " ", "y"]})
+
+        result = normalize_missing_key_values(frame, ["a"])
+
+        assert result["a"].isna().tolist() == [True, False, True]
+        assert result["b"].tolist() == ["", " ", "y"]
+
+    def test_every_kind_of_missing_value_becomes_na(self):
+        frame = pd.DataFrame({"a": pd.Series(["", "  ", None, float("nan"), "x"], dtype=object)})
+
+        result = normalize_missing_key_values(frame, ["a"])
+
+        assert result["a"].isna().tolist() == [True, True, True, True, False]
+        assert result.loc[4, "a"] == "x"
+
+    def test_input_frame_is_not_changed(self):
+        frame = pd.DataFrame({"a": ["", "x"]})
+
+        normalize_missing_key_values(frame, ["a"])
+
+        assert frame["a"].tolist() == ["", "x"]
+
+    def test_returns_the_same_frame_when_nothing_is_missing(self):
+        frame = pd.DataFrame({"a": ["x", "y"]})
+
+        assert normalize_missing_key_values(frame, ["a", "not_a_column"]) is frame
+
+    def test_column_without_a_missing_value_keeps_its_dtype(self):
+        frame = pd.DataFrame({"a": ["", "x"], "n": [1, 2]})
+
+        result = normalize_missing_key_values(frame, ["a", "n"])
+
+        assert result["n"].dtype == frame["n"].dtype
+
+    @pytest.mark.parametrize(
+        "values",
+        [
+            pd.Series([1.5, None, 2.0]),
+            pd.Series([1, None, 3], dtype="Int64"),
+            pd.Series([True, None, False], dtype="boolean"),
+            pd.Series([pd.Timestamp("2026-01-01"), pd.NaT, pd.Timestamp("2026-01-03")]),
+        ],
+        ids=["float", "nullable-int", "nullable-boolean", "datetime"],
+    )
+    def test_column_that_cannot_hold_text_keeps_its_dtype_and_values(self, values):
+        frame = pd.DataFrame({"a": values})
+
+        result = normalize_missing_key_values(frame, ["a"])
+
+        assert result["a"].dtype == values.dtype
+        assert result["a"].isna().tolist() == [False, True, False]
+
+    @pytest.mark.parametrize("dtype", ["string", "category"])
+    def test_string_and_categorical_columns_keep_their_dtype(self, dtype):
+        frame = pd.DataFrame({"a": pd.Series(["", "x", "  "], dtype=dtype)})
+
+        result = normalize_missing_key_values(frame, ["a"])
+
+        assert result["a"].dtype == frame["a"].dtype
+        assert result["a"].isna().tolist() == [True, False, True]
+
+
+class TestBusinessKeyErrorsWithNullableKeys:
+    """Tests for `business_key_errors` with declared nullable columns."""
+
+    def test_missing_value_in_a_declared_column_passes(self):
+        frame = pd.DataFrame({"a": ["A", "B"], "b": [None, "x"]})
+
+        assert not business_key_errors("site", ["a", "b"], frame, nullable_keys=["b"])
+
+    @pytest.mark.parametrize("second", ["", "   ", None, float("nan")], ids=repr)
+    def test_kinds_of_missing_value_in_a_declared_column_are_repeated_rows(self, second):
+        frame = pd.DataFrame({"a": ["A", "A"], "b": pd.Series(["", second], dtype=object)})
+
+        errors = business_key_errors("site", ["a", "b"], frame, nullable_keys=["b"])
+
+        assert len(errors) == 1
+        assert "share one business key value" in errors[0]
+
+    def test_missing_value_in_an_undeclared_column_fails(self):
+        frame = pd.DataFrame({"a": [None], "b": ["x"]})
+
+        errors = business_key_errors("site", ["a", "b"], frame, nullable_keys=["b"])
+
+        assert len(errors) == 1
+        assert "Business key column 'a'" in errors[0]
+
+    def test_row_with_every_key_missing_fails(self):
+        frame = pd.DataFrame({"a": ["A", None], "b": ["x", None]})
+
+        errors = business_key_errors("site", ["a", "b"], frame, nullable_keys=["b"])
+
+        assert len(errors) == 1
+        assert "Business key column 'a'" in errors[0]
+
+    def test_declared_column_that_is_not_a_key_is_reported(self):
+        errors = business_key_errors("site", ["a"], pd.DataFrame({"a": ["A"]}), nullable_keys=["other"])
+
+        assert errors == ["Tracked entity 'site' declares nullable business key column(s) not in its keys: other"]
+
+    def test_declaring_every_key_column_is_reported(self):
+        errors = business_key_errors("site", ["a", "b"], pd.DataFrame({"a": ["A"], "b": ["B"]}), nullable_keys=["b", "a"])
+
+        assert errors == ["Tracked entity 'site' declares every business key column nullable; at least one key column must have a value"]

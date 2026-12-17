@@ -125,6 +125,14 @@ It prepares:
 - projected tables
 - a pending confirmation report when Binding Set confirmation blocks generation
 
+Before any SIMS call, preparation checks required target values that are already known from row data or a Core link (`known_required_value_diagnostics()`). When one is missing, it stops there and returns the same diagnostics that the check after projection gives. Values that come from identity assignment, a target-ID lookup, `foreign_key_value_sources: public_id` or a conditional FK are checked later.
+
+After SIMS returns a `proposed` Binding Set, preparation decides whether confirming the set could still make the run succeed. It runs projection again with the assignments from before the rows were blocked for confirmation (`orchestration_result.assignments_if_confirmed`).
+
+- **Rejected:** the run has a direct-FK diagnostic, a projection diagnostic that remains in that second projection, or an exception after the SIMS resolve. Preparation calls `reject_binding_set` once. The result names the set, says the next run needs a new `run_id`, and has no pending-confirmation report. An exception is raised as before, with the message added as a note.
+- **Kept:** the only failure is that rows wait for confirmation. The result is the pending-confirmation report. A `confirmed` set is never rejected, and neither is a set whose state is unknown.
+- **Reject fails** (for example SIMS answers `409` or is unreachable): the original failure stays, and a message with the set UUID asks for a manual reject in SIMS.
+
 The main ingester still owns protocol-facing concerns such as converting failures into `ValidationResult` or `IngestionResult`, running collision checks, rendering deploy artifacts, and writing files to disk.
 
 ### Deploy Strategies
@@ -199,7 +207,7 @@ Common inputs include:
 
 ### Trusted Project Inputs
 
-`trusted_project_context` carries four values the caller cannot set:
+`trusted_project_context` carries five values the caller cannot set:
 
 - `scope_name`: the registered `provider://<provider-code>/<provider-schema>` scope for the
   saved pair. SIMS requests use this value, so no `sead-change-request:<project>` fallback
@@ -211,6 +219,10 @@ Common inputs include:
 - `business_keys`: the ordered `EntityConfig.keys` per entity. For every tracked project
   entity, the transformed delivery must contain each declared key column with a non-blank,
   unique value. A failure blocks the run before any SIMS request or bundle write.
+- `nullable_keys`: for each entity that declares it, the key columns that may hold a missing
+  value. The context lists only entities with a declaration. A missing value in one of these
+  columns passes the key check; a missing value in any other key column, or a row in which every
+  key column is missing, still blocks the run. This list is not part of the SIMS contract.
 - `provider_code` and `provider_schema`: the saved pair, used to reject a conflicting nested
   `submission_context`.
 
@@ -218,6 +230,12 @@ Declared keys become one deterministic SIMS business key serialized as
 `[1, [[column, type, value], ...]]` in declared order. Entities without declared keys keep the
 field-based identity value. Within the same provider-schema scope, matching declared keys resolve
 to the same SIMS identity across runs, even when the run ID changes.
+
+A missing value in a column declared in `nullable_keys` is serialized as `[column, "null", ""]`,
+whatever kind of missing value it was (null, NaN, empty text, whitespace). The registered SIMS
+contract stays the ordered key list, so SIMS needs no change. A row that still has a missing value
+in a required target column, such as a required foreign key, is reported before any SIMS request
+and the Change Request is not dispatched.
 
 The context also carries committed reconciliation data from the mapping sidecar, after the backend
 has checked it against the saved reconciliation specification. For grouped labels,

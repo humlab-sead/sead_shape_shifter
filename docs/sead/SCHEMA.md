@@ -615,7 +615,7 @@ Referenced by: `tbl_submissions` (`data_provider_id`).
 | Column | Type | Nullable | Key | References |
 | --- | --- | --- | --- | --- |
 | `data_provider_id` | integer | no | PK |  |
-| `data_provider_code` | text | yes |  |  |
+| `data_provider_code` | text | no |  |  |
 | `data_provider_uuid` | uuid | no |  |  |
 | `data_provider_name` | text | no |  |  |
 | `notes` | text | yes |  |  |

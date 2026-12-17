@@ -51,6 +51,43 @@ class TestProjectMapperNestedModels:
         assert ProjectMapper._api_entity_to_dict(entity)["foreign_key_value_sources"] == {"location_type": "public_id"}
         assert "foreign_key_value_sources" not in ProjectMapper._api_entity_to_dict(Entity(name="sample"))
 
+    @staticmethod
+    def _nullable_keys_config(nullable_keys):
+        return {
+            "metadata": {"name": "nullable-keys", "type": "shapeshifter-project"},
+            "entities": {
+                "template": {"type": "entity", "columns": ["a", "b"], "keys": ["a", "b"], "nullable_keys": ["b"]},
+                "x": {"type": "entity", "columns": ["a", "b"], "keys": ["a", "b"], "nullable_keys": nullable_keys},
+            },
+        }
+
+    def test_nullable_keys_survive_project_mapper_round_trip(self):
+        config = self._nullable_keys_config(["b"])
+
+        api_project = ProjectMapper.to_api_config(config, "nullable-keys")
+        core_dict = ProjectMapper.to_core_dict(api_project)
+        core_project = ProjectMapper.to_core(api_project)
+
+        assert api_project.entities["x"]["nullable_keys"] == ["b"]
+        assert core_dict["entities"]["x"]["nullable_keys"] == ["b"]
+        assert core_project.get_table("x").nullable_keys == ["b"]
+
+    def test_nullable_keys_directive_stays_as_written_until_to_core(self):
+        directive = "@value: entities.template.nullable_keys"
+        config = self._nullable_keys_config(directive)
+
+        api_project = ProjectMapper.to_api_config(config, "nullable-keys")
+        core_dict = ProjectMapper.to_core_dict(api_project)
+        core_project = ProjectMapper.to_core(api_project)
+
+        assert api_project.entities["x"]["nullable_keys"] == directive
+        assert core_dict["entities"]["x"]["nullable_keys"] == directive
+        assert core_project.get_table("x").nullable_keys == ["b"]
+
+    def test_entity_model_leaves_unset_nullable_keys_out_of_saved_yaml(self):
+        assert "nullable_keys" not in ProjectMapper._api_entity_to_dict(Entity(name="x"))
+        assert ProjectMapper._api_entity_to_dict(Entity(name="x", nullable_keys=["b"]))["nullable_keys"] == ["b"]
+
     def test_all_nested_models_become_dicts(self):
         """Verify that ALL nested Pydantic models are converted to plain dicts.
 
