@@ -17,7 +17,7 @@ Acceptance criteria:
 3. [x] `PH2-AC-3` (from `P-AC-13`) A run whose only failure is rows blocked by a `proposed` set makes no reject call and reports pending confirmation as today, including when its projection diagnostics come only from blocked rows.
 4. [x] `PH2-AC-4` (from `P-AC-13`) A run with a `confirmed` set never makes a reject call.
 5. [x] `PH2-AC-5` (from `P-AC-13`) When the reject call fails or SIMS answers `409`, the run keeps its original failure and adds a diagnostic with the set UUID.
-6. [ ] `PH2-AC-6` (from `P-AC-14`) Against a non-production SIMS `v2.1.0`, a run that rejected its set is followed by a run with a new `run_id` that resolves the same rows without `IdentityBindingConflict`.
+6. [x] `PH2-AC-6` (from `P-AC-14`) Against a non-production SIMS `v2.1.0`, a run that rejected its set is followed by a run with a new `run_id` that resolves the same rows without `IdentityBindingConflict`.
 
 ## Repository Findings
 
@@ -160,7 +160,7 @@ Acceptance criteria:
 
 **Dependencies:** Area 2.
 
-- [ ] `T3.1` **Change:** Add an opt-in integration test against a local Authority Service.
+- [x] `T3.1` **Change:** Add an opt-in integration test against a local Authority Service.
   - **Target:** `backend/tests/ingesters/test_sead_change_request_reject_sims_integration.py` (**NEW**).
   - **Implementation:** Copy the setup of `test_sead_change_request_group_sims_integration.py`:
     - docstring setup steps
@@ -231,13 +231,13 @@ Run from the repository root. Use `-o addopts="-n auto"` to see the summary line
 |---|---|---|---|
 | Area 1: SIMS reject call | Done | None | |
 | Area 2: Decide and reject in preparation | Done | Area 1 | |
-| Area 3: Local SIMS test and documentation | In progress | Area 2 | `T3.2` done. `T3.1` file written and skipped without services; `V-6` not run, so `T3.1` stays open |
+| Area 3: Local SIMS test and documentation | Done | Area 2 | `V-6` passed against a local Authority Service on 2026-12-17 |
 
 ## Definition Of Done
 
 - [x] `PH2-AC-1`, `PH2-AC-2`, `PH2-AC-4`, `PH2-AC-5`: `V-1`–`V-3` pass.
 - [x] `PH2-AC-3`: `V-3` case 4 and `V-4` pass, with the existing pending-confirmation tests unchanged.
-- [ ] `PH2-AC-6`: `V-6` passed against a local Authority Service at `v2.1.0` or later (not skipped), and the run is recorded in this plan with date and Authority Service version.
+- [x] `PH2-AC-6`: `V-6` passed against a local Authority Service at `v2.1.0` or later (not skipped), and the run is recorded in this plan with date and Authority Service version.
 - [x] `V-5` shows no new failures; `V-7` passes; README and diagram match the shipped behavior.
 - [ ] This plan's checkboxes and Progress Tracker are updated, and the phase plan's Phase 2 is marked complete in the same change.
 - [ ] If the repository differs from the findings above, stop and report the difference instead of changing the design.
@@ -262,7 +262,7 @@ Executed 2026-12-17 on branch `dev` at `ee08c7ba` (Phase 1 merged), changes unco
 | `V-3` | `uv run pytest backend/tests/ingesters/test_sead_change_request_ingester.py -k RejectAbandonedBindingSet -o addopts="-n auto"` | 21 passed |
 | `V-4` | `uv run pytest backend/tests/ingesters backend/tests/test_sims_client.py backend/tests/services/test_project_ingester_service.py -o addopts="-n auto"` | 606 passed, 22 skipped. No existing expectation changed |
 | `V-5` | `uv run pytest tests ...` and `uv run pytest backend/tests ...` | Core: 2684 passed, 1 skipped. Backend: 3685 passed, 40 skipped, 0 failed |
-| `V-6` | `uv run pytest backend/tests/ingesters/test_sead_change_request_reject_sims_integration.py -o addopts="" -rs` | **Not run.** The test skips because no local Authority Service and disposable database are configured. A skip is not evidence |
+| `V-6` | `uv run pytest backend/tests/ingesters/test_sead_change_request_reject_sims_integration.py -o addopts="" -rs` with `SEAD_DISPOSABLE_POSTGRES_*` and `SIMS_REJECT_E2E_*` set | 1 passed (not skipped), 2026-12-17. Authority Service checkout `78f97d2` (contained in tag `v2.1.0`) on loopback port 8031, disposable PostgreSQL 18 podman container `sead-sims-reject-e2e`. The service log shows two `POST /identity/resolve` and two `POST /identity/binding-sets/{uuid}/reject`, both 200. Afterwards `sead_identity.binding_sets` holds 2 sets, both `rejected`. |
 | `V-7` | `make lint` | Passed (pylint 10.00/10) |
 
 Deviations:
@@ -271,4 +271,6 @@ Deviations:
 - In case (6)/(7) with `validate_first=False`, the result is the direct-FK failure plus the failed-reject message. The "must be confirmed" text and the pending report appear only in validation, because `check_ingestion_preconditions` returns the direct-FK failure before the blocked-rows failure, as it does today. With `validate_first=True`, no pending report is returned, as today.
 - Rejected-or-failed detection in `prepare_change_request` compares the returned message prefix, because the plan fixes `reject_binding_set` to return only the message text.
 
-Acceptance criteria with implementation and validation evidence: `PH2-AC-1` to `PH2-AC-5`. Not demonstrated: `PH2-AC-6` (needs `V-6`).
+Acceptance criteria with implementation and validation evidence: `PH2-AC-1` to `PH2-AC-6`.
+
+Setup note for `V-6`: the helper `scripts/verify_sims_identity_candidates.sh setup` stopped at the dump restore, because the dump's indexes call `authority.immutable_unaccent` before the Authority schema is installed and the helper restores with `--exit-on-error`. The restore was run without that flag, and the remaining helper steps were run by hand. The default `config/identity_policy.yml` already had `feature_type` with `allocate_new: true` and `auto_confirm: false`.
