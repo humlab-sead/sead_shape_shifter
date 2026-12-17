@@ -1,3 +1,20 @@
+# [2.12.0](https://github.com/humlab-sead/sead_shape_shifter/compare/v2.11.0...v2.12.0) (2026-12-17)
+
+
+### Bug Fixes
+
+* **business-keys:** keep key column dtypes and count nullable keys ([1693c3c](https://github.com/humlab-sead/sead_shape_shifter/commit/1693c3c011ea3a8523b75b8b0e9411f17758aacc))
+* **target-model:** require the taxa entity in the taxa tree model ([7abebf7](https://github.com/humlab-sead/sead_shape_shifter/commit/7abebf7b4af1b66e840538778784184575cab6b2))
+* **container:** tag release builds with their version ([cad41d5](https://github.com/humlab-sead/sead_shape_shifter/commit/cad41d586e9dc9cef904c3bc719efa611f2cf247)), closes [#952](https://github.com/humlab-sead/sead_shape_shifter/issues/952)
+
+
+### Features
+
+* **normalizer:** check business keys after drop_empty_rows ([2155f2f](https://github.com/humlab-sead/sead_shape_shifter/commit/2155f2f20a322edb398b4c449878479c4ed91025))
+* **business-keys:** declare nullable key columns with nullable_keys ([59100e3](https://github.com/humlab-sead/sead_shape_shifter/commit/59100e332912378c48ad56638967cd7569201645))
+* **change-request:** reject an abandoned Binding Set after a failed run ([9cfa8bf](https://github.com/humlab-sead/sead_shape_shifter/commit/9cfa8bfa43bd71f00814cfd4b25bc7d477b64766))
+* **change-request:** stop before SIMS when a required value is missing ([90b66a8](https://github.com/humlab-sead/sead_shape_shifter/commit/90b66a84fc2ead601e3e68ef70a8b6b025a5e723))
+
 # [2.11.0](https://github.com/humlab-sead/sead_shape_shifter/compare/v2.10.0...v2.11.0) (2026-12-15)
 
 
