@@ -44,7 +44,7 @@ This applies to the [backfill entity set](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md#
 
 Databases built from the S starting point therefore stay identical in these columns when the same change requests are deployed.
 
-Sequences are not relied on for protection. Generated change requests end with a step that advances the `dataset` and `submission` sequences and raises an error when the table has none. A build from empty at v1.24.0 or later has no sequence on tracked tables, so the step is removed from generated change requests. No other table needs it.
+Sequences are not relied on for protection. Generated change requests no longer advance the `dataset` and `submission` sequences after inserting SIMS IDs. The step raised an error when the table had no sequence, which is the case in a build from empty at v1.24.0 or later. It was removed, together with the target-model flag `synchronize_sequence_after_insert`, on 2026-12-17.
 
 ### UUIDs on new rows
 
@@ -99,8 +99,8 @@ On a disposable database: deploy a generated change request, then run a second d
 
 ## Planning Handoff
 
-- Confirmed: SIMS issues IDs and UUIDs for tracked entities; every tracked table has a UUID column; SIMS does not read SEAD at runtime; SEAD owns its database integrity; the `materialized` requirement is dropped; dependencies between change requests are the responsibility of whoever schedules them.
-- To decide on approval: the guards in generated change requests, the choice not to rely on sequences, and removing the sequence step from generated change requests.
+- Confirmed: generated change requests do not touch the sequences of tracked tables (decided and implemented 2026-12-17); SIMS issues IDs and UUIDs for tracked entities; every tracked table has a UUID column; SIMS does not read SEAD at runtime; SEAD owns its database integrity; the `materialized` requirement is dropped; dependencies between change requests are the responsibility of whoever schedules them.
+- To decide on approval: the guards in generated change requests and the choice not to rely on sequences.
 - Resolve the open questions before the task plan.
 
 ## Open Questions
