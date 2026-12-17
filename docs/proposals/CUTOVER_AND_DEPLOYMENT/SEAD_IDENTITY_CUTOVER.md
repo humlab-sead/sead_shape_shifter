@@ -6,7 +6,7 @@
 - Scope: the order and gates for switching SEAD to SIMS-issued identities
 - Goal: one ordered list of prerequisites that several owners can follow
 
-Replaces the SIMS-SEAD trust-contract adoption proposal. The designs are in the [backfill](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), [identity lifecycle](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md) and [project scope](PROJECT_PROVIDER_SCOPE_CUTOVER.md) documents. Depends on [Write fixed IDs for tracked tables in all Sqitch changes](https://github.com/humlab-sead/sead_change_control/blob/dev/docs/proposals/FIXED_IDS_FOR_TRACKED_TABLES/FIXED_IDS_FOR_TRACKED_TABLES.md) in `sead_change_control`.
+Replaces the SIMS-SEAD trust-contract adoption proposal. The designs are in the [backfill](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), [identity lifecycle](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md) and [project scope](PROJECT_PROVIDER_SCOPE_CUTOVER.md) documents. Builds on two completed `sead_change_control` proposals, both released in its v1.24.0: [Write fixed IDs for tracked tables in all Sqitch changes](https://github.com/humlab-sead/sead_change_control/blob/dev/docs/proposals/done/FIXED_IDS_FOR_TRACKED_TABLES/FIXED_IDS_FOR_TRACKED_TABLES.md) and [Realign Bugs site IDs](https://github.com/humlab-sead/sead_change_control/blob/dev/docs/proposals/done/REALIGN_BUGS_SITE_IDS/REALIGN_BUGS_SITE_IDS.md).
 
 ## Summary
 
@@ -20,7 +20,7 @@ The work spans Shape Shifter, the Authority Service and SEAD change control. Don
 
 - order and gates
 - SEAD release prerequisites and the new starting point
-- the manual rule for regenerated packages
+- the manual rule for regenerated change requests
 
 ## Non-Goals
 
@@ -31,9 +31,11 @@ The work spans Shape Shifter, the Authority Service and SEAD change control. Don
 ## Current Behavior
 
 - SEAD still issues IDs from its own sequences.
-- The submission model change requests (`20260830_*`) are in the `sead_model` plan after its latest tag.
-- The submission migration copies `tbl_dataset_masters` into `tbl_data_providers` and, since 2026-12-07, calls its wrapper function `fn_migrate_submission_datasets`. The copy does not set `data_provider_code`, which is a bug tracked in [sead_change_control#484](https://github.com/humlab-sead/sead_change_control/issues/484). The column is nullable in the table definition, which is a bug tracked in [#485](https://github.com/humlab-sead/sead_change_control/issues/485). The SEAD snapshot of 2026-11-19 has no provider rows.
-- The [BugsCEP site realignment](https://github.com/humlab-sead/sead_change_control/issues/460) is delivered in `sead_change_control` and passed a staging build from empty (checked 2026-12-09). Renumbering of existing databases was tested only in a scratch container. Production is not realigned, which was not checked. Whether the change is in a tagged release was not checked.
+- The submission model change requests (`20260830_*`) are in the `sead_model` plan under `@2026.10`, released in `sead_change_control` v1.24.0.
+- Since v1.24.0 the submission migration inserts a fixed list of ten provider rows, each with a `data_provider_code`, and the column is `NOT NULL` (checked 2026-12-17). Issues [sead_change_control#484](https://github.com/humlab-sead/sead_change_control/issues/484) and [#485](https://github.com/humlab-sead/sead_change_control/issues/485) are still open. The codes do not all match the Shape Shifter provider registry: the registry has `afl` and `strucke`, while the migration has `afl_sth` and no Strucke row. The SEAD snapshot of 2026-11-19 has no provider rows.
+- The [BugsCEP site realignment](https://github.com/humlab-sead/sead_change_control/blob/dev/docs/proposals/done/REALIGN_BUGS_SITE_IDS/REALIGN_BUGS_SITE_IDS.md) is complete. Its change request is under `@2026.10` in the `bugs` plan, released in v1.24.0, and issue [#460](https://github.com/humlab-sead/sead_change_control/issues/460) was closed on 2026-12-09. A build from empty is realigned. Renumbering an existing database was tested only in a scratch container. Nothing was deployed to staging or production, so neither is realigned.
+- [Fixed IDs for tracked tables](https://github.com/humlab-sead/sead_change_control/blob/dev/docs/proposals/done/FIXED_IDS_FOR_TRACKED_TABLES/FIXED_IDS_FOR_TRACKED_TABLES.md) are complete (checked 2026-12-17). Every change up to `@2026.10` writes tracked IDs as literal values, and in a build from empty the ID columns of the 75 tracked tables have no default and no sequence. UUID defaults are unchanged. Existing databases, including staging and production, keep their ID defaults until they are rebuilt. Writers outside change control must supply tracked IDs.
+- A Shape Shifter generated change request that inserts datasets or submissions ends with a step that advances the table's sequence, and raises an error when the table has no sequence (`ingesters/sead_change_request/sql_builder.py` and `inline_staging_sql.py`). On a build from empty at v1.24.0 or later, such a generated change request therefore fails. Found by reading the code; not run.
 - Both artifact strategies passed the [PostgreSQL contract validation](../done/CHANGE_REQUEST_INGESTER/done/POSTGRESQL_CONTRACT_VALIDATION.md) for submissions and datasets, with a SIMS test double. Live Authority Service allocation has not been verified by that run.
 
 ## Proposed Design
@@ -43,10 +45,10 @@ Each gate must pass before the next starts. Record who passed it and when.
 | Gate | Work | Passes when |
 |---|---|---|
 | 1. Decisions | Resolve the open questions of the identity lifecycle proposal | Each has a recorded answer |
-| 2. SEAD prerequisites | Deploy the [fixed IDs for tracked tables](https://github.com/humlab-sead/sead_change_control/blob/dev/docs/proposals/FIXED_IDS_FOR_TRACKED_TABLES/FIXED_IDS_FOR_TRACKED_TABLES.md), the submission schema, any required legacy migration and compatibility behavior, provider rows with codes (issues [#484](https://github.com/humlab-sead/sead_change_control/issues/484) and [#485](https://github.com/humlab-sead/sead_change_control/issues/485) closed), the site realignment and a UUID column on every tracked table | Present in the database that becomes S |
-| 3. Software | Release the backfill procedure, coverage check, the [guards in generated change requests](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md#links-to-rows-from-earlier-deliveries), the SIMS rule for approved IDs, SIMS support for ID `0`, identity policy changes and SIMS UUIDs in packages; change the writers and change requests that issue tracked IDs or rely on ID or UUID defaults | Acceptance checks pass on a disposable database |
+| 2. SEAD prerequisites | The fixed tracked IDs, the site realignment and the submission schema, which a build from empty at v1.24.0 or later already has; an existing database needs the realignment change request and its tracked ID defaults dropped. Also any required legacy compatibility behavior, provider rows whose codes match the provider registry (issues [#484](https://github.com/humlab-sead/sead_change_control/issues/484) and [#485](https://github.com/humlab-sead/sead_change_control/issues/485) closed), and a UUID column on every tracked table | Present in the database that becomes S |
+| 3. Software | Release the backfill procedure, coverage check, the [guards in generated change requests](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md#links-to-rows-from-earlier-deliveries), the SIMS rule for approved IDs, SIMS support for ID `0`, identity policy changes, SIMS UUIDs in generated change requests, and generated change requests without the [sequence step](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md#sims-issues-the-ids-and-uuids); change the writers outside change control that issue tracked IDs or rely on ID defaults, and the change requests that rely on UUID defaults | Acceptance checks pass on a disposable database |
 | 4. Freeze | Stop all inserts into tracked tables, in staging and production | No pending change request inserts tracked rows |
-| 5. Starting point | Drop the ID and UUID defaults, dump the database, make the dump the new starting point, and replace production and every other database that must match SIMS with a copy | [State S](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md#starting-state-s) is met, and a later change request deploys on a build from the dump |
+| 5. Starting point | Drop the UUID defaults and any remaining ID defaults, dump the database, make the dump the new starting point, and replace production and every other database that must match SIMS with a copy | [State S](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md#starting-state-s) is met, and a later change request deploys on a build from the dump |
 | 6. Backfill | Backfill and initialize allocators | Coverage check is clean |
 | 7. Enable allocation | Enable the required operations in the Authority Service identity policy | A test change request with live SIMS allocation deploys and the coverage check is clean |
 | 8. Projects | Enable one project at a time, using the [project checklist](PROJECT_PROVIDER_SCOPE_CUTOVER.md) | Each project's checklist is complete |
@@ -57,9 +59,9 @@ Staging and production share one identity database, so the cutover covers both. 
 
 The freeze lasts until gate 6 passes. From then on, only change requests that use SIMS-issued IDs and UUIDs may insert tracked rows. Provider rows belong to the backfill entity set, so they must be part of S. [Allow new classifier rows](../ALLOW_NEW_CLASSIFIER_ROWS.md) follows after gate 7.
 
-### Regenerated packages
+### Regenerated change requests
 
-Before a regenerated package is added to the Sqitch plan, withdraw the earlier package for the same submission, and record who checked this. A SIMS Binding Set status does not revoke generated SQL. A package that is already deployed is not withdrawn; correct it with a new change request.
+Before a regenerated change request is added to the Sqitch plan, withdraw the earlier generated change request for the same submission, and record who checked this. A SIMS Binding Set status does not revoke generated SQL. A generated change request that is already deployed is not withdrawn; correct it with a new change request.
 
 Placeholder changes for exports that Shape Shifter has not generated yet, which are the three Glykou changes and the Strucke pilot change in the `isotope` plan, are removed from the Sqitch plan before S is built. Each export is added after gate 6 as a new change request that uses SIMS-issued IDs and UUIDs.
 
@@ -86,17 +88,17 @@ Rehearse gates 2 to 7 on a disposable copy of the target database and a copy of 
 - `P-AC-1` Every gate has a recorded result, owner and date, and no gate started before the previous one passed.
 - `P-AC-2` No tracked row is inserted in staging or production between the start of the freeze and the end of gate 6.
 - `P-AC-3` Gate 7 includes a deployed change request that used live SIMS allocation.
-- `P-AC-4` No regenerated package enters the Sqitch plan while an earlier package for the same submission is still pending.
+- `P-AC-4` No regenerated change request enters the Sqitch plan while an earlier generated change request for the same submission is still pending.
 - `P-AC-5` Before gate 6, production holds the same value as S in every ID and UUID column of the backfill entity set.
 
 ## Open Questions
 
 - Who owns each gate? `TBD`. Resolve at gate 1.
-- Which release provides the submission schema, and who owns the legacy compatibility views and their removal? Resolve before gate 2.
-- Which code does each migrated provider get? Decided in [#484](https://github.com/humlab-sead/sead_change_control/issues/484), which must be resolved, together with [#485](https://github.com/humlab-sead/sead_change_control/issues/485), before gate 2.
-- Which database is built as S? Resolve at gate 1.
+- Who owns the legacy compatibility views and their removal? The submission schema is in v1.24.0. Resolve before gate 2.
+- Which provider row and code does each project use? The migration has no row for the registry codes `afl` and `strucke`. Resolve, and close [#484](https://github.com/humlab-sead/sead_change_control/issues/484) and [#485](https://github.com/humlab-sead/sead_change_control/issues/485), before gate 2.
+- Which database is built as S? A build from empty at v1.24.0 or later already has the fixed IDs and the realignment. Resolve at gate 1.
 - Do the deploy scripts and Sqitch's record of deployed changes work with a starting point taken partway through the plan? Not checked. Resolve before gate 5.
-- Which writers and consumers rely on the dropped defaults or are affected by the new UUID columns? Resolve before gate 3.
+- Which writers outside change control and which consumers rely on the dropped defaults or are affected by the new UUID columns? Change requests up to `@2026.10` no longer rely on ID defaults. Resolve before gate 3.
 
 ## Final Recommendation
 
