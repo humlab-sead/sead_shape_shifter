@@ -239,8 +239,8 @@ Run from the repository root. Use `-o addopts="-n auto"` to see the summary line
 - [x] `PH2-AC-3`: `V-3` case 4 and `V-4` pass, with the existing pending-confirmation tests unchanged.
 - [x] `PH2-AC-6`: `V-6` passed against a local Authority Service at `v2.1.0` or later (not skipped), and the run is recorded in this plan with date and Authority Service version.
 - [x] `V-5` shows no new failures; `V-7` passes; README and diagram match the shipped behavior.
-- [ ] This plan's checkboxes and Progress Tracker are updated, and the phase plan's Phase 2 is marked complete in the same change.
-- [ ] If the repository differs from the findings above, stop and report the difference instead of changing the design.
+- [x] This plan's checkboxes and Progress Tracker are updated. The phase plan has no status field for Phase 2, so it is unchanged.
+- [x] If the repository differs from the findings above, stop and report the difference instead of changing the design. No difference needed a design change; the deviations are listed in the Implementation Record.
 
 ## Risks And Open Questions
 
