@@ -28,6 +28,24 @@ class IdentityOrchestrationResult:
     binding_set_state: str | None = None
     referenced_existing_rows: dict[str, dict[object, int]] = field(default_factory=dict)
     target_id_existence_results: dict[tuple[str, str, int], bool] = field(default_factory=dict)
+    assignments_if_confirmed: dict[str, dict[object, IdentityAssignment]] | None = None
+    """Assignments before rows were blocked for an unconfirmed Binding Set; None when the set is confirmed or absent."""
+
+
+class BindingSetRunInterrupted(Exception):
+    """An error after SIMS returned a Binding Set; carries the set so the caller can reject it."""
+
+    def __init__(self, binding_set_uuid: str | None, binding_set_state: str | None) -> None:
+        super().__init__(
+            f"Identity orchestration failed after SIMS returned Binding Set '{binding_set_uuid}' (state '{binding_set_state}')"
+        )
+        self.binding_set_uuid = binding_set_uuid
+        self.binding_set_state = binding_set_state
+
+
+def binding_set_confirmation_note(binding_set_uuid: str | None, binding_set_state: str | None) -> str:
+    """Returns the note that blocks a row until its Binding Set is confirmed."""
+    return f"Binding Set '{binding_set_uuid}' is in state '{binding_set_state}' and must be confirmed before generation"
 
 
 class SimsClientPort(Protocol):
@@ -50,6 +68,8 @@ class SimsClientPort(Protocol):
     async def get_capabilities(self) -> Any: ...
 
     async def resolve_batch(self, items: list[Any], submission_context: SubmissionContext) -> dict[str, Any]: ...
+
+    async def reject_binding_set(self, binding_set_uuid: str) -> str: ...
 
     async def associate_change_request(self, binding_set_uuid: str, change_request_name: str) -> None: ...
 
@@ -90,6 +110,7 @@ async def orchestrate_identity_assignments(
     binding_set_uuid: str | None = submission_context.binding_set_uuid
     binding_set_state: str | None = None
     sequence_reservation_failed = False
+    assignments_if_confirmed: dict[str, dict[object, IdentityAssignment]] | None = None
 
     for planned_table in planned_tables:
         entity_assignments = assignments.setdefault(planned_table.entity_name, {})
@@ -297,103 +318,112 @@ async def orchestrate_identity_assignments(
             binding_set_uuid = batch.get("binding_set_uuid") or binding_set_uuid
             binding_set_state = batch.get("binding_set_state") or binding_set_state
 
-            for outcome_index, (entity_name, row_index) in enumerate(sims_targets):
-                if outcome_index >= len(outcomes):
-                    assignments.setdefault(entity_name, {})[row_index] = IdentityAssignment(
-                        state=ChangeRowState.BLOCKED_UNRESOLVED,
-                        note=f"SIMS returned no identity outcome for '{entity_name}' row '{row_index}'",
-                    )
-                    continue
-                item = sims_items[outcome_index]
-                outcome = outcomes[outcome_index]
-                target_id = outcome.get("target_id")
-                outcome_entity_spec = (target_model_entities or {}).get(entity_name)
-                if item.approved_aggregate_id is not None:
-                    if target_id != item.approved_aggregate_id:
+            try:
+                for outcome_index, (entity_name, row_index) in enumerate(sims_targets):
+                    if outcome_index >= len(outcomes):
                         assignments.setdefault(entity_name, {})[row_index] = IdentityAssignment(
                             state=ChangeRowState.BLOCKED_UNRESOLVED,
-                            note=(f"SIMS did not bind '{entity_name}' to approved aggregate ID {item.approved_aggregate_id}"),
+                            note=f"SIMS returned no identity outcome for '{entity_name}' row '{row_index}'",
                         )
-                    else:
-                        assignments.setdefault(entity_name, {})[row_index] = IdentityAssignment(
-                            state=ChangeRowState.RECONCILED_CLASSIFIER,
-                            target_id=target_id,
-                            note=(f"Bound {entity_name} to approved aggregate ID {item.approved_aggregate_id}"),
-                        )
-                elif item.shares_identity_with is not None:
-                    parent_name, parent_row = parent_targets[(entity_name, row_index)]
-                    assignments.setdefault(entity_name, {})[row_index] = _group_child_assignment(
-                        entity_name, row_index, target_id, parent_row, assignments[parent_name][parent_row]
-                    )
-                elif target_id is None:
-                    assignments.setdefault(entity_name, {})[row_index] = IdentityAssignment(
-                        state=ChangeRowState.BLOCKED_UNRESOLVED,
-                        note=SIMS_AGGREGATE_ID_CAPABILITY_NOTE,
-                    )
-                else:
-                    sims_outcome = outcome.get("outcome")
-                    if sims_outcome is None:
-                        sims_outcome = "new"
-
-                    if (
-                        sims_outcome == "matched"
-                        and target_row_lookup is not None
-                        and outcome_entity_spec is not None
-                        and outcome_entity_spec.public_id
-                    ):
-                        table_name = outcome_entity_spec.target_table or entity_name
-                        public_id_column = outcome_entity_spec.public_id
-                        try:
-                            normalized_target_id = int(target_id)
-                            target_exists = await target_row_lookup.target_id_exists(
-                                table_name,
-                                public_id_column,
-                                normalized_target_id,
-                            )
-                            target_id_existence_results[(table_name, public_id_column, normalized_target_id)] = target_exists
-                        except Exception as exc:  # pylint: disable=broad-exception-caught
+                        continue
+                    item = sims_items[outcome_index]
+                    outcome = outcomes[outcome_index]
+                    target_id = outcome.get("target_id")
+                    outcome_entity_spec = (target_model_entities or {}).get(entity_name)
+                    if item.approved_aggregate_id is not None:
+                        if target_id != item.approved_aggregate_id:
                             assignments.setdefault(entity_name, {})[row_index] = IdentityAssignment(
                                 state=ChangeRowState.BLOCKED_UNRESOLVED,
-                                note=(
-                                    f"Could not check whether target ID {target_id} exists in " f"'{table_name}.{public_id_column}': {exc}"
-                                ),
+                                note=(f"SIMS did not bind '{entity_name}' to approved aggregate ID {item.approved_aggregate_id}"),
                             )
                         else:
-                            if target_exists:
-                                assignments.setdefault(entity_name, {})[row_index] = IdentityAssignment(
-                                    state=ChangeRowState.EXISTING_ENTITY,
-                                    target_id=target_id,
-                                    note=(
-                                        f"SIMS matched an earlier binding to target ID {target_id}, which exists in "
-                                        f"'{table_name}.{outcome_entity_spec.public_id}'; the row is referenced and not inserted"
-                                    ),
-                                )
-                                referenced_existing_rows.setdefault(entity_name, {})[row_index] = int(target_id)
-                            else:
-                                assignments.setdefault(entity_name, {})[row_index] = IdentityAssignment(
-                                    state=ChangeRowState.NEWLY_ALLOCATED_ENTITY,
-                                    target_id=target_id,
-                                    note=(
-                                        f"Allocated {entity_name}; SIMS matched an earlier binding to target ID {target_id} "
-                                        "that is not yet in SEAD, so the row is inserted"
-                                    ),
-                                )
-                    else:
-                        assignments.setdefault(entity_name, {})[row_index] = IdentityAssignment(
-                            state=ChangeRowState.NEWLY_ALLOCATED_ENTITY,
-                            target_id=target_id,
-                            note=(f"Allocated {entity_name}"),
+                            assignments.setdefault(entity_name, {})[row_index] = IdentityAssignment(
+                                state=ChangeRowState.RECONCILED_CLASSIFIER,
+                                target_id=target_id,
+                                note=(f"Bound {entity_name} to approved aggregate ID {item.approved_aggregate_id}"),
+                            )
+                    elif item.shares_identity_with is not None:
+                        parent_name, parent_row = parent_targets[(entity_name, row_index)]
+                        assignments.setdefault(entity_name, {})[row_index] = _group_child_assignment(
+                            entity_name, row_index, target_id, parent_row, assignments[parent_name][parent_row]
                         )
-                sims_assigned_rows.append((entity_name, row_index))
+                    elif target_id is None:
+                        assignments.setdefault(entity_name, {})[row_index] = IdentityAssignment(
+                            state=ChangeRowState.BLOCKED_UNRESOLVED,
+                            note=SIMS_AGGREGATE_ID_CAPABILITY_NOTE,
+                        )
+                    else:
+                        sims_outcome = outcome.get("outcome")
+                        if sims_outcome is None:
+                            sims_outcome = "new"
+
+                        if (
+                            sims_outcome == "matched"
+                            and target_row_lookup is not None
+                            and outcome_entity_spec is not None
+                            and outcome_entity_spec.public_id
+                        ):
+                            table_name = outcome_entity_spec.target_table or entity_name
+                            public_id_column = outcome_entity_spec.public_id
+                            try:
+                                normalized_target_id = int(target_id)
+                                target_exists = await target_row_lookup.target_id_exists(
+                                    table_name,
+                                    public_id_column,
+                                    normalized_target_id,
+                                )
+                                target_id_existence_results[(table_name, public_id_column, normalized_target_id)] = target_exists
+                            except Exception as exc:  # pylint: disable=broad-exception-caught
+                                assignments.setdefault(entity_name, {})[row_index] = IdentityAssignment(
+                                    state=ChangeRowState.BLOCKED_UNRESOLVED,
+                                    note=(
+                                        f"Could not check whether target ID {target_id} exists in "
+                                        f"'{table_name}.{public_id_column}': {exc}"
+                                    ),
+                                )
+                            else:
+                                if target_exists:
+                                    assignments.setdefault(entity_name, {})[row_index] = IdentityAssignment(
+                                        state=ChangeRowState.EXISTING_ENTITY,
+                                        target_id=target_id,
+                                        note=(
+                                            f"SIMS matched an earlier binding to target ID {target_id}, which exists in "
+                                            f"'{table_name}.{outcome_entity_spec.public_id}'; the row is referenced and not inserted"
+                                        ),
+                                    )
+                                    referenced_existing_rows.setdefault(entity_name, {})[row_index] = int(target_id)
+                                else:
+                                    assignments.setdefault(entity_name, {})[row_index] = IdentityAssignment(
+                                        state=ChangeRowState.NEWLY_ALLOCATED_ENTITY,
+                                        target_id=target_id,
+                                        note=(
+                                            f"Allocated {entity_name}; SIMS matched an earlier binding to target ID {target_id} "
+                                            "that is not yet in SEAD, so the row is inserted"
+                                        ),
+                                    )
+                        else:
+                            assignments.setdefault(entity_name, {})[row_index] = IdentityAssignment(
+                                state=ChangeRowState.NEWLY_ALLOCATED_ENTITY,
+                                target_id=target_id,
+                                note=(f"Allocated {entity_name}"),
+                            )
+                    sims_assigned_rows.append((entity_name, row_index))
+            except Exception as exc:  # pylint: disable=broad-exception-caught
+                raise BindingSetRunInterrupted(binding_set_uuid, binding_set_state) from exc
 
     if sims_client is not None and binding_set_uuid:
-        binding_set_state = binding_set_state or await sims_client.get_binding_set_state(binding_set_uuid)
+        if not binding_set_state:
+            try:
+                binding_set_state = await sims_client.get_binding_set_state(binding_set_uuid)
+            except Exception as exc:  # pylint: disable=broad-exception-caught
+                raise BindingSetRunInterrupted(binding_set_uuid, None) from exc
 
         if binding_set_state != "confirmed":
+            assignments_if_confirmed = {entity_name: dict(entity_assignments) for entity_name, entity_assignments in assignments.items()}
             for entity_name, row_index in sims_assigned_rows:
                 assignments.setdefault(entity_name, {})[row_index] = IdentityAssignment(
                     state=ChangeRowState.BLOCKED_UNRESOLVED,
-                    note=(f"Binding Set '{binding_set_uuid}' is in state '{binding_set_state}' and must be confirmed before generation"),
+                    note=binding_set_confirmation_note(binding_set_uuid, binding_set_state),
                 )
                 referenced_rows = referenced_existing_rows.get(entity_name)
                 if referenced_rows is not None:
@@ -407,6 +437,7 @@ async def orchestrate_identity_assignments(
         binding_set_state=binding_set_state,
         referenced_existing_rows=referenced_existing_rows,
         target_id_existence_results=target_id_existence_results,
+        assignments_if_confirmed=assignments_if_confirmed,
     )
 
 

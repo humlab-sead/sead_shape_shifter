@@ -12,11 +12,11 @@ Task plan for **Phase 2: Reject An Abandoned Binding Set** of the [phase plan](N
 
 Acceptance criteria:
 
-1. [ ] `PH2-AC-1` (from `P-AC-12`) A run with a `proposed` set that fails with an exception after the resolve, a direct-FK diagnostic, or a projection diagnostic for an unblocked row makes exactly one reject call for that set. Its result names the set, says the next run needs a new `run_id`, and has no pending-confirmation report.
-2. [ ] `PH2-AC-2` (from `P-AC-12`) Validation and dispatch give the same reject behavior for the same failure.
-3. [ ] `PH2-AC-3` (from `P-AC-13`) A run whose only failure is rows blocked by a `proposed` set makes no reject call and reports pending confirmation as today, including when its projection diagnostics come only from blocked rows.
-4. [ ] `PH2-AC-4` (from `P-AC-13`) A run with a `confirmed` set never makes a reject call.
-5. [ ] `PH2-AC-5` (from `P-AC-13`) When the reject call fails or SIMS answers `409`, the run keeps its original failure and adds a diagnostic with the set UUID.
+1. [x] `PH2-AC-1` (from `P-AC-12`) A run with a `proposed` set that fails with an exception after the resolve, a direct-FK diagnostic, or a projection diagnostic for an unblocked row makes exactly one reject call for that set. Its result names the set, says the next run needs a new `run_id`, and has no pending-confirmation report.
+2. [x] `PH2-AC-2` (from `P-AC-12`) Validation and dispatch give the same reject behavior for the same failure.
+3. [x] `PH2-AC-3` (from `P-AC-13`) A run whose only failure is rows blocked by a `proposed` set makes no reject call and reports pending confirmation as today, including when its projection diagnostics come only from blocked rows.
+4. [x] `PH2-AC-4` (from `P-AC-13`) A run with a `confirmed` set never makes a reject call.
+5. [x] `PH2-AC-5` (from `P-AC-13`) When the reject call fails or SIMS answers `409`, the run keeps its original failure and adds a diagnostic with the set UUID.
 6. [ ] `PH2-AC-6` (from `P-AC-14`) Against a non-production SIMS `v2.1.0`, a run that rejected its set is followed by a run with a new `run_id` that resolves the same rows without `IdentityBindingConflict`.
 
 ## Repository Findings
@@ -71,12 +71,12 @@ Acceptance criteria:
 
 **Dependencies:** None.
 
-- [ ] `T1.1` **Change:** Add `SimsClient.reject_binding_set(binding_set_uuid: UUID) -> BindingSetResponse`.
+- [x] `T1.1` **Change:** Add `SimsClient.reject_binding_set(binding_set_uuid: UUID) -> BindingSetResponse`.
   - **Target:** `backend/app/clients/sims_client.py::SimsClient` (**NEW** method).
   - **Current → required:** No reject call → `POST binding-sets/{uuid}/reject` with body `{}`, validated as `BindingSetResponse`. It raises `httpx.HTTPStatusError` on `404` and `409`, as `_post` does.
   - **Implementation:** Copy the shape of `confirm_binding_set`. Add the endpoint to the module docstring list.
   - **Validation:** `V-1`.
-- [ ] `T1.2` **Change:** Add `SeadChangeRequestSimsAdapter.reject_binding_set(binding_set_uuid: str) -> str` and `SimsClientPort.reject_binding_set`.
+- [x] `T1.2` **Change:** Add `SeadChangeRequestSimsAdapter.reject_binding_set(binding_set_uuid: str) -> str` and `SimsClientPort.reject_binding_set`.
   - **Target:** `ingester_runtime.py::SeadChangeRequestSimsAdapter` (**NEW** method); `orchestration.py::SimsClientPort` (**NEW** protocol method).
   - **Current → required:** → returns `lifecycle_state.value` (`"rejected"`) and lets HTTP errors propagate, like `confirm_binding_set`.
   - **Validation:** `V-1`.
@@ -96,18 +96,18 @@ Acceptance criteria:
 
 **Dependencies:** `T1.2`.
 
-- [ ] `T2.1` **Change:** Keep the assignments a rerun after a confirm would use.
+- [x] `T2.1` **Change:** Keep the assignments a rerun after a confirm would use.
   - **Target:** `orchestration.py::IdentityOrchestrationResult` gets `assignments_if_confirmed: dict[str, dict[object, IdentityAssignment]] | None = None` (**NEW** field). `orchestrate_identity_assignments` fills it.
   - **Current → required:** The pre-block assignments are lost → when the state is not `confirmed`, copy `assignments` (one new dict per entity) immediately before the loop that blocks `sims_assigned_rows`, and return the copy. When the state is `confirmed` or there is no set, it stays `None`.
   - **Implementation:** Build the blocking note with a **NEW** module function `binding_set_confirmation_note(binding_set_uuid, binding_set_state) -> str` that returns today's text exactly, and use it in the loop. `T2.3` uses the same function to find these notes.
   - **Constraints:** `assignments`, `referenced_existing_rows` and all returned values stay as today.
   - **Validation:** `V-2`.
-- [ ] `T2.2` **Change:** Raise orchestration failures after the resolve with the set attached.
+- [x] `T2.2` **Change:** Raise orchestration failures after the resolve with the set attached.
   - **Target:** `orchestration.py`: **NEW** `class BindingSetRunInterrupted(Exception)` with `binding_set_uuid` and `binding_set_state` attributes. Raise it `from` the original exception.
   - **Current → required:** An exception raised after `resolve_batch` returned a set (outcome mapping, `target_row_lookup` outside its own `try`, `_group_child_assignment`, `get_binding_set_state`) loses the set → wrap the code after a successful batch in `try`/`except Exception` and raise `BindingSetRunInterrupted(binding_set_uuid, binding_set_state) from exc`. When `get_binding_set_state` itself fails, the state is the batch state, or `None` when the batch had none.
   - **Constraints:** Exceptions before `resolve_batch` returns, and batch errors (no set), are unchanged.
   - **Validation:** `V-2`, `V-3`.
-- [ ] `T2.3` **Change:** Add the decision and the reject call.
+- [x] `T2.3` **Change:** Add the decision and the reject call.
   - **Target:** `ingesters/sead_change_request/binding_set_rejection.py` (**NEW**). Contents:
     - `confirming_cannot_fix(direct_fk_diagnostics: list[str], projection_if_confirmed: TargetProjectionResult) -> bool`
     - `async def reject_binding_set(sims_client, binding_set_uuid: str) -> str`, which returns the diagnostic to add
@@ -123,7 +123,7 @@ Acceptance criteria:
       `<reason>` is `HTTP <status>: <response text>` for `httpx.HTTPStatusError`, otherwise `<ExceptionType>: <message>`. Catch `Exception` from the reject call.
   - **Constraints:** At most one reject call per run. Never call reject for a `confirmed` set. Log the outcome with `logger.warning`, naming the set UUID and the reason for the decision.
   - **Validation:** `V-2`, `V-3`.
-- [ ] `T2.4` **Change:** Use the decision in `prepare_change_request`, including on exceptions.
+- [x] `T2.4` **Change:** Use the decision in `prepare_change_request`, including on exceptions.
   - **Target:** `preparation.py::prepare_change_request`; `PreparationResult` gets `binding_set_diagnostics: list[str] = field(default_factory=list)` and `rejected_binding_set_uuid: str | None = None` (**NEW** fields).
   - **Implementation:**
     1. Catch `BindingSetRunInterrupted` around `orchestrate_identity_assignments`. When its state is `proposed`, call `reject_binding_set`. Add the returned message to the original exception (`exc.__cause__`) with `add_note`, then raise that original exception.
@@ -137,7 +137,7 @@ Acceptance criteria:
        After a failed reject, keep everything as it is and add the failed message to `binding_set_diagnostics`.
   - **Constraints:** Python is `>=3.13`, so `BaseException.add_note` is available. When no reject is attempted, the result is identical to today's.
   - **Validation:** `V-2`, `V-3`, `V-4`.
-- [ ] `T2.5` **Change:** Show the binding-set diagnostics in both results.
+- [x] `T2.5` **Change:** Show the binding-set diagnostics in both results.
   - **Target:** `result_builders.py::build_validation_result`, `check_ingestion_preconditions`.
   - **Implementation:**
     - `build_validation_result` appends `preparation.binding_set_diagnostics` to the errors after all other errors.
@@ -180,7 +180,7 @@ Acceptance criteria:
     4. Clean up by rejecting run 2's set.
   - **Constraints:** Never point it at `authority-service.sead.se` or another shared instance; the guard enforces loopback hosts.
   - **Validation:** `V-6`.
-- [ ] `T3.2` **Change:** Document the reject.
+- [x] `T3.2` **Change:** Document the reject.
   - **Target:** `ingesters/sead_change_request/README.md` ("Preparation Workflow"); `DIAGRAMS.md` ("Shared Preparation Flow", "Validate Flow").
   - **Implementation:** State when a `proposed` set is rejected, when it is kept, what the result says, and that the next run needs a new `run_id`. Add an `alt` branch for the reject after the pending-confirmation step.
   - **Validation:** `V-7`.
@@ -229,16 +229,16 @@ Run from the repository root. Use `-o addopts="-n auto"` to see the summary line
 
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
-| Area 1: SIMS reject call | Not started | None | |
-| Area 2: Decide and reject in preparation | Not started | Area 1 | |
-| Area 3: Local SIMS test and documentation | Not started | Area 2 | `V-6` needs a local Authority Service |
+| Area 1: SIMS reject call | Done | None | |
+| Area 2: Decide and reject in preparation | Done | Area 1 | |
+| Area 3: Local SIMS test and documentation | In progress | Area 2 | `T3.2` done. `T3.1` file written and skipped without services; `V-6` not run, so `T3.1` stays open |
 
 ## Definition Of Done
 
-- [ ] `PH2-AC-1`, `PH2-AC-2`, `PH2-AC-4`, `PH2-AC-5`: `V-1`–`V-3` pass.
-- [ ] `PH2-AC-3`: `V-3` case 4 and `V-4` pass, with the existing pending-confirmation tests unchanged.
+- [x] `PH2-AC-1`, `PH2-AC-2`, `PH2-AC-4`, `PH2-AC-5`: `V-1`–`V-3` pass.
+- [x] `PH2-AC-3`: `V-3` case 4 and `V-4` pass, with the existing pending-confirmation tests unchanged.
 - [ ] `PH2-AC-6`: `V-6` passed against a local Authority Service at `v2.1.0` or later (not skipped), and the run is recorded in this plan with date and Authority Service version.
-- [ ] `V-5` shows no new failures; `V-7` passes; README and diagram match the shipped behavior.
+- [x] `V-5` shows no new failures; `V-7` passes; README and diagram match the shipped behavior.
 - [ ] This plan's checkboxes and Progress Tracker are updated, and the phase plan's Phase 2 is marked complete in the same change.
 - [ ] If the repository differs from the findings above, stop and report the difference instead of changing the design.
 
@@ -250,3 +250,25 @@ Run from the repository root. Use `-o addopts="-n auto"` to see the summary line
 - **Classification uses projection as if confirmed.** A diagnostic that remains after projection with `assignments_if_confirmed` would also appear on the rerun after a confirm, so confirming cannot fix it. Rows that are blocked for other reasons and produce no projection diagnostic keep the set; for example, a bridge row without a public ID. That follows "when unsure, keep the set".
 - **Pending confirmation can hide collision failures.** With blocked rows, dispatch stops before collision checks. A collision is found on the rerun after the confirm, when the set is `confirmed` and is not rejected. The proposal accepts this.
 - No open questions.
+
+## Implementation Record
+
+Executed 2026-12-17 on branch `dev` at `ee08c7ba` (Phase 1 merged), changes uncommitted. The repository matched the verified basis.
+
+| ID | Command | Result |
+|---|---|---|
+| `V-1` | `uv run pytest backend/tests/test_sims_client.py backend/tests/ingesters/test_sead_change_request_runtime.py -o addopts="-n auto"` | 41 passed, 2 skipped (3 new client tests, 1 new adapter test) |
+| `V-2` | `uv run pytest backend/tests/ingesters/test_sead_change_request_orchestration.py backend/tests/ingesters/test_sead_change_request_binding_set_rejection.py -o addopts="-n auto"` | 50 passed |
+| `V-3` | `uv run pytest backend/tests/ingesters/test_sead_change_request_ingester.py -k RejectAbandonedBindingSet -o addopts="-n auto"` | 21 passed |
+| `V-4` | `uv run pytest backend/tests/ingesters backend/tests/test_sims_client.py backend/tests/services/test_project_ingester_service.py -o addopts="-n auto"` | 606 passed, 22 skipped. No existing expectation changed |
+| `V-5` | `uv run pytest tests ...` and `uv run pytest backend/tests ...` | Core: 2684 passed, 1 skipped. Backend: 3685 passed, 40 skipped, 0 failed |
+| `V-6` | `uv run pytest backend/tests/ingesters/test_sead_change_request_reject_sims_integration.py -o addopts="" -rs` | **Not run.** The test skips because no local Authority Service and disposable database are configured. A skip is not evidence |
+| `V-7` | `make lint` | Passed (pylint 10.00/10) |
+
+Deviations:
+
+- `V-3` case (1) (exception) is parametrized over the three entry points and raises `RuntimeError` with the reject message in `__notes__`, as planned.
+- In case (6)/(7) with `validate_first=False`, the result is the direct-FK failure plus the failed-reject message. The "must be confirmed" text and the pending report appear only in validation, because `check_ingestion_preconditions` returns the direct-FK failure before the blocked-rows failure, as it does today. With `validate_first=True`, no pending report is returned, as today.
+- Rejected-or-failed detection in `prepare_change_request` compares the returned message prefix, because the plan fixes `reject_binding_set` to return only the message text.
+
+Acceptance criteria with implementation and validation evidence: `PH2-AC-1` to `PH2-AC-5`. Not demonstrated: `PH2-AC-6` (needs `V-6`).
