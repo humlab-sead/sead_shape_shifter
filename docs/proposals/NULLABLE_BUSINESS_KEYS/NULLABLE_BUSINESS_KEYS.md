@@ -55,6 +55,7 @@ Once such a project can be dispatched, some dispatches will fail on purpose, for
 - New Change Request behavior beyond the key check, the earlier required-value check and the reject on failure. Existing null rendering and diagnostics are used as they are.
 - Rejecting a `confirmed` set, or a set whose only problem is that it waits for confirmation. SIMS refuses the first, and the second must be confirmed, not rejected.
 - Cleaning up `proposed` sets left by runs before this change. Operators reject those by hand.
+- Migrating existing projects, including replacing the manual `<missing>` rules in `Strucke_zenodo_v3_MS`. Project owners adopt `nullable_keys` as separate project work.
 - Treating an all-missing key as a valid identity. At least one key column of a row must have a value.
 
 ## Current Behavior
@@ -67,7 +68,7 @@ Verified in the source:
 - For an entity without unnest, `_check_duplicate_keys` runs before `drop_empty_rows`. A row the project asks to drop can therefore still fail the key check. For an entity with unnest, `drop_empty_rows` can run earlier, right after unnest.
 - The business ID is a versioned JSON array of `[column, type_tag, value]` parts (`serialize_business_key`, `BUSINESS_ID_FORMAT_VERSION = 1`). Type tags are `string`, `number`, `boolean`, `date` and `datetime`. `_part_for` raises `BusinessKeyError` for a missing value. The Change Request ingester checks every row with `business_key_errors` (`ingesters/sead_change_request/ingester.py`), which also rejects two rows with the same business ID. Dispatch builds SIMS identities with `business_id_for_row` (`backend/app/services/ingester_runtime.py`).
 - The SIMS scope contract registers only the ordered list of key column names for each entity (`EntityContractDeclaration.business_keys`). Type tags and values are not part of the contract.
-- Core FK linking has documented null-key options: `allow_null_keys` (nulls allowed, never matched) and `null_keys_equal` (nulls matched). `drop_empty_rows` drops rows whose listed columns are empty and treats blank text as empty.
+- Core FK linking has documented null-key options: `allow_null_keys` (nulls allowed, never matched) and `null_keys_equal` (nulls matched). `drop_empty_rows` (`src/transforms/drop.py`) drops rows whose listed columns are all empty. It treats nulls and empty text (`""`) as empty, but not whitespace-only text. Its mapping form also treats the listed values as empty, by exact match.
 - The Change Request ingester renders missing values as SQL `NULL` (`render_literal`). `target_projection.py` reports nulls in target columns that are required and not nullable, and missing values in required FK columns. These reports are package diagnostics, not row-level skips.
 - SIMS (`sead_authority_service`, `src/identity/`) receives the business ID as `identity_value` and stores it as text in `source_identity_keys.key_value`. It matches it by equality and does not parse the parts or check type tags. The contract check only requires a registered contract per entity type.
 - The Change Request ingester resolves identities in SIMS (`orchestrate_identity_assignments`, `preparation.py`) before it projects target IDs and reports missing required values (`project_target_ids`). SIMS `resolve_batch` commits a `proposed` binding set in that call.
@@ -110,7 +111,7 @@ abundance:
 
 ### 3. Order of the key check
 
-The normalizer runs `_check_duplicate_keys` after `drop_empty_rows`, for entities with and without unnest. A row the project has asked to drop is no longer checked. Every row that remains is checked as today. `drop_empty_rows` already treats blank text as empty, so a project can drop a row built from a missing value without listing the column in `nullable_keys`.
+The normalizer runs `_check_duplicate_keys` after `drop_empty_rows`, for entities with and without unnest. A row the project has asked to drop is no longer checked. Every row that remains is checked as today. `drop_empty_rows` treats nulls and empty text as empty, so a project can drop a row built from such a missing value without listing the column in `nullable_keys`. It does not treat whitespace-only text as empty. A row whose value is whitespace-only is kept and still fails the key check, unless the project lists that exact value in the mapping form of `drop_empty_rows`. Issue [#955](https://github.com/humlab-sead/sead_shape_shifter/issues/955) tracks whether `drop_empty_rows` should treat whitespace-only text as empty.
 
 ### 4. Business ID encoding
 
@@ -176,7 +177,7 @@ The reject call is added to `SimsClient`, to the SIMS protocol the ingester uses
   - a guard against the marker being built into other strings
 
   It also bypasses the null-key rules in Core linking, because the marker is not null. Its only advantage is visibility in previews, which the warning counts already give.
-- **Drop the parent row with a `query` filter instead of moving the key check.** Works without a code change, because filters at the `extract` stage run before the key check. Rejected as the documented pattern: a pandas query that also drops blank and whitespace-only text is awkward to write, while `drop_empty_rows` already handles both.
+- **Drop the parent row with a `query` filter instead of moving the key check.** Works without a code change, because filters at the `extract` stage run before the key check. Rejected as the documented pattern: `drop_empty_rows` drops null and empty values from a column list, while a pandas query that does the same is awkward to write.
 - **Keep hand-typed placeholders.** Rejected. They are inconsistent and reach SEAD as data.
 - **Key on a row identifier such as `abundance_key`.** Avoids missing values, but changes the provider-schema identity of a bound project. Still the right choice when a natural row identifier exists and keys are not yet registered.
 - **Make target columns nullable to fit the data.** Rejected. SEAD rejects `NULL` in these columns.
@@ -212,7 +213,7 @@ The reject call is added to `SimsClient`, to the SIMS protocol the ingester uses
   - a reject that fails, or answers `409`, keeps the original failure and adds the set UUID
   - validation and dispatch behave the same
 - Reject against a real SIMS: a run rejects its set, and the next run with a new `run_id` resolves the same rows without `IdentityBindingConflict`.
-- Project check: replace the two manual `<missing>` rules in `Strucke_zenodo_v3_MS` with `nullable_keys`, `drop_empty_rows` and `allow_null_keys`, and confirm the following in a dry run:
+- End to end: a test project shaped like the Strucke case, with a blank material in one row and blank species in others, uses `nullable_keys`, `drop_empty_rows` and `allow_null_keys`. Confirm that:
   - normalization and validation pass with warnings
   - `abundance_element` has no row without a material, and the matching abundance row has a null `abundance_element_id`
   - the Change Request reports the missing `taxon_id` values before SIMS is called, and is not dispatched
@@ -227,7 +228,7 @@ The reject call is added to `SimsClient`, to the SIMS protocol the ingester uses
 - `P-AC-6` Business IDs of rows without missing key values are byte-identical to the current encoding.
 - `P-AC-7` The normalizer checks keys after `drop_empty_rows`. A row removed by `drop_empty_rows` never causes a key error, with or without unnest.
 - `P-AC-8` SIMS resolves the same identity for a row with a missing declared value across two dispatch runs.
-- `P-AC-9` The Strucke dry run passes normalization and validation with warnings, writes no placeholder text, gives the abundance row without a material a null `abundance_element_id`, and ends with a Change Request that reports the missing `taxon_id` values before SIMS is called and is not dispatched.
+- `P-AC-9` The end-to-end test project, shaped like the Strucke case, passes normalization and validation with warnings, writes no placeholder text, gives the abundance row without a material a null `abundance_element_id`, and ends with a Change Request that reports the missing `taxon_id` values before SIMS is called and is not dispatched.
 - `P-AC-10` `shapeshifter-configuration.instructions.md` and `docs/CONFIGURATION_GUIDE.md` describe `nullable_keys`, keep the ban on hand-made placeholders, show the parent-entity pattern, and state that a missing value in a non-nullable target column blocks dispatch.
 - `P-AC-11` The Change Request reports a missing required value that is known from row data or a Core link before it calls SIMS, and then calls no SIMS operation. A required value that projection supplies is not reported early.
 - `P-AC-12` A validation or dispatch run that got a `proposed` binding set and fails for a reason that confirming would not remove calls the SIMS reject operation once for that set. Its result names the rejected set, says the next run needs a new `run_id`, and has no pending-confirmation report.
@@ -255,9 +256,9 @@ Preserve:
 - The pending-confirmation report and the confirm-and-rerun path for sets that only wait for confirmation.
 - Directives in saved YAML. `nullable_keys` goes through `ProjectMapper` like other entity fields.
 
-Expected validation: the tests above and the Strucke dry run.
+Expected validation: the tests above, including the end-to-end test project. Migrating `Strucke_zenodo_v3_MS` or other projects is not part of this work.
 
-Ordering: the early required-value check must ship no later than the phase that enables dispatch with the new encoding. Otherwise each failed Strucke dispatch leaves a binding set and uses up the IDs it minted. The reject on failure should ship in the same phase or earlier. Neither depends on `nullable_keys`, and both can ship first.
+Ordering: the early required-value check must ship no later than the phase that enables dispatch with the new encoding. Otherwise each dispatch that fails on a declared missing value leaves a binding set and uses up the IDs it minted. The reject on failure should ship in the same phase or earlier. Neither depends on `nullable_keys`, and both can ship first.
 
 No open questions. Resolved in this draft (2026-12-16, from the `sead_authority_service` `dev` source): SIMS accepts the `null` type tag, and a failed dispatch is stopped before SIMS by the early check. `P-AC-8` confirms the SIMS behavior with a real resolve. Updated 2026-12-17: the SIMS reject operation is implemented and deployed in release `v2.1.0`, and the Shape Shifter call to it is now in scope (section 8). `P-AC-14` confirms it against a real SIMS.
 
