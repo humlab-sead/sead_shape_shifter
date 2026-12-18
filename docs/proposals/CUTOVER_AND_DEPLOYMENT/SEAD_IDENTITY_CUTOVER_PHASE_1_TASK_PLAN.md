@@ -176,7 +176,7 @@ Decider and date are filled in when each decision is made. "Needed by" is the ea
   * **Validation:** `V-1`.
 * [x] `T3.3` **Change:** Record how the change request builder learns about UUID columns (`D10`).
   * **Target:** the third lifecycle open question.
-  * **Implementation:** Record the source, for example declaring `type: uuid` columns in [sead_standard_model.yml](../../../resources/target_models/sead_standard_model.yml), and how the 56 new columns from phase 2 get there.
+  * **Implementation:** Record the source, for example declaring `type: uuid` columns in [sead_standard_model.yml](../../../resources/target_models/sead_standard_model.yml), and how the 54 new columns from phase 2 get there.
   * **Result:** 2026-12-18: a `public_uuid` property next to `public_id` in the target model, on each entity in the backfill entity set. It needs a change to the target model's Python definition, a check against the schema reference, and a change request builder that fails when a tracked entity has none. The entries for the new columns are added with or after the phase 2 release.
   * **Validation:** `V-1`.
 * [ ] `T3.4` **Change:** Record the repository for the backfill procedure and coverage check (`D11`).

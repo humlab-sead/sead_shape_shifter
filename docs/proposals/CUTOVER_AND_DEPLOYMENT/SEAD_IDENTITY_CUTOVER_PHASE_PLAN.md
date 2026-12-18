@@ -28,8 +28,8 @@ It does not cover:
 Checked on 2026-12-17 unless stated otherwise:
 
 - Fixed IDs for tracked tables, the Bugs site realignment and the submission schema are released in `sead_change_control` v1.24.0.
-- Staging was rebuilt on 2026-12-18 with the fixes of v1.25.0 (checked the same day). It has no site in `4235–5531`, none of the 74 tracked ID columns has a default or sequence, it holds twelve provider rows with codes, and every dataset has a submission. Production was not checked.
-- 18 of the 74 tracked tables on staging have a UUID column, and all 18 have a default. 56 have none.
+- Staging was rebuilt on 2026-12-18 with the fixes of v1.25.0 (checked the same day). It has no site in `4235–5531`, none of the 71 tracked ID columns has a default or sequence, it holds twelve provider rows with codes, and every dataset has a submission. Production was not checked.
+- 17 of the 71 tracked tables on staging have a UUID column, and all 17 have a default. 54 have none.
 - AFL uses provider code `afl_sth`, row 11, in both the Shape Shifter registry and the migration (decided 2026-12-17). v1.25.0 releases it, with row 17 for `strucke` and row 18 for `skea`. [#484](https://github.com/humlab-sead/sead_change_control/issues/484) and [#485](https://github.com/humlab-sead/sead_change_control/issues/485) were closed on 2026-12-18.
 - In v1.24.0 the submission migration migrates no historical submissions ([sead_change_control#502](https://github.com/humlab-sead/sead_change_control/issues/502)). The fix, [sead_change_control#503](https://github.com/humlab-sead/sead_change_control/pull/503), is released in v1.25.0.
 - SIMS rejects `approved_aggregate_id` values below 1 and binds an approved ID only to a `materialized` identity (Authority Service `dev`).
@@ -90,8 +90,8 @@ Make the database that becomes S contain everything the backfill and lifecycle n
 
 **Focus**
 
-- a UUID column, `NOT NULL` and unique across the entity set, on each of the 56 tracked tables without one; new columns named `<name>_uuid`
-- give `tbl_analysis_entity_ages` an ID default again: `analysis_entity_age` is a child of `analysis_entity` (decided 2026-12-18), so SEAD assigns its IDs
+- a UUID column, `NOT NULL` and unique across the entity set, on each of the 54 tracked tables without one; new columns named `<name>_uuid`
+- give `tbl_analysis_entity_ages`, `tbl_sample_group_descriptions`, `tbl_site_other_records` and `tbl_rdb_codes` ID defaults again: their entities are children (decided 2026-12-18), so SEAD assigns their IDs
 - provider rows whose codes match the provider registry
 - the historical submissions migrated (fixed in v1.25.0, #502)
 - the `tbl_submission_tracked_entities` and `tbl_tracked_entity_types` tables ([sead_change_control#511](https://github.com/humlab-sead/sead_change_control/issues/511))
