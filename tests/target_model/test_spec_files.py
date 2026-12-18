@@ -246,7 +246,7 @@ def test_sead_superset_spec_loads_and_validates() -> None:
     assert ecocode_definition.target_table == "tbl_ecocode_definitions"
     assert any(foreign_key.entity == "ecocode_group" for foreign_key in ecocode_definition.foreign_keys)
     assert ecocode.target_table == "tbl_ecocodes"
-    assert ecocode.aggregate_parent == "taxa"
+    assert ecocode.aggregate_parent == "ecocode_definition"
     assert any(foreign_key.entity == "ecocode_definition" for foreign_key in ecocode.foreign_keys)
     assert any(foreign_key.entity == "taxa" for foreign_key in ecocode.foreign_keys)
     assert taxonomic_order_system.target_table == "tbl_taxonomic_order_systems"

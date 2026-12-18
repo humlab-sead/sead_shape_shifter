@@ -1,7 +1,7 @@
 model:
   name: SEAD Clearinghouse Extended
   format_version: "1"
-  version: 2.11.1
+  version: 2.11.2
   description: SEAD archaeological research data model with enhanced spatial, dating, and metadata coverage
 
 entities:
@@ -3106,7 +3106,7 @@ entities:
     role: fact
     required: false
     description: Ecocode assignment for a taxon.
-    aggregate_parent: taxa
+    aggregate_parent: ecocode_definition
     domains: [taxonomy]
     target_table: tbl_ecocodes
     public_id: ecocode_id
