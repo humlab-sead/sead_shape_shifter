@@ -28,8 +28,8 @@ It does not cover:
 Checked on 2026-12-17 unless stated otherwise:
 
 - Fixed IDs for tracked tables, the Bugs site realignment and the submission schema are released in `sead_change_control` v1.24.0.
-- Staging was rebuilt on 2026-12-18 with the fixes of v1.25.0 (checked the same day). It has no site in `4235–5531`, none of the 75 tracked ID columns has a default or sequence, it holds twelve provider rows with codes, and every dataset has a submission. Production was not checked.
-- 18 of the 75 tracked tables on staging have a UUID column, and all 18 have a default. 57 have none.
+- Staging was rebuilt on 2026-12-18 with the fixes of v1.25.0 (checked the same day). It has no site in `4235–5531`, none of the 74 tracked ID columns has a default or sequence, it holds twelve provider rows with codes, and every dataset has a submission. Production was not checked.
+- 18 of the 74 tracked tables on staging have a UUID column, and all 18 have a default. 56 have none.
 - AFL uses provider code `afl_sth`, row 11, in both the Shape Shifter registry and the migration (decided 2026-12-17). v1.25.0 releases it, with row 17 for `strucke` and row 18 for `skea`. [#484](https://github.com/humlab-sead/sead_change_control/issues/484) and [#485](https://github.com/humlab-sead/sead_change_control/issues/485) were closed on 2026-12-18.
 - In v1.24.0 the submission migration migrates no historical submissions ([sead_change_control#502](https://github.com/humlab-sead/sead_change_control/issues/502)). The fix, [sead_change_control#503](https://github.com/humlab-sead/sead_change_control/pull/503), is released in v1.25.0.
 - SIMS rejects `approved_aggregate_id` values below 1 and binds an approved ID only to a `materialized` identity (Authority Service `dev`).
@@ -76,7 +76,7 @@ Record the decisions that later phases need, with an owner for each gate.
 **Task-Plan Handoff**
 
 - No code. The task plan, if one is made, is the list of decisions with who decides each.
-- The project questions in the project checklist (which projects, order, pairs, BugsCEP, approver) may wait until phase 8.
+- The project questions in the project checklist (later projects, pair approval) may wait until phase 8.
 
 **Readiness**
 
@@ -90,9 +90,11 @@ Make the database that becomes S contain everything the backfill and lifecycle n
 
 **Focus**
 
-- a UUID column, `NOT NULL` and unique across the entity set, on each of the 57 tracked tables without one; new columns named `<name>_uuid`
+- a UUID column, `NOT NULL` and unique across the entity set, on each of the 56 tracked tables without one; new columns named `<name>_uuid`
+- give `tbl_analysis_entity_ages` an ID default again: `analysis_entity_age` is a child of `analysis_entity` (decided 2026-12-18), so SEAD assigns its IDs
 - provider rows whose codes match the provider registry
 - the historical submissions migrated (fixed in v1.25.0, #502)
+- the `tbl_submission_tracked_entities` and `tbl_tracked_entity_types` tables ([sead_change_control#511](https://github.com/humlab-sead/sead_change_control/issues/511))
 - remove the four `isotope` placeholder changes (three Glykou, one Strucke) from the Sqitch plan
 - if S is not a build from empty at v1.24.0 or later, deploy the realignment change request and drop the tracked ID defaults on it
 
@@ -111,10 +113,12 @@ Make the database that becomes S contain everything the backfill and lifecycle n
 - `PH2-AC-3` (from `PS P-AC-2`) Each project that phase 1 lists has a provider row whose code matches its registry entry, and #484 and #485 are closed.
 - `PH2-AC-4` (from `CUT P-AC-1`) The `isotope` placeholder changes are not in the Sqitch plan.
 - `PH2-AC-5` (from `CUT P-AC-1`) In a build of that release, the six historical submissions exist and every dataset has a submission.
+- `PH2-AC-6` (from `LC P-AC-7`) In a build of that release, `tbl_submission_tracked_entities` exists with a foreign key to `tbl_submissions` and a unique `entity_uuid`.
+- `PH2-AC-7` (from `LC P-AC-9`) In the same build, `tbl_tracked_entity_types` has one row for each entity in the entity set, naming a table and UUID column that exist.
 
 **Validation Milestones**
 
-- `VM-2` A build from empty, rehearsed on a disposable database, checked for UUID columns and values, site IDs, tracked ID defaults, provider codes and historical submissions. Covers `PH2-AC-1`, `PH2-AC-2`, `PH2-AC-3`, `PH2-AC-5`.
+- `VM-2` A build from empty, rehearsed on a disposable database, checked for UUID columns and values, site IDs, tracked ID defaults, provider codes and historical submissions. Covers `PH2-AC-1`, `PH2-AC-2`, `PH2-AC-3`, `PH2-AC-5`, `PH2-AC-6`, `PH2-AC-7`.
 - `VM-3` Review of the Sqitch plan. Covers `PH2-AC-4`.
 
 **Task-Plan Handoff**
@@ -137,7 +141,7 @@ Release every software change that the backfill and the lifecycle need, checked 
 
 - backfill: the entity set generated from the target model and schema reference, the preconditions, the all-or-nothing run, allocator initialization and the read-only coverage check
 - Authority Service: accept `approved_aggregate_id = 0`; accept an approved ID whose identity is not `invalidated`, without requiring `materialized`; rename the policy entry `taxa_tree_master` to `taxa`
-- Shape Shifter: accept ID `0` in the SIMS client model; write the SIMS `tracked_identity_uuid` into new tracked rows, including `submission_uuid`; add guards for an `UPDATE` that matches no row and for references in columns without a foreign key
+- Shape Shifter: accept ID `0` in the SIMS client model; write the SIMS `tracked_identity_uuid` into new tracked rows, including `submission_uuid`; add guards for an `UPDATE` that matches no row and for references in columns without a foreign key; write a `tbl_submission_tracked_entities` row for each added tracked row
 - change the writers outside change control, and the change requests, that phase 1 found relying on ID or UUID defaults
 
 **Depends On**
@@ -158,11 +162,14 @@ Release every software change that the backfill and the lifecycle need, checked 
 - `PH3-AC-5` (from `LC P-AC-3`) A generated change request fails to deploy when a row it updates or refers to is missing, in every deploy strategy.
 - `PH3-AC-6` (from `LC P-AC-6`) A generated change request that inserts datasets and submissions deploys on a database built from empty at v1.24.0 or later.
 - `PH3-AC-7` (from `LC P-AC-5`) A second delivery links by approved ID to a row created by the first, with no step in between.
+- `PH3-AC-8` (from `LC P-AC-7`) A deployed generated change request leaves one `tbl_submission_tracked_entities` row for each tracked row it added, with the same UUID, in every deploy strategy.
+- `PH3-AC-9` (from `LC P-AC-8`) The coverage check reports a recorded UUID that is missing from the table its entity type names.
+- `PH3-AC-10` (from `LC P-AC-9`) The coverage check reports any difference between `tbl_tracked_entity_types` and the entity set.
 
 **Validation Milestones**
 
-- `VM-4` Backfill and coverage check runs on a disposable SEAD database and a disposable identity database. Covers `PH3-AC-1`, `PH3-AC-2`, `PH3-AC-3`.
-- `VM-5` Generated change requests deployed on a disposable database built from empty at v1.24.0 or later, in every deploy strategy, including the two disposable-database tests from the sequence-step removal. Covers `PH3-AC-4`, `PH3-AC-5`, `PH3-AC-6`.
+- `VM-4` Backfill and coverage check runs on a disposable SEAD database and a disposable identity database. Covers `PH3-AC-1`, `PH3-AC-2`, `PH3-AC-3`, `PH3-AC-9`, `PH3-AC-10`.
+- `VM-5` Generated change requests deployed on a disposable database built from empty at v1.24.0 or later, in every deploy strategy, including the two disposable-database tests from the sequence-step removal. Covers `PH3-AC-4`, `PH3-AC-5`, `PH3-AC-6`, `PH3-AC-8`.
 - `VM-6` Two deliveries against a disposable SIMS and SEAD database. Covers `PH3-AC-7`.
 
 **Task-Plan Handoff**
@@ -346,13 +353,15 @@ Enable projects one at a time with the [project checklist](PROJECT_PROVIDER_SCOP
 **Focus**
 
 - the one-time check of old `sead-change-request:*` scopes
-- the checklist for each project, in the order phase 1 or this phase decides
+- the checklist for each project, starting with `arbodat-taxa` and then `rebecka-arbodat-2`
 - the earlier `isotope` exports, added as new change requests that use SIMS-issued IDs and UUIDs
 
 **Depends On**
 
 - phase 7 passed for checklist steps 6 and 7; steps 1 to 5 may start earlier
 - approval of the project checklist proposal, and its open questions
+- before `arbodat-taxa` delivers, the [taxa changes](PROJECT_PROVIDER_SCOPE_CUTOVER.md#taxa-changes-prerequisite) ([#977](https://github.com/humlab-sead/sead_shape_shifter/issues/977))
+- before checklist step 6 for a project on the standard target model, a fix or decision for [#830](https://github.com/humlab-sead/sead_shape_shifter/issues/830)
 
 **Outputs**
 
@@ -362,7 +371,7 @@ Enable projects one at a time with the [project checklist](PROJECT_PROVIDER_SCOP
 
 - `PH8-AC-1` (from `PS P-AC-1`) Old `sead-change-request:*` scopes and the decision about them are recorded before the first project is enabled.
 - `PH8-AC-2` (from `PS P-AC-2`, `PS P-AC-3`) Each enabled project has an approved pair, reviewed keys, one verified provider row and a recorded delivery whose `scope_name` and `run_id` match between response and manifest, deployed and reconciled.
-- `PH8-AC-3` (from `PS P-AC-4`, `LC P-AC-5`) The first enabled project has a second delivery that links by approved ID to a row from the first.
+- `PH8-AC-3` (from `PS P-AC-4`, `LC P-AC-5`) After the first project's delivery is deployed, a later delivery, from that project or another, links by approved ID to a row it created.
 - `PH8-AC-4` (from `CUT P-AC-4`) No regenerated change request enters the Sqitch plan while an earlier generated change request for the same submission is pending.
 
 **Validation Milestones**
@@ -374,11 +383,11 @@ Enable projects one at a time with the [project checklist](PROJECT_PROVIDER_SCOP
 
 - One checklist per project; no automated suite is added.
 - To stop a project, remove or invalidate its saved pair. Do not rename the scope or schema code.
-- Blocking: which projects, in which order and with which pair; whether BugsCEP is included; who approves.
+- Blocking: how step 6 applies to a taxa-only delivery; the projects after the first two.
 
 **Readiness**
 
-Requires a named decision: the projects, their order and pairs, and the approver.
+Requires a named decision: the step 6 rule for a taxa-only delivery.
 
 ## Cross-Phase Rules
 

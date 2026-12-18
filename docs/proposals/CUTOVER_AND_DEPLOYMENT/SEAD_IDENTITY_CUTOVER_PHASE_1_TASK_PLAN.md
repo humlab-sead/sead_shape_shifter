@@ -91,7 +91,7 @@ Decider and date are filled in when each decision is made. "Needed by" is the ea
 | `D13` | How the freeze is enforced, and what the start state records | 4 | Cutover "Staging and production" | Roger Mähler | | |
 | `D14` | Whether a starting point taken partway through the plan works with the deploy scripts and the Sqitch registry | 5 | Cutover Open Questions | Roger Mähler | | |
 | `D15` | Which entity types and operations the identity policy enables | 7 | Cutover Open Questions | Roger Mähler | | |
-| `D16` | Projects, order and pairs; whether BugsCEP is included; who approves | 8 | Checklist Open Questions | Roger Mähler | | |
+| `D16` | Projects, order and pairs; who approves (BugsCEP, the first two projects and the approver answered 2026-12-18) | 8 | Checklist Open Questions | Roger Mähler | | |
 
 `D1`–`D12` are the phase 1 Focus items, with approval split into three. `D13`–`D16` come from later phases' Readiness. Of these, the phase plan allows only `D16` to wait.
 
@@ -176,7 +176,7 @@ Decider and date are filled in when each decision is made. "Needed by" is the ea
   * **Validation:** `V-1`.
 * [x] `T3.3` **Change:** Record how the change request builder learns about UUID columns (`D10`).
   * **Target:** the third lifecycle open question.
-  * **Implementation:** Record the source, for example declaring `type: uuid` columns in [sead_standard_model.yml](../../../resources/target_models/sead_standard_model.yml), and how the 57 new columns from phase 2 get there.
+  * **Implementation:** Record the source, for example declaring `type: uuid` columns in [sead_standard_model.yml](../../../resources/target_models/sead_standard_model.yml), and how the 56 new columns from phase 2 get there.
   * **Result:** 2026-12-18: a `public_uuid` property next to `public_id` in the target model, on each entity in the backfill entity set. It needs a change to the target model's Python definition, a check against the schema reference, and a change request builder that fails when a tracked entity has none. The entries for the new columns are added with or after the phase 2 release.
   * **Validation:** `V-1`.
 * [ ] `T3.4` **Change:** Record the repository for the backfill procedure and coverage check (`D11`).

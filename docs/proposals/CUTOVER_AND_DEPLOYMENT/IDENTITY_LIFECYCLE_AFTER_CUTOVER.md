@@ -23,6 +23,7 @@ After the backfill, SIMS is the only issuer of IDs and UUIDs for tracked entitie
 
 - who may issue IDs and UUIDs after the backfill
 - UUIDs on new rows in generated change requests
+- recording in SEAD which submission added each tracked row
 - linking to rows from earlier deliveries
 - checking new rows
 
@@ -51,6 +52,14 @@ Sequences are not relied on for protection. Generated change requests no longer 
 
 A generated change request writes the SIMS `tracked_identity_uuid` into each new tracked row, including `submission_uuid`.
 
+### Record which submission added each row
+
+A new SEAD table, `tbl_submission_tracked_entities`, holds `submission_id`, `tracked_entity_type_id` and `entity_uuid`, with its own integer primary key, `submission_tracked_entity_id`, and an index on `submission_id` ([sead_change_control#511](https://github.com/humlab-sead/sead_change_control/issues/511)). A generated change request writes one row for each tracked row it adds, with the same UUID as that row. Links to existing rows and updates are not recorded. SEAD assigns the primary key; the table is not tracked in SIMS. `entity_uuid` is unique, and has no foreign key because it points into many tables.
+
+A second table, `tbl_tracked_entity_types`, holds `entity_type`, `table_name` and `uuid_column_name`, so a recorded UUID can be followed from SEAD alone. It has one row for each entity in the [backfill entity set](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md#entity-set-and-names). The target model stays the source of this mapping; change requests keep the table in step with it.
+
+SIMS records what each submission bound, but not what was deployed in a given database. Without this table, only datasets carry a `submission_id`. The table must exist before the first delivery.
+
 ### Links to rows from earlier deliveries
 
 SIMS accepts an `approved_aggregate_id` when it has a tracked identity of that entity type that is not `invalidated`. It no longer requires `materialized`, so no step marks identities after deployment. The [reconciliation contract](https://github.com/humlab-sead/sead_authority_service/blob/dev/docs/proposals/RECONCILIATION_IDENTITY_CONTRACT/RECONCILIATION_IDENTITY_CONTRACT.md) defines the SIMS rule.
@@ -68,7 +77,7 @@ Constraints do not cover these cases, so generated change requests need guards f
 
 ### Coverage check
 
-The backfill's coverage check stays the single check. It must report no SEAD row without an identity and no UUID mismatch. It does not check the lifecycle state. SIMS-only identities remain allowed; they may belong to a generated change request that is pending or withdrawn.
+The backfill's coverage check stays the single check. It must report no SEAD row without an identity and no UUID mismatch. It must also report an `entity_uuid` in `tbl_submission_tracked_entities` that is missing from the table its entity type names, and any difference between `tbl_tracked_entity_types` and the entity set. It does not check the lifecycle state. SIMS-only identities remain allowed; they may belong to a generated change request that is pending or withdrawn.
 
 ## Alternatives Considered
 
@@ -97,6 +106,9 @@ On a disposable database: deploy a generated change request, then run a second d
 - `P-AC-4` The coverage check reports a UUID mismatch with entity type and ID.
 - `P-AC-5` A second delivery links by approved ID to a row created by the first, with no step in between.
 - `P-AC-6` A generated change request that inserts datasets and submissions deploys on a database built from empty at v1.24.0 or later of `sead_change_control`.
+- `P-AC-7` A deployed generated change request leaves one `tbl_submission_tracked_entities` row for each tracked row it added, with the same UUID.
+- `P-AC-8` The coverage check reports a recorded UUID that is missing from the table its entity type names.
+- `P-AC-9` `tbl_tracked_entity_types` has one row for each entity in the entity set, with its table and UUID column, and the coverage check reports any difference.
 
 ## Planning Handoff
 
