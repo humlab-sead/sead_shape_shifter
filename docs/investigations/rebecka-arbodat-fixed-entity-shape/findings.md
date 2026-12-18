@@ -13,7 +13,7 @@ The loader's warning collection catches and discards this shape exception, expla
 ## Verified observations and reproduction
 
 - Parsed YAML from the attachment and `tests/test_data/projects/arbodat/shapeshifter.yml` is equal, and the files are byte-for-byte identical.
-- `data_provider.columns` contains three data columns, but `values[0]` contains five values: `[1, 1, arbodat-pilot, Arbodat Pilot, null]`.
+- `data_provider.columns` contains three data columns, but `values[0]` contains five values: `[1, 1, swedigarch, Arbodat Pilot, null]`.
 - Running `ProjectMapper.to_core()` on the repository fixture raises:
 
   ```text

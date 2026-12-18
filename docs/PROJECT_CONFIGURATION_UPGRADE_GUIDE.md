@@ -82,7 +82,7 @@ provider registry. For example:
 
 ```yaml
 metadata:
-  data_provider_code: mal
+  data_provider_code: swedigarch
   provider_schema: archeobotany/arbodat-pilot
 ```
 

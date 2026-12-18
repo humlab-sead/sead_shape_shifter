@@ -32,7 +32,7 @@ A project's pair decides its SIMS scope. Scope names cannot be changed once used
 Checked against the repository on 2026-12-04:
 
 - A project without a registered saved pair fails before any SIMS request, target-database access or file write. There is no fallback to a project-name scope.
-- The registry files under `deployment/container/resources/data-providers` include `arbodat-pilot`, `mal`, `strucke`, `afl` and `bugscep` providers. On 2026-12-17 `afl` was renamed `afl_sth`.
+- The registry files under `deployment/container/resources/data-providers` include `swedigarch`, `mal`, `strucke`, `skea`, `afl_sth`, `bugscep`, `dendro_guld`, `dendro_lund` and `dendro_sth` providers. The `arbodat-pilot` record is still there, but the Arbodat pilot uses `swedigarch` (decided 2026-12-18).
 - Shape Shifter registers a project's ordered business keys with SIMS before identity resolution. SIMS rejects a different key list for the same scope and entity. Registration needs `SHAPE_SHIFTER_SIMS_CONTRACT_REGISTRATION_TOKEN` and a matching caller in the Authority Service.
 - Live project files under `data/` are deployment data and are not in git. Their current assignments on the target server have not been checked.
 

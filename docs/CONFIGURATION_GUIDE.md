@@ -84,20 +84,20 @@ metadata:                             # Metadata definitions (required)
 - **default_entity**: Reference to an existing entity used as the default source for `data` type entities
 - **target_model**: Reference to a target model specification. Accepted as a `@load:` directive pointing to a YAML file (`"@load: resources/target_models/sead_standard_model.yml"`) or as an inline mapping. When present, the **Check Conformance** button in the editor validates the project entities against the spec. See [TARGET_MODEL_GUIDE.md](TARGET_MODEL_GUIDE.md) for the workflow and [TARGET_MODEL_SCHEMA_REFERENCE.md](TARGET_MODEL_SCHEMA_REFERENCE.md) for the generated field-level schema reference.
 
-Provider and schema values are separate codes. A provider can register more than one schema. For example, the current MAL pilot registry contains these pairs:
+Provider and schema values are separate codes. A provider can register more than one schema. For example, the `afl_sth` registry record contains these pairs:
 
 ```yaml
 metadata:
   type: shapeshifter-project
-  data_provider_code: mal
-  provider_schema: archeobotany/arbodat-pilot
+  data_provider_code: afl_sth
+  provider_schema: isotope/glykou
 ```
 
 ```yaml
 metadata:
   type: shapeshifter-project
-  data_provider_code: mal
-  provider_schema: radiocarbon/strucke-pilot
+  data_provider_code: afl_sth
+  provider_schema: osteology/jan_storå
 ```
 
 Choose a pair from the project creation dialog. An existing unbound project can receive its first pair in the Metadata tab. After the first successful assignment, both codes are shown as fixed values. Editing project YAML directly does not bypass the save rule and requires repository review.
@@ -119,7 +119,7 @@ metadata:
     Imports archaeological site data from multiple sources.
     Transforms data to match SEAD Clearinghouse schema.
   version: "2.1.0"
-  data_provider_code: mal
+  data_provider_code: swedigarch
   provider_schema: archeobotany/arbodat-pilot
   default_entity: sample_data
   target_model: "@load: resources/target_models/sead_standard_model.yml"

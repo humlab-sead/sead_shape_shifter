@@ -201,7 +201,7 @@ metadata:
   type: shapeshifter-project
   description: Project for dummy-append
   version: 1.0.0
-  data_provider_code: arbodat-pilot
+  data_provider_code: swedigarch
   provider_schema: archeobotany/arbodat-pilot
   default_entity:
 entities:
