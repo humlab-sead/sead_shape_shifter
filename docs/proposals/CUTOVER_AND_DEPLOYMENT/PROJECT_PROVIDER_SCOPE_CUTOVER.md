@@ -42,6 +42,8 @@ Checked against the repository on 2026-12-04:
 
 List scopes named `sead-change-request:*` with `GET /identity/scopes` and check for bindings. If none must be kept, record that they are abandoned. If any must be kept, stop: SIMS has no merge or rename, so migration needs its own proposal.
 
+Checked 2026-12-18: the running Authority Service listed only the internal scopes `sead://admin`, `sead://migration` and `sead://reconciliation`. There is no `sead-change-request:*` scope, so there is nothing to keep or abandon.
+
 ### For each project
 
 These steps can be done early:
