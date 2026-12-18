@@ -107,8 +107,8 @@ On a disposable database: deploy a generated change request, then run a second d
 ## Open Questions
 
 - Decided 2026-12-18 by Roger Mähler: tools for getting IDs and UUIDs by hand are not part of the cutover. They are followed up in [sead_change_control#509](https://github.com/humlab-sead/sead_change_control/issues/509) and `docs/proposals/SIMS_MANUAL_ALLOCATION_TOOLS.md` in `sead_change_control`. Until such a tool exists, the author of a hand-written SEAD change request has to call `POST /identity/resolve`, which allocates only the entity types that the identity policy enables. A change request cannot insert tracked rows without IDs from SIMS.
-- When a source supplies a UUID for a new row, does SIMS adopt it?
-- How does the change request builder learn about the new UUID columns, for example through the target model? Not checked.
+- Decided 2026-12-18 by Roger Mähler: SIMS should adopt a UUID that a source supplies for a new row, but not as part of the cutover. It is followed up in [sead_authority_service#156](https://github.com/humlab-sead/sead_authority_service/issues/156) and `docs/proposals/future/SIMS_ADOPT_PROVIDER_UUIDS.md` in `sead_authority_service`. Until then SIMS generates its own UUID. Change requests write the UUID that SIMS returns, so adoption can be added later without changing them, and an adopted UUID counts as issued by SIMS.
+- Decided 2026-12-18 by Roger Mähler: from the target model. Each entity in the backfill entity set declares its UUID column in a `public_uuid` property next to `public_id`, such as `public_uuid: site_uuid`. The declared column is checked against the SEAD schema reference, and building a change request fails when a tracked entity has none. Entries for the columns that gate 2 adds follow that release, or are agreed with it.
 
 ## Final Recommendation
 

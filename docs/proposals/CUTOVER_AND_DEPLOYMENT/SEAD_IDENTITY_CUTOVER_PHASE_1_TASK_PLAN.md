@@ -84,8 +84,8 @@ Decider and date are filled in when each decision is made. "Needed by" is the ea
 | `D6` | Provider row and code for each project; how #484 and #485 are closed | 2 | Cutover Open Questions | Roger Mähler | Each registry code has a migration row with the same code; rows are listed under the cutover open question. The Arbodat pilot uses `swedigarch`, row 4. No provider scope existed in SIMS on 2026-12-18. #484 and #485 closed | 2026-12-18 |
 | `D7` | Whether legacy compatibility views are required, and who owns them and their removal | 2 | Cutover Open Questions | Roger Mähler | Out of scope for the cutover; [sead_change_control#500](https://github.com/humlab-sead/sead_change_control/issues/500) | 2026-12-18 |
 | `D8` | How a hand-written change request gets IDs and UUIDs from SIMS | 3 | Lifecycle Open Questions | Roger Mähler | Tools are deferred to a follow-up proposal, [sead_change_control#509](https://github.com/humlab-sead/sead_change_control/issues/509); until then the author calls the SIMS API | 2026-12-18 |
-| `D9` | Whether SIMS adopts a UUID supplied by a source | 3 | Lifecycle Open Questions | Roger Mähler | | |
-| `D10` | How the change request builder learns about new UUID columns | 3 | Lifecycle Open Questions | Roger Mähler | | |
+| `D9` | Whether SIMS adopts a UUID supplied by a source | 3 | Lifecycle Open Questions | Roger Mähler | Yes, but deferred to a follow-up proposal, [sead_authority_service#156](https://github.com/humlab-sead/sead_authority_service/issues/156) | 2026-12-18 |
+| `D10` | How the change request builder learns about new UUID columns | 3 | Lifecycle Open Questions | Roger Mähler | From a `public_uuid` property on each tracked entity in the target model | 2026-12-18 |
 | `D11` | Repository for the backfill procedure and coverage check | 3 | Backfill Planning Handoff | Roger Mähler | | |
 | `D12` | Writers outside change control, and consumers, that rely on the dropped defaults or are affected by new UUID columns | 3 | Cutover Open Questions | Roger Mähler | | |
 | `D13` | How the freeze is enforced, and what the start state records | 4 | Cutover "Staging and production" | Roger Mähler | | |
@@ -169,13 +169,15 @@ Decider and date are filled in when each decision is made. "Needed by" is the ea
   * **Implementation:** Name the tool or procedure and its owner. If it is new software, name the repository, so phase 3 can include it.
   * **Result:** 2026-12-18: the tools are out of scope for the cutover, so phase 3 does not include them. [sead_change_control#509](https://github.com/humlab-sead/sead_change_control/issues/509) and `docs/proposals/SIMS_MANUAL_ALLOCATION_TOOLS.md` in `sead_change_control` propose a command-line tool in `sead_change_control` and administrative tools in `sead_authority_service`.
   * **Validation:** `V-1`.
-* [ ] `T3.2` **Change:** Record whether SIMS adopts a UUID that a source supplies (`D9`).
+* [x] `T3.2` **Change:** Record whether SIMS adopts a UUID that a source supplies (`D9`).
   * **Target:** the second lifecycle open question.
   * **Implementation:** If yes, add it to phase 3 Authority Service work: `accept_uuid` is in the policy but no code under `sead_authority_service/src/` acts on it. If no, record that callers' UUIDs are ignored for tracked entities.
+  * **Result:** 2026-12-18: yes, but not in phase 3. [sead_authority_service#156](https://github.com/humlab-sead/sead_authority_service/issues/156) and `docs/proposals/future/SIMS_ADOPT_PROVIDER_UUIDS.md` in `sead_authority_service` describe the feature and what current work must preserve. It changes the "UUID intake" rule in `docs/SIMS/DESIGN.md`, which today says not to adopt a provider UUID.
   * **Validation:** `V-1`.
-* [ ] `T3.3` **Change:** Record how the change request builder learns about UUID columns (`D10`).
+* [x] `T3.3` **Change:** Record how the change request builder learns about UUID columns (`D10`).
   * **Target:** the third lifecycle open question.
   * **Implementation:** Record the source, for example declaring `type: uuid` columns in [sead_standard_model.yml](../../../resources/target_models/sead_standard_model.yml), and how the 57 new columns from phase 2 get there.
+  * **Result:** 2026-12-18: a `public_uuid` property next to `public_id` in the target model, on each entity in the backfill entity set. It needs a change to the target model's Python definition, a check against the schema reference, and a change request builder that fails when a tracked entity has none. The entries for the new columns are added with or after the phase 2 release.
   * **Validation:** `V-1`.
 * [ ] `T3.4` **Change:** Record the repository for the backfill procedure and coverage check (`D11`).
   * **Target:** "Planning Handoff" in [BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), as a confirmed decision with decider and date.
@@ -274,9 +276,9 @@ No automated tests apply. Phase 1 changes only documents.
 
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
-| Area 1: Approvals and gate owners | In progress | None | `D4` decided and deciders named 2026-12-18; `D2` waits for `T3.2`–`T3.3` |
+| Area 1: Approvals and gate owners | In progress | None | `D4` decided and deciders named 2026-12-18; `D2` can be decided, since `D8`–`D10` are answered |
 | Area 2: SEAD decisions | Done | `T1.2` | `D5`–`D7` decided 2026-12-18 |
-| Area 3: Software decisions | In progress | `T1.2` | `D8` decided 2026-12-18 |
+| Area 3: Software decisions | In progress | `T1.2` | `D8`–`D10` decided 2026-12-18 |
 | Area 4: Later-phase decisions | Not started | `T1.2` | Only `D16` may wait until phase 8 |
 | Area 5: Review and pass gate 1 | Not started | Areas 1–4 | |
 
@@ -294,5 +296,4 @@ No automated tests apply. Phase 1 changes only documents.
 
 - **The phase plan's phase 1 Focus omits `D13`–`D15`.** Phases 4, 5 and 7 are blocked on these, and phase 5 lists phase 1 as the source of `D14`. This plan includes them. `T5.2` adds them to the phase plan's Focus.
 - **Production was not compared with a build from empty (`D5`).** S is built from empty, and production is replaced by a copy of it. Rows that only production holds, for example from the Clearinghouse commit tooling or manual edits, would be lost. Compare the two before gate 5, and move any such data into change requests.
-- **`D2` depends on `D8`–`D10`.** The lifecycle proposal asks for its open questions to be answered before the task plan. If they stay open, phase 3 cannot have a validated task plan for Shape Shifter or the Authority Service.
 - **`D15` depends on the host policy file.** The repository file has 12 entries; the host file differs, as the user stated, and was not read. Decide against the host file.
