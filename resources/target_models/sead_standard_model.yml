@@ -1,7 +1,7 @@
 model:
   name: SEAD Clearinghouse Extended
   format_version: "1"
-  version: 2.11.0
+  version: 2.11.1
   description: SEAD archaeological research data model with enhanced spatial, dating, and metadata coverage
 
 entities:
@@ -1673,6 +1673,7 @@ entities:
     role: fact
     required: false
     description: Dating facts attached to an analysis entity and optional chronology.
+    aggregate_parent: analysis_entity
     domains: [dating]
     target_table: tbl_analysis_entity_ages
     public_id: analysis_entity_age_id
