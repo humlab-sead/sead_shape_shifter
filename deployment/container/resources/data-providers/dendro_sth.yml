@@ -1,0 +1,7 @@
+# The Stockholm Tree Ring Laboratory
+# Department of Physical Geography, Stockholm University
+code: dendro_sth
+name: DENDRO STH
+schemas:
+  - provider_schema: dendrochronology/default
+    scope_name: provider://dendro_sth/dendrochronology/default

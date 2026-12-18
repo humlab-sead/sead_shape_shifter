@@ -1,0 +1,397 @@
+# Phase Plan: Cut Over SEAD To SIMS-Issued Identities
+
+## Summary
+
+This plan orders the delivery of the [cutover proposal](SEAD_IDENTITY_CUTOVER.md) and the three design proposals it sequences: the [backfill](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), the [identity lifecycle after cutover](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md) and the [project checklist](PROJECT_PROVIDER_SCOPE_CUTOVER.md). Phase N is gate N of the cutover proposal. The proposal records the decisions about the order, the freeze and regenerated change requests; this plan holds what each gate delivers and when it passes.
+
+Acceptance criteria name their source proposal with a prefix: `CUT` for the cutover proposal, `BF` for the backfill, `LC` for the identity lifecycle and `PS` for the project checklist. For example, `BF P-AC-1` is `P-AC-1` of the backfill proposal.
+
+Only the backfill proposal is approved. Phases that depend on the other three, or on their open questions, are marked as requiring a decision.
+
+## Problem
+
+The work spans Shape Shifter, the Authority Service, SEAD change control and operations on staging, production and the identity database. Each proposal has its own acceptance criteria, but they only hold if the work happens in one order: SEAD and the software are ready before the freeze, the starting point S exists before the backfill, and allocation is enabled only after a clean backfill. Done out of order, SIMS allocates IDs that SEAD already uses, or registers identities that SEAD no longer matches.
+
+## Scope
+
+This plan covers the eight gates, from recorded decisions to enabling projects one at a time.
+
+It does not cover:
+
+- work after the last project is enabled, including [Allow new classifier rows](../ALLOW_NEW_CLASSIFIER_ROWS.md), which follows gate 7 as its own work
+- automatic reruns and resubmission (see the lifecycle proposal's Non-Goals)
+- owners, dates and release scheduling, which phase 1 records but this plan does not set
+
+## Current Position
+
+Checked on 2026-12-17 unless stated otherwise:
+
+- Fixed IDs for tracked tables, the Bugs site realignment and the submission schema are released in `sead_change_control` v1.24.0.
+- Staging was rebuilt from empty at v1.24.0 on 2026-12-17. It is realigned, none of the 75 tracked ID columns has a default or sequence, and it holds ten provider rows with codes. Production was not checked.
+- 18 of the 75 tracked tables on staging have a UUID column, and all 18 have a default. 57 have none.
+- AFL uses provider code `afl_sth`, row 11, in both the Shape Shifter registry and the migration (decided 2026-12-17; the migration change is not released). The migration has no row for the registry code `strucke`. Issues [#484](https://github.com/humlab-sead/sead_change_control/issues/484) and [#485](https://github.com/humlab-sead/sead_change_control/issues/485) are open.
+- SIMS rejects `approved_aggregate_id` values below 1 and binds an approved ID only to a `materialized` identity (Authority Service `dev`).
+- Shape Shifter no longer advances the `dataset` and `submission` sequences in generated change requests. The change is on branch `sims-cutover-and-deployment`, not released, and its two disposable-database tests have not run.
+- Per the lifecycle proposal, generated change requests do not yet write the SIMS `tracked_identity_uuid`. Not rechecked.
+- The backfill procedure and coverage check do not exist. No repository is named for them.
+- Stated by the user, not rechecked here: one Authority Service instance runs, and it already uses the shared identity database. The identity schema was installed from a `dev` checkout. The host `identity_policy.yml` differs from the repository.
+
+## Phase Plan
+
+### Phase 1: Decisions
+
+**Goal**
+
+Record the decisions that later phases need, with an owner for each gate.
+
+**Focus**
+
+- approval of the cutover, lifecycle and project checklist proposals
+- the owner of each gate
+- which database is built as S
+- which provider row and code each project uses, and who owns the legacy compatibility views
+- how a hand-written SEAD change request gets IDs and UUIDs from SIMS, whether SIMS adopts a UUID supplied by a source, and how the change request builder learns about new UUID columns
+- which repository holds the backfill procedure and coverage check
+- which writers outside change control, and which consumers, rely on the dropped defaults or are affected by new UUID columns
+
+**Depends On**
+
+- nothing
+
+**Outputs**
+
+- a recorded answer, owner and date for each item, available to phases 2 to 8
+
+**Acceptance Criteria**
+
+- `PH1-AC-1` (from `CUT P-AC-1`) Every gate has a named owner, recorded with the date.
+- `PH1-AC-2` (from `CUT P-AC-1`) Each Focus item has a recorded answer, or a recorded phase by which it will be answered that is no later than the phase that needs it.
+
+**Validation Milestones**
+
+- `VM-1` Review of the decision record against the Focus list. Covers `PH1-AC-1`, `PH1-AC-2`.
+
+**Task-Plan Handoff**
+
+- No code. The task plan, if one is made, is the list of decisions with who decides each.
+- The project questions in the project checklist (which projects, order, pairs, BugsCEP, approver) may wait until phase 8.
+
+**Readiness**
+
+Ready for a task plan.
+
+### Phase 2: SEAD Prerequisites
+
+**Goal**
+
+Make the database that becomes S contain everything the backfill and lifecycle need from SEAD.
+
+**Focus**
+
+- a UUID column, `NOT NULL` and unique across the entity set, on each of the 57 tracked tables without one; new columns named `<name>_uuid`
+- provider rows whose codes match the provider registry; close #484 and #485
+- legacy compatibility behavior, if phase 1 decides it is required
+- remove the four `isotope` placeholder changes (three Glykou, one Strucke) from the Sqitch plan
+- if S is not a build from empty at v1.24.0 or later, deploy the realignment change request and drop the tracked ID defaults on it
+
+**Depends On**
+
+- phase 1: which database is built as S, the provider codes, the compatibility views
+
+**Outputs**
+
+- a change control release from which the S database can be built
+
+**Acceptance Criteria**
+
+- `PH2-AC-1` (from `BF P-AC-8`) In a build of that release, every table in the entity set has a UUID column with no missing or duplicate value across the set.
+- `PH2-AC-2` (from `BF P-AC-8`) The same build has no site in `4235–5531` and no default or sequence on any tracked ID column.
+- `PH2-AC-3` (from `PS P-AC-2`) Each project that phase 1 lists has a provider row whose code matches its registry entry, and #484 and #485 are closed.
+- `PH2-AC-4` (from `CUT P-AC-1`) The `isotope` placeholder changes are not in the Sqitch plan.
+
+**Validation Milestones**
+
+- `VM-2` A build from empty, rehearsed on a disposable database, checked for UUID columns and values, site IDs, tracked ID defaults and provider codes. Covers `PH2-AC-1`, `PH2-AC-2`, `PH2-AC-3`.
+- `VM-3` Review of the Sqitch plan. Covers `PH2-AC-4`.
+
+**Task-Plan Handoff**
+
+- Work is in `sead_change_control`. Old changes may be patched in place, because databases are built from scratch.
+- Values from random defaults are allowed while S is being built; phase 5 drops the defaults.
+- Blocking: which database is built as S, and the provider codes.
+
+**Readiness**
+
+Requires a named decision: which database is built as S, and each project's provider code (phase 1).
+
+### Phase 3: Software
+
+**Goal**
+
+Release every software change that the backfill and the lifecycle need, checked on a disposable database.
+
+**Focus**
+
+- backfill: the entity set generated from the target model and schema reference, the preconditions, the all-or-nothing run, allocator initialization and the read-only coverage check
+- Authority Service: accept `approved_aggregate_id = 0`; accept an approved ID whose identity is not `invalidated`, without requiring `materialized`; rename the policy entry `taxa_tree_master` to `taxa`
+- Shape Shifter: accept ID `0` in the SIMS client model; write the SIMS `tracked_identity_uuid` into new tracked rows, including `submission_uuid`; add guards for an `UPDATE` that matches no row and for references in columns without a foreign key; release the removed sequence step
+- change the writers outside change control, and the change requests, that phase 1 found relying on ID or UUID defaults
+
+**Depends On**
+
+- phase 1: approval of the lifecycle proposal, the backfill repository, the hand-written change request question
+- phase 2 is not required to start; the backfill tests need UUID columns, which a disposable database can add
+
+**Outputs**
+
+- released versions of the backfill procedure, the coverage check, the Authority Service and Shape Shifter
+
+**Acceptance Criteria**
+
+- `PH3-AC-1` (from `BF P-AC-4`, `BF P-AC-8`, `BF P-AC-10`) On a disposable database, each precondition and conflict case leaves SIMS unchanged and names the entity type and ID.
+- `PH3-AC-2` (from `BF P-AC-5`, `BF P-AC-6`, `LC P-AC-4`) A rerun without new rows changes nothing, a rerun with new rows adds only those, and the coverage check reports missing identities and UUID mismatches with entity type and ID, without failing on SIMS-only identities.
+- `PH3-AC-3` (from `BF P-AC-7`) An accepted link to a row with ID `0` binds through SIMS and Shape Shifter.
+- `PH3-AC-4` (from `LC P-AC-2`) New tracked rows carry the SIMS `tracked_identity_uuid` in every deploy strategy.
+- `PH3-AC-5` (from `LC P-AC-3`) A generated change request fails to deploy when a row it updates or refers to is missing, in every deploy strategy.
+- `PH3-AC-6` (from `LC P-AC-6`) A generated change request that inserts datasets and submissions deploys on a database built from empty at v1.24.0 or later.
+- `PH3-AC-7` (from `LC P-AC-5`) A second delivery links by approved ID to a row created by the first, with no step in between.
+
+**Validation Milestones**
+
+- `VM-4` Backfill and coverage check runs on a disposable SEAD database and a disposable identity database. Covers `PH3-AC-1`, `PH3-AC-2`, `PH3-AC-3`.
+- `VM-5` Generated change requests deployed on a disposable database built from empty at v1.24.0 or later, in every deploy strategy, including the two disposable-database tests from the sequence-step removal. Covers `PH3-AC-4`, `PH3-AC-5`, `PH3-AC-6`.
+- `VM-6` Two deliveries against a disposable SIMS and SEAD database. Covers `PH3-AC-7`.
+
+**Task-Plan Handoff**
+
+- Make one task plan per repository. The backfill part comes from the approved proposal and can be planned once its repository is named.
+- Preserve: SIMS does not read SEAD at runtime; no cross-schema foreign keys; allocation never issues ID `0`.
+- The SIMS rule for approved IDs is also defined in the Authority Service [reconciliation contract](https://github.com/humlab-sead/sead_authority_service/blob/dev/docs/proposals/RECONCILIATION_IDENTITY_CONTRACT/RECONCILIATION_IDENTITY_CONTRACT.md); keep the two aligned.
+- Blocking: lifecycle approval, the backfill repository, and how hand-written change requests get IDs and UUIDs.
+
+**Readiness**
+
+Requires a named decision: approval of the lifecycle proposal and the repository for the backfill (phase 1).
+
+### Phase 4: Freeze
+
+**Goal**
+
+Stop all inserts into tracked tables in staging and production.
+
+**Focus**
+
+- no pending change request inserts tracked rows
+- a record of the state at the start of the freeze, so phase 6 can check that it held
+
+**Depends On**
+
+- phases 2 and 3 passed
+
+**Outputs**
+
+- a frozen staging and production, and the recorded start state
+
+**Acceptance Criteria**
+
+- `PH4-AC-1` (from `CUT P-AC-2`) At the start of the freeze, no change request that inserts tracked rows is pending, and the start state is recorded.
+
+**Validation Milestones**
+
+- `VM-7` Review of pending change requests in staging and production, and the recorded start state. Covers `PH4-AC-1`.
+
+**Task-Plan Handoff**
+
+- The freeze lasts until phase 6 passes. From then on, only change requests that use SIMS-issued IDs and UUIDs may insert tracked rows.
+- Blocking: how the freeze is enforced and what the start state records. The proposal does not say.
+
+**Readiness**
+
+Requires a named decision: how the freeze is enforced and checked.
+
+### Phase 5: Starting Point
+
+**Goal**
+
+Create state S, make its dump the new starting point, and give production its values.
+
+**Focus**
+
+- drop the UUID defaults and any remaining ID defaults of the entity set
+- reset each sequence of a table outside the entity set above the table's highest ID, or to 1 for an empty table, on the finished database
+- dump the database, make the dump the starting point for SEAD builds, and replace production and every other database that must match SIMS with a copy
+
+**Depends On**
+
+- phase 4 in effect
+- phase 1: whether the deploy scripts and Sqitch's record of deployed changes work with a starting point taken partway through the plan
+
+**Outputs**
+
+- the S dump and a production that holds its values
+
+**Acceptance Criteria**
+
+- `PH5-AC-1` (from `BF P-AC-8`) No ID or UUID column of the entity set has a default in S.
+- `PH5-AC-2` (from `BF P-AC-10`) Every sequence of a table outside the entity set returns a next value above the table's highest ID, or 1 for an empty table.
+- `PH5-AC-3` (from `BF P-AC-9`) Two databases built from the S dump hold the same value in every ID and UUID column of the entity set.
+- `PH5-AC-4` (from `CUT P-AC-5`) Production holds the same value as S in every ID and UUID column of the entity set.
+- `PH5-AC-5` (from `CUT P-AC-1`) A later change request deploys on a build from the S dump.
+
+**Validation Milestones**
+
+- `VM-8` Checks on S for defaults and sequences. Covers `PH5-AC-1`, `PH5-AC-2`.
+- `VM-9` Compare two builds from the dump, and production with S, on the ID and UUID columns of the entity set. Covers `PH5-AC-3`, `PH5-AC-4`.
+- `VM-10` Deploy one later change request on a build from the dump. Covers `PH5-AC-5`.
+
+**Task-Plan Handoff**
+
+- The sequence reset is not a step in the Sqitch plan.
+- Older starting points no longer give databases that match SIMS.
+- Blocking: whether a starting point partway through the plan works with the deploy scripts and the Sqitch registry. Not checked.
+
+**Readiness**
+
+Requires a named decision: whether a starting point partway through the plan works with the deploy scripts and the Sqitch registry.
+
+### Phase 6: Backfill
+
+**Goal**
+
+Copy every identity in S into the identity database in one run, and initialize the allocators.
+
+**Focus**
+
+- before the run: record the identity database contents and the enabled identity policy operations; compare the installed identity schema with the release
+- run the backfill on S and the real identity database
+- end the freeze
+
+**Depends On**
+
+- phase 5 passed
+- the backfill procedure and coverage check released in phase 3
+
+**Outputs**
+
+- a backfilled identity database with initialized allocators
+
+**Acceptance Criteria**
+
+- `PH6-AC-1` (from `BF P-AC-1`, `BF P-AC-2`) Every row of every entity in the set has exactly one `materialized` identity with its primary key as `aggregate_id` and its UUID as `tracked_identity_uuid`.
+- `PH6-AC-2` (from `BF P-AC-3`) Every entity type in the set has an allocator whose next ID is above its table IDs, sequence value and SIMS IDs.
+- `PH6-AC-3` (from `BF P-AC-6`) The coverage check is clean.
+- `PH6-AC-4` (from `CUT P-AC-2`) No tracked row was inserted in staging or production between the start of the freeze and the end of the backfill.
+
+**Validation Milestones**
+
+- `VM-11` Coverage check after the run, and comparison of the freeze start state with staging and production. Covers `PH6-AC-1` to `PH6-AC-4`.
+
+**Task-Plan Handoff**
+
+- Rehearse on copies of S and of the identity database first. A failed run writes nothing.
+- Anything SIMS already issued that overlaps a SEAD row aborts the run, so the pre-run record matters.
+- Fixed by the approved backfill proposal; no open questions.
+
+**Readiness**
+
+Ready for a task plan.
+
+### Phase 7: Enable Allocation
+
+**Goal**
+
+Let SIMS allocate tracked IDs for real change requests.
+
+**Focus**
+
+- enable the required operations in the Authority Service identity policy
+- deploy one test change request that uses live SIMS allocation and can be released, since it reaches production with the next copy of staging
+
+**Depends On**
+
+- phase 6 passed
+- phase 3 software running on the Authority Service and Shape Shifter instances
+
+**Outputs**
+
+- live allocation in SIMS for the entity types that are enabled
+
+**Acceptance Criteria**
+
+- `PH7-AC-1` (from `CUT P-AC-3`) A test change request that used live SIMS allocation is deployed, and the coverage check is clean afterwards.
+- `PH7-AC-2` (from `LC P-AC-1`) The test change request inserts no tracked row with an ID or UUID that SIMS did not issue.
+
+**Validation Milestones**
+
+- `VM-12` Deployment of the test change request followed by the coverage check. Covers `PH7-AC-1`, `PH7-AC-2`.
+
+**Task-Plan Handoff**
+
+- `LC P-AC-1` holds for every change request from here on, not only the test.
+- Blocking: which entity types and operations are enabled. Neither the backfill nor the lifecycle proposal decides this.
+
+**Readiness**
+
+Requires a named decision: which entity types and operations the identity policy enables.
+
+### Phase 8: Projects
+
+**Goal**
+
+Enable projects one at a time with the [project checklist](PROJECT_PROVIDER_SCOPE_CUTOVER.md).
+
+**Focus**
+
+- the one-time check of old `sead-change-request:*` scopes
+- the checklist for each project, in the order phase 1 or this phase decides
+- the earlier `isotope` exports, added as new change requests that use SIMS-issued IDs and UUIDs
+
+**Depends On**
+
+- phase 7 passed for checklist steps 6 and 7; steps 1 to 5 may start earlier
+- approval of the project checklist proposal, and its open questions
+
+**Outputs**
+
+- enabled projects, each with a completed checklist
+
+**Acceptance Criteria**
+
+- `PH8-AC-1` (from `PS P-AC-1`) Old `sead-change-request:*` scopes and the decision about them are recorded before the first project is enabled.
+- `PH8-AC-2` (from `PS P-AC-2`, `PS P-AC-3`) Each enabled project has an approved pair, reviewed keys, one verified provider row and a recorded delivery whose `scope_name` and `run_id` match between response and manifest, deployed and reconciled.
+- `PH8-AC-3` (from `PS P-AC-4`, `LC P-AC-5`) The first enabled project has a second delivery that links by approved ID to a row from the first.
+- `PH8-AC-4` (from `CUT P-AC-4`) No regenerated change request enters the Sqitch plan while an earlier generated change request for the same submission is pending.
+
+**Validation Milestones**
+
+- `VM-13` The completed checklist for each project. Covers `PH8-AC-1`, `PH8-AC-2`, `PH8-AC-3`.
+- `VM-14` Review of the Sqitch plan for each regenerated change request. Covers `PH8-AC-4`.
+
+**Task-Plan Handoff**
+
+- One checklist per project; no automated suite is added.
+- To stop a project, remove or invalidate its saved pair. Do not rename the scope or schema code.
+- Blocking: which projects, in which order and with which pair; whether BugsCEP is included; who approves.
+
+**Readiness**
+
+Requires a named decision: the projects, their order and pairs, and the approver.
+
+## Cross-Phase Rules
+
+- A phase starts only when the previous one has passed, with its result, owner and date recorded (`CUT P-AC-1`). Work inside phases 1 to 3 may overlap.
+- Rehearse phases 2 to 7 on disposable copies of the SEAD database and the identity database before running them on the real ones.
+- If a phase fails, stop there. Before phase 6, nothing in SIMS needs to be undone. After phase 7, stop a project as its checklist describes.
+- The rule for regenerated change requests in the cutover proposal applies throughout.
+- Keep the proposals' Current Behavior sections in step with what each phase delivers.
+
+## Validation Strategy
+
+- Phases 2 and 3 are checked on disposable databases: builds from empty, backfill runs, and generated change requests deployed in every deploy strategy.
+- Phases 5 to 7 are checked on the real databases after a rehearsal, mainly with the coverage check and column comparisons of S, its builds and production.
+- Phase 8 is checked by the completed project checklists.
+- Exact commands, scripts and test names belong in the phase task plans.
+
+## Final Recommendation
+
+Start phase 1 now. Phase 3 is the longest and can begin as soon as the lifecycle proposal is approved and the backfill has a repository. Phase 2 can run alongside it.

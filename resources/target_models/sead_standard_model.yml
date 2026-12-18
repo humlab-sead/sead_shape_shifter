@@ -1,7 +1,7 @@
 model:
   name: SEAD Clearinghouse Extended
   format_version: "1"
-  version: 2.10.0
+  version: 2.11.0
   description: SEAD archaeological research data model with enhanced spatial, dating, and metadata coverage
 
 entities:
@@ -1191,7 +1191,6 @@ entities:
     domains: [core]
     target_table: tbl_datasets
     public_id: dataset_id
-    synchronize_sequence_after_insert: true
     columns:
       dataset_name:
         required: true
@@ -1428,7 +1427,6 @@ entities:
     domains: [core, provenance]
     target_table: tbl_submissions
     public_id: submission_id
-    synchronize_sequence_after_insert: true
     columns:
       submission_state_id:
         required: true

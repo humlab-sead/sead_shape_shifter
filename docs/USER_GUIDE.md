@@ -1106,7 +1106,8 @@ The project needs:
 2. **One fixed `data_provider` row.** The entity must use `type: fixed`,
    `public_id: data_provider_id`, `keys: [data_provider_code]`, and exactly one row. Enter the
    SEAD `data_provider_id` yourself. Before SIMS work, the run confirms the ID and code identify
-   one existing `tbl_data_providers` row.
+   one existing `tbl_data_providers` row. Data validation makes the same check earlier, against the
+   same target database, and reports a mismatch as an error on the `data_provider` row.
 3. **Declared business keys.** Every tracked project entity declares its identity columns in
    `keys`. The run rejects a missing key column, a blank value, or a duplicate value in one
    delivery before any SIMS request or bundle write. Before identity work, the run registers
