@@ -1,0 +1,8 @@
+# Swedigarch provider record. 
+code: swedigarch
+name: Swedish National Infrastructure for Digital Archaeology (Swedigarch)
+# description: https://swedigarch.se/
+schemas:
+  - provider_schema: archeobotany/arbodat-pilot
+    scope_name: provider://swedigarch/archeobotany/arbodat-pilot
+    # description: Arbodat pilot schema

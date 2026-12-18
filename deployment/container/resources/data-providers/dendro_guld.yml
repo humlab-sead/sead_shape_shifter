@@ -1,0 +1,6 @@
+# Gothenburg University Laboratory for Dendrochronology (GULD)
+code: dendro_guld
+name: DENDRO GULD
+schemas:
+  - provider_schema: dendrochronology/default
+    scope_name: provider://dendro_guld/dendrochronology/default

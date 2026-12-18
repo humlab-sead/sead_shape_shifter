@@ -1,0 +1,7 @@
+# The Laboratory for Wood Anatomy and Dendrochronology
+# Department of Geology, Lunds University
+code: dendro_lund
+name: DENDRO LUND
+schemas:
+  - provider_schema: dendrochronology/default
+    scope_name: provider://dendro_lund/dendrochronology/default
