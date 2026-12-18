@@ -33,7 +33,7 @@ Checked on 2026-12-17 unless stated otherwise:
 - AFL uses provider code `afl_sth`, row 11, in both the Shape Shifter registry and the migration (decided 2026-12-17; the migration change is not released). On 2026-12-18 the migration was given row 17 for `strucke` and row 18 for `skea`, not yet released. [#484](https://github.com/humlab-sead/sead_change_control/issues/484) was closed on 2026-12-18; [#485](https://github.com/humlab-sead/sead_change_control/issues/485) is open.
 - In v1.24.0 the submission migration migrates no historical submissions ([sead_change_control#502](https://github.com/humlab-sead/sead_change_control/issues/502)). The fix, [sead_change_control#503](https://github.com/humlab-sead/sead_change_control/pull/503), is merged into `dev` and not released. Staging was built from v1.24.0 and is expected to lack the history; not checked.
 - SIMS rejects `approved_aggregate_id` values below 1 and binds an approved ID only to a `materialized` identity (Authority Service `dev`).
-- Shape Shifter no longer advances the `dataset` and `submission` sequences in generated change requests. The change is on branch `sims-cutover-and-deployment`, not released, and its two disposable-database tests have not run.
+- Shape Shifter no longer advances the `dataset` and `submission` sequences in generated change requests. The change is released in v2.13.0 (checked 2026-12-18). Its two disposable-database tests had not run.
 - Per the lifecycle proposal, generated change requests do not yet write the SIMS `tracked_identity_uuid`. Not rechecked.
 - The backfill procedure and coverage check do not exist. No repository is named for them.
 - Stated by the user, not rechecked here: one Authority Service instance runs, and it already uses the shared identity database. The identity schema was installed from a `dev` checkout. The host `identity_policy.yml` differs from the repository.
@@ -137,7 +137,7 @@ Release every software change that the backfill and the lifecycle need, checked 
 
 - backfill: the entity set generated from the target model and schema reference, the preconditions, the all-or-nothing run, allocator initialization and the read-only coverage check
 - Authority Service: accept `approved_aggregate_id = 0`; accept an approved ID whose identity is not `invalidated`, without requiring `materialized`; rename the policy entry `taxa_tree_master` to `taxa`
-- Shape Shifter: accept ID `0` in the SIMS client model; write the SIMS `tracked_identity_uuid` into new tracked rows, including `submission_uuid`; add guards for an `UPDATE` that matches no row and for references in columns without a foreign key; release the removed sequence step
+- Shape Shifter: accept ID `0` in the SIMS client model; write the SIMS `tracked_identity_uuid` into new tracked rows, including `submission_uuid`; add guards for an `UPDATE` that matches no row and for references in columns without a foreign key
 - change the writers outside change control, and the change requests, that phase 1 found relying on ID or UUID defaults
 
 **Depends On**
