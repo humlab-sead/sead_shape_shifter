@@ -1306,6 +1306,12 @@ Fix structural problems before investigating data validation.
 
 ---
 
+## Error Includes a Correlation ID
+
+Some server errors include a `Correlation ID`. This ID identifies the request in the server logs; it does not explain the cause. Copy the full message and note what action you were taking and when it happened. Send those details to your project administrator or support so they can find the matching log entry.
+
+---
+
 ## Change Request Stops Because a Link Is Missing
 
 A change request stops before it writes any output when a submitted row has no usable link to a related record. A typical example is a new location row with no location type.
