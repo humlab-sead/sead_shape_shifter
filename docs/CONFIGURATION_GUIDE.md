@@ -97,7 +97,7 @@ metadata:
 metadata:
   type: shapeshifter-project
   data_provider_code: afl_sth
-  provider_schema: osteology/jan_storå
+  provider_schema: osteology/jan_stora
 ```
 
 Choose a pair from the project creation dialog. An existing unbound project can receive its first pair in the Metadata tab. After the first successful assignment, both codes are shown as fixed values. Editing project YAML directly does not bypass the save rule and requires repository review.

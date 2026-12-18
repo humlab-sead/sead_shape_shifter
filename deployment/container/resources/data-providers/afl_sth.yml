@@ -6,6 +6,6 @@ schemas:
   - provider_schema: isotope/glykou
     scope_name: provider://afl_sth/isotope/glykou
     # description: Glykou isotope data managed by AFL (Stockholm/KFL)
-  - provider_schema: osteology/jan_storå
-    scope_name: provider://afl_sth/osteology/jan_storå
+  - provider_schema: osteology/jan_stora
+    scope_name: provider://afl_sth/osteology/jan_stora
     # description: Osteology data managed by AFL (Stockholm/KFL)
