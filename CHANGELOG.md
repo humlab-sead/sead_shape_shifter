@@ -1,3 +1,19 @@
+# [2.13.0](https://github.com/humlab-sead/sead_shape_shifter/compare/v2.12.0...v2.13.0) (2026-12-18)
+
+
+### Bug Fixes
+
+* **frontend:** keep stored Excel columns when an entity opens ([7183ebe](https://github.com/humlab-sead/sead_shape_shifter/commit/7183ebe51e8a71f54a44e44730800d1a4c1b3a2d))
+* **ingester:** stop advancing sequences of SIMS-allocated tables ([980cb8d](https://github.com/humlab-sead/sead_shape_shifter/commit/980cb8d811da230c1fa5e756633e5ff92ed4a740))
+
+
+### Features
+
+* **deployment:** add AFL Stockholm provider registry record ([c721e8a](https://github.com/humlab-sead/sead_shape_shifter/commit/c721e8ae3fe71e5a555d5c3d9865eb02e74bd095))
+* **backend:** add nullable provider descriptions ([3b6a1dc](https://github.com/humlab-sead/sead_shape_shifter/commit/3b6a1dc35794e5a1f5c4a55fcc4f1849a603a84d))
+* **deployment:** add provider registry records for dendro, skea, and swedigarch ([cdc3c1a](https://github.com/humlab-sead/sead_shape_shifter/commit/cdc3c1a766bdaebcd5ef9748f807df77db160cc8))
+* **backend:** check the data provider row against SEAD in data validation ([45730c0](https://github.com/humlab-sead/sead_shape_shifter/commit/45730c03806aea096ff7360c959c77bbeaf5f644))
+
 # [2.12.0](https://github.com/humlab-sead/sead_shape_shifter/compare/v2.11.0...v2.12.0) (2026-12-17)
 
 
