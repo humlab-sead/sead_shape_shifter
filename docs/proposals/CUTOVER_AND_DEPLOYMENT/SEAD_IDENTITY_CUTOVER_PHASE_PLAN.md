@@ -30,7 +30,8 @@ Checked on 2026-12-17 unless stated otherwise:
 - Fixed IDs for tracked tables, the Bugs site realignment and the submission schema are released in `sead_change_control` v1.24.0.
 - Staging was rebuilt from empty at v1.24.0 on 2026-12-17. It is realigned, none of the 75 tracked ID columns has a default or sequence, and it holds ten provider rows with codes. Production was not checked.
 - 18 of the 75 tracked tables on staging have a UUID column, and all 18 have a default. 57 have none.
-- AFL uses provider code `afl_sth`, row 11, in both the Shape Shifter registry and the migration (decided 2026-12-17; the migration change is not released). The migration has no row for the registry codes `strucke` and `skea`. [#484](https://github.com/humlab-sead/sead_change_control/issues/484) was closed on 2026-12-18; [#485](https://github.com/humlab-sead/sead_change_control/issues/485) is open.
+- AFL uses provider code `afl_sth`, row 11, in both the Shape Shifter registry and the migration (decided 2026-12-17; the migration change is not released). On 2026-12-18 the migration was given row 17 for `strucke` and row 18 for `skea`, not yet released. [#484](https://github.com/humlab-sead/sead_change_control/issues/484) was closed on 2026-12-18; [#485](https://github.com/humlab-sead/sead_change_control/issues/485) is open.
+- In v1.24.0 the submission migration migrates no historical submissions ([sead_change_control#502](https://github.com/humlab-sead/sead_change_control/issues/502)). The fix, [sead_change_control#503](https://github.com/humlab-sead/sead_change_control/pull/503), is merged into `dev` and not released. Staging was built from v1.24.0 and is expected to lack the history; not checked.
 - SIMS rejects `approved_aggregate_id` values below 1 and binds an approved ID only to a `materialized` identity (Authority Service `dev`).
 - Shape Shifter no longer advances the `dataset` and `submission` sequences in generated change requests. The change is on branch `sims-cutover-and-deployment`, not released, and its two disposable-database tests have not run.
 - Per the lifecycle proposal, generated change requests do not yet write the SIMS `tracked_identity_uuid`. Not rechecked.
@@ -91,6 +92,7 @@ Make the database that becomes S contain everything the backfill and lifecycle n
 
 - a UUID column, `NOT NULL` and unique across the entity set, on each of the 57 tracked tables without one; new columns named `<name>_uuid`
 - provider rows whose codes match the provider registry; close #485
+- the historical submissions migrated: release the fix of #502 (merged into `dev` in #503)
 - remove the four `isotope` placeholder changes (three Glykou, one Strucke) from the Sqitch plan
 - if S is not a build from empty at v1.24.0 or later, deploy the realignment change request and drop the tracked ID defaults on it
 
@@ -108,10 +110,11 @@ Make the database that becomes S contain everything the backfill and lifecycle n
 - `PH2-AC-2` (from `BF P-AC-8`) The same build has no site in `4235–5531` and no default or sequence on any tracked ID column.
 - `PH2-AC-3` (from `PS P-AC-2`) Each project that phase 1 lists has a provider row whose code matches its registry entry, and #484 and #485 are closed.
 - `PH2-AC-4` (from `CUT P-AC-1`) The `isotope` placeholder changes are not in the Sqitch plan.
+- `PH2-AC-5` (from `CUT P-AC-1`) In a build of that release, the six historical submissions exist and every dataset has a submission.
 
 **Validation Milestones**
 
-- `VM-2` A build from empty, rehearsed on a disposable database, checked for UUID columns and values, site IDs, tracked ID defaults and provider codes. Covers `PH2-AC-1`, `PH2-AC-2`, `PH2-AC-3`.
+- `VM-2` A build from empty, rehearsed on a disposable database, checked for UUID columns and values, site IDs, tracked ID defaults, provider codes and historical submissions. Covers `PH2-AC-1`, `PH2-AC-2`, `PH2-AC-3`, `PH2-AC-5`.
 - `VM-3` Review of the Sqitch plan. Covers `PH2-AC-4`.
 
 **Task-Plan Handoff**
