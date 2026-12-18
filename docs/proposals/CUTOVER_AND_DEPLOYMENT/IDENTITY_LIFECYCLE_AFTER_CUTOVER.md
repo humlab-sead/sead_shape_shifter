@@ -29,6 +29,7 @@ After the backfill, SIMS is the only issuer of IDs and UUIDs for tracked entitie
 ## Non-Goals
 
 - backfill of existing rows
+- tools for allocating and administering identities by hand; see [sead_change_control#509](https://github.com/humlab-sead/sead_change_control/issues/509)
 - automatic reruns, resubmission and guards against stale generated change requests; see [ingester idempotency and resubmission](../CHANGE_REQUEST_INGESTER_POST_MVP/INGESTER_IDEMPOTENCY_AND_RESUBMISSION/INGESTER_IDEMPOTENCY_AND_RESUBMISSION.md)
 - when a Binding Set is associated with a change request
 - dropping ID and UUID defaults, which is part of the [starting state S](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md#starting-state-s)
@@ -105,7 +106,7 @@ On a disposable database: deploy a generated change request, then run a second d
 
 ## Open Questions
 
-- How does a hand-written SEAD change request get IDs and UUIDs from SIMS? Without defaults it cannot insert tracked rows until this is answered.
+- Decided 2026-12-18 by Roger Mähler: tools for getting IDs and UUIDs by hand are not part of the cutover. They are followed up in [sead_change_control#509](https://github.com/humlab-sead/sead_change_control/issues/509) and `docs/proposals/SIMS_MANUAL_ALLOCATION_TOOLS.md` in `sead_change_control`. Until such a tool exists, the author of a hand-written SEAD change request has to call `POST /identity/resolve`, which allocates only the entity types that the identity policy enables. A change request cannot insert tracked rows without IDs from SIMS.
 - When a source supplies a UUID for a new row, does SIMS adopt it?
 - How does the change request builder learn about the new UUID columns, for example through the target model? Not checked.
 

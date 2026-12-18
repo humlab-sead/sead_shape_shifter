@@ -83,7 +83,7 @@ Decider and date are filled in when each decision is made. "Needed by" is the ea
 | `D5` | Which database is built as S | 2 | Cutover Open Questions | Roger Mähler | | |
 | `D6` | Provider row and code for each project; how #484 and #485 are closed | 2 | Cutover Open Questions | Roger Mähler | Each registry code has a migration row with the same code; rows are listed under the cutover open question. The Arbodat pilot uses `swedigarch`, row 4. No provider scope existed in SIMS on 2026-12-18. #484 and #485 closed | 2026-12-18 |
 | `D7` | Whether legacy compatibility views are required, and who owns them and their removal | 2 | Cutover Open Questions | Roger Mähler | Out of scope for the cutover; [sead_change_control#500](https://github.com/humlab-sead/sead_change_control/issues/500) | 2026-12-18 |
-| `D8` | How a hand-written change request gets IDs and UUIDs from SIMS | 3 | Lifecycle Open Questions | Roger Mähler | | |
+| `D8` | How a hand-written change request gets IDs and UUIDs from SIMS | 3 | Lifecycle Open Questions | Roger Mähler | Tools are deferred to a follow-up proposal, [sead_change_control#509](https://github.com/humlab-sead/sead_change_control/issues/509); until then the author calls the SIMS API | 2026-12-18 |
 | `D9` | Whether SIMS adopts a UUID supplied by a source | 3 | Lifecycle Open Questions | Roger Mähler | | |
 | `D10` | How the change request builder learns about new UUID columns | 3 | Lifecycle Open Questions | Roger Mähler | | |
 | `D11` | Repository for the backfill procedure and coverage check | 3 | Backfill Planning Handoff | Roger Mähler | | |
@@ -163,9 +163,10 @@ Decider and date are filled in when each decision is made. "Needed by" is the ea
 
 **Tasks:**
 
-* [ ] `T3.1` **Change:** Record how a hand-written SEAD change request gets tracked IDs and UUIDs from SIMS (`D8`).
+* [x] `T3.1` **Change:** Record how a hand-written SEAD change request gets tracked IDs and UUIDs from SIMS (`D8`).
   * **Target:** the first lifecycle open question.
   * **Implementation:** Name the tool or procedure and its owner. If it is new software, name the repository, so phase 3 can include it.
+  * **Result:** 2026-12-18: the tools are out of scope for the cutover, so phase 3 does not include them. [sead_change_control#509](https://github.com/humlab-sead/sead_change_control/issues/509) and `docs/proposals/SIMS_MANUAL_ALLOCATION_TOOLS.md` in `sead_change_control` propose a command-line tool in `sead_change_control` and administrative tools in `sead_authority_service`.
   * **Validation:** `V-1`.
 * [ ] `T3.2` **Change:** Record whether SIMS adopts a UUID that a source supplies (`D9`).
   * **Target:** the second lifecycle open question.
@@ -272,9 +273,9 @@ No automated tests apply. Phase 1 changes only documents.
 
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
-| Area 1: Approvals and gate owners | In progress | None | `D4` decided and deciders named 2026-12-18; `D2` waits for `T3.1`–`T3.3` |
+| Area 1: Approvals and gate owners | In progress | None | `D4` decided and deciders named 2026-12-18; `D2` waits for `T3.2`–`T3.3` |
 | Area 2: SEAD decisions | In progress | `T1.2` | `D6` and `D7` decided 2026-12-18; `D5` open |
-| Area 3: Software decisions | Not started | `T1.2` | |
+| Area 3: Software decisions | In progress | `T1.2` | `D8` decided 2026-12-18 |
 | Area 4: Later-phase decisions | Not started | `T1.2` | Only `D16` may wait until phase 8 |
 | Area 5: Review and pass gate 1 | Not started | Areas 1–4 | |
 
