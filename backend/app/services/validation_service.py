@@ -1,7 +1,8 @@
 """Validation service for project validation."""
 
-from typing import TYPE_CHECKING, Any, Callable, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Protocol, Sequence
 
+import psycopg
 from loguru import logger
 
 from backend.app.core.config import get_settings
@@ -20,10 +21,18 @@ from backend.app.models.validation import (
     ValidationPriority,
     ValidationResult,
 )
-from backend.app.services.project_data_provider_service import ProjectDataProviderService
+from backend.app.services.project_data_provider_service import (
+    FIXED_PROVIDER_ENTITY,
+    FIXED_PROVIDER_FIELD_PREFIX,
+    FIXED_PROVIDER_KEY,
+    FIXED_PROVIDER_PUBLIC_ID,
+    ProjectDataProviderError,
+    ProjectDataProviderService,
+)
 from backend.app.services.project_provider_binding_service import ProjectProviderBindingService
 from backend.app.services.project_service import ProjectService, get_project_service
 from backend.app.services.shapeshift_service import ShapeShiftService
+from ingesters.sead_change_request.contracts import FIXED_PROVIDER_TARGET_TABLE
 from src.configuration import resolve_directives
 from src.model import ShapeShiftProject
 from src.specifications import CompositeProjectSpecification, SpecificationIssue
@@ -184,6 +193,37 @@ def _unfinished_run_errors(
     return errors
 
 
+class TargetRowChecker(Protocol):
+    """Checks whether the target database has a row with the given column values."""
+
+    async def row_exists(self, table_name: str, filters: dict[str, object]) -> bool:
+        """Return True when one or more rows of the table match every filter value."""
+        ...
+
+
+def _default_target_row_checker() -> TargetRowChecker | None:
+    """Return a checker for the configured ingestion target database, or None when none is configured.
+
+    Uses the same ``INGEST_TARGET_*`` settings as project ingestion, so validation checks the
+    database that a later Change Request ingestion checks.
+    """
+    settings = get_settings()
+    if not settings.INGEST_TARGET_HOST or not settings.INGEST_TARGET_DBNAME or not settings.INGEST_TARGET_USER:
+        return None
+
+    # Imported here: the ingester runtime pulls in the SIMS client and ingester modules.
+    from backend.app.services.ingester_runtime import (  # pylint: disable=import-outside-toplevel
+        SeadChangeRequestTargetCollisionChecker,
+    )
+
+    return SeadChangeRequestTargetCollisionChecker(
+        host=settings.INGEST_TARGET_HOST,
+        port=settings.INGEST_TARGET_PORT,
+        dbname=settings.INGEST_TARGET_DBNAME,
+        user=settings.INGEST_TARGET_USER,
+    )
+
+
 class ValidationService:
     """Service for validating projects using existing specifications."""
 
@@ -192,6 +232,7 @@ class ValidationService:
         data_orchestrator_factory: Callable[[], "DataValidationOrchestrator"] | None = None,
         project_provider_binding_service: ProjectProviderBindingService | None = None,
         project_data_provider_service: ProjectDataProviderService | None = None,
+        target_row_checker_factory: Callable[[], TargetRowChecker | None] | None = None,
     ) -> None:
         """
         Initialize validation service.
@@ -199,12 +240,16 @@ class ValidationService:
         Args:
             data_orchestrator_factory: Optional factory function to create DataValidationOrchestrator.
                                       If None, uses default factory (lazy import to avoid circular dependency).
+            target_row_checker_factory: Optional factory for the checker that looks up the fixed data provider
+                                      row in the target database. If None, uses the ``INGEST_TARGET_*`` settings.
+                                      A factory that returns None means no target database is configured.
         """
         self._data_orchestrator_factory = data_orchestrator_factory
         self._project_provider_binding_service = project_provider_binding_service or ProjectProviderBindingService()
         self._project_data_provider_service = project_data_provider_service or ProjectDataProviderService(
             binding_service=self._project_provider_binding_service
         )
+        self._target_row_checker_factory = target_row_checker_factory or _default_target_row_checker
 
     async def validate_project_data(
         self,
@@ -318,6 +363,7 @@ class ValidationService:
         )
 
         errors_list: list[ValidationError] = [ValidationMapper.to_api_error(issue) for issue in issues_list]
+        errors_list += await self._provider_row_target_issues(api_project, core_project, entity_names)
 
         errors: list[ValidationError] = [e for e in errors_list if e.severity == "error"]
         errors += _unfinished_run_errors(orchestrator.status, orchestrator.status_reason, orchestrator.entity_statuses, errors)
@@ -445,6 +491,92 @@ class ValidationService:
         if binding_errors:
             return []
         return self._project_data_provider_service.fixed_row_errors(project_cfg)
+
+    async def _provider_row_target_issues(
+        self,
+        api_project: Project,
+        core_project: ShapeShiftProject,
+        entity_names: list[str] | None,
+    ) -> list[ValidationError]:
+        """Return issues when the fixed data provider row does not identify one SEAD provider row.
+
+        Looks up ``tbl_data_providers`` for a row with both the declared ``data_provider_id`` and
+        ``data_provider_code``, as Change Request ingestion does before it builds a package. Runs when
+        the whole project is validated or ``data_provider`` is among the requested entities, and skips
+        projects whose provider row structural validation already rejects.
+
+        Returns an error when no SEAD row matches, an info item when no target database is configured,
+        and a warning when the target database cannot be reached. Does not write to the database.
+        """
+        if entity_names is not None and FIXED_PROVIDER_ENTITY not in entity_names:
+            return []
+
+        metadata = api_project.metadata
+        provider_code = getattr(metadata, "data_provider_code", None) if metadata is not None else None
+        if not isinstance(provider_code, str) or not provider_code.strip():
+            return []
+
+        try:
+            fixed_row = self._project_data_provider_service.require_fixed_row(core_project, provider_code.strip())
+        except ProjectDataProviderError:
+            # Structural validation reports an unusable provider row; there is no ID and code to look up.
+            return []
+
+        field = f"{FIXED_PROVIDER_FIELD_PREFIX}.values"
+        checker = self._target_row_checker_factory()
+        if checker is None:
+            return [
+                ValidationError(
+                    severity="info",
+                    entity=FIXED_PROVIDER_ENTITY,
+                    field=field,
+                    message="The data provider row was not checked against SEAD because no ingestion target database is configured.",
+                    code="PROJECT_DATA_PROVIDER_NOT_CHECKED",
+                    category=ValidationCategory.DATA,
+                    priority=ValidationPriority.LOW,
+                )
+            ]
+
+        filters: dict[str, object] = {
+            FIXED_PROVIDER_PUBLIC_ID: fixed_row.data_provider_id,
+            FIXED_PROVIDER_KEY: fixed_row.data_provider_code,
+        }
+        try:
+            exists = await checker.row_exists(FIXED_PROVIDER_TARGET_TABLE, filters)
+        except (psycopg.Error, OSError):
+            logger.exception("Could not check the fixed data provider row against the target database")
+            return [
+                ValidationError(
+                    severity="warning",
+                    entity=FIXED_PROVIDER_ENTITY,
+                    field=field,
+                    message="The data provider row could not be checked against SEAD because the target database is unavailable.",
+                    code="PROJECT_DATA_PROVIDER_NOT_CHECKED",
+                    category=ValidationCategory.DATA,
+                    priority=ValidationPriority.MEDIUM,
+                )
+            ]
+
+        if exists:
+            return []
+        return [
+            ValidationError(
+                severity="error",
+                entity=FIXED_PROVIDER_ENTITY,
+                field=field,
+                message=(
+                    f"No SEAD data provider row has {FIXED_PROVIDER_PUBLIC_ID} {fixed_row.data_provider_id} "
+                    f"and {FIXED_PROVIDER_KEY} '{fixed_row.data_provider_code}'."
+                ),
+                code="PROJECT_DATA_PROVIDER_NOT_IN_TARGET",
+                suggestion=(
+                    f"Set {FIXED_PROVIDER_PUBLIC_ID} to the ID of the '{fixed_row.data_provider_code}' row in "
+                    f"{FIXED_PROVIDER_TARGET_TABLE}, or add that row to SEAD through a change request."
+                ),
+                category=ValidationCategory.DATA,
+                priority=ValidationPriority.HIGH,
+            )
+        ]
 
     def _map_issue(self, issue: SpecificationIssue) -> ValidationError:
         """Parse error message to extract entity and field information."""

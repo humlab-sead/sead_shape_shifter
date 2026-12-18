@@ -251,8 +251,10 @@ confirmation and target-row collision checks. They do not write target rows, cal
 consume target sequence values. A non-SIMS entity with a missing database-sequence public ID must
 be pre-resolved; otherwise, preparation blocks it as unsupported.
 
-Generated deployment SQL keeps its sequence synchronization and inline-staging allocation. Those
-statements run only when the downstream operator executes the emitted artifact.
+Generated deployment SQL inserts SIMS-assigned IDs as literal values and does not touch the sequences
+of those tables; tracked SEAD tables have none. The inline-staging strategy still takes IDs for new child
+rows from the target sequence. Those statements run only when the downstream operator executes the
+emitted artifact.
 
 Optional injected collaborators include:
 

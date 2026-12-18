@@ -126,10 +126,8 @@ def test_sead_superset_spec_loads_and_validates() -> None:
     assert submission.identity_tracking == "tracked"
     assert submission.reconciliation == "allocate"
     assert submission.public_id_generation is None
-    assert submission.synchronize_sequence_after_insert is True
     assert dataset.identity_tracking == "tracked"
     assert dataset.reconciliation == "allocate"
-    assert dataset.synchronize_sequence_after_insert is True
     assert {
         "analysis_value",
         "analysis_boolean_value",

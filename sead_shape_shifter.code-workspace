@@ -8,6 +8,9 @@
 		},
 		{
 			"path": "../sead_change_control"
+		},
+		{
+			"path": "../../../shape-shifter.sead.se/container-data"
 		}
 	],
 	"settings": {

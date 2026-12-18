@@ -604,8 +604,8 @@ class TestBuildDeployArtifact:
         assert artifact.metadata_artifact["deploy_statement_count"] == 1
         assert artifact.metadata_artifact["contract_version"] == 1
 
-    def test_syncs_postgresql_sequence_after_inserting_sims_assigned_id(self):
-        """Deploy SQL should keep a target sequence above explicit SIMS IDs."""
+    def test_inserts_sims_assigned_id_without_sequence_statements(self):
+        """Deploy SQL inserts the SIMS ID and does not lock the table or touch a sequence, which tracked tables do not have."""
         package = ChangeRequestPackage(
             tables={
                 "submission": ChangeRequestTable(
@@ -622,7 +622,6 @@ class TestBuildDeployArtifact:
                 "reconciliation": "allocate",
                 "public_id": "submission_id",
                 "target_table": "tbl_submissions",
-                "synchronize_sequence_after_insert": True,
             }
         )
         submission_context = SubmissionContext(
@@ -635,14 +634,10 @@ class TestBuildDeployArtifact:
 
         artifact = build_deploy_artifact(package, target_model, submission_context)
 
-        assert artifact.statements[0] == 'LOCK TABLE "tbl_submissions" IN SHARE ROW EXCLUSIVE MODE;'
-        assert artifact.statements[1] == 'INSERT INTO "tbl_submissions" ("submission_id", "submission_name") VALUES (7, \'Submission A\');'
-        sequence_sync = artifact.statements[2]
-        assert "pg_get_serial_sequence(target_table::text, target_column)" in sequence_sync
-        assert "setval(target_sequence::regclass, table_max_id, true)" in sequence_sync
-        assert "SELECT COALESCE(MAX(%I), 0)" in sequence_sync
-        assert artifact.deploy_sql.index("LOCK TABLE") < artifact.deploy_sql.index("INSERT INTO")
-        assert artifact.deploy_sql.index("INSERT INTO") < artifact.deploy_sql.index("pg_get_serial_sequence")
+        assert artifact.statements == ['INSERT INTO "tbl_submissions" ("submission_id", "submission_name") VALUES (7, \'Submission A\');']
+        assert "LOCK TABLE" not in artifact.deploy_sql
+        assert "pg_get_serial_sequence" not in artifact.deploy_sql
+        assert "setval" not in artifact.deploy_sql
 
     def test_uses_entity_name_when_target_table_missing(self):
         """Deploy SQL should fall back to the entity name when target_table is not declared."""
@@ -1018,7 +1013,6 @@ def _staging_model(**extra_entities: dict) -> TargetModel:
             "reconciliation": "allocate",
             "public_id": "dataset_id",
             "target_table": "tbl_datasets",
-            "synchronize_sequence_after_insert": True,
             "columns": {"dataset_name": {"required": True, "type": "string"}},
         },
         "analysis_entity": {
@@ -1139,7 +1133,6 @@ class TestInlineStagingArtifact:
         assert lock_lines == [
             'LOCK TABLE "public"."tbl_abundances" IN SHARE ROW EXCLUSIVE MODE;',
             'LOCK TABLE "public"."tbl_analysis_entities" IN SHARE ROW EXCLUSIVE MODE;',
-            'LOCK TABLE "public"."tbl_datasets" IN SHARE ROW EXCLUSIVE MODE;',
         ]
 
     def test_support_check_precedes_locks_and_sequence_writes(self):
