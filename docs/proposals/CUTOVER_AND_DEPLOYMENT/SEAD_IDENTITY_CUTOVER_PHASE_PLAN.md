@@ -28,10 +28,10 @@ It does not cover:
 Checked on 2026-12-17 unless stated otherwise:
 
 - Fixed IDs for tracked tables, the Bugs site realignment and the submission schema are released in `sead_change_control` v1.24.0.
-- Staging was rebuilt from empty at v1.24.0 on 2026-12-17. It is realigned, none of the 75 tracked ID columns has a default or sequence, and it holds ten provider rows with codes. Production was not checked.
+- Staging was rebuilt on 2026-12-18 with the fixes of v1.25.0 (checked the same day). It has no site in `4235–5531`, none of the 75 tracked ID columns has a default or sequence, it holds twelve provider rows with codes, and every dataset has a submission. Production was not checked.
 - 18 of the 75 tracked tables on staging have a UUID column, and all 18 have a default. 57 have none.
-- AFL uses provider code `afl_sth`, row 11, in both the Shape Shifter registry and the migration (decided 2026-12-17; the migration change is not released). On 2026-12-18 the migration was given row 17 for `strucke` and row 18 for `skea`, not yet released. [#484](https://github.com/humlab-sead/sead_change_control/issues/484) was closed on 2026-12-18; [#485](https://github.com/humlab-sead/sead_change_control/issues/485) is open.
-- In v1.24.0 the submission migration migrates no historical submissions ([sead_change_control#502](https://github.com/humlab-sead/sead_change_control/issues/502)). The fix, [sead_change_control#503](https://github.com/humlab-sead/sead_change_control/pull/503), is merged into `dev` and not released. Staging was built from v1.24.0 and is expected to lack the history; not checked.
+- AFL uses provider code `afl_sth`, row 11, in both the Shape Shifter registry and the migration (decided 2026-12-17). v1.25.0 releases it, with row 17 for `strucke` and row 18 for `skea`. [#484](https://github.com/humlab-sead/sead_change_control/issues/484) and [#485](https://github.com/humlab-sead/sead_change_control/issues/485) were closed on 2026-12-18.
+- In v1.24.0 the submission migration migrates no historical submissions ([sead_change_control#502](https://github.com/humlab-sead/sead_change_control/issues/502)). The fix, [sead_change_control#503](https://github.com/humlab-sead/sead_change_control/pull/503), is released in v1.25.0.
 - SIMS rejects `approved_aggregate_id` values below 1 and binds an approved ID only to a `materialized` identity (Authority Service `dev`).
 - Shape Shifter no longer advances the `dataset` and `submission` sequences in generated change requests. The change is released in v2.13.0 (checked 2026-12-18). Its two disposable-database tests had not run.
 - Per the lifecycle proposal, generated change requests do not yet write the SIMS `tracked_identity_uuid`. Not rechecked.
@@ -91,8 +91,8 @@ Make the database that becomes S contain everything the backfill and lifecycle n
 **Focus**
 
 - a UUID column, `NOT NULL` and unique across the entity set, on each of the 57 tracked tables without one; new columns named `<name>_uuid`
-- provider rows whose codes match the provider registry; close #485
-- the historical submissions migrated: release the fix of #502 (merged into `dev` in #503)
+- provider rows whose codes match the provider registry
+- the historical submissions migrated (fixed in v1.25.0, #502)
 - remove the four `isotope` placeholder changes (three Glykou, one Strucke) from the Sqitch plan
 - if S is not a build from empty at v1.24.0 or later, deploy the realignment change request and drop the tracked ID defaults on it
 
