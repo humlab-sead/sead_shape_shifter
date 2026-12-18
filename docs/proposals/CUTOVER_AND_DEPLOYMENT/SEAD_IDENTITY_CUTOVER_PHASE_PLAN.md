@@ -30,7 +30,7 @@ Checked on 2026-12-17 unless stated otherwise:
 - Fixed IDs for tracked tables, the Bugs site realignment and the submission schema are released in `sead_change_control` v1.24.0.
 - Staging was rebuilt from empty at v1.24.0 on 2026-12-17. It is realigned, none of the 75 tracked ID columns has a default or sequence, and it holds ten provider rows with codes. Production was not checked.
 - 18 of the 75 tracked tables on staging have a UUID column, and all 18 have a default. 57 have none.
-- AFL uses provider code `afl_sth`, row 11, in both the Shape Shifter registry and the migration (decided 2026-12-17; the migration change is not released). The migration has no row for the registry code `strucke`. Issues [#484](https://github.com/humlab-sead/sead_change_control/issues/484) and [#485](https://github.com/humlab-sead/sead_change_control/issues/485) are open.
+- AFL uses provider code `afl_sth`, row 11, in both the Shape Shifter registry and the migration (decided 2026-12-17; the migration change is not released). The migration has no row for the registry codes `strucke` and `skea`. [#484](https://github.com/humlab-sead/sead_change_control/issues/484) was closed on 2026-12-18; [#485](https://github.com/humlab-sead/sead_change_control/issues/485) is open.
 - SIMS rejects `approved_aggregate_id` values below 1 and binds an approved ID only to a `materialized` identity (Authority Service `dev`).
 - Shape Shifter no longer advances the `dataset` and `submission` sequences in generated change requests. The change is on branch `sims-cutover-and-deployment`, not released, and its two disposable-database tests have not run.
 - Per the lifecycle proposal, generated change requests do not yet write the SIMS `tracked_identity_uuid`. Not rechecked.
@@ -90,7 +90,7 @@ Make the database that becomes S contain everything the backfill and lifecycle n
 **Focus**
 
 - a UUID column, `NOT NULL` and unique across the entity set, on each of the 57 tracked tables without one; new columns named `<name>_uuid`
-- provider rows whose codes match the provider registry; close #484 and #485
+- provider rows whose codes match the provider registry; close #485
 - remove the four `isotope` placeholder changes (three Glykou, one Strucke) from the Sqitch plan
 - if S is not a build from empty at v1.24.0 or later, deploy the realignment change request and drop the tracked ID defaults on it
 

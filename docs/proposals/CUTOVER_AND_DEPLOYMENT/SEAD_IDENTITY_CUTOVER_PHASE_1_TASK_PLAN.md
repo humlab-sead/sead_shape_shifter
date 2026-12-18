@@ -24,7 +24,7 @@
 
 ## Repository Findings
 
-**Repository basis:** planned on 2026-12-17.
+**Repository basis:** planned on 2026-12-17. Provider codes, the registry and #484 and #485 were rechecked on 2026-12-18.
 
 - `sead_shape_shifter`: branch `sims-cutover-and-deployment` at `89b0b1f4`. The working tree was clean.
 - `sead_change_control`: branch `dev` at `7d9ff0f`, latest tag `v1.24.0`. Two unrelated local changes were not considered.
@@ -36,9 +36,9 @@ No database or host was inspected. Facts about staging, production and the host 
 |---|---|---|
 | [SEAD_IDENTITY_CUTOVER.md](SEAD_IDENTITY_CUTOVER.md) Status; [docs/proposals/README.md](../README.md) | The cutover, lifecycle and project checklist proposals are "draft for review". The backfill proposal is approved. | `D1`–`D3` record approval in each Status line and its index row. |
 | [SEAD_IDENTITY_CUTOVER.md](SEAD_IDENTITY_CUTOVER.md) "Proposed Design" gate table | The table has columns `Gate` and `Work`. There is no owner or result column. | `T1.1` adds owner and date columns. `CUT P-AC-1` also needs a result, which later phases fill in. |
-| `sead_change_control`: `sead_model/deploy/20260830_DML_SUBMISSION_MODEL_MIGRATE.sql` | The migration inserts ten provider rows when `tbl_data_providers` is empty. Codes at v1.24.0: `bugscep`, `mal`, `ceramic_kfl`, `dendro_lund`, `sth_kfl`, `scilifelab`, `dendro_sth`, `dendro_guld`, `arbodat-pilot`, `afl_sth`. Changed on 2026-12-17, not released: row 11 is `afl_sth`, `sth_kfl` and row 16 are gone, and row 4 is `swedigarch`. | `D6`: AFL is decided. There is still no Strucke row. |
-| [deployment/container/resources/data-providers/](../../../deployment/container/resources/data-providers/) | Registry codes: `afl_sth` (renamed from `afl` on 2026-12-17), `bugscep`, `mal`, `arbodat-pilot`, `strucke`. | `D6`: for each remaining project, decide whether the registry or the migration changes. |
-| `gh issue view 484`, `gh issue view 485` (`sead_change_control`) | Both open, last updated 2026-12-09. | `D6` records how they are closed; phase 2 closes them. |
+| `sead_change_control`: `sead_model/deploy/20260830_DML_SUBMISSION_MODEL_MIGRATE.sql` | The migration inserts ten provider rows when `tbl_data_providers` is empty. Codes at v1.24.0: `bugscep`, `mal`, `ceramic_kfl`, `dendro_lund`, `sth_kfl`, `scilifelab`, `dendro_sth`, `dendro_guld`, `arbodat-pilot`, `afl_sth`. Changed on 2026-12-17, not released: row 11 is `afl_sth`, `sth_kfl` and row 16 are gone, and row 4 is `swedigarch`. | `D6`: AFL is decided. There is no `strucke` or `skea` row. |
+| [deployment/container/resources/data-providers/](../../../deployment/container/resources/data-providers/) | Registry codes: `afl_sth` (renamed from `afl` on 2026-12-17), `arbodat-pilot`, `bugscep`, `dendro_guld`, `dendro_lund`, `dendro_sth`, `mal`, `skea`, `strucke`, `swedigarch`. All but `skea` and `strucke` have a migration row. | `D6`: for each remaining project, decide whether the registry or the migration changes. |
+| `gh issue view 484`, `gh issue view 485` (`sead_change_control`) | #484 closed on 2026-12-18. #485 open: the column is `NOT NULL`, and the column comment is corrected in [sead_change_control#501](https://github.com/humlab-sead/sead_change_control/pull/501), open against `dev`. | `D6` records how #485 is closed; phase 2 closes it. |
 | `sead_change_control`: `sead_model/deploy/20260830_DDL_SUBMISSION_MODEL_REFACTOR.sql` | It keeps the legacy submission tables "for backward compatibility" and marks them deprecated. No compatibility view was found in the `sead_model` deploy scripts. | `D7`: decided 2026-12-18 as out of scope for the cutover; see [sead_change_control#500](https://github.com/humlab-sead/sead_change_control/issues/500). |
 | `sead_change_control`: `isotope/sqitch.plan` | The three `20260101_DML_SUBMISSION_GLYKOU_*_COMMIT` changes and `20260901_DML_STRUCKE_PILOT_PROJECT_COMMIT` come after `@2026.10`. | No decision needed; phase 2 removes them (`PH2-AC-4`). |
 | `sead_change_control`: `bin/deploy-staging` | Builds from a dump (default `./starting_point/sead_master_9_public.sql.gz`), then deploys each Sqitch project by tag. It skips tags that `sqitch status --show-tags` reports as already deployed. | `D14`: whether a dump of S taken partway through the plan carries the Sqitch registry, and so works with this script, is unchecked. |
@@ -62,7 +62,7 @@ No database or host was inspected. Facts about staging, production and the host 
 
 **Out of scope:**
 
-- the work the decisions lead to: schema changes, provider rows, software and closing #484 and #485 (phases 2 and 3)
+- the work the decisions lead to: schema changes, provider rows, software and closing #485 (phases 2 and 3)
 - dates and release scheduling for later gates
 - compatibility views for the old dataset submission tables, and removal of those tables ([sead_change_control#500](https://github.com/humlab-sead/sead_change_control/issues/500))
 - changes to implementation, tests or configuration
@@ -80,7 +80,7 @@ Decider and date are filled in when each decision is made. "Needed by" is the ea
 | `D3` | Approve the project checklist proposal | 8 | Checklist Status; index row | TBD | | |
 | `D4` | Owner of each gate 1–8 | 1 | Cutover gate table | TBD | | |
 | `D5` | Which database is built as S | 2 | Cutover Open Questions | TBD | | |
-| `D6` | Provider row and code for each project; how #484 and #485 are closed | 2 | Cutover Open Questions | Roger Mähler (AFL) | Partly: AFL uses `afl_sth`, row 11. Strucke and #484, #485 open | 2026-12-17 |
+| `D6` | Provider row and code for each project; how #484 and #485 are closed | 2 | Cutover Open Questions | Roger Mähler (AFL) | Partly: AFL uses `afl_sth`, row 11. `strucke`, `skea` and #485 open; #484 closed | 2026-12-17 |
 | `D7` | Whether legacy compatibility views are required, and who owns them and their removal | 2 | Cutover Open Questions | Roger Mähler | Out of scope for the cutover; [sead_change_control#500](https://github.com/humlab-sead/sead_change_control/issues/500) | 2026-12-18 |
 | `D8` | How a hand-written change request gets IDs and UUIDs from SIMS | 3 | Lifecycle Open Questions | TBD | | |
 | `D9` | Whether SIMS adopts a UUID supplied by a source | 3 | Lifecycle Open Questions | TBD | | |
@@ -139,7 +139,7 @@ Decider and date are filled in when each decision is made. "Needed by" is the ea
   * **Validation:** `V-1`.
 * [ ] `T2.2` **Change:** Record the provider row and code for each project in the registry (`D6`).
   * **Target:** the cutover open question "Which provider row and code does each project use?".
-  * **Implementation:** For each registry code (`bugscep`, `mal`, `arbodat-pilot`, `strucke`), record the `data_provider_id` and `data_provider_code` it uses in `tbl_data_providers`, and which side changes: the registry file or the migration. AFL is decided: `afl_sth`, row 11. A registry code must never change after it is used (see [the registry README](../../../deployment/container/resources/data-providers/README.md)), so check SIMS for an existing scope before renaming another one. Record what closes #484 and #485. Projects that are not decided yet (`D16`) may get an answer-by phase of 2 at the latest.
+  * **Implementation:** For each registry code other than `afl_sth` (listed in Repository Findings), record the `data_provider_id` and `data_provider_code` it uses in `tbl_data_providers`, and which side changes: the registry file or the migration. AFL is decided: `afl_sth`, row 11. A registry code must never change after it is used (see [the registry README](../../../deployment/container/resources/data-providers/README.md)), so check SIMS for an existing scope before renaming another one. #484 was closed on 2026-12-18; record what closes #485. Projects that are not decided yet (`D16`) may get an answer-by phase of 2 at the latest.
   * **Validation:** `V-1`.
 * [x] `T2.3` **Change:** Record whether legacy compatibility views are required and who owns them and their removal (`D7`).
   * **Target:** the cutover open question on compatibility views.
