@@ -80,7 +80,7 @@ Decider and date are filled in when each decision is made. "Needed by" is the ea
 | `D2` | Approve the lifecycle proposal | 3 | Lifecycle Status; index row | Roger Mähler | | |
 | `D3` | Approve the project checklist proposal | 8 | Checklist Status; index row | Roger Mähler | | |
 | `D4` | Owner of each gate 1–8 | 1 | Cutover gate table | Roger Mähler | Roger Mähler owns all eight gates, by proxy | 2026-12-18 |
-| `D5` | Which database is built as S | 2 | Cutover Open Questions | Roger Mähler | | |
+| `D5` | Which database is built as S | 2 | Cutover Open Questions | Roger Mähler | A build from empty of the change control release that phase 2 produces | 2026-12-18 |
 | `D6` | Provider row and code for each project; how #484 and #485 are closed | 2 | Cutover Open Questions | Roger Mähler | Each registry code has a migration row with the same code; rows are listed under the cutover open question. The Arbodat pilot uses `swedigarch`, row 4. No provider scope existed in SIMS on 2026-12-18. #484 and #485 closed | 2026-12-18 |
 | `D7` | Whether legacy compatibility views are required, and who owns them and their removal | 2 | Cutover Open Questions | Roger Mähler | Out of scope for the cutover; [sead_change_control#500](https://github.com/humlab-sead/sead_change_control/issues/500) | 2026-12-18 |
 | `D8` | How a hand-written change request gets IDs and UUIDs from SIMS | 3 | Lifecycle Open Questions | Roger Mähler | Tools are deferred to a follow-up proposal, [sead_change_control#509](https://github.com/humlab-sead/sead_change_control/issues/509); until then the author calls the SIMS API | 2026-12-18 |
@@ -136,9 +136,10 @@ Decider and date are filled in when each decision is made. "Needed by" is the ea
 
 **Tasks:**
 
-* [ ] `T2.1` **Change:** Record which database is built as S (`D5`).
+* [x] `T2.1` **Change:** Record which database is built as S (`D5`).
   * **Target:** the cutover open question "Which database is built as S?".
   * **Implementation:** Replace the question with the answer, the decider and the date, in the form "Decided YYYY-MM-DD by <name>: …". If S is not a build from empty at v1.24.0 or later, say so: phase 2 then has to deploy the realignment and drop the ID defaults on it.
+  * **Result:** 2026-12-18: S is built from empty, so phase 2 does not have to deploy the realignment or drop ID defaults on an existing database.
   * **Validation:** `V-1`.
 * [x] `T2.2` **Change:** Record the provider row and code for each project in the registry (`D6`).
   * **Target:** the cutover open question "Which provider row and code does each project use?".
@@ -274,7 +275,7 @@ No automated tests apply. Phase 1 changes only documents.
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
 | Area 1: Approvals and gate owners | In progress | None | `D4` decided and deciders named 2026-12-18; `D2` waits for `T3.2`–`T3.3` |
-| Area 2: SEAD decisions | In progress | `T1.2` | `D6` and `D7` decided 2026-12-18; `D5` open |
+| Area 2: SEAD decisions | Done | `T1.2` | `D5`–`D7` decided 2026-12-18 |
 | Area 3: Software decisions | In progress | `T1.2` | `D8` decided 2026-12-18 |
 | Area 4: Later-phase decisions | Not started | `T1.2` | Only `D16` may wait until phase 8 |
 | Area 5: Review and pass gate 1 | Not started | Areas 1–4 | |
@@ -292,5 +293,6 @@ No automated tests apply. Phase 1 changes only documents.
 ## Risks And Open Questions
 
 - **The phase plan's phase 1 Focus omits `D13`–`D15`.** Phases 4, 5 and 7 are blocked on these, and phase 5 lists phase 1 as the source of `D14`. This plan includes them. `T5.2` adds them to the phase plan's Focus.
+- **Production was not compared with a build from empty (`D5`).** S is built from empty, and production is replaced by a copy of it. Rows that only production holds, for example from the Clearinghouse commit tooling or manual edits, would be lost. Compare the two before gate 5, and move any such data into change requests.
 - **`D2` depends on `D8`–`D10`.** The lifecycle proposal asks for its open questions to be answered before the task plan. If they stay open, phase 3 cannot have a validated task plan for Shape Shifter or the Authority Service.
 - **`D15` depends on the host policy file.** The repository file has 12 entries; the host file differs, as the user stated, and was not read. Decide against the host file.
