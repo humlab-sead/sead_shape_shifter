@@ -21,6 +21,7 @@ It does not cover:
 - work after the last project is enabled, including [Allow new classifier rows](../ALLOW_NEW_CLASSIFIER_ROWS.md), which follows gate 7 as its own work
 - automatic reruns and resubmission (see the lifecycle proposal's Non-Goals)
 - owners, dates and release scheduling, which phase 1 records but this plan does not set
+- compatibility views for the old dataset submission tables, and removal of those tables ([sead_change_control#500](https://github.com/humlab-sead/sead_change_control/issues/500))
 
 ## Current Position
 
@@ -49,7 +50,7 @@ Record the decisions that later phases need, with an owner for each gate.
 - approval of the cutover, lifecycle and project checklist proposals
 - the owner of each gate
 - which database is built as S
-- which provider row and code each project uses, and who owns the legacy compatibility views
+- which provider row and code each project uses
 - how a hand-written SEAD change request gets IDs and UUIDs from SIMS, whether SIMS adopts a UUID supplied by a source, and how the change request builder learns about new UUID columns
 - which repository holds the backfill procedure and coverage check
 - which writers outside change control, and which consumers, rely on the dropped defaults or are affected by new UUID columns
@@ -90,13 +91,12 @@ Make the database that becomes S contain everything the backfill and lifecycle n
 
 - a UUID column, `NOT NULL` and unique across the entity set, on each of the 57 tracked tables without one; new columns named `<name>_uuid`
 - provider rows whose codes match the provider registry; close #484 and #485
-- legacy compatibility behavior, if phase 1 decides it is required
 - remove the four `isotope` placeholder changes (three Glykou, one Strucke) from the Sqitch plan
 - if S is not a build from empty at v1.24.0 or later, deploy the realignment change request and drop the tracked ID defaults on it
 
 **Depends On**
 
-- phase 1: which database is built as S, the provider codes, the compatibility views
+- phase 1: which database is built as S, the provider codes
 
 **Outputs**
 

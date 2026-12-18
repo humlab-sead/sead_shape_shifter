@@ -29,6 +29,7 @@ The work spans Shape Shifter, the Authority Service and SEAD change control. Don
 - design of the backfill, identity lifecycle or project assignments
 - SEAD database integrity, which stays SEAD's responsibility
 - automated deployment
+- compatibility views for the old dataset submission tables, and removal of those tables ([sead_change_control#500](https://github.com/humlab-sead/sead_change_control/issues/500))
 
 ## Current Behavior
 
@@ -97,7 +98,7 @@ Rehearse gates 2 to 7 on a disposable copy of the target database and a copy of 
 ## Open Questions
 
 - Who owns each gate? `TBD`. Resolve at gate 1.
-- Who owns the legacy compatibility views and their removal? The submission schema is in v1.24.0. Resolve before gate 2.
+- Decided 2026-12-18 by Roger Mähler: compatibility views and removal of the old tables `tbl_dataset_masters`, `tbl_dataset_submissions` and `tbl_dataset_submission_types` are out of scope for the cutover. SEAD change control decides them in [sead_change_control#500](https://github.com/humlab-sead/sead_change_control/issues/500). Until then the old tables stay, and whatever reads them does not see new submissions. Before the first delivery after the cutover, check whether new datasets get a `master_set_id`, which some readers of `tbl_dataset_masters` join on.
 - Which provider row and code does each project use? AFL uses `afl_sth`, row 11 (decided 2026-12-17 by Roger Mähler). The migration has no row for the registry code `strucke`. Resolve, and close [#484](https://github.com/humlab-sead/sead_change_control/issues/484) and [#485](https://github.com/humlab-sead/sead_change_control/issues/485), before gate 2.
 - Which database is built as S? A build from empty at v1.24.0 or later, such as staging since 2026-12-17, already has the fixed IDs and the realignment. Resolve at gate 1.
 - Do the deploy scripts and Sqitch's record of deployed changes work with a starting point taken partway through the plan? Not checked. Resolve before gate 5.

@@ -39,7 +39,7 @@ No database or host was inspected. Facts about staging, production and the host 
 | `sead_change_control`: `sead_model/deploy/20260830_DML_SUBMISSION_MODEL_MIGRATE.sql` | The migration inserts ten provider rows when `tbl_data_providers` is empty. Codes at v1.24.0: `bugscep`, `mal`, `ceramic_kfl`, `dendro_lund`, `sth_kfl`, `scilifelab`, `dendro_sth`, `dendro_guld`, `arbodat-pilot`, `afl_sth`. Changed on 2026-12-17, not released: row 11 is `afl_sth`, `sth_kfl` and row 16 are gone, and row 4 is `swedigarch`. | `D6`: AFL is decided. There is still no Strucke row. |
 | [deployment/container/resources/data-providers/](../../../deployment/container/resources/data-providers/) | Registry codes: `afl_sth` (renamed from `afl` on 2026-12-17), `bugscep`, `mal`, `arbodat-pilot`, `strucke`. | `D6`: for each remaining project, decide whether the registry or the migration changes. |
 | `gh issue view 484`, `gh issue view 485` (`sead_change_control`) | Both open, last updated 2026-12-09. | `D6` records how they are closed; phase 2 closes them. |
-| `sead_change_control`: `sead_model/deploy/20260830_DDL_SUBMISSION_MODEL_REFACTOR.sql` | It keeps the legacy submission tables "for backward compatibility" and marks them deprecated. No compatibility view was found in the `sead_model` deploy scripts. | `D7`: decide first whether compatibility views are needed at all, then who owns them. |
+| `sead_change_control`: `sead_model/deploy/20260830_DDL_SUBMISSION_MODEL_REFACTOR.sql` | It keeps the legacy submission tables "for backward compatibility" and marks them deprecated. No compatibility view was found in the `sead_model` deploy scripts. | `D7`: decided 2026-12-18 as out of scope for the cutover; see [sead_change_control#500](https://github.com/humlab-sead/sead_change_control/issues/500). |
 | `sead_change_control`: `isotope/sqitch.plan` | The three `20260101_DML_SUBMISSION_GLYKOU_*_COMMIT` changes and `20260901_DML_STRUCKE_PILOT_PROJECT_COMMIT` come after `@2026.10`. | No decision needed; phase 2 removes them (`PH2-AC-4`). |
 | `sead_change_control`: `bin/deploy-staging` | Builds from a dump (default `./starting_point/sead_master_9_public.sql.gz`), then deploys each Sqitch project by tag. It skips tags that `sqitch status --show-tags` reports as already deployed. | `D14`: whether a dump of S taken partway through the plan carries the Sqitch registry, and so works with this script, is unchecked. |
 | `sead_change_control`: `bin/commit-submission`, `bin/deploy-clearinghouse-commit`, `subsystem/deploy/20191217_DDL_CLEARINGHOUSE_SYSTEM.sql` | Clearinghouse commit tooling exists outside the Sqitch change requests. Whether it inserts tracked rows using ID or UUID defaults was not checked. | `D12`: a candidate writer for the decider to assess. |
@@ -64,6 +64,7 @@ No database or host was inspected. Facts about staging, production and the host 
 
 - the work the decisions lead to: schema changes, provider rows, software and closing #484 and #485 (phases 2 and 3)
 - dates and release scheduling for later gates
+- compatibility views for the old dataset submission tables, and removal of those tables ([sead_change_control#500](https://github.com/humlab-sead/sead_change_control/issues/500))
 - changes to implementation, tests or configuration
 
 **Affected documents:** the four proposals in this folder, [docs/proposals/README.md](../README.md) and the [phase plan](SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md).
@@ -80,7 +81,7 @@ Decider and date are filled in when each decision is made. "Needed by" is the ea
 | `D4` | Owner of each gate 1–8 | 1 | Cutover gate table | TBD | | |
 | `D5` | Which database is built as S | 2 | Cutover Open Questions | TBD | | |
 | `D6` | Provider row and code for each project; how #484 and #485 are closed | 2 | Cutover Open Questions | Roger Mähler (AFL) | Partly: AFL uses `afl_sth`, row 11. Strucke and #484, #485 open | 2026-12-17 |
-| `D7` | Whether legacy compatibility views are required, and who owns them and their removal | 2 | Cutover Open Questions | TBD | | |
+| `D7` | Whether legacy compatibility views are required, and who owns them and their removal | 2 | Cutover Open Questions | Roger Mähler | Out of scope for the cutover; [sead_change_control#500](https://github.com/humlab-sead/sead_change_control/issues/500) | 2026-12-18 |
 | `D8` | How a hand-written change request gets IDs and UUIDs from SIMS | 3 | Lifecycle Open Questions | TBD | | |
 | `D9` | Whether SIMS adopts a UUID supplied by a source | 3 | Lifecycle Open Questions | TBD | | |
 | `D10` | How the change request builder learns about new UUID columns | 3 | Lifecycle Open Questions | TBD | | |
@@ -140,9 +141,10 @@ Decider and date are filled in when each decision is made. "Needed by" is the ea
   * **Target:** the cutover open question "Which provider row and code does each project use?".
   * **Implementation:** For each registry code (`bugscep`, `mal`, `arbodat-pilot`, `strucke`), record the `data_provider_id` and `data_provider_code` it uses in `tbl_data_providers`, and which side changes: the registry file or the migration. AFL is decided: `afl_sth`, row 11. A registry code must never change after it is used (see [the registry README](../../../deployment/container/resources/data-providers/README.md)), so check SIMS for an existing scope before renaming another one. Record what closes #484 and #485. Projects that are not decided yet (`D16`) may get an answer-by phase of 2 at the latest.
   * **Validation:** `V-1`.
-* [ ] `T2.3` **Change:** Record whether legacy compatibility views are required and who owns them and their removal (`D7`).
+* [x] `T2.3` **Change:** Record whether legacy compatibility views are required and who owns them and their removal (`D7`).
   * **Target:** the cutover open question on compatibility views.
-  * **Implementation:** Record either "not required" with the reason, or the owner and the consumers that need the views. v1.24.0 has no such views, only retained legacy tables.
+  * **Implementation:** Record either "not required" with the reason, the owner and the consumers that need the views, or that the question is out of scope for the cutover and where it is tracked. v1.24.0 has no such views, only retained legacy tables.
+  * **Result:** 2026-12-18: out of scope for the cutover, tracked in [sead_change_control#500](https://github.com/humlab-sead/sead_change_control/issues/500).
   * **Validation:** `V-1`.
 
 **Completion evidence:** The three cutover open questions are replaced by dated answers with deciders.
@@ -246,7 +248,7 @@ No automated tests apply. Phase 1 changes only documents.
 
 | ID | Check and target | Command or method | Covers | Expected result | Baseline |
 |---|---|---|---|---|---|
-| `V-1` | Decision register against the phase 1 Focus list and later phases' blocking decisions (`VM-1`) | Manual: for each of `D1`–`D16`, open the "Record in" location and confirm the answer, decider and date. Where only a phase is recorded, confirm it is no later than "Needed by". Confirm each Focus bullet in the phase plan maps to at least one register row. | `PH1-AC-2` | All 16 rows complete; no Focus bullet without a row | Not run: no decision recorded yet |
+| `V-1` | Decision register against the phase 1 Focus list and later phases' blocking decisions (`VM-1`) | Manual: for each of `D1`–`D16`, open the "Record in" location and confirm the answer, decider and date. Where only a phase is recorded, confirm it is no later than "Needed by". Confirm each Focus bullet in the phase plan maps to at least one register row. | `PH1-AC-2` | All 16 rows complete; no Focus bullet without a row | Not run: most decisions are not recorded yet |
 | `V-2` | Gate owners (`VM-1`) | Manual: read the gate table in [SEAD_IDENTITY_CUTOVER.md](SEAD_IDENTITY_CUTOVER.md). Then `grep -n "TBD" docs/proposals/CUTOVER_AND_DEPLOYMENT/SEAD_IDENTITY_CUTOVER.md` | `PH1-AC-1` | Eight rows with owner and date; the gate 1 result is filled in; no `TBD` in the owner column | Not run: the table has no owner column yet |
 | `V-3` | Links in the changed documents | `lychee --offline --no-progress --root-dir . docs/proposals/CUTOVER_AND_DEPLOYMENT/*.md docs/proposals/README.md`. `make check-doc-links` does not scan `docs/proposals/`. | `PH1-AC-2` (documents readable and linked) | 0 errors | Pass on 2026-12-17: 81 OK, 0 errors, 26 excluded |
 
@@ -267,7 +269,7 @@ No automated tests apply. Phase 1 changes only documents.
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
 | Area 1: Approvals and gate owners | Not started | None | `D2` waits for `T3.1`–`T3.3` |
-| Area 2: SEAD decisions | Not started | `T1.2` | |
+| Area 2: SEAD decisions | In progress | `T1.2` | `D7` decided 2026-12-18; `D6` partly decided; `D5` open |
 | Area 3: Software decisions | Not started | `T1.2` | |
 | Area 4: Later-phase decisions | Not started | `T1.2` | Only `D16` may wait until phase 8 |
 | Area 5: Review and pass gate 1 | Not started | Areas 1–4 | |
