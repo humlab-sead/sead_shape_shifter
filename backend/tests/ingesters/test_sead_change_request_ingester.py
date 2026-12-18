@@ -379,7 +379,6 @@ def submission_target_model() -> dict:
             "reconciliation": "allocate",
             "public_id": "submission_id",
             "target_table": "tbl_submissions",
-            "synchronize_sequence_after_insert": True,
             "foreign_keys": [{"entity": "submission_state"}, {"entity": "data_provider"}, {"entity": "citation"}],
         },
         dataset={
@@ -388,7 +387,6 @@ def submission_target_model() -> dict:
             "reconciliation": "allocate",
             "public_id": "dataset_id",
             "target_table": "tbl_datasets",
-            "synchronize_sequence_after_insert": True,
             "columns": {
                 "data_type_id": {"required": True, "type": "integer", "nullable": False},
             },
@@ -2764,7 +2762,6 @@ def staging_target_model() -> dict:
             "reconciliation": "allocate",
             "public_id": "dataset_id",
             "target_table": "tbl_datasets",
-            "synchronize_sequence_after_insert": True,
             "columns": {"site_id": {"required": True, "type": "integer"}},
             "foreign_keys": [{"entity": "site", "required": True}],
         },

@@ -85,7 +85,10 @@ def _disposable_schema() -> Generator[str, None, None]:
         f'CREATE SCHEMA "{schema_name}"',
         f'CREATE SCHEMA "{SECOND_SCHEMA}"',
         f'CREATE TABLE "{schema_name}".tbl_sites (site_id serial PRIMARY KEY, site_name text NOT NULL)',
-        (f'CREATE TABLE "{schema_name}".tbl_datasets (dataset_id serial PRIMARY KEY, site_id bigint NOT NULL, dataset_name text NOT NULL)'),
+        (
+            f'CREATE TABLE "{schema_name}".tbl_datasets '
+            "(dataset_id integer PRIMARY KEY, site_id bigint NOT NULL, dataset_name text NOT NULL)"
+        ),
         (
             f'CREATE TABLE "{schema_name}".tbl_analysis_entities ('
             "analysis_entity_id serial PRIMARY KEY, dataset_id bigint NOT NULL, taxon_id bigint)"
@@ -129,7 +132,6 @@ def _target_model() -> dict[str, Any]:
                 "reconciliation": "allocate",
                 "public_id": "dataset_id",
                 "target_table": "tbl_datasets",
-                "synchronize_sequence_after_insert": True,
                 "unique_sets": [["site_id", "dataset_name"]],
                 "columns": {
                     "site_id": {"required": True, "type": "integer", "nullable": False},
@@ -420,16 +422,14 @@ class TestInlineStagingDeployment:
                                     )
 
     @pytest.mark.asyncio
-    async def test_sims_assigned_sequence_is_advanced_after_insert(self, disposable_schema: str, tmp_path):
+    async def test_sims_assigned_id_is_inserted_into_table_without_sequence(self, disposable_schema: str, tmp_path):
+        """A tracked table without a sequence, as in SEAD since change control v1.24.0, takes the SIMS ID as given."""
         parameters = _connection_parameters()
         statements = await _deploy(_source_tables(), disposable_schema, tmp_path, sims=_SimsClient({"dataset": 8001}))
         _run_statements(parameters, statements)
 
-        last_value = _scalar(
-            parameters, f"SELECT last_value FROM {_sequence_name(parameters, disposable_schema, 'tbl_datasets', 'dataset_id')}"
-        )
-
-        assert last_value >= 8001
+        assert _scalar(parameters, f'SELECT count(*) FROM "{disposable_schema}".tbl_datasets WHERE dataset_id = 8001') == 1
+        assert not any("tbl_datasets" in statement and "setval" in statement for statement in statements)
 
 
 class TestInlineStagingRejections:
@@ -545,10 +545,3 @@ def _rows(parameters: dict[str, Any], query: str) -> list[tuple]:
         with connection.cursor() as cursor:
             cursor.execute(cast(LiteralString, query))
             return list(cursor.fetchall())
-
-
-def _sequence_name(parameters: dict[str, Any], schema: str, table: str, column: str) -> str:
-    """Return the quoted sequence name for one target column."""
-    name = _scalar(parameters, f"SELECT pg_get_serial_sequence('\"{schema}\".{table}', '{column}')")
-    assert name is not None
-    return str(name)

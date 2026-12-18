@@ -85,7 +85,6 @@ def _submission_target_model() -> dict[str, Any]:
                 "reconciliation": "allocate",
                 "public_id": "submission_id",
                 "target_table": "tbl_submissions",
-                "synchronize_sequence_after_insert": True,
                 "foreign_keys": [
                     {"entity": "submission_state", "required": True},
                     {"entity": "data_provider", "required": True},
@@ -98,7 +97,6 @@ def _submission_target_model() -> dict[str, Any]:
                 "reconciliation": "allocate",
                 "public_id": "dataset_id",
                 "target_table": "tbl_datasets",
-                "synchronize_sequence_after_insert": True,
                 "columns": {
                     "dataset_name": {"required": True, "type": "string", "nullable": False},
                     "data_type_id": {"required": True, "type": "integer", "nullable": False},
@@ -140,15 +138,16 @@ def _submission_target_model() -> dict[str, Any]:
     }
 
 
-async def _sequence_state(connection_kwargs: dict[str, Any], table_name: str, column_name: str) -> tuple[int, bool]:
-    """Read one target sequence's last value and called state."""
+async def _sequence_state(connection_kwargs: dict[str, Any], table_name: str, column_name: str) -> tuple[int, bool] | None:
+    """Read one target sequence's last value and called state, or None when the column has no sequence."""
     async with await psycopg.AsyncConnection.connect(**connection_kwargs) as connection:
         async with connection.cursor() as cursor:
             await cursor.execute("SELECT pg_get_serial_sequence(%s, %s)", (table_name, column_name))
             row: TupleRow | None = await cursor.fetchone()
             assert row is not None
             sequence_name = row[0]
-            assert sequence_name is not None
+            if sequence_name is None:
+                return None
             sequence_identifier = sql.Identifier(*(part.strip('"') for part in sequence_name.split(".")))
             await cursor.execute(sql.SQL("SELECT last_value, is_called FROM {}").format(sequence_identifier))
             row = await cursor.fetchone()
@@ -204,9 +203,9 @@ async def test_both_artifacts_use_sims_submission_id_and_rollback(tmp_path: Path
         (1,),
     )
     assert provider_count == 0, "Disposable baseline must not already contain provider ID 1"
-    initial_submission_sequence = await _sequence_state(connection_kwargs, "public.tbl_submissions", "submission_id")
-    initial_dataset_sequence = await _sequence_state(connection_kwargs, "public.tbl_datasets", "dataset_id")
     managed_sequence_states = {
+        ("public.tbl_submissions", "submission_id"): await _sequence_state(connection_kwargs, "public.tbl_submissions", "submission_id"),
+        ("public.tbl_datasets", "dataset_id"): await _sequence_state(connection_kwargs, "public.tbl_datasets", "dataset_id"),
         ("public.tbl_physical_samples", "physical_sample_id"): await _sequence_state(
             connection_kwargs, "public.tbl_physical_samples", "physical_sample_id"
         ),
@@ -305,8 +304,6 @@ async def test_both_artifacts_use_sims_submission_id_and_rollback(tmp_path: Path
         result = await _ingest(ingester)
         assert result.success is True, result.error_details
         assert result.deploy_artifact is not None
-        assert await _sequence_state(connection_kwargs, "public.tbl_submissions", "submission_id") == initial_submission_sequence
-        assert await _sequence_state(connection_kwargs, "public.tbl_datasets", "dataset_id") == initial_dataset_sequence
         for sequence, expected_state in managed_sequence_states.items():
             assert await _sequence_state(connection_kwargs, *sequence) == expected_state
         artifact = result.deploy_artifact
@@ -417,23 +414,6 @@ async def test_both_artifacts_use_sims_submission_id_and_rollback(tmp_path: Path
             == 0
         )
 
-        async with await psycopg.AsyncConnection.connect(**connection_kwargs) as connection:
-            async with connection.cursor() as cursor:
-                await cursor.execute(cast(LiteralString, "SELECT nextval('public.tbl_submissions_submission_id_seq')"))
-                row = await cursor.fetchone()
-                assert row is not None
-                next_submission_id = int(row[0])
-                await cursor.execute(cast(LiteralString, "SELECT nextval('public.tbl_datasets_dataset_id_seq')"))
-                row = await cursor.fetchone()
-                assert row is not None
-                next_dataset_id = int(row[0])
-        assert next_submission_id > submission_id
-        assert next_dataset_id > DisposableManagedIdentityAllocator.target_ids["dataset"]
-
     assert len(artifact_names) == 2
-    final_submission_sequence = await _sequence_state(connection_kwargs, "public.tbl_submissions", "submission_id")
-    final_dataset_sequence = await _sequence_state(connection_kwargs, "public.tbl_datasets", "dataset_id")
-    assert final_submission_sequence[0] >= initial_submission_sequence[0]
-    assert final_dataset_sequence[0] >= initial_dataset_sequence[0]
     for sequence, expected_state in managed_sequence_states.items():
         assert await _sequence_state(connection_kwargs, *sequence) == expected_state

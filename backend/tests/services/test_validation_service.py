@@ -2,6 +2,7 @@
 
 from unittest.mock import Mock, patch
 
+import psycopg
 import pytest
 
 from backend.app.mappers.project_mapper import ProjectMapper
@@ -16,6 +17,7 @@ from backend.app.models.validation import (
     ValidationResult,
 )
 from backend.app.services import validation_service as validation_service_module
+from backend.app.services.ingester_runtime import SeadChangeRequestTargetCollisionChecker
 from backend.app.services.validation_service import ValidationService, get_validation_service
 from src.model import ShapeShiftProject
 from src.validators.data_validators import DataValidationIssue
@@ -846,3 +848,165 @@ class TestValidateTargetModel:
         assert result.is_valid is True
         assert result.errors == []
         assert [warning.code for warning in result.warnings] == ["ORPHAN_FACT_ENTITY"]
+
+
+class RecordingRowChecker:
+    """Target-database stand-in that records lookups and answers with a fixed result or error."""
+
+    def __init__(self, exists: bool = True, error: Exception | None = None) -> None:
+        self.exists = exists
+        self.error = error
+        self.calls: list[tuple[str, dict[str, object]]] = []
+
+    async def row_exists(self, table_name: str, filters: dict[str, object]) -> bool:
+        self.calls.append((table_name, dict(filters)))
+        if self.error is not None:
+            raise self.error
+        return self.exists
+
+
+class TestProviderRowTargetCheck:
+    """Data validation checks the fixed data provider row against SEAD's tbl_data_providers."""
+
+    PROVIDER_ENTITY = {
+        "type": "fixed",
+        "public_id": "data_provider_id",
+        "keys": ["data_provider_code"],
+        "columns": ["data_provider_code", "data_provider_name"],
+        "values": [[1, 4, "swedigarch", "Swedigarch"]],
+    }
+
+    @staticmethod
+    async def _validate(checker_factory, entity_names: list[str] | None = None, provider_code: str | None = "swedigarch"):
+        """Runs data validation on a bound project whose orchestrator finds no issues."""
+
+        class Orchestrator:
+            status = DataValidationStatus.COMPLETED
+            status_reason = None
+            entity_statuses: dict = {}
+
+            async def validate_all_entities(self, core_project, project_name, entity_names=None, validators=None):
+                return []
+
+        entities = {"data_provider": dict(TestProviderRowTargetCheck.PROVIDER_ENTITY)}
+        api_project = Project(
+            metadata=ProjectMetadata(
+                name="p",
+                type="shapeshifter-project",
+                entity_count=1,
+                data_provider_code=provider_code,
+                provider_schema="radiocarbon/strucke-pilot" if provider_code else None,
+            ),
+            entities=entities,
+        )
+        core_project = ShapeShiftProject(cfg={"metadata": {"name": "p", "type": "shapeshifter-project"}, "entities": entities})
+        project_service = Mock()
+        project_service.load_project.return_value = api_project
+        service = ValidationService(
+            data_orchestrator_factory=Orchestrator,  # type: ignore[arg-type]
+            target_row_checker_factory=checker_factory,
+        )
+        with (
+            patch("backend.app.services.validation_service.get_project_service", return_value=project_service),
+            patch("backend.app.services.validation_service.ProjectMapper.to_core", return_value=core_project),
+            patch.object(ValidationService, "validate_project", return_value=ValidationResult(is_valid=True)),
+        ):
+            return await service.validate_project_data("p", entity_names)
+
+    @pytest.mark.asyncio
+    async def test_matching_target_row_adds_no_issues(self):
+        checker = RecordingRowChecker(exists=True)
+
+        result = await self._validate(lambda: checker)
+
+        assert result.is_valid
+        assert result.errors == [] and result.warnings == [] and result.info == []
+        assert checker.calls == [("tbl_data_providers", {"data_provider_id": 4, "data_provider_code": "swedigarch"})]
+
+    @pytest.mark.asyncio
+    async def test_missing_target_row_is_an_error_on_the_provider_row(self):
+        result = await self._validate(lambda: RecordingRowChecker(exists=False))
+
+        assert not result.is_valid
+        assert result.error_count == 1
+        error = result.errors[0]
+        assert (error.code, error.entity, error.field) == (
+            "PROJECT_DATA_PROVIDER_NOT_IN_TARGET",
+            "data_provider",
+            "entities.data_provider.values",
+        )
+        assert error.category == ValidationCategory.DATA
+        assert error.message == "No SEAD data provider row has data_provider_id 4 and data_provider_code 'swedigarch'."
+        assert error.suggestion is not None and "tbl_data_providers" in error.suggestion
+
+    @pytest.mark.asyncio
+    async def test_no_configured_target_database_adds_info_and_stays_valid(self):
+        result = await self._validate(lambda: None)
+
+        assert result.is_valid
+        assert [(item.severity, item.code) for item in result.info] == [("info", "PROJECT_DATA_PROVIDER_NOT_CHECKED")]
+
+    @pytest.mark.asyncio
+    async def test_unreachable_target_database_adds_warning_without_error_text(self):
+        checker = RecordingRowChecker(error=psycopg.OperationalError("connection to server at secret-host failed"))
+
+        result = await self._validate(lambda: checker)
+
+        assert result.is_valid
+        assert [warning.code for warning in result.warnings] == ["PROJECT_DATA_PROVIDER_NOT_CHECKED"]
+        assert "secret-host" not in result.warnings[0].message
+
+    @pytest.mark.asyncio
+    async def test_entity_selection_without_data_provider_skips_the_lookup(self):
+        checker_factory = Mock()
+
+        result = await self._validate(checker_factory, entity_names=["sample"])
+
+        assert result.is_valid
+        checker_factory.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_entity_selection_with_data_provider_runs_the_lookup(self):
+        checker = RecordingRowChecker(exists=False)
+
+        result = await self._validate(lambda: checker, entity_names=["data_provider"])
+
+        assert [error.code for error in result.errors] == ["PROJECT_DATA_PROVIDER_NOT_IN_TARGET"]
+
+    @pytest.mark.asyncio
+    async def test_unbound_project_skips_the_lookup(self):
+        checker_factory = Mock()
+
+        result = await self._validate(checker_factory, provider_code=None)
+
+        assert result.is_valid
+        checker_factory.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_provider_row_rejected_by_structural_rules_skips_the_lookup(self):
+        """A row whose code differs from the metadata is a structural error; there is nothing valid to look up."""
+        checker_factory = Mock()
+
+        result = await self._validate(checker_factory, provider_code="strucke")
+
+        assert result.errors == []
+        checker_factory.assert_not_called()
+
+
+class TestDefaultTargetRowChecker:
+    """The default checker uses the ingestion target database settings."""
+
+    def test_returns_none_without_target_database_settings(self):
+        settings = Mock(INGEST_TARGET_HOST=None, INGEST_TARGET_PORT=5432, INGEST_TARGET_DBNAME="sead", INGEST_TARGET_USER="reader")
+
+        with patch("backend.app.services.validation_service.get_settings", return_value=settings):
+            assert validation_service_module._default_target_row_checker() is None
+
+    def test_builds_a_checker_from_target_database_settings(self):
+        settings = Mock(INGEST_TARGET_HOST="db", INGEST_TARGET_PORT=5433, INGEST_TARGET_DBNAME="sead", INGEST_TARGET_USER="reader")
+
+        with patch("backend.app.services.validation_service.get_settings", return_value=settings):
+            checker = validation_service_module._default_target_row_checker()
+
+        assert isinstance(checker, SeadChangeRequestTargetCollisionChecker)
+        assert checker._connection_kwargs == {"host": "db", "port": 5433, "dbname": "sead", "user": "reader"}

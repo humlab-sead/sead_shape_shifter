@@ -6,7 +6,7 @@
 - Scope: a per-project checklist for using a provider-schema scope in production; no application code
 - Goal: enable projects one at a time, with a recorded check for each
 
-Related: [cutover plan](SEAD_IDENTITY_CUTOVER.md) (this checklist is its gate 8) and the completed [provider scope proposal](../done/PROJECT_DATA_PROVIDER_SCOPE/PROJECT_DATA_PROVIDER_SCOPE.md).
+Related: [cutover proposal](SEAD_IDENTITY_CUTOVER.md) (this checklist is its gate 8 and phase 8 of the [phase plan](SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md)) and the completed [provider scope proposal](../done/PROJECT_DATA_PROVIDER_SCOPE/PROJECT_DATA_PROVIDER_SCOPE.md).
 
 ## Summary
 
@@ -25,14 +25,14 @@ A project's pair decides its SIMS scope. Scope names cannot be changed once used
 
 - application changes; report needed changes as separate development work
 - migrating, merging or renaming SIMS scopes
-- backfill and other prerequisites in the cutover plan
+- backfill and other prerequisites in the cutover proposal
 
 ## Current Behavior
 
 Checked against the repository on 2026-12-04:
 
 - A project without a registered saved pair fails before any SIMS request, target-database access or file write. There is no fallback to a project-name scope.
-- The registry files under `deployment/container/resources/data-providers` include `arbodat-pilot`, `mal`, `strucke`, `afl` and `bugscep` providers.
+- The registry files under `deployment/container/resources/data-providers` include `arbodat-pilot`, `mal`, `strucke`, `afl` and `bugscep` providers. On 2026-12-17 `afl` was renamed `afl_sth`.
 - Shape Shifter registers a project's ordered business keys with SIMS before identity resolution. SIMS rejects a different key list for the same scope and entity. Registration needs `SHAPE_SHIFTER_SIMS_CONTRACT_REGISTRATION_TOKEN` and a matching caller in the Authority Service.
 - Live project files under `data/` are deployment data and are not in git. Their current assignments on the target server have not been checked.
 
@@ -54,8 +54,8 @@ These steps can be done early:
 
 These steps need gate 7 to have passed:
 
-6. Run one delivery. Check that the response and `manifest.json` report the same `scope_name` and `run_id`, and that the package has one provider row and one submission row.
-7. Deploy the package and run the [coverage check](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md#coverage-check).
+6. Run one delivery. Check that the response and `manifest.json` report the same `scope_name` and `run_id`, and that the generated change request has one provider row and one submission row.
+7. Deploy the generated change request and run the [coverage check](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md#coverage-check).
 
 For the first project, also run a second delivery that links to a row created by the first.
 

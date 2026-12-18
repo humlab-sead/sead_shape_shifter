@@ -164,7 +164,6 @@ entities:
 | `target_table`           | No       | `null`  | Physical table name in the target system (informational, e.g. `tbl_sites`).                                       |
 | `public_id`              | No       | `null`  | Expected `public_id` value in the project entity.                                                                 |
 | `public_id_generation`   | No       | `null`  | `database_sequence` reserves an ID from the target database for an explicitly non-tracked entity.                 |
-| `synchronize_sequence_after_insert` | No       | `false` | Advance the target column's PostgreSQL sequence after inserting rows with SIMS-assigned IDs.                      |
 | `columns`                | No       | `{}`    | Map of column name to column spec; conformance checks these against the project.                                  |
 | `unique_sets`            | No       | `[]`    | Groups of columns declared unique for the target entity; each group is a separate uniqueness rule.               |
 | `foreign_keys`           | No       | `[]`    | List of foreign-key specs.                                                                                        |

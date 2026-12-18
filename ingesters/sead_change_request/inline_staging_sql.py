@@ -130,9 +130,6 @@ def render_inline_staging_deploy(
         statements.extend(_render_unique_set_checks(plan))
     for plan in insert_order:
         statements.extend(_render_target_inserts(plan))
-    for plan in plans:
-        if plan.spec.synchronize_sequence_after_insert and plan.loads_public_id:
-            statements.append(_render_sequence_sync_block(plan))
     return statements
 
 
@@ -300,8 +297,8 @@ def _render_support_check(plans: list[StagedEntityPlan]) -> list[str]:
 
 
 def _render_table_locks(plans: list[StagedEntityPlan]) -> list[str]:
-    """Return sorted table locks covering allocation and SIMS synchronization targets."""
-    lock_targets: set[str] = {plan.qualified_relation for plan in plans if plan.pending_rows or plan.spec.synchronize_sequence_after_insert}
+    """Return sorted table locks for tables whose new rows get IDs from a sequence at deployment."""
+    lock_targets: set[str] = {plan.qualified_relation for plan in plans if plan.pending_rows}
     return [f"LOCK TABLE {relation} IN SHARE ROW EXCLUSIVE MODE;" for relation in sorted(lock_targets)]
 
 

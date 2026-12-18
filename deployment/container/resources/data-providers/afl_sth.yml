@@ -1,0 +1,11 @@
+# AFL (Stockholm ) provider record.
+code: afl_sth
+name: Archaeological Research Laboratory (Stockholm/KFL)
+# description: https://www.su.se/enheter/institutionen-for-arkeologi-och-antikens-kultur
+schemas:
+  - provider_schema: isotope/glykou
+    scope_name: provider://afl_sth/isotope/glykou
+    # description: Glykou isotope data managed by AFL (Stockholm/KFL)
+  - provider_schema: osteology/jan_storå
+    scope_name: provider://afl_sth/osteology/jan_storå
+    # description: Osteology data managed by AFL (Stockholm/KFL)

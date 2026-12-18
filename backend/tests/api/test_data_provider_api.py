@@ -43,25 +43,48 @@ def _write_provider(directory: Path, filename: str, content: str) -> Path:
 
 @pytest.mark.asyncio
 async def test_lists_providers_for_authenticated_principal(authorized_client: AsyncClient, provider_dir: Path) -> None:
-    """An authenticated request returns providers with nested schema scopes in sorted order."""
+    """An authenticated request returns providers with nested schema scopes in sorted order.
+
+    Descriptions are returned trimmed, and as null when a provider file has none.
+    """
     _write_provider(provider_dir, "synthetic.yml", PROVIDER_RECORD)
     _write_provider(
         provider_dir,
         "another.yml",
-        "code: another\nname: Another\nschemas:\n  - provider_schema: alpha\n    scope_name: provider://another/alpha\n",
+        "code: another\n"
+        "name: Another\n"
+        "description: '  Another provider  '\n"
+        "schemas:\n"
+        "  - provider_schema: alpha\n"
+        "    scope_name: provider://another/alpha\n"
+        "    description: Alpha schema\n",
     )
 
     response = await authorized_client.get(PROVIDER_PATH)
 
     assert response.status_code == 200
     assert response.json() == [
-        {"code": "another", "name": "Another", "schemas": [{"provider_schema": "alpha", "scope_name": "provider://another/alpha"}]},
+        {
+            "code": "another",
+            "name": "Another",
+            "description": "Another provider",
+            "schemas": [{"provider_schema": "alpha", "scope_name": "provider://another/alpha", "description": "Alpha schema"}],
+        },
         {
             "code": "synthetic",
             "name": "Synthetic Provider",
+            "description": None,
             "schemas": [
-                {"provider_schema": "archeobotany/arbodat-pilot", "scope_name": "provider://synthetic/archeobotany/arbodat-pilot"},
-                {"provider_schema": "radiocarbon/strucke-pilot", "scope_name": "provider://synthetic/radiocarbon/strucke-pilot"},
+                {
+                    "provider_schema": "archeobotany/arbodat-pilot",
+                    "scope_name": "provider://synthetic/archeobotany/arbodat-pilot",
+                    "description": None,
+                },
+                {
+                    "provider_schema": "radiocarbon/strucke-pilot",
+                    "scope_name": "provider://synthetic/radiocarbon/strucke-pilot",
+                    "description": None,
+                },
             ],
         },
     ]

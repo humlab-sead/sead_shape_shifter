@@ -8,6 +8,7 @@ import * as directives from 'vuetify/directives'
 
 import type { ColumnAvailabilityResponse, EntityResponse } from '@/api/entities'
 import type { TargetModelDirectForeignKeysResponse, TargetModelEntityOption } from '@/api/projects'
+import { api } from '@/api'
 import EntityFormDialog from '../EntityFormDialog.vue'
 import { getExtraColumnDiagnostics } from '../extraColumnsEditorUtils'
 
@@ -2551,5 +2552,39 @@ describe('EntityFormDialog', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-testid="direct-target-id-column-guidance"]').exists()).toBe(false)
+  })
+
+  it('keeps the stored column selection and a disabled Save button when an Excel entity opens', async () => {
+    vi.mocked(api.excelMetadata.fetch).mockImplementation(async (_filename, _location, sheet) =>
+      sheet
+        ? { sheets: ['Site', 'Features'], columns: ['site_name', 'altitude', 'latitude', 'longitude', 'raa_numberid'] }
+        : { sheets: ['Site', 'Features'], columns: [] }
+    )
+    const excelEntity = {
+      name: 'site',
+      entity_data: {
+        type: 'openpyxl',
+        keys: [],
+        columns: ['altitude', 'latitude', 'longitude', 'raa_numberid'],
+        public_id: 'site_id',
+        options: { filename: 'metadata.xlsx', location: 'local', sheet_name: 'Site' },
+      },
+    } as unknown as EntityResponse
+
+    const wrapper = mountEntityFormDialog({ mode: 'edit', entity: excelEntity })
+    await vi.waitFor(() =>
+      expect(api.excelMetadata.fetch).toHaveBeenCalledWith('metadata.xlsx', 'local', 'Site', '', 'arbodat')
+    )
+    await flushPromises()
+    await nextTick()
+
+    const columnsField = wrapper
+      .findAllComponents({ name: 'VCombobox' })
+      .find((component) => component.props('label') === 'Columns')
+    expect(columnsField?.props('modelValue')).toEqual(['altitude', 'latitude', 'longitude', 'raa_numberid'])
+    const saveButton = wrapper.findAll('button').find((button) => button.text().trim() === 'Save')
+    expect(saveButton?.element.disabled).toBe(true)
+    vi.mocked(api.excelMetadata.fetch).mockReset()
+    vi.mocked(api.excelMetadata.fetch).mockResolvedValue({ sheets: [], columns: [] })
   })
 })
