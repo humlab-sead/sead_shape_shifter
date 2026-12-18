@@ -3,7 +3,7 @@ metadata:
   type: shapeshifter-project
   description: Configuration for importing data from ArboDat database into SEAD.
   version: 1.0.0
-  data_provider_code: arbodat-pilot
+  data_provider_code: swedigarch
   provider_schema: archeobotany/arbodat-pilot
   default_entity: survey
   target_model: '@load: ${GLOBAL_TARGET_MODEL_DIR}/sead_standard_model.yml'

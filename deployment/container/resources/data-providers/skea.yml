@@ -2,5 +2,5 @@
 code: skea
 name: Stilborg Keramikanalys (SKEA)
 schemas:
-  - provider_schema: ceramic/ole_stillborg
-    scope_name: provider://skea/ceramic/ole_stillborg
+  - provider_schema: ceramic/ole_stilborg
+    scope_name: provider://skea/ceramic/ole_stilborg
