@@ -1,7 +1,7 @@
 model:
   name: SEAD Clearinghouse Extended
   format_version: "1"
-  version: 2.11.2
+  version: 2.11.5
   description: SEAD archaeological research data model with enhanced spatial, dating, and metadata coverage
 
 entities:
@@ -121,6 +121,7 @@ entities:
     role: fact
     required: false
     description: Other record associated with a site.
+    aggregate_parent: site
     domains: [spatial, provenance]
     target_table: tbl_site_other_records
     public_id: site_other_records_id
@@ -328,6 +329,7 @@ entities:
     role: fact
     required: false
     description: Description attached to a sample group and description type.
+    aggregate_parent: sample_group
     domains: [core, sample-metadata]
     target_table: tbl_sample_group_descriptions
     public_id: sample_group_description_id
@@ -2957,6 +2959,7 @@ entities:
     role: classifier
     required: false
     description: Code within a Red Data Book classification system.
+    aggregate_parent: rdb_system
     domains: [taxonomy]
     target_table: tbl_rdb_codes
     public_id: rdb_code_id
@@ -2982,7 +2985,7 @@ entities:
     role: fact
     required: false
     description: Red Data Book status record for a taxon at a location.
-    aggregate_parent: taxa
+    aggregate_parent: rdb_code
     domains: [taxonomy]
     target_table: tbl_rdb
     public_id: rdb_id
