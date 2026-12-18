@@ -302,6 +302,7 @@
                             variant="outlined"
                             clearable
                             :loading="filesLoading"
+                            @update:model-value="handleExcelFileSelection"
                           >
                             <template v-slot:item="{ props, item }">
                               <v-list-item v-bind="props">
@@ -2739,10 +2740,12 @@ async function fetchSheetOptions() {
   }
 }
 
+// Loads the sheet's column names as suggestions. Fills the Columns field only when it is
+// empty, so opening a saved entity keeps its stored column selection. Picking another
+// sheet or file clears the field first (handleSheetSelection, handleExcelFileSelection).
 async function fetchColumns() {
   columnsLoading.value = true
   columnsOptions.value = []
-  formData.value.columns = []
 
   const filename = formData.value.options.filename
   const sheet = formData.value.options.sheet_name
@@ -2764,7 +2767,7 @@ async function fetchColumns() {
       location === 'local' ? props.projectName : undefined
     )
     columnsOptions.value = meta.columns || []
-    if (columnsOptions.value.length > 0) {
+    if (columnsOptions.value.length > 0 && (formData.value.columns || []).length === 0) {
       formData.value.columns = [...columnsOptions.value]
     }
   } catch (err: any) {
@@ -2773,6 +2776,12 @@ async function fetchColumns() {
     showError(`Failed to load Excel columns: ${message}`)
   } finally {
     columnsLoading.value = false
+  }
+}
+
+function handleExcelFileSelection() {
+  if (isExcelType.value) {
+    formData.value.columns = []
   }
 }
 
