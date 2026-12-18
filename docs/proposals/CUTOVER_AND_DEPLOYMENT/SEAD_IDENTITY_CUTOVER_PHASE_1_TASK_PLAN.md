@@ -36,8 +36,8 @@ No database or host was inspected. Facts about staging, production and the host 
 |---|---|---|
 | [SEAD_IDENTITY_CUTOVER.md](SEAD_IDENTITY_CUTOVER.md) Status; [docs/proposals/README.md](../README.md) | The cutover, lifecycle and project checklist proposals are "draft for review". The backfill proposal is approved. | `D1`–`D3` record approval in each Status line and its index row. |
 | [SEAD_IDENTITY_CUTOVER.md](SEAD_IDENTITY_CUTOVER.md) "Proposed Design" gate table | The table has columns `Gate` and `Work`. There is no owner or result column. | `T1.1` adds owner and date columns. `CUT P-AC-1` also needs a result, which later phases fill in. |
-| `sead_change_control`: `sead_model/deploy/20260830_DML_SUBMISSION_MODEL_MIGRATE.sql` | The migration inserts ten provider rows when `tbl_data_providers` is empty. Codes: `bugscep`, `mal`, `ceramic_kfl`, `dendro_lund`, `sth_kfl`, `scilifelab`, `dendro_sth`, `dendro_guld`, `arbodat-pilot`, `afl_sth`. | `D6`: `afl_sth` does not match the registry's `afl`, and there is no Strucke row. |
-| [deployment/container/resources/data-providers/](../../../deployment/container/resources/data-providers/) | Registry codes: `afl`, `bugscep`, `mal`, `arbodat-pilot`, `strucke`. | `D6`: for each project, decide whether the registry or the migration changes. |
+| `sead_change_control`: `sead_model/deploy/20260830_DML_SUBMISSION_MODEL_MIGRATE.sql` | The migration inserts ten provider rows when `tbl_data_providers` is empty. Codes at v1.24.0: `bugscep`, `mal`, `ceramic_kfl`, `dendro_lund`, `sth_kfl`, `scilifelab`, `dendro_sth`, `dendro_guld`, `arbodat-pilot`, `afl_sth`. Changed on 2026-12-17, not released: row 11 is `afl_sth`, `sth_kfl` and row 16 are gone, and row 4 is `swedigarch`. | `D6`: AFL is decided. There is still no Strucke row. |
+| [deployment/container/resources/data-providers/](../../../deployment/container/resources/data-providers/) | Registry codes: `afl_sth` (renamed from `afl` on 2026-12-17), `bugscep`, `mal`, `arbodat-pilot`, `strucke`. | `D6`: for each remaining project, decide whether the registry or the migration changes. |
 | `gh issue view 484`, `gh issue view 485` (`sead_change_control`) | Both open, last updated 2026-12-09. | `D6` records how they are closed; phase 2 closes them. |
 | `sead_change_control`: `sead_model/deploy/20260830_DDL_SUBMISSION_MODEL_REFACTOR.sql` | It keeps the legacy submission tables "for backward compatibility" and marks them deprecated. No compatibility view was found in the `sead_model` deploy scripts. | `D7`: decide first whether compatibility views are needed at all, then who owns them. |
 | `sead_change_control`: `isotope/sqitch.plan` | The three `20260101_DML_SUBMISSION_GLYKOU_*_COMMIT` changes and `20260901_DML_STRUCKE_PILOT_PROJECT_COMMIT` come after `@2026.10`. | No decision needed; phase 2 removes them (`PH2-AC-4`). |
@@ -79,7 +79,7 @@ Decider and date are filled in when each decision is made. "Needed by" is the ea
 | `D3` | Approve the project checklist proposal | 8 | Checklist Status; index row | TBD | | |
 | `D4` | Owner of each gate 1–8 | 1 | Cutover gate table | TBD | | |
 | `D5` | Which database is built as S | 2 | Cutover Open Questions | TBD | | |
-| `D6` | Provider row and code for each project; how #484 and #485 are closed | 2 | Cutover Open Questions | TBD | | |
+| `D6` | Provider row and code for each project; how #484 and #485 are closed | 2 | Cutover Open Questions | Roger Mähler (AFL) | Partly: AFL uses `afl_sth`, row 11. Strucke and #484, #485 open | 2026-12-17 |
 | `D7` | Whether legacy compatibility views are required, and who owns them and their removal | 2 | Cutover Open Questions | TBD | | |
 | `D8` | How a hand-written change request gets IDs and UUIDs from SIMS | 3 | Lifecycle Open Questions | TBD | | |
 | `D9` | Whether SIMS adopts a UUID supplied by a source | 3 | Lifecycle Open Questions | TBD | | |
@@ -138,7 +138,7 @@ Decider and date are filled in when each decision is made. "Needed by" is the ea
   * **Validation:** `V-1`.
 * [ ] `T2.2` **Change:** Record the provider row and code for each project in the registry (`D6`).
   * **Target:** the cutover open question "Which provider row and code does each project use?".
-  * **Implementation:** For each registry code (`afl`, `bugscep`, `mal`, `arbodat-pilot`, `strucke`), record the `data_provider_id` and `data_provider_code` it uses in `tbl_data_providers`, and which side changes: the registry file or the migration. For `afl` against `afl_sth`, remember that a registry code must never change after it is used (see [the registry README](../../../deployment/container/resources/data-providers/README.md)). Check whether any scope `provider://afl/…` has been used before choosing to rename it. Record what closes #484 and #485. Projects that are not decided yet (`D16`) may get an answer-by phase of 2 at the latest.
+  * **Implementation:** For each registry code (`bugscep`, `mal`, `arbodat-pilot`, `strucke`), record the `data_provider_id` and `data_provider_code` it uses in `tbl_data_providers`, and which side changes: the registry file or the migration. AFL is decided: `afl_sth`, row 11. A registry code must never change after it is used (see [the registry README](../../../deployment/container/resources/data-providers/README.md)), so check SIMS for an existing scope before renaming another one. Record what closes #484 and #485. Projects that are not decided yet (`D16`) may get an answer-by phase of 2 at the latest.
   * **Validation:** `V-1`.
 * [ ] `T2.3` **Change:** Record whether legacy compatibility views are required and who owns them and their removal (`D7`).
   * **Target:** the cutover open question on compatibility views.
@@ -285,6 +285,6 @@ No automated tests apply. Phase 1 changes only documents.
 ## Risks And Open Questions
 
 - **The phase plan's phase 1 Focus omits `D13`–`D15`.** Phases 4, 5 and 7 are blocked on these, and phase 5 lists phase 1 as the source of `D14`. This plan includes them. `T5.2` adds them to the phase plan's Focus.
-- **The `afl` code may already be used.** A provider code must not change after use. If a scope `provider://afl/…` already exists in SIMS, renaming the registry code is not an option, and the migration row must change instead. `T2.2` checks this before deciding.
+- **The old `afl` scope was not checked.** The registry code was renamed from `afl` to `afl_sth` on 2026-12-17 without checking SIMS. If a scope `provider://afl/…` exists with bindings, its identities stay there and later deliveries do not find them. Check with `GET /identity/scopes` and record the result under `D6`.
 - **`D2` depends on `D8`–`D10`.** The lifecycle proposal asks for its open questions to be answered before the task plan. If they stay open, phase 3 cannot have a validated task plan for Shape Shifter or the Authority Service.
 - **`D15` depends on the host policy file.** The repository file has 12 entries; the host file differs, as the user stated, and was not read. Decide against the host file.
