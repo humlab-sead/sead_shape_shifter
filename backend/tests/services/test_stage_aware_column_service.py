@@ -104,7 +104,7 @@ def test_invalid_fixed_entity_shape_is_reported_when_resolving_draft_columns() -
         "type": "fixed",
         "public_id": "data_provider_id",
         "columns": ["data_provider_code", "data_provider_name", "contact_id"],
-        "values": [["arbodat-pilot", "Arbodat Pilot", None, "extra"]],
+        "values": [["swedigarch", "Arbodat Pilot", None, "extra"]],
     }
     project_service = Mock(spec=ProjectService)
     project_service.load_project.return_value = project

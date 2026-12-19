@@ -254,6 +254,36 @@ class TestBuildDeployArtifact:
         )
         assert "VALUES\n(1, 601, 0, 1)" in staged_load
 
+    def test_inline_staging_requires_an_id_generator_only_where_the_database_assigns_ids(self):
+        """A table loaded with SIMS IDs may have no sequence; pending rows and default-generated IDs still need one."""
+
+        def table(name: str, state: ChangeRowState, columns: dict) -> ChangeRequestTable:
+            frame = pd.DataFrame(columns)
+            return ChangeRequestTable(name=name, frame=frame, row_states=pd.Series([state], index=frame.index, name="_row_state"))
+
+        package = ChangeRequestPackage(
+            tables={
+                "dataset": table("dataset", ChangeRowState.NEWLY_ALLOCATED_ENTITY, {"dataset_id": [900], "system_id": [1]}),
+                "analysis_entity": table("analysis_entity", ChangeRowState.PENDING_DEPLOYMENT_ID, {"system_id": [2]}),
+                "sample_feature": table("sample_feature", ChangeRowState.DERIVED_BRIDGE_ROW, {"system_id": [3], "feature_id": [5]}),
+            },
+            target_schema="public",
+        )
+        target_model = minimal_target_model(
+            dataset={"role": "fact", "public_id": "dataset_id", "target_table": "tbl_datasets"},
+            analysis_entity={"role": "fact", "public_id": "analysis_entity_id", "target_table": "tbl_analysis_entities"},
+            sample_feature={"role": "bridge", "public_id": "sample_feature_id", "target_table": "tbl_sample_features"},
+        )
+        context = SubmissionContext(
+            submission_name="test-submission", project_name="test-project", timestamp=datetime(2026, 5, 23, 23, 0, 0)
+        )
+
+        support_check = build_deploy_artifact(package, target_model, context, strategy="inline_staging").statements[0]
+
+        assert """'"public"."tbl_datasets"', 'dataset_id', false)""" in support_check
+        assert """'"public"."tbl_analysis_entities"', 'analysis_entity_id', true)""" in support_check
+        assert """'"public"."tbl_sample_features"', 'sample_feature_id', true)""" in support_check
+
     def test_inline_insert_omits_generated_bridge_id(self):
         frame = pd.DataFrame({"site_location_id": pd.Series([pd.NA], dtype="Int64"), "site_id": [6489], "location_id": [1]})
         package = ChangeRequestPackage(

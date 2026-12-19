@@ -22,7 +22,7 @@ export interface ProjectMetadata {
 
 export interface SeadChangeRequestDefaults {
   datatype?: string
-  deploy_strategy?: 'inline_insert' | 'copy_csv'
+  deploy_strategy?: 'inline_insert' | 'copy_csv' | 'inline_staging'
   author?: string
 }
 

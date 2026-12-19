@@ -83,6 +83,47 @@ class TestCheckProjectedCollisions:
         assert result.diagnostics == ["Entity 'sample' row '0' collides with existing target ID 501 in 'tbl_sample.sample_id'"]
 
     @pytest.mark.asyncio
+    async def test_bridge_with_a_parent_is_checked_for_unique_set_and_target_id_collisions(self):
+        frame = pd.DataFrame({"site_location_id": [5001], "site_id": [101], "location_id": [9001]})
+        identity_result = IdentityResolutionResult(
+            tables={
+                "site_location": ResolvedIdentityTable(
+                    entity_name="site_location",
+                    frame=frame.copy(),
+                    row_states=pd.Series([ChangeRowState.NEWLY_ALLOCATED_ENTITY], index=frame.index, name="_row_state"),
+                    resolved_target_ids=pd.Series([5001], index=frame.index, dtype="Int64", name="_target_id"),
+                )
+            }
+        )
+        projection_result = TargetProjectionResult(
+            tables={"site_location": ProjectedTable(entity_name="site_location", frame=frame.copy())}
+        )
+
+        result = await check_projected_collisions(
+            projection_result,
+            identity_result,
+            minimal_target_model(
+                site={"role": "lookup", "public_id": "site_id"},
+                site_location={
+                    "role": "bridge",
+                    "aggregate_parent": "site",
+                    "public_id": "site_location_id",
+                    "unique_sets": [["site_id", "location_id"]],
+                },
+            ),
+            FakeCollisionChecker(
+                target_ids={("site_location", "site_location_id", 5001)},
+                rows={("site_location", (("location_id", 9001), ("site_id", 101)))},
+            ),
+        )
+
+        assert result.diagnostics == [
+            "Bridge entity 'site_location' row '0' collides with an existing "
+            "target row in 'site_location' on unique_set ['site_id', 'location_id']",
+            "Entity 'site_location' row '0' collides with existing target ID 5001 in 'site_location.site_location_id'",
+        ]
+
+    @pytest.mark.asyncio
     async def test_reports_bridge_unique_set_collision(self):
         frame = pd.DataFrame({"sample_taxon_id": [5001], "sample_id": [101], "taxon_id": [9001]})
         identity_result = IdentityResolutionResult(
