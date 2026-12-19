@@ -543,3 +543,74 @@ def test_validator_does_not_duplicate_broken_aggregate_links() -> None:
     assert [(issue.code, issue.entity) for issue in issues] == [
         ("UNKNOWN_AGGREGATE_PARENT", "child"),
     ]
+
+
+def _issue_codes(entities: dict) -> list[tuple[str | None, str | None]]:
+    """Validate a target model built from ``entities`` and return (code, entity) pairs."""
+    target_model = TargetModel.model_validate({"model": {"name": "SEAD Clearinghouse", "version": "2.0.0"}, "entities": entities})
+    return [(issue.code, issue.entity) for issue in TargetModelSpecValidator().validate(target_model)]
+
+
+@pytest.mark.parametrize(
+    ("public_uuid", "expected"),
+    [
+        ("site_uuid", []),
+        ("site_guid", [("INVALID_PUBLIC_UUID_SUFFIX", "site")]),
+        ("", [("INVALID_PUBLIC_UUID_SUFFIX", "site")]),
+    ],
+)
+def test_validator_checks_public_uuid_suffix(public_uuid: str, expected: list) -> None:
+    assert _issue_codes({"site": {"role": "fact", "public_id": "site_id", "public_uuid": public_uuid}}) == expected
+
+
+@pytest.mark.parametrize(
+    ("identity", "allowed"),
+    [
+        ({"role": "fact"}, True),
+        ({"role": "lookup"}, True),
+        ({"role": "classifier"}, True),
+        ({"identity_tracking": "tracked"}, True),
+        ({"identity_tracking": "reconciled", "reconciliation": "reconcile-exact"}, True),
+        ({"role": "bridge"}, False),
+        ({"identity_tracking": "derived"}, False),
+        ({"aggregate_parent": "parent", "foreign_keys": [{"entity": "parent"}]}, False),
+        ({}, False),
+    ],
+)
+def test_validator_allows_public_uuid_only_on_tracked_or_reconciled_entities(identity: dict, allowed: bool) -> None:
+    entities = {
+        "parent": {"role": "fact", "public_id": "parent_id"},
+        "item": {"public_id": "item_id", "public_uuid": "item_uuid", **identity},
+    }
+
+    assert _issue_codes(entities) == ([] if allowed else [("PUBLIC_UUID_ON_UNTRACKED_ENTITY", "item")])
+
+
+@pytest.mark.parametrize(
+    ("column_name", "expected"),
+    [
+        ("site_name", []),
+        ("site_uuid", [("PUBLIC_UUID_DECLARED_AS_COLUMN", "site")]),
+    ],
+)
+def test_validator_rejects_public_uuid_listed_as_column(column_name: str, expected: list) -> None:
+    entities = {"site": {"role": "fact", "public_id": "site_id", "public_uuid": "site_uuid", "columns": {column_name: {}}}}
+
+    assert _issue_codes(entities) == expected
+
+
+@pytest.mark.parametrize(
+    ("target", "allowed"),
+    [
+        ({"target_table": "tbl_seasons", "public_id": "season_id"}, True),
+        ({"target_table": "tbl_seasons"}, False),
+        ({"public_id": "season_id"}, False),
+        (None, False),
+    ],
+)
+def test_validator_checks_reference_entity_has_target_table_and_public_id(target: dict | None, allowed: bool) -> None:
+    entities: dict = {"dendro_date": {"columns": {"season_id": {"reference_entity": "season"}}}}
+    if target is not None:
+        entities["season"] = target
+
+    assert _issue_codes(entities) == ([] if allowed else [("UNKNOWN_REFERENCE_ENTITY", "dendro_date")])

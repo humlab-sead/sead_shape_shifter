@@ -1,7 +1,7 @@
 model:
   name: SEAD Clearinghouse Extended
   format_version: "1"
-  version: 2.11.5
+  version: 2.12.0
   description: SEAD archaeological research data model with enhanced spatial, dating, and metadata coverage
 
 entities:
@@ -12,6 +12,7 @@ entities:
     domains: [core, spatial]
     target_table: tbl_locations
     public_id: location_id
+    public_uuid: location_uuid
     columns:
       location_name:
         required: true
@@ -40,6 +41,7 @@ entities:
     domains: [core, spatial]
     target_table: tbl_location_types
     public_id: location_type_id
+    public_uuid: location_type_uuid
     columns:
       location_type:
         required: true
@@ -58,6 +60,7 @@ entities:
     domains: [core, spatial]
     target_table: tbl_sites
     public_id: site_id
+    public_uuid: site_uuid
     unique_sets:
       - [site_name]
     columns:
@@ -188,6 +191,7 @@ entities:
     domains: [core, spatial]
     target_table: tbl_site_type_groups
     public_id: site_type_group_id
+    public_uuid: site_type_group_uuid
     columns:
       site_type_group:
         required: true
@@ -215,6 +219,7 @@ entities:
     domains: [core, spatial]
     target_table: tbl_site_types
     public_id: site_type_id
+    public_uuid: site_type_uuid
     unique_sets:
       - [site_type]
     columns:
@@ -279,6 +284,7 @@ entities:
     domains: [core]
     target_table: tbl_sample_groups
     public_id: sample_group_id
+    public_uuid: sample_group_uuid
     columns:
       site_id:
         required: true
@@ -315,6 +321,7 @@ entities:
     domains: [core, sample-metadata]
     target_table: tbl_sample_group_description_types
     public_id: sample_group_description_type_id
+    public_uuid: sample_group_description_type_uuid
     unique_sets:
       - [type_name]
     columns:
@@ -395,6 +402,7 @@ entities:
     domains: [core, sample-metadata]
     target_table: tbl_sample_group_sampling_contexts
     public_id: sampling_context_id
+    public_uuid: sampling_context_uuid
     columns:
       sampling_context:
         required: true
@@ -530,6 +538,7 @@ entities:
     domains: [core]
     target_table: tbl_physical_samples
     public_id: physical_sample_id
+    public_uuid: physical_sample_uuid
     columns:
       sample_group_id:
         required: true
@@ -566,6 +575,7 @@ entities:
     domains: [core, sample-metadata]
     target_table: tbl_sample_description_types
     public_id: sample_description_type_id
+    public_uuid: sample_description_type_uuid
     columns:
       type_name:
         required: true
@@ -637,6 +647,7 @@ entities:
     domains: [core]
     target_table: tbl_sample_types
     public_id: sample_type_id
+    public_uuid: sample_type_uuid
     columns:
       type_name:
         required: true
@@ -657,6 +668,7 @@ entities:
     domains: [spatial, physical-properties]
     target_table: tbl_dimensions
     public_id: dimension_id
+    public_uuid: dimension_uuid
     columns:
       dimension_abbrev:
         required: true
@@ -687,6 +699,7 @@ entities:
     domains: [spatial]
     target_table: tbl_coordinate_method_dimensions
     public_id: coordinate_method_dimension_id
+    public_uuid: coordinate_method_dimension_uuid
     columns:
       method_id:
         required: true
@@ -751,6 +764,7 @@ entities:
     domains: [sample-metadata]
     target_table: tbl_alt_ref_types
     public_id: alt_ref_type_id
+    public_uuid: alt_ref_type_uuid
     columns:
       alt_ref_type:
         required: true
@@ -769,6 +783,7 @@ entities:
     domains: [sample-metadata]
     target_table: tbl_colours
     public_id: colour_id
+    public_uuid: colour_uuid
     columns:
       method_id:
         required: true
@@ -794,6 +809,7 @@ entities:
     domains: [sample-metadata, analysis]
     target_table: tbl_value_qualifiers
     public_id: qualifier_id
+    public_uuid: qualifier_uuid
     columns:
       symbol:
         required: true
@@ -812,6 +828,7 @@ entities:
     domains: [sample-metadata, analysis]
     target_table: tbl_value_qualifier_symbols
     public_id: qualifier_symbol_id
+    public_uuid: qualifier_symbol_uuid
     columns:
       symbol:
         required: true
@@ -834,6 +851,7 @@ entities:
     domains: [analysis]
     target_table: tbl_value_types
     public_id: value_type_id
+    public_uuid: value_type_uuid
     columns:
       unit_id:
         type: integer
@@ -897,6 +915,7 @@ entities:
     domains: [analysis]
     target_table: tbl_value_classes
     public_id: value_class_id
+    public_uuid: value_class_uuid
     columns:
       value_type_id:
         required: true
@@ -1003,6 +1022,7 @@ entities:
     domains: [sample-metadata, spatial]
     target_table: tbl_sample_location_types
     public_id: sample_location_type_id
+    public_uuid: sample_location_type_uuid
     columns:
       location_type:
         required: true
@@ -1102,6 +1122,7 @@ entities:
     domains: [sample-metadata]
     target_table: tbl_horizons
     public_id: horizon_id
+    public_uuid: horizon_uuid
     columns:
       horizon_name:
         required: true
@@ -1127,6 +1148,7 @@ entities:
     domains: [core, abundance]
     target_table: tbl_record_types
     public_id: record_type_id
+    public_uuid: record_type_uuid
     columns:
       record_type_name:
         required: true
@@ -1146,6 +1168,7 @@ entities:
     domains: [core]
     target_table: tbl_methods
     public_id: method_id
+    public_uuid: method_uuid
     columns:
       method_name:
         required: true
@@ -1193,6 +1216,7 @@ entities:
     domains: [core]
     target_table: tbl_datasets
     public_id: dataset_id
+    public_uuid: dataset_uuid
     columns:
       dataset_name:
         required: true
@@ -1276,6 +1300,7 @@ entities:
     domains: [core, provenance]
     target_table: tbl_dataset_submission_types
     public_id: submission_type_id
+    public_uuid: submission_type_uuid
     unique_sets:
       - [submission_type]
     columns:
@@ -1334,6 +1359,7 @@ entities:
     domains: [core, provenance]
     target_table: tbl_dataset_masters
     public_id: master_set_id
+    public_uuid: master_set_uuid
     columns:
       contact_id:
         type: integer
@@ -1366,16 +1392,13 @@ entities:
     domains: [core, provenance]
     target_table: tbl_data_providers
     public_id: data_provider_id
+    public_uuid: data_provider_uuid
     identity_tracking: reconciled
     reconciliation: lookup-only
     columns:
       data_provider_code:
         required: true
         type: string
-      data_provider_uuid:
-        required: false
-        type: uuid
-        nullable: false
       data_provider_name:
         required: true
         type: string
@@ -1409,6 +1432,7 @@ entities:
     domains: [core, provenance]
     target_table: tbl_submission_states
     public_id: submission_state_id
+    public_uuid: submission_state_uuid
     columns:
       submission_state:
         required: true
@@ -1429,6 +1453,7 @@ entities:
     domains: [core, provenance]
     target_table: tbl_submissions
     public_id: submission_id
+    public_uuid: submission_uuid
     columns:
       submission_state_id:
         required: true
@@ -1469,10 +1494,6 @@ entities:
       data_types:
         type: string
         nullable: true
-      submission_uuid:
-        required: false
-        type: uuid
-        nullable: true
     foreign_keys:
       - entity: submission_state
         required: true
@@ -1488,6 +1509,7 @@ entities:
     domains: [core, provenance]
     target_table: tbl_submission_task_types
     public_id: submission_task_type_id
+    public_uuid: submission_task_type_uuid
     unique_sets:
       - [action_task_name]
     columns:
@@ -1506,6 +1528,7 @@ entities:
     domains: [core, provenance]
     target_table: tbl_submission_tasks
     public_id: submission_task_id
+    public_uuid: submission_task_uuid
     columns:
       submission_task_type_id:
         required: true
@@ -1542,6 +1565,7 @@ entities:
     domains: [core, provenance]
     target_table: tbl_projects
     public_id: project_id
+    public_uuid: project_uuid
     columns:
       project_name:
         required: true
@@ -1575,6 +1599,7 @@ entities:
     domains: [core, provenance]
     target_table: tbl_project_types
     public_id: project_type_id
+    public_uuid: project_type_uuid
     columns:
       project_type_name:
         required: true
@@ -1593,6 +1618,7 @@ entities:
     domains: [core, provenance]
     target_table: tbl_project_stages
     public_id: project_stage_id
+    public_uuid: project_stage_uuid
     columns:
       stage_name:
         required: true
@@ -1612,6 +1638,7 @@ entities:
     domains: [provenance, bibliography]
     target_table: tbl_biblio
     public_id: biblio_id
+    public_uuid: biblio_uuid
     unique_sets:
       - [title, year, authors]
     columns:
@@ -2291,6 +2318,7 @@ entities:
     domains: [abundance]
     target_table: tbl_abundance_elements
     public_id: abundance_element_id
+    public_uuid: abundance_element_uuid
     unique_sets:
       - [element_name]
     columns:
@@ -2358,6 +2386,7 @@ entities:
     domains: [abundance]
     target_table: tbl_modification_types
     public_id: modification_type_id
+    public_uuid: modification_type_uuid
     columns:
       modification_type_name:
         required: true
@@ -2405,6 +2434,7 @@ entities:
     domains: [abundance, spatial]
     target_table: tbl_property_type_groups
     public_id: property_type_group_id
+    public_uuid: property_type_group_uuid
     unique_sets:
       - [property_type_group]
     columns:
@@ -2428,6 +2458,7 @@ entities:
     domains: [abundance, spatial]
     target_table: tbl_property_types
     public_id: property_type_id
+    public_uuid: property_type_uuid
     columns:
       property_type_name:
         required: true
@@ -2464,6 +2495,7 @@ entities:
     domains: [taxonomy, abundance]
     target_table: tbl_identification_levels
     public_id: identification_level_id
+    public_uuid: identification_level_uuid
     columns:
       identification_level_abbrev:
         required: true
@@ -2510,6 +2542,7 @@ entities:
     domains: [taxonomy]
     target_table: tbl_taxa_tree_orders
     public_id: order_id
+    public_uuid: order_uuid
     unique_sets:
       - [order_name]
     columns:
@@ -2534,6 +2567,7 @@ entities:
     domains: [taxonomy]
     target_table: tbl_taxa_tree_families
     public_id: family_id
+    public_uuid: family_uuid
     unique_sets:
       - [family_name]
     columns:
@@ -2556,6 +2590,7 @@ entities:
     domains: [taxonomy]
     target_table: tbl_taxa_tree_authors
     public_id: author_id
+    public_uuid: author_uuid
     unique_sets:
       - [author_name]
     columns:
@@ -2570,6 +2605,7 @@ entities:
     domains: [taxonomy]
     target_table: tbl_taxa_tree_genera
     public_id: genus_id
+    public_uuid: genus_uuid
     unique_sets:
       - [genus_name]
     columns:
@@ -2592,6 +2628,7 @@ entities:
     domains: [taxonomy]
     target_table: tbl_taxa_tree_master
     public_id: taxon_id
+    public_uuid: taxon_uuid
     unique_sets:
       - [genus_id, species]
     columns:
@@ -2741,6 +2778,7 @@ entities:
     domains: [taxonomy]
     target_table: tbl_activity_types
     public_id: activity_type_id
+    public_uuid: activity_type_uuid
     unique_sets:
       - [activity_type]
     columns:
@@ -2758,6 +2796,7 @@ entities:
     domains: [taxonomy]
     target_table: tbl_species_association_types
     public_id: association_type_id
+    public_uuid: association_type_uuid
     unique_sets:
       - [association_type_name]
     columns:
@@ -2783,6 +2822,7 @@ entities:
         required: true
         type: integer
         nullable: false
+        reference_entity: taxa
       biblio_id:
         type: integer
         nullable: true
@@ -2919,9 +2959,9 @@ entities:
     domains: [taxonomy]
     target_table: tbl_rdb_systems
     public_id: rdb_system_id
+    public_uuid: rdb_system_uuid
     unique_sets:
       - [location_id, rdb_system, rdb_version]
-      - [rdb_system_uuid]
     columns:
       biblio_id:
         required: true
@@ -2945,10 +2985,6 @@ entities:
         required: true
         type: string
         nullable: true
-      rdb_system_uuid:
-        required: true
-        type: string
-        nullable: false
     foreign_keys:
       - entity: citation
         required: true
@@ -3019,6 +3055,7 @@ entities:
     domains: [taxonomy]
     target_table: tbl_ecocode_systems
     public_id: ecocode_system_id
+    public_uuid: ecocode_system_uuid
     columns:
       biblio_id:
         type: integer
@@ -3033,12 +3070,8 @@ entities:
       definition:
         type: string
         nullable: true
-      ecocode_system_uuid:
-        type: string
-        nullable: true
     unique_sets:
       - [name]
-      - [ecocode_system_uuid]
     foreign_keys:
       - entity: citation
         required: false
@@ -3050,6 +3083,7 @@ entities:
     domains: [taxonomy]
     target_table: tbl_ecocode_groups
     public_id: ecocode_group_id
+    public_uuid: ecocode_group_uuid
     columns:
       ecocode_system_id:
         required: true
@@ -3078,6 +3112,7 @@ entities:
     domains: [taxonomy]
     target_table: tbl_ecocode_definitions
     public_id: ecocode_definition_id
+    public_uuid: ecocode_definition_uuid
     columns:
       abbreviation:
         type: string
@@ -3137,6 +3172,7 @@ entities:
     domains: [taxonomy]
     target_table: tbl_taxonomic_order_systems
     public_id: taxonomic_order_system_id
+    public_uuid: taxonomic_order_system_uuid
     columns:
       system_name:
         required: true
@@ -3145,12 +3181,8 @@ entities:
       system_description:
         type: string
         nullable: true
-      taxonomic_order_system_uuid:
-        type: string
-        nullable: true
     unique_sets:
       - [system_name]
-      - [taxonomic_order_system_uuid]
 
   taxonomic_order:
     role: fact
@@ -3212,6 +3244,7 @@ entities:
     domains: [dating]
     target_table: tbl_season_types
     public_id: season_type_id
+    public_uuid: season_type_uuid
     columns:
       season_type:
         required: true
@@ -3230,6 +3263,7 @@ entities:
     domains: [dating]
     target_table: tbl_seasons
     public_id: season_id
+    public_uuid: season_uuid
     unique_sets:
       - [season_name]
     columns:
@@ -3257,6 +3291,7 @@ entities:
     domains: [dating]
     target_table: tbl_age_types
     public_id: age_type_id
+    public_uuid: age_type_uuid
     columns:
       age_type:
         required: true
@@ -3275,6 +3310,7 @@ entities:
     domains: [dating]
     target_table: tbl_relative_age_types
     public_id: relative_age_type_id
+    public_uuid: relative_age_type_uuid
     columns:
       age_type:
         required: true
@@ -3293,6 +3329,7 @@ entities:
     domains: [dating]
     target_table: tbl_chronologies
     public_id: chronology_id
+    public_uuid: chronology_uuid
     columns:
       chronology_name:
         required: true
@@ -3304,6 +3341,7 @@ entities:
       relative_age_type_id:
         type: integer
         nullable: true
+        reference_entity: relative_age_type
       contact_id:
         type: integer
         nullable: true
@@ -3328,6 +3366,7 @@ entities:
     domains: [dating]
     target_table: tbl_dating_uncertainty
     public_id: dating_uncertainty_id
+    public_uuid: dating_uncertainty_uuid
     columns:
       uncertainty:
         required: true
@@ -3343,6 +3382,7 @@ entities:
     domains: [dating]
     target_table: tbl_dating_material
     public_id: dating_material_id
+    public_uuid: dating_material_uuid
     columns:
       geochron_id:
         required: true
@@ -3378,6 +3418,7 @@ entities:
     domains: [dating]
     target_table: tbl_relative_ages
     public_id: relative_age_id
+    public_uuid: relative_age_uuid
     unique_sets:
       - [relative_age_name]
     columns:
@@ -3491,6 +3532,7 @@ entities:
     domains: [dating]
     target_table: tbl_dendro_lookup
     public_id: dendro_lookup_id
+    public_uuid: dendro_lookup_uuid
     unique_sets:
       - [name]
     columns:
@@ -3543,6 +3585,7 @@ entities:
       season_id:
         type: integer
         nullable: true
+        reference_entity: season
       dating_uncertainty_id:
         type: integer
         nullable: true
@@ -3641,6 +3684,7 @@ entities:
     domains: [dating]
     target_table: tbl_dating_labs
     public_id: dating_lab_id
+    public_uuid: dating_lab_uuid
     unique_sets:
       - [international_lab_id]
     columns:
@@ -3657,6 +3701,7 @@ entities:
       country_id:
         type: integer
         nullable: true
+        reference_entity: location
     foreign_keys:
       - entity: contact
         required: false
@@ -3668,6 +3713,7 @@ entities:
     domains: [core, contacts]
     target_table: tbl_method_groups
     public_id: method_group_id
+    public_uuid: method_group_uuid
     columns:
       group_name:
         required: true
@@ -3688,6 +3734,7 @@ entities:
     domains: [contacts]
     target_table: tbl_contacts
     public_id: contact_id
+    public_uuid: contact_uuid
     columns:
       first_name:
         type: string
@@ -3710,6 +3757,7 @@ entities:
       location_id:
         type: integer
         nullable: true
+        reference_entity: location
       url:
         type: string
         nullable: true
@@ -3722,6 +3770,7 @@ entities:
     domains: [contacts]
     target_table: tbl_contact_types
     public_id: contact_type_id
+    public_uuid: contact_type_uuid
     columns:
       contact_type_name:
         required: true
@@ -3774,6 +3823,7 @@ entities:
     domains: [core, excavation]
     target_table: tbl_feature_types
     public_id: feature_type_id
+    public_uuid: feature_type_uuid
     columns:
       feature_type_name:
         required: true
@@ -3792,6 +3842,7 @@ entities:
     domains: [core, excavation]
     target_table: tbl_features
     public_id: feature_id
+    public_uuid: feature_uuid
     unique_sets:
       - [feature_type_id, feature_name]
     columns:
@@ -3835,6 +3886,7 @@ entities:
       assessment_author_contact_id:
         type: integer
         nullable: true
+        reference_entity: contact
       evaluation_date:
         type: date
         nullable: true
@@ -3963,6 +4015,7 @@ entities:
     domains: [core, taxonomy]
     target_table: tbl_languages
     public_id: language_id
+    public_uuid: language_uuid
     columns:
       language_name_english:
         type: string
@@ -3980,6 +4033,7 @@ entities:
     domains: [core]
     target_table: tbl_data_type_groups
     public_id: data_type_group_id
+    public_uuid: data_type_group_uuid
     columns:
       data_type_group_name:
         required: true
@@ -3998,6 +4052,7 @@ entities:
     domains: [core]
     target_table: tbl_data_types
     public_id: data_type_id
+    public_uuid: data_type_uuid
     columns:
       data_type_name:
         required: true
@@ -4023,6 +4078,7 @@ entities:
     domains: [core]
     target_table: tbl_units
     public_id: unit_id
+    public_uuid: unit_uuid
     columns:
       unit_name:
         required: true

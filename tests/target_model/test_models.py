@@ -199,3 +199,22 @@ def test_target_model_constraint_parses_strict_required_mode() -> None:
 
     assert target_model.constraints[0].type == "no_orphan_facts"
     assert target_model.constraints[0].required == "strict"
+
+
+def test_target_model_round_trips_public_uuid_and_reference_entity() -> None:
+    target_model = TargetModel.model_validate(
+        {
+            "model": {"name": "SEAD Clearinghouse", "version": "2.0.0"},
+            "entities": {
+                "season": {"public_id": "season_id", "public_uuid": "season_uuid"},
+                "dendro_date": {"columns": {"season_id": {"type": "integer", "reference_entity": "season"}}},
+            },
+        }
+    )
+
+    reloaded = TargetModel.model_validate(target_model.model_dump())
+
+    assert reloaded.entities["season"].public_uuid == "season_uuid"
+    assert reloaded.entities["dendro_date"].columns["season_id"].reference_entity == "season"
+    assert reloaded.entities["dendro_date"].public_uuid is None
+    assert reloaded.entities["season"].columns == {}
