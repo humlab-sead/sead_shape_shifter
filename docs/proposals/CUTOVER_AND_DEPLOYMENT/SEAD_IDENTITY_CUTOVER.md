@@ -45,11 +45,11 @@ The work spans Shape Shifter, the Authority Service and SEAD change control. Don
 
 ## Proposed Design
 
-Each gate must pass before the next starts. Record who passed it and when. What each gate delivers, and when it passes, is in the [phase plan](SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md).
+Work on gates 1 to 3 may overlap (decided 2026-12-19 by Roger Mähler). Gates 1 to 3 must all pass before gate 4 starts, and from there each gate must pass before the next starts. Record who passed each gate and when. What each gate delivers, and when it passes, is in the [phase plan](SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md).
 
 | Gate | Work | Owner | Owner recorded | Result |
 |---|---|---|---|---|
-| 1. Decisions | Record the decisions later gates need, with an owner for each gate | Roger Mähler (by proxy) | 2026-12-18 | |
+| 1. Decisions | Record the decisions later gates need, with an owner for each gate | Roger Mähler (by proxy) | 2026-12-18 | Passed 2026-12-19, Roger Mähler |
 | 2. SEAD prerequisites | Make the database that becomes S contain everything the backfill and lifecycle need from SEAD | Roger Mähler (by proxy) | 2026-12-18 | |
 | 3. Software | Release the backfill procedure, the coverage check and the SIMS and Shape Shifter changes of the backfill and lifecycle proposals | Roger Mähler (by proxy) | 2026-12-18 | |
 | 4. Freeze | Stop all inserts into tracked tables, in staging and production | Roger Mähler (by proxy) | 2026-12-18 | |
@@ -92,7 +92,7 @@ Rehearse gates 2 to 7 on a disposable copy of the target database and a copy of 
 
 ## Acceptance Criteria
 
-- `P-AC-1` Every gate has a recorded result, owner and date, and no gate started before the previous one passed.
+- `P-AC-1` Every gate has a recorded result, owner and date. Gate 4 did not start before gates 1 to 3 had passed, and no later gate started before the previous one passed.
 - `P-AC-2` No tracked row is inserted in staging or production between the start of the freeze and the end of gate 6.
 - `P-AC-3` Gate 7 includes a deployed change request that used live SIMS allocation.
 - `P-AC-4` No regenerated change request enters the Sqitch plan while an earlier generated change request for the same submission is still pending.
