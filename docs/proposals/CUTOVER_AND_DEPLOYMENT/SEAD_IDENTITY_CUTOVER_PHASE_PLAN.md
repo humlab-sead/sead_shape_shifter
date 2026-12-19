@@ -29,7 +29,9 @@ Checked on 2026-12-17 unless stated otherwise:
 
 - Fixed IDs for tracked tables, the Bugs site realignment and the submission schema are released in `sead_change_control` v1.24.0.
 - Staging was rebuilt on 2026-12-18 with the fixes of v1.25.0 (checked the same day). It has no site in `4235–5531`, none of the 71 tracked ID columns has a default or sequence, it holds twelve provider rows with codes, and every dataset has a submission. Production was not checked.
-- 17 of the 71 tracked tables on staging have a UUID column, and all 17 have a default. 54 have none.
+- 17 of the 71 tracked tables on staging had a UUID column, all with a default, and 54 had none.
+- `sead_change_control` v1.26.0, with the Sqitch tag `@2026.12`, was released on 2026-12-19. A test build from empty had a `NOT NULL` UUID column for each of the 71 tracked entity types, no shared UUID, and the `tbl_tracked_entity_types` and `tbl_submission_tracked_entities` tables; [#511](https://github.com/humlab-sead/sead_change_control/issues/511) is closed. It also restores the ID sequences of the four child tables in phase 2. `sead_staging` was not rebuilt from it. The Sqitch verify scripts were not run.
+- The four `isotope` placeholder changes are still in the Sqitch plan, after `@2026.12` (checked 2026-12-19).
 - AFL uses provider code `afl_sth`, row 11, in both the Shape Shifter registry and the migration (decided 2026-12-17). v1.25.0 releases it, with row 17 for `strucke` and row 18 for `skea`. [#484](https://github.com/humlab-sead/sead_change_control/issues/484) and [#485](https://github.com/humlab-sead/sead_change_control/issues/485) were closed on 2026-12-18.
 - In v1.24.0 the submission migration migrates no historical submissions ([sead_change_control#502](https://github.com/humlab-sead/sead_change_control/issues/502)). The fix, [sead_change_control#503](https://github.com/humlab-sead/sead_change_control/pull/503), is released in v1.25.0.
 - SIMS rejects `approved_aggregate_id` values below 1 and binds an approved ID only to a `materialized` identity (Authority Service `dev`).
@@ -55,6 +57,9 @@ Record the decisions that later phases need, with an owner for each gate.
 - how a hand-written SEAD change request gets IDs and UUIDs from SIMS, whether SIMS adopts a UUID supplied by a source, and how the change request builder learns about new UUID columns
 - which repository holds the backfill procedure and coverage check
 - which writers outside change control, and which consumers, rely on the dropped defaults or are affected by new UUID columns
+- how the freeze is enforced, and what its start state records
+- whether a starting point taken partway through the plan works with the deploy scripts and the Sqitch registry
+- which entity types and operations the identity policy enables
 
 **Depends On**
 
@@ -129,11 +134,12 @@ Make the database that becomes S contain everything the backfill and lifecycle n
 - Work is in `sead_change_control`. Old changes may be patched in place, because databases are built from scratch.
 - Values from random defaults are allowed while S is being built; phase 5 drops the defaults.
 - Run the starting point check on a disposable server only. Found by reading `bin/deploy-staging` on 2026-12-19, not run: `--create-snapshot` uses `pg_dump -C -c --if-exists`, so restoring its output drops and recreates the source database instead of filling the target. Fix this before the check.
-- Blocking: which database is built as S, and the provider codes.
+- S is a build from empty of the release that this phase produces (`D5`). The provider codes are decided (`D6`).
+- v1.26.0 delivers part of this phase; see Current Position. The `isotope` placeholders and the starting point check remain.
 
 **Readiness**
 
-Requires a named decision: which database is built as S, and each project's provider code (phase 1).
+Ready for a task plan.
 
 ### Phase 3: Software
 
@@ -145,7 +151,7 @@ Release every software change that the backfill and the lifecycle need, checked 
 
 - backfill: the entity set generated from the target model and schema reference, the preconditions, the all-or-nothing run, allocator initialization and the read-only coverage check; all in `sead_authority_service`, with the entity set as a committed file that names the target model version
 - Authority Service: accept `approved_aggregate_id = 0`; accept an approved ID whose identity is not `invalidated`, without requiring `materialized`; rename the policy entry `taxa_tree_master` to `taxa`
-- Shape Shifter: accept ID `0` in the SIMS client model; write the SIMS `tracked_identity_uuid` into new tracked rows, including `submission_uuid`; add guards for an `UPDATE` that matches no row and for references in columns without a foreign key; write a `tbl_submission_tracked_entities` row for each added tracked row
+- Shape Shifter: accept ID `0` in the SIMS client model; write the SIMS `tracked_identity_uuid` into new tracked rows, including `submission_uuid`; add guards for an `UPDATE` that matches no row and for references in columns without a foreign key; write a `tbl_submission_tracked_entities` row for each added tracked row; read each UUID column from a `public_uuid` property in the target model (`D10`)
 - Authority Service: add an identity policy entry for every entity type in the [SIMS entity set](SIMS_ENTITY_SET.md) that has none, with both operations off until phase 7; new shared types keep manual confirmation (`auto_confirm: false`)
 - an identity policy check against the target model, using the generated entity set: every policy name is a model entity, every tracked type has an entry and child types have both operations off; it reads the policy file or `GET /identity/capabilities`
 - change any change request that relies on ID or UUID defaults; writers outside change control are not allowed (`D12`)
@@ -275,6 +281,7 @@ Create state S, make its dump the new starting point, and give production its va
 - The sequence reset is not a step in the Sqitch plan.
 - Older starting points no longer give databases that match SIMS.
 - Make the S dump the way the phase 2 starting point check proved.
+- Replacing production loses any data that only production holds. Before it is replaced, check whether production holds data that change control does not produce, and move that data into change requests (cutover open question on S).
 
 **Readiness**
 
@@ -406,7 +413,8 @@ Enable projects one at a time with the [project checklist](PROJECT_PROVIDER_SCOP
 
 - One checklist per project; no automated suite is added.
 - To stop a project, remove or invalidate its saved pair. Do not rename the scope or schema code.
-- Blocking: how step 6 applies to a taxa-only delivery; the projects after the first two.
+- Before the first delivery, check whether new datasets get a `master_set_id` (cutover open question on the old tables).
+- Blocking: how step 6 applies to a taxa-only delivery; the projects after the first two (`D16`).
 
 **Readiness**
 
@@ -414,7 +422,7 @@ Requires a named decision: the step 6 rule for a taxa-only delivery.
 
 ## Cross-Phase Rules
 
-- A phase starts only when the previous one has passed, with its result, owner and date recorded (`CUT P-AC-1`). Work inside phases 1 to 3 may overlap.
+- Work on phases 1 to 3 may overlap. Phase 4 starts only when phases 1 to 3 have passed, and each later phase only when the previous one has passed, with the result, owner and date recorded (`CUT P-AC-1`).
 - Rehearse phases 2 to 7 on disposable copies of the SEAD database and the identity database before running them on the real ones.
 - If a phase fails, stop there. Before phase 6, nothing in SIMS needs to be undone. After phase 7, stop a project as its checklist describes.
 - The rule for regenerated change requests in the cutover proposal applies throughout.
@@ -429,4 +437,4 @@ Requires a named decision: the step 6 rule for a taxa-only delivery.
 
 ## Final Recommendation
 
-Start phase 1 now. Phase 3 is the longest and can begin now that the backfill has a repository. Phase 2 can run alongside it.
+Phase 1 passed on 2026-12-19. Plan phases 2 and 3 next; they can run alongside each other. Phase 3 is the longest.

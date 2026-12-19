@@ -139,10 +139,10 @@ The completed checklist is the record. No automated suite is added.
 
 ## Open Questions
 
-- Which Shape Shifter projects follow the [first two](#first-two-projects), in which order, and with which pair? Data already in SEAD is not enabled project by project. Resolve before step 1 of each.
+- Which Shape Shifter projects follow the [first two](#first-two-projects), in which order, and with which pair? Data already in SEAD is not enabled project by project. To be answered in phase 8, before step 1 of each.
 - Decided 2026-12-18 by Roger Mähler: the BugsCEP data already in SEAD is part of the cutover. A `bugscep` provider is defined, but how new BugsCEP data reaches SEAD through Shape Shifter is not decided here.
 - Decided 2026-12-18 by Roger Mähler: Roger Mähler approves provider-schema pairs and business key reviews.
-- Does step 6 get an exception for a taxa-only delivery, or does the taxa model get a `submission` entity?
+- Does step 6 get an exception for a taxa-only delivery, or does the taxa model get a `submission` entity? To be answered in phase 8, before `arbodat-taxa` reaches step 6.
 
 ## Final Recommendation
 
