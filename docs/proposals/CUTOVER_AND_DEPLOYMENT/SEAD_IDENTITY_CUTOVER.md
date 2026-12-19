@@ -39,7 +39,7 @@ The work spans Shape Shifter, the Authority Service and SEAD change control. Don
 - In v1.24.0 the submission migration adds the provider rows but migrates no historical submissions, so a build from empty has no rows in `tbl_submissions` or `tbl_submission_tasks` and no dataset has a `submission_id` ([sead_change_control#502](https://github.com/humlab-sead/sead_change_control/issues/502)). The fix, [sead_change_control#503](https://github.com/humlab-sead/sead_change_control/pull/503), is released in v1.25.0. It was tested on a local build from empty to `@2026.10`: 6 submissions, 103,375 submission tasks and no dataset without a submission. With the fix, `tbl_datasets.submission_id` is `NOT NULL`. Staging, rebuilt on 2026-12-18, has the history.
 - The [BugsCEP site realignment](https://github.com/humlab-sead/sead_change_control/blob/dev/docs/proposals/done/REALIGN_BUGS_SITE_IDS/REALIGN_BUGS_SITE_IDS.md) is complete. Its change request is under `@2026.10` in the `bugs` plan, released in v1.24.0, and issue [#460](https://github.com/humlab-sead/sead_change_control/issues/460) was closed on 2026-12-09. A build from empty is realigned. Renumbering an existing database was tested only in a scratch container.
 - [Fixed IDs for tracked tables](https://github.com/humlab-sead/sead_change_control/blob/dev/docs/proposals/done/FIXED_IDS_FOR_TRACKED_TABLES/FIXED_IDS_FOR_TRACKED_TABLES.md) are complete (checked 2026-12-17). Every change up to `@2026.10` writes tracked IDs as literal values, and in a build from empty the ID columns of the 75 tracked tables have no default and no sequence. UUID defaults are unchanged. Databases not rebuilt from v1.24.0 or later keep their ID defaults. Writers outside change control must supply tracked IDs.
-- Staging (`sead_staging`) was rebuilt on 2026-12-18 with the fixes of v1.25.0. Checked the same day: it has the 164 changes of `@2026.10`, no site in `4235–5531`, and no default or sequence on any of the 75 tracked ID columns. `tbl_data_providers` has 12 rows, `tbl_submissions` 6 and `tbl_submission_tasks` 103,375, and none of the 59,194 datasets lacks a submission. Production was not checked.
+- Staging (`sead_staging`) was rebuilt on 2026-12-18 with the fixes of v1.25.0. Checked the same day: it has the 164 changes of `@2026.10`, no site in `4235–5531`, and no default or sequence on any of the 71 tracked ID columns. `tbl_data_providers` has 12 rows, `tbl_submissions` 6 and `tbl_submission_tasks` 103,375, and none of the 59,194 datasets lacks a submission. Production was not checked.
 - Up to Shape Shifter 2.12.0, a generated change request that inserts datasets or submissions ends with a step that advances the table's sequence, and raises an error when the table has no sequence. On a build from empty at v1.24.0 or later, which includes staging since 2026-12-17, such a generated change request fails. Found by reading the code; not run. The step and its target-model flag `synchronize_sequence_after_insert` were removed on 2026-12-17 and the removal is released in Shape Shifter 2.13.0 (checked 2026-12-18).
 - Both artifact strategies passed the [PostgreSQL contract validation](../done/CHANGE_REQUEST_INGESTER/done/POSTGRESQL_CONTRACT_VALIDATION.md) for submissions and datasets, with a SIMS test double. Live Authority Service allocation has not been verified by that run.
 
@@ -47,16 +47,16 @@ The work spans Shape Shifter, the Authority Service and SEAD change control. Don
 
 Each gate must pass before the next starts. Record who passed it and when. What each gate delivers, and when it passes, is in the [phase plan](SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md).
 
-| Gate | Work |
-|---|---|
-| 1. Decisions | Record the decisions later gates need, with an owner for each gate |
-| 2. SEAD prerequisites | Make the database that becomes S contain everything the backfill and lifecycle need from SEAD |
-| 3. Software | Release the backfill procedure, the coverage check and the SIMS and Shape Shifter changes of the backfill and lifecycle proposals |
-| 4. Freeze | Stop all inserts into tracked tables, in staging and production |
-| 5. Starting point | Create [state S](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md#starting-state-s), make its dump the new starting point, and replace production and every other database that must match SIMS with a copy |
-| 6. Backfill | Backfill and initialize allocators |
-| 7. Enable allocation | Enable the required operations in the Authority Service identity policy |
-| 8. Projects | Enable one project at a time, using the [project checklist](PROJECT_PROVIDER_SCOPE_CUTOVER.md) |
+| Gate | Work | Owner | Owner recorded | Result |
+|---|---|---|---|---|
+| 1. Decisions | Record the decisions later gates need, with an owner for each gate | Roger Mähler (by proxy) | 2026-12-18 | |
+| 2. SEAD prerequisites | Make the database that becomes S contain everything the backfill and lifecycle need from SEAD | Roger Mähler (by proxy) | 2026-12-18 | |
+| 3. Software | Release the backfill procedure, the coverage check and the SIMS and Shape Shifter changes of the backfill and lifecycle proposals | Roger Mähler (by proxy) | 2026-12-18 | |
+| 4. Freeze | Stop all inserts into tracked tables, in staging and production | Roger Mähler (by proxy) | 2026-12-18 | |
+| 5. Starting point | Create [state S](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md#starting-state-s), make its dump the new starting point, and replace production and every other database that must match SIMS with a copy | Roger Mähler (by proxy) | 2026-12-18 | |
+| 6. Backfill | Backfill and initialize allocators | Roger Mähler (by proxy) | 2026-12-18 | |
+| 7. Enable allocation | Enable the required operations in the Authority Service identity policy | Roger Mähler (by proxy) | 2026-12-18 | |
+| 8. Projects | Enable one project at a time, using the [project checklist](PROJECT_PROVIDER_SCOPE_CUTOVER.md) | Roger Mähler (by proxy) | 2026-12-18 | |
 
 ### Staging and production
 
@@ -98,10 +98,9 @@ Rehearse gates 2 to 7 on a disposable copy of the target database and a copy of 
 
 ## Open Questions
 
-- Who owns each gate? `TBD`. Resolve at gate 1.
 - Decided 2026-12-18 by Roger Mähler: compatibility views and removal of the old tables `tbl_dataset_masters`, `tbl_dataset_submissions` and `tbl_dataset_submission_types` are out of scope for the cutover. SEAD change control decides them in [sead_change_control#500](https://github.com/humlab-sead/sead_change_control/issues/500). Until then the old tables stay, and whatever reads them does not see new submissions. Before the first delivery after the cutover, check whether new datasets get a `master_set_id`, which some readers of `tbl_dataset_masters` join on.
-- Which provider row and code does each project use? AFL uses `afl_sth`, row 11 (decided 2026-12-17 by Roger Mähler). Decided 2026-12-18 by Roger Mähler: `strucke` uses row 17 and `skea` row 18. Neither has data in SEAD before the cutover, so there are no historical submissions to migrate for them. Every registry code now has a migration row. The Arbodat pilot uses `swedigarch`, row 4, with the schema `archeobotany/arbodat-pilot` (decided 2026-12-18 by Roger Mähler). Its SIMS scope is therefore `provider://swedigarch/archeobotany/arbodat-pilot`. Check SIMS for bindings under the earlier scope `provider://arbodat-pilot/archeobotany/arbodat-pilot` before gate 2.
-- Which database is built as S? A build from empty at v1.25.0 or later, such as staging since 2026-12-18, already has the fixed IDs, the realignment and the migrated submissions. Resolve at gate 1.
+- Decided 2026-12-18 by Roger Mähler: which provider row and code each project uses. The registry codes use these rows in `tbl_data_providers`: `bugscep` 1, `mal` 2, `swedigarch` 4, `dendro_lund` 10, `afl_sth` 11, `dendro_sth` 13, `dendro_guld` 14, `strucke` 17 and `skea` 18. AFL's code is `afl_sth` (decided 2026-12-17). `strucke` and `skea` have no data in SEAD before the cutover, so there are no historical submissions to migrate for them. The Arbodat pilot uses `swedigarch` with the schema `archeobotany/arbodat-pilot`; the `arbodat-pilot` registry record and row 15 remain, unused by the pilot. On 2026-12-18 the running Authority Service listed only the internal scopes `sead://admin`, `sead://migration` and `sead://reconciliation`, so no identities were allocated under the earlier `afl` or `arbodat-pilot` codes. One deployed project has no saved provider-schema pair and needs one before it can be ingested.
+- Decided 2026-12-18 by Roger Mähler: S is built from empty, from the change control release that gate 2 produces. Production and other databases that must match SIMS are replaced by copies of S, so data that only they hold is lost. Whether production holds data that change control does not produce is not checked. Check it before gate 5.
 - Do the deploy scripts and Sqitch's record of deployed changes work with a starting point taken partway through the plan? Not checked. Resolve before gate 5.
 - Which writers outside change control and which consumers rely on the dropped defaults are affected by the new UUID columns, or insert datasets without a `submission_id`, which the fixed submission migration makes required? Change requests up to `@2026.10` no longer rely on ID defaults. Resolve before gate 3.
 

@@ -9,6 +9,7 @@ Documents for switching SEAD to SIMS-issued identities. Start with the cutover p
 | [Backfill](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md) | Proposal | How existing SEAD identities get into SIMS (gates 2, 3, 5 and 6) |
 | [Identity lifecycle after cutover](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md) | Proposal | Who issues IDs and UUIDs, and how later deliveries link to new rows (gates 3 and 7) |
 | [Provider-schema scopes](PROJECT_PROVIDER_SCOPE_CUTOVER.md) | Proposal | Checklist for enabling each project (gate 8) |
+| [SIMS entity set](SIMS_ENTITY_SET.md) | Reference list | The entities that get SIMS identities, with their child entities |
 
 Background:
 

@@ -246,7 +246,7 @@ def test_sead_superset_spec_loads_and_validates() -> None:
     assert ecocode_definition.target_table == "tbl_ecocode_definitions"
     assert any(foreign_key.entity == "ecocode_group" for foreign_key in ecocode_definition.foreign_keys)
     assert ecocode.target_table == "tbl_ecocodes"
-    assert ecocode.aggregate_parent == "taxa"
+    assert ecocode.aggregate_parent == "ecocode_definition"
     assert any(foreign_key.entity == "ecocode_definition" for foreign_key in ecocode.foreign_keys)
     assert any(foreign_key.entity == "taxa" for foreign_key in ecocode.foreign_keys)
     assert taxonomic_order_system.target_table == "tbl_taxonomic_order_systems"
@@ -258,9 +258,10 @@ def test_sead_superset_spec_loads_and_validates() -> None:
     assert any(foreign_key.entity == "location" for foreign_key in rdb_system.foreign_keys)
     assert any(foreign_key.entity == "citation" for foreign_key in rdb_system.foreign_keys)
     assert rdb_code.target_table == "tbl_rdb_codes"
+    assert rdb_code.aggregate_parent == "rdb_system"
     assert any(foreign_key.entity == "rdb_system" for foreign_key in rdb_code.foreign_keys)
     assert rdb.target_table == "tbl_rdb"
-    assert rdb.aggregate_parent == "taxa"
+    assert rdb.aggregate_parent == "rdb_code"
     assert any(foreign_key.entity == "rdb_code" for foreign_key in rdb.foreign_keys)
     assert value_type.target_table == "tbl_value_types"
     assert any(foreign_key.entity == "unit" for foreign_key in value_type.foreign_keys)

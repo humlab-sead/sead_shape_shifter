@@ -23,12 +23,14 @@ After the backfill, SIMS is the only issuer of IDs and UUIDs for tracked entitie
 
 - who may issue IDs and UUIDs after the backfill
 - UUIDs on new rows in generated change requests
+- recording in SEAD which submission added each tracked row
 - linking to rows from earlier deliveries
 - checking new rows
 
 ## Non-Goals
 
 - backfill of existing rows
+- tools for allocating and administering identities by hand; see [sead_change_control#509](https://github.com/humlab-sead/sead_change_control/issues/509)
 - automatic reruns, resubmission and guards against stale generated change requests; see [ingester idempotency and resubmission](../CHANGE_REQUEST_INGESTER_POST_MVP/INGESTER_IDEMPOTENCY_AND_RESUBMISSION/INGESTER_IDEMPOTENCY_AND_RESUBMISSION.md)
 - when a Binding Set is associated with a change request
 - dropping ID and UUID defaults, which is part of the [starting state S](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md#starting-state-s)
@@ -50,6 +52,14 @@ Sequences are not relied on for protection. Generated change requests no longer 
 
 A generated change request writes the SIMS `tracked_identity_uuid` into each new tracked row, including `submission_uuid`.
 
+### Record which submission added each row
+
+A new SEAD table, `tbl_submission_tracked_entities`, holds `submission_id`, `tracked_entity_type_id` and `entity_uuid`, with its own integer primary key, `submission_tracked_entity_id`, and an index on `submission_id` ([sead_change_control#511](https://github.com/humlab-sead/sead_change_control/issues/511)). A generated change request writes one row for each tracked row it adds, with the same UUID as that row. Links to existing rows and updates are not recorded. SEAD assigns the primary key; the table is not tracked in SIMS. `entity_uuid` is unique, and has no foreign key because it points into many tables.
+
+A second table, `tbl_tracked_entity_types`, holds `entity_type`, `table_name` and `uuid_column_name`, so a recorded UUID can be followed from SEAD alone. It has one row for each entity in the [backfill entity set](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md#entity-set-and-names). The target model stays the source of this mapping; change requests keep the table in step with it.
+
+SIMS records what each submission bound, but not what was deployed in a given database. Without this table, only datasets carry a `submission_id`. The table must exist before the first delivery.
+
 ### Links to rows from earlier deliveries
 
 SIMS accepts an `approved_aggregate_id` when it has a tracked identity of that entity type that is not `invalidated`. It no longer requires `materialized`, so no step marks identities after deployment. The [reconciliation contract](https://github.com/humlab-sead/sead_authority_service/blob/dev/docs/proposals/RECONCILIATION_IDENTITY_CONTRACT/RECONCILIATION_IDENTITY_CONTRACT.md) defines the SIMS rule.
@@ -67,7 +77,7 @@ Constraints do not cover these cases, so generated change requests need guards f
 
 ### Coverage check
 
-The backfill's coverage check stays the single check. It must report no SEAD row without an identity and no UUID mismatch. It does not check the lifecycle state. SIMS-only identities remain allowed; they may belong to a generated change request that is pending or withdrawn.
+The backfill's coverage check stays the single check. It must report no SEAD row without an identity and no UUID mismatch. It must also report an `entity_uuid` in `tbl_submission_tracked_entities` that is missing from the table its entity type names, and any difference between `tbl_tracked_entity_types` and the entity set. It does not check the lifecycle state. SIMS-only identities remain allowed; they may belong to a generated change request that is pending or withdrawn.
 
 ## Alternatives Considered
 
@@ -96,6 +106,9 @@ On a disposable database: deploy a generated change request, then run a second d
 - `P-AC-4` The coverage check reports a UUID mismatch with entity type and ID.
 - `P-AC-5` A second delivery links by approved ID to a row created by the first, with no step in between.
 - `P-AC-6` A generated change request that inserts datasets and submissions deploys on a database built from empty at v1.24.0 or later of `sead_change_control`.
+- `P-AC-7` A deployed generated change request leaves one `tbl_submission_tracked_entities` row for each tracked row it added, with the same UUID.
+- `P-AC-8` The coverage check reports a recorded UUID that is missing from the table its entity type names.
+- `P-AC-9` `tbl_tracked_entity_types` has one row for each entity in the entity set, with its table and UUID column, and the coverage check reports any difference.
 
 ## Planning Handoff
 
@@ -105,9 +118,9 @@ On a disposable database: deploy a generated change request, then run a second d
 
 ## Open Questions
 
-- How does a hand-written SEAD change request get IDs and UUIDs from SIMS? Without defaults it cannot insert tracked rows until this is answered.
-- When a source supplies a UUID for a new row, does SIMS adopt it?
-- How does the change request builder learn about the new UUID columns, for example through the target model? Not checked.
+- Decided 2026-12-18 by Roger Mähler: tools for getting IDs and UUIDs by hand are not part of the cutover. They are followed up in [sead_change_control#509](https://github.com/humlab-sead/sead_change_control/issues/509) and `docs/proposals/SIMS_MANUAL_ALLOCATION_TOOLS.md` in `sead_change_control`. Until such a tool exists, the author of a hand-written SEAD change request has to call `POST /identity/resolve`, which allocates only the entity types that the identity policy enables. A change request cannot insert tracked rows without IDs from SIMS.
+- Decided 2026-12-18 by Roger Mähler: SIMS should adopt a UUID that a source supplies for a new row, but not as part of the cutover. It is followed up in [sead_authority_service#156](https://github.com/humlab-sead/sead_authority_service/issues/156) and `docs/proposals/future/SIMS_ADOPT_PROVIDER_UUIDS.md` in `sead_authority_service`. Until then SIMS generates its own UUID. Change requests write the UUID that SIMS returns, so adoption can be added later without changing them, and an adopted UUID counts as issued by SIMS.
+- Decided 2026-12-18 by Roger Mähler: from the target model. Each entity in the backfill entity set declares its UUID column in a `public_uuid` property next to `public_id`, such as `public_uuid: site_uuid`. The declared column is checked against the SEAD schema reference, and building a change request fails when a tracked entity has none. Entries for the columns that gate 2 adds follow that release, or are agreed with it.
 
 ## Final Recommendation
 
