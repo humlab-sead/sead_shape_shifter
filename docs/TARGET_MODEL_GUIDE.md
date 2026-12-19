@@ -163,6 +163,7 @@ entities:
 | `domains`                | No       | `[]`    | Domain tags used to filter entities when generating project templates.                                            |
 | `target_table`           | No       | `null`  | Physical table name in the target system (informational, e.g. `tbl_sites`).                                       |
 | `public_id`              | No       | `null`  | Expected `public_id` value in the project entity.                                                                 |
+| `public_uuid`            | No       | `null`  | Target column that holds the SIMS UUID, for a tracked or reconciled entity. See [UUID Column](#uuid-column).       |
 | `public_id_generation`   | No       | `null`  | `database_sequence` reserves an ID from the target database for an explicitly non-tracked entity.                 |
 | `columns`                | No       | `{}`    | Map of column name to column spec; conformance checks these against the project.                                  |
 | `unique_sets`            | No       | `[]`    | Groups of columns declared unique for the target entity; each group is a separate uniqueness rule.               |
@@ -212,6 +213,7 @@ columns:
 | `type`     | No       | A hint such as `string`, `integer`, `decimal`, `boolean`, or `date`; not checked in v1.                |
 | `nullable` | No       | Whether the destination column may contain `null` (no value); not checked in v1.                      |
 | `description` | No    | Note shown to reviewers and in generated documentation or editor help.                               |
+| `reference_entity` | No | Entity whose target ID the column holds, when the column has no foreign key in the target database. See [Columns Without A Foreign Key](#columns-without-a-foreign-key). |
 
 Each group in `unique_sets` is a separate target-side uniqueness declaration. A group can contain one column, including a UUID column, or several columns. The structural validator checks that each listed column is declared. Membership in `unique_sets` does not set the column's `required` flag. The Change Request Ingester uses complete, non-null groups for bridge collision checks; the target-model validator does not prove that values are unique in the database or use these groups to match provider records. The `required` setting controls whether a project must declare a column, while `nullable` describes whether the target column may contain null.
 
@@ -221,6 +223,35 @@ Shape Shifter treats a column as present if the project defines it directly or a
 - the `public_id` value
   - a column added by a foreign key (the related entity's `public_id`)
   - a column kept or created by an `unnest` transformation (`id_vars`, `var_name`, or `value_name`)
+
+#### UUID Column
+
+`public_uuid` names the column that holds the SIMS UUID of a row, such as `site_uuid` for `site`. Treat it like `public_id`: do not list it under `columns` or `unique_sets`, because a project does not supply its value.
+
+The structural validator reports:
+
+| Code | Reported when |
+|------|---------------|
+| `INVALID_PUBLIC_UUID_SUFFIX` | The name does not end with `_uuid`. |
+| `PUBLIC_UUID_ON_UNTRACKED_ENTITY` | The entity's effective identity is neither `tracked` nor `reconciled`. |
+| `PUBLIC_UUID_DECLARED_AS_COLUMN` | The same name is also listed under `columns`. |
+
+A missing `public_uuid` is not reported. Child and derived entities have none. A UUID column of a child entity, such as `synonym_uuid`, is an ordinary column.
+
+#### Columns Without A Foreign Key
+
+Some target columns hold another row's ID although the database has no foreign key for them. `reference_entity` records what the column refers to:
+
+```yaml
+dendro_date:
+  columns:
+    season_id:
+      type: integer
+      nullable: true
+      reference_entity: season
+```
+
+The named entity must exist in the model and declare `target_table` and `public_id`; otherwise the structural validator reports `UNKNOWN_REFERENCE_ENTITY`. `reference_entity` adds no foreign key, so it does not affect conformance, linking or insert order.
 
 ---
 
@@ -438,6 +469,7 @@ The SEAD Change Request Ingester uses some target-model fields to decide how to 
 | `columns.required`<br>`columns.nullable`<br>`columns.generated` | Required and nullable settings affect target-row checks; `generated` controls omission of generated values from inserts. Column `type` and `description` are not used by the ingester. |
 | `unique_sets`                                                   | Support collision checks for derived/bridge rows.                                                                                                                                      |
 | Entity-level `required`                                         | Affects conformance, not ingester planning.                                                                                                                                            |
+| `public_uuid`<br>`columns.reference_entity`                     | The ingester does not read these.                                                                                                                                                       |
 | `description`<br>`domains`                                     | Have no direct ingester effect. `domains` can still affect generated project scaffolds.                                                                                                |
 
 ---

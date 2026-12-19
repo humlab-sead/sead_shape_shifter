@@ -29,7 +29,7 @@
 5. [ ] `PH3-AC-7` (from `LC P-AC-5`) A second delivery links by approved ID to a row created by the first, with no step in between. *(Shared with the Authority Service.)*
 6. [ ] `PH3-AC-8` (from `LC P-AC-7`) A deployed generated change request leaves one `tbl_submission_tracked_entities` row for each tracked row it added, with the same UUID, in every deploy strategy.
 
-The Authority Service task plan covers `PH3-AC-1`, `-2`, `-9`, `-10` and `-11`: the backfill, the coverage check and the identity policy check. That plan does not exist yet. Gate 3 passes only when both plans are done.
+The Authority Service task plan covers `PH3-AC-1`, `-2`, `-9`, `-10` and `-11`: the backfill, the coverage check and the identity policy check. See the [Authority Service task plan](SEAD_IDENTITY_CUTOVER_PHASE_3_AUTHORITY_SERVICE_TASK_PLAN.md). Gate 3 passes only when both plans are done.
 
 ## Repository Findings
 
@@ -128,13 +128,13 @@ In the other direction, the Authority Service generates its entity set from the 
 
 **Tasks:**
 
-* [ ] `T1.1` **Change:** Refresh the SEAD schema reference.
+* [x] `T1.1` **Change:** Refresh the SEAD schema reference.
   * **Target:** `docs/sead/columns.csv`, `docs/sead/SCHEMA.md`.
   * **Current → required:** before v1.26.0 → v1.26.0, with the new UUID columns and the two new tables.
   * **Implementation:** Run `SEAD_HOST=127.0.0.1 SEAD_PORT=9033 SEAD_USER=sead_ro SEAD_DBNAME=sead_staging make sead-schema`.
   * **Constraints:** Review the diff. It should show UUID columns, the two renames (`property_type_uuid`, `qualifier_symbol_uuid`), `tbl_submission_tracked_entities` and `tbl_tracked_entity_types`. Stop and report any other change that affects a modelled table.
   * **Validation:** `V-5`.
-* [ ] `T1.2` **Change:** Add two properties to the target model format.
+* [x] `T1.2` **Change:** Add two properties to the target model format.
   * **Target:** `src/target_model/models.py::EntitySpec` and `ColumnSpec`; `src/target_model/spec_validator.py::TargetModelSpecValidator`.
   * **Implementation:**
     1. `EntitySpec.public_uuid: str | None`. The target column that holds the SIMS UUID.
@@ -147,7 +147,7 @@ In the other direction, the Authority Service generates its entity set from the 
     4. Run `make generate-schemas` and `make generate-target-model-schema-reference`. Describe both properties in `docs/TARGET_MODEL_GUIDE.md`.
   * **Constraints:** Both are optional, so other target models stay valid. Do not report a missing `public_uuid` here; `T2.2` does that when a run needs it.
   * **Validation:** `V-1`, `V-5`. Cases in `tests/target_model/test_models.py` and `test_spec_validator.py`: both properties parse and round-trip, and each error code has one failing and one passing case.
-* [ ] `T1.3` **Change:** Fill in both target models.
+* [x] `T1.3` **Change:** Fill in both target models.
   * **Target:** `resources/target_models/sead_standard_model.yml`, `resources/target_models/sead_taxa_tree_model.yml`.
   * **Implementation:**
     1. Add `public_uuid` below `public_id` on all 71 tracked entities with a table in the standard model, and on the 8 in the taxa model. The value is `public_id` with `_id` replaced by `_uuid`.
@@ -166,7 +166,7 @@ In the other direction, the Authority Service generates its entity set from the 
     4. Raise the model versions from 2.11.5 to 2.12.0 and from 1.0.0 to 1.1.0.
   * **Constraints:** Do not change entity names, foreign keys or identity settings.
   * **Validation:** `V-1`.
-* [ ] `T1.4` **Change:** Check the models against the schema reference.
+* [x] `T1.4` **Change:** Check the models against the schema reference.
   * **Target:** `tests/target_model/test_sead_model_schema_reference.py` `NEW`.
   * **Implementation:** Read both model files and `docs/sead/columns.csv`. Assert that:
     1. every tracked or reconciled entity with a table has a `public_uuid` that exists in that table as a `uuid`, `NOT NULL` column
@@ -175,6 +175,19 @@ In the other direction, the Authority Service generates its entity set from the 
   * **Validation:** `V-1`. Assertion 1 must fail against the old `columns.csv`.
 
 **Completion evidence:** `V-1` and `V-5` pass.
+
+**Results, 2026-12-19,** on `76dde9f8` with the Area 1 changes, on branch `feat/declare-uuid-columns-in-target-model`, not merged:
+
+| Check | Result |
+|---|---|
+| `V-1` | Pass: 636 passed, 25 of them new |
+| `V-5` | Pass |
+| `make test` | 6520 passed, 42 skipped. The frontend test that uses `targetModelSchema.json` passed. |
+| Lint, changed Python files | Black, isort, Ruff and pylint pass |
+| `T1.4` against the old `columns.csv` | Assertion 1 fails for both models, as required |
+| `public_uuid` against `sead_staging` | The 71 entity, table and column names in the standard model equal `tbl_tracked_entity_types` |
+
+Deviation in `T1.1`: the refreshed reference has one change that the task does not list. `tbl_datasets.submission_id` is now `NOT NULL`, from [sead_change_control#503](https://github.com/humlab-sead/sead_change_control/pull/503), released in v1.25.0. The standard model already declares `dataset.submission_id` as required and not nullable, so nothing in this area changed because of it.
 
 ### Area 2: Write SIMS UUIDs into new tracked rows
 
@@ -402,7 +415,7 @@ Run `V-1` to `V-4` side by side; they do not depend on each other.
 
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
-| Area 1 | Not started | None | Merge first; the Authority Service plan needs `public_uuid` |
+| Area 1 | Done | None | On `feat/declare-uuid-columns-in-target-model`, not merged. Merge first; the Authority Service plan needs `public_uuid`. See the results under Area 1. |
 | Area 2 | Not started | `T1.2` | |
 | Area 3 | Not started | `T1.2`, `T2.2` | Closes #929 |
 | Area 4 | Not started | None | Can run alongside Areas 1 to 3 |

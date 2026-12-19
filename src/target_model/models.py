@@ -47,6 +47,10 @@ class ColumnSpec(BaseModel):
     type: str | None = None
     nullable: bool | None = None
     description: str | None = None
+    reference_entity: str | None = Field(
+        default=None,
+        description="Entity whose target ID this column holds, for a column that has no foreign key in the target database.",
+    )
 
 
 class EntitySpec(BaseModel):
@@ -58,6 +62,10 @@ class EntitySpec(BaseModel):
     domains: list[str] = Field(default_factory=list)
     target_table: str | None = None
     public_id: str | None = None
+    public_uuid: str | None = Field(
+        default=None,
+        description="Target column that holds the SIMS UUID of a tracked or reconciled entity. Do not list it under columns.",
+    )
     public_id_generation: Literal["database_sequence"] | None = Field(
         default=None,
         description=(

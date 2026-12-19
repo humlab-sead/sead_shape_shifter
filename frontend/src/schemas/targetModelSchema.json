@@ -68,6 +68,19 @@
           ],
           "default": null,
           "title": "Description"
+        },
+        "reference_entity": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Entity whose target ID this column holds, for a column that has no foreign key in the target database.",
+          "title": "Reference Entity"
         }
       },
       "title": "ColumnSpec",
@@ -141,6 +154,19 @@
           ],
           "default": null,
           "title": "Public Id"
+        },
+        "public_uuid": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Target column that holds the SIMS UUID of a tracked or reconciled entity. Do not list it under columns.",
+          "title": "Public Uuid"
         },
         "public_id_generation": {
           "anyOf": [
