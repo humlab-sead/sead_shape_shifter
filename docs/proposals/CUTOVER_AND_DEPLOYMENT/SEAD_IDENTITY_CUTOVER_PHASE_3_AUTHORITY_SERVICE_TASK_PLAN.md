@@ -24,12 +24,12 @@
 
 **Acceptance criteria covered here:**
 
-1. [ ] `PH3-AC-1` (from `BF P-AC-4`, `BF P-AC-8`, `BF P-AC-10`) On a disposable database, each precondition and conflict case leaves SIMS unchanged and names the entity type and ID.
-2. [ ] `PH3-AC-2` (from `BF P-AC-5`, `BF P-AC-6`, `LC P-AC-4`) A rerun without new rows changes nothing, a rerun with new rows adds only those, and the coverage check reports missing identities and UUID mismatches with entity type and ID, without failing on SIMS-only identities.
+1. [x] `PH3-AC-1` (from `BF P-AC-4`, `BF P-AC-8`, `BF P-AC-10`) On a disposable database, each precondition and conflict case leaves SIMS unchanged and names the entity type and ID.
+2. [x] `PH3-AC-2` (from `BF P-AC-5`, `BF P-AC-6`, `LC P-AC-4`) A rerun without new rows changes nothing, a rerun with new rows adds only those, and the coverage check reports missing identities and UUID mismatches with entity type and ID, without failing on SIMS-only identities.
 3. [x] `PH3-AC-3` (from `BF P-AC-7`) An accepted link to a row with ID `0` binds through SIMS and Shape Shifter. *(SIMS half here.)*
 4. [x] `PH3-AC-7` (from `LC P-AC-5`) A second delivery links by approved ID to a row created by the first, with no step in between. *(SIMS half here.)*
 5. [x] `PH3-AC-9` (from `LC P-AC-8`) The coverage check reports a recorded UUID that is missing from the table its entity type names.
-6. [ ] `PH3-AC-10` (from `LC P-AC-9`) The coverage check reports any difference between `tbl_tracked_entity_types` and the entity set.
+6. [x] `PH3-AC-10` (from `LC P-AC-9`) The coverage check reports any difference between `tbl_tracked_entity_types` and the entity set.
 7. [ ] `PH3-AC-11` (from `CUT P-AC-6`) The identity policy check reports a name that is not a target model entity, a tracked type without an entry and a child type with an operation on, and passes on the released repository file.
 
 The Shape Shifter plan covers `PH3-AC-4`, `-5`, `-6` and `-8`, and proves the shared `PH3-AC-3` and `PH3-AC-7` end to end in its `T5.3`. Gate 3 passes only when both plans are done.
@@ -313,7 +313,7 @@ Changes after the review of the pull request:
 
 **Tasks:**
 
-* [ ] `T4.1` **Change:** Update the policy file.
+* [x] `T4.1` **Change:** Update the policy file.
   * **Target:** `config/identity_policy.yml`.
   * **Implementation:**
     1. Rename `taxa_tree_master` to `taxa`. Keep its settings.
@@ -321,7 +321,7 @@ Changes after the review of the pull request:
     3. Correct the header comment about names: they are target model entity names.
   * **Constraints:** Do not change operations on existing entries. Phase 7 does that (`D15`).
   * **Validation:** `V-1`, `V-8`. Update the `taxa_tree_master` assertions in `test_policy.py`, `test_capabilities.py` and `test_service_integration.py`. Add a test that the resolve endpoint refuses an added type with HTTP 422.
-* [ ] `T4.2` **Change:** Add the policy check.
+* [x] `T4.2` **Change:** Add the policy check.
   * **Target:** `src/identity_backfill/policy_check.py` `NEW`, `src/scripts/check_identity_policy.py` `NEW`.
   * **Implementation:**
     1. Read the policy from `--policy-file`, with the repository file as the default, or from `--url`, which calls `GET /identity/capabilities`.
@@ -331,6 +331,25 @@ Changes after the review of the pull request:
   * **Validation:** `V-1`, `V-8`. `tests/identity/test_policy_check.py` `NEW`: one wrong file for each finding, the repository file passes, the same result from the capabilities response, and `--cutover-operations` reports the repository file but passes on a file that follows `D15`.
 
 **Completion evidence:** `V-8` passes.
+
+**Results, 2026-12-19,** on `828d9a9` with the Area 4 changes, merged into `dev` in [sead_authority_service#162](https://github.com/humlab-sead/sead_authority_service/pull/162):
+
+| Check | Result |
+|---|---|
+| `V-1` | Pass: 417 passed, 107 skipped |
+| `V-2` | Pass: 1174 passed, 19 skipped |
+| `V-4` | Pass: no difference |
+| `V-7` | 46 passed, 1 failed, 1 skipped on the helper database: the same counts, failing test and skip as in Area 3 |
+| `V-8` | Pass: exit status 0 for the repository file, and for `--url` against the identity routes over HTTP. `--cutover-operations` reports the repository file with exit status 1. |
+| Policy file | The 12 earlier entries are unchanged apart from the rename. 61 added: 60 `shared_metadata` and `submission_task`. |
+| Lint | Ruff and the import check pass. Black, isort and pylint pass on the changed files. |
+
+Details that the tasks do not state:
+
+- `--cutover-operations` compares the tracked types that have a table and an entry. A missing entry is reported once, as missing.
+- The test client in `test_capabilities.py` passed the `MagicMock` class as a dependency override, so the resolve endpoint could not be called with it. It now passes a factory.
+
+`PH3-AC-11` stays open until the repository file is released in `T5.3`.
 
 ### Area 5: Document, check at full size and release
 
@@ -342,14 +361,14 @@ Changes after the review of the pull request:
 
 **Tasks:**
 
-* [ ] `T5.1` **Change:** Update the documentation.
+* [x] `T5.1` **Change:** Update the documentation.
   * **Target:**
     * `docs/SIMS/OPERATIONS.md`: a section on the backfill and coverage check, with the roles they need, the trial run, the exit status and what each finding means. Replace "Refreshing the Legacy Policy from Shape Shifter" with the generator and the policy check, and correct the policy tables.
     * `docs/SIMS/DESIGN.md`: the paragraph on approved IDs.
     * `docs/proposals/RECONCILIATION_IDENTITY_CONTRACT/RECONCILIATION_IDENTITY_CONTRACT.md`: Status, Current Behavior, and "one positive decimal aggregate ID", which becomes non-negative.
     * `docs/TESTING.md`: the new integration test.
   * **Validation:** `V-9`.
-* [ ] `T5.2` **Change:** Run the backfill on a full copy of SEAD, with the user's approval.
+* [x] `T5.2` **Change:** Run the backfill on a full copy of SEAD, with the user's approval.
   * **Target:** container `sead-cutover-phase3` on `127.0.0.1:55451`, the same one as in `T5.2` of the Shape Shifter plan. Reuse it if it exists.
   * **Implementation:**
     1. Create the container if needed:
@@ -377,6 +396,27 @@ Changes after the review of the pull request:
   * **Validation:** `V-3`, `V-9`.
 
 **Completion evidence:** `V-6` has passed and the release exists.
+
+**Results, 2026-12-19,** on `d5c7a2f` with the `T5.1` documentation changes, merged into `dev` in [sead_authority_service#163](https://github.com/humlab-sead/sead_authority_service/pull/163). `T5.3` is not done: nothing has been promoted or released.
+
+| Check | Result |
+|---|---|
+| `V-1`, `V-2` | Not rerun. Area 5 changes no code; the Area 4 results are for the same code. |
+| `V-3` | Pass: Ruff, import check, black, isort and pylint. Black and isort ran in check mode in place of `make lint`, which reformats files. |
+| `V-4` | Pass: no difference |
+| `V-6` step 2 | Exit status 1: 71 column defaults and 35 sequences of empty tables. Nothing written. |
+| `V-6` step 4 | Exit status 0, and `tracked_identities` still empty |
+| `V-6` step 5 | 269,524 identities, one for each row in the 71 tables, and 71 allocators, in 5.8 s. Five rows have ID `0`. |
+| `V-6` steps 6 and 7 | The rerun added nothing. Coverage exits with 0 and no findings. |
+| `V-9` | Not run: it needs the release |
+
+Deviations from `T5.2`:
+
+- `setup` failed on a dump of the current `sead_staging`: 66 trigram indexes on SEAD tables use a function in the `authority` schema, which the dump leaves out. They were left out of the restore into a temporary database, which was dumped to the planned file name. `setup` then created all of them when it installed `authority`. `scripts/verify_sims_identity_candidates.sh` is unchanged, so a new `dump` still fails at `setup`. This also affects `T5.2` of the Shape Shifter plan.
+- The commands need `CONFIG_FILE=config/config.yml` when `ENV_FILE=/dev/null`.
+- The container was recreated after `V-6`, so it is in its state after `setup`, with no identities. It and the dump file are kept.
+
+Outside the files that `T5.1` names, the row for the reconciliation contract proposal in the proposals index now says that it is implemented. The documented database roles of the backfill and coverage check were also tried on the container, with only those grants.
 
 ## Acceptance-Criteria Coverage
 
@@ -451,8 +491,8 @@ podman stop sead-identity-backfill
 | Area 1 | Done | `T1.2`: Shape Shifter plan, Area 1 | [sead_authority_service#160](https://github.com/humlab-sead/sead_authority_service/pull/160) is merged into `dev`, not released. See the results under Area 1. |
 | Area 2 | Done | `T1.2` | [sead_authority_service#161](https://github.com/humlab-sead/sead_authority_service/pull/161) is merged into `dev`, not released. `V-6` runs in `T5.2`. See the results under Area 2. |
 | Area 3 | Done | None | [sead_authority_service#159](https://github.com/humlab-sead/sead_authority_service/pull/159) is merged into `dev`, not released. It names #110. See the results under Area 3. |
-| Area 4 | Not started | `T1.2` | |
-| Area 5 | Not started | Areas 1 to 4 | The Shape Shifter `T5.3` waits for Areas 2 and 3 |
+| Area 4 | Done | `T1.2` | [sead_authority_service#162](https://github.com/humlab-sead/sead_authority_service/pull/162) is merged into `dev`, not released. See the results under Area 4. |
+| Area 5 | In progress | Areas 1 to 4 | `T5.1` and `T5.2` are done; the documentation is merged into `dev` in [sead_authority_service#163](https://github.com/humlab-sead/sead_authority_service/pull/163), not released. `T5.3` waits for the promotion and release. The Shape Shifter `T5.3` can start: Areas 2 and 3 are on `dev`. |
 
 ## Definition Of Done
 

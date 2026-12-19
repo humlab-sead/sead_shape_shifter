@@ -33,10 +33,10 @@ Checked on 2026-12-17 unless stated otherwise:
 - `sead_change_control` v1.26.0, with the Sqitch tag `@2026.12`, was released on 2026-12-19. A build from empty has a `NOT NULL` UUID column for each of the 71 tracked entity types, no shared UUID, and the `tbl_tracked_entity_types` and `tbl_submission_tracked_entities` tables; [#511](https://github.com/humlab-sead/sead_change_control/issues/511) is closed. It also restores the ID sequences of the four child tables in phase 2. The Sqitch verify scripts were not run.
 - AFL uses provider code `afl_sth`, row 11, in both the Shape Shifter registry and the migration (decided 2026-12-17). v1.25.0 releases it, with row 17 for `strucke` and row 18 for `skea`. [#484](https://github.com/humlab-sead/sead_change_control/issues/484) and [#485](https://github.com/humlab-sead/sead_change_control/issues/485) were closed on 2026-12-18.
 - In v1.24.0 the submission migration migrates no historical submissions ([sead_change_control#502](https://github.com/humlab-sead/sead_change_control/issues/502)). The fix, [sead_change_control#503](https://github.com/humlab-sead/sead_change_control/pull/503), is released in v1.25.0.
-- SIMS rejects `approved_aggregate_id` values below 1 and binds an approved ID only to a `materialized` identity (Authority Service `dev`).
+- Authority Service `dev` accepts `approved_aggregate_id` `0` and binds an approved ID to an identity in any state but `invalidated` (2026-12-19). The released v2.1.0 rejects values below 1 and binds only a `materialized` identity.
 - Shape Shifter no longer advances the `dataset` and `submission` sequences in generated change requests. The change is released in v2.13.0 (checked 2026-12-18). Its two disposable-database tests had not run.
 - Per the lifecycle proposal, generated change requests do not yet write the SIMS `tracked_identity_uuid`. Not rechecked.
-- The backfill procedure and coverage check do not exist. `sead_authority_service` is named for them (`D11`, 2026-12-19).
+- The backfill, the coverage check and the identity policy check are on `sead_authority_service` `dev`, not released (`D11`, 2026-12-19). On a local copy of `sead_staging` prepared as the starting point, the backfill registered 269,524 rows and the coverage check reported nothing.
 - Stated by the user, not rechecked here: one Authority Service instance runs, and it already uses the shared identity database. The identity schema was installed from a `dev` checkout. The host `identity_policy.yml` differs from the repository.
 
 ## Phase Plan
