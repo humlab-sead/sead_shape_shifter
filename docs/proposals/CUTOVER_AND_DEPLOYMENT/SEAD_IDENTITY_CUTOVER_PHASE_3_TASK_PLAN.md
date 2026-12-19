@@ -176,7 +176,7 @@ In the other direction, the Authority Service generates its entity set from the 
 
 **Completion evidence:** `V-1` and `V-5` pass.
 
-**Results, 2026-12-19,** on `76dde9f8` with the Area 1 changes, on branch `feat/declare-uuid-columns-in-target-model`, not merged:
+**Results, 2026-12-19,** on `76dde9f8` with the Area 1 changes, merged into `dev` in [#995](https://github.com/humlab-sead/sead_shape_shifter/pull/995), not released:
 
 | Check | Result |
 |---|---|
@@ -415,7 +415,7 @@ Run `V-1` to `V-4` side by side; they do not depend on each other.
 
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
-| Area 1 | Done | None | On `feat/declare-uuid-columns-in-target-model`, not merged. Merge first; the Authority Service plan needs `public_uuid`. See the results under Area 1. |
+| Area 1 | Done | None | [#995](https://github.com/humlab-sead/sead_shape_shifter/pull/995) is merged into `dev`, not released. The Authority Service `T1.2` can now use `public_uuid`. See the results under Area 1. |
 | Area 2 | Not started | `T1.2` | |
 | Area 3 | Not started | `T1.2`, `T2.2` | Closes #929 |
 | Area 4 | Not started | None | Can run alongside Areas 1 to 3 |
