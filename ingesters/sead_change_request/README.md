@@ -146,6 +146,8 @@ Current strategies:
 - `inline_staging`: stages rows in temporary tables, resolves local foreign keys, and inserts into a named target schema
 
 The ingester resolves the requested strategy from `IngesterConfig.extra["deploy_strategy"]` and passes it into artifact rendering.
+`inline_staging` also needs `extra["staging_target_schema"]`. For a saved project the backend sets it from `SHAPE_SHIFTER_INGEST_STAGING_TARGET_SCHEMA`; callers cannot set it in the request.
+Its deploy SQL requires an ID sequence only on tables where the database assigns IDs; a table loaded with SIMS IDs may have none.
 
 All three strategies apply one temporal rule. For a target column declared with type `date`, the rendered literal uses only the normalized calendar date. For a timezone-naive timestamp target, the literal keeps the normalized calendar and clock fields and drops timezone metadata without conversion. An explicitly timezone-aware target type such as `timestamp with time zone` or `timestamptz` fails with a clear `ValueError` before the artifact bundle is written.
 

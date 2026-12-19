@@ -67,6 +67,7 @@ Backend settings use the `SHAPE_SHIFTER_` prefix and are loaded from
 | `SHAPE_SHIFTER_INGEST_TARGET_PORT` | `5432` | Backend-selected PostgreSQL port for project-based Change Request generation. |
 | `SHAPE_SHIFTER_INGEST_TARGET_DBNAME` | `null` | Backend-selected PostgreSQL database name; required when that helper is used. |
 | `SHAPE_SHIFTER_INGEST_TARGET_USER` | `null` | Backend-selected PostgreSQL user; required when that helper is used. |
+| `SHAPE_SHIFTER_INGEST_STAGING_TARGET_SCHEMA` | `null` | Schema that the `inline_staging` deploy strategy writes to; required for that strategy. Use `public` for SEAD, because target checks during generation read `public`. |
 | `SHAPE_SHIFTER_INGEST_OUTPUT_DIR` | `null` | Writable root for generated Change Request bundles; required when that helper is used. Relative paths resolve under `SHAPE_SHIFTER_APPLICATION_ROOT`. |
 | `SHAPE_SHIFTER_ENABLE_FK_SUGGESTIONS` | `false` | Foreign-key candidate suggestions. |
 | `SHAPE_SHIFTER_INGESTER_PATHS` | `['ingesters']` | Ingester module directories. |

@@ -376,6 +376,28 @@ describe('IngesterForm', () => {
     expect(request.submission_context).not.toHaveProperty('data_provider_code')
   })
 
+  it('offers inline staging for Change Request runs and sends it with the project request', async () => {
+    const wrapper = mountForm({ projectName: 'pilot_bugs' })
+    await nextTick()
+
+    const deploySelect = wrapper
+      .findAllComponents({ name: 'VSelect' })
+      .find((node) => node.props('label') === 'Deploy Output *')
+    expect(deploySelect?.props('items')).toContainEqual({
+      title: 'Inline Staging SQL Package',
+      value: 'inline_staging',
+    })
+
+    deploySelect!.vm.$emit('update:modelValue', 'inline_staging')
+    await nextTick()
+
+    const request = (
+      wrapper.vm as unknown as { buildProjectRequest: () => ProjectIngesterRequest }
+    ).buildProjectRequest()
+    expect(request.deploy_strategy).toBe('inline_staging')
+    expect(wrapper.text()).toContain('adds child rows')
+  })
+
   it('enables Change Request actions only after the route project is loaded and matches', async () => {
     const wrapper = mountForm({ projectName: 'route_project', projectLoading: true })
     const vm = wrapper.vm as unknown as {

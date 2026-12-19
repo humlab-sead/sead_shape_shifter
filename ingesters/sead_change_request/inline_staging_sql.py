@@ -76,6 +76,11 @@ class StagedEntityPlan:
         return self.loads_public_id or self.allocates_public_id
 
     @property
+    def needs_id_generator(self) -> bool:
+        """Return ``True`` when the database assigns IDs, either at deployment time or through the column default."""
+        return self.allocates_public_id or not self.writes_public_id
+
+    @property
     def staging_relation(self) -> str:
         """Return the quoted temporary relation name."""
         return quote_identifier(STAGING_TABLE_PREFIX + self.entity_name)
@@ -236,9 +241,14 @@ def _resolve_insert_order(
 
 
 def _render_support_check(plans: list[StagedEntityPlan]) -> list[str]:
-    """Return a block that rejects unsupported relations, columns, or generators."""
+    """Return a block that rejects unsupported relations, columns, or generators.
+
+    An ID generator is required only where the database assigns IDs. A table loaded with SIMS IDs may have no sequence.
+    """
     values = ",\n                ".join(
-        f"({quote_string(plan.entity_name)}, {quote_string(plan.qualified_relation)}, {quote_string(plan.public_id)})" for plan in plans
+        f"({quote_string(plan.entity_name)}, {quote_string(plan.qualified_relation)}, {quote_string(plan.public_id)}, "
+        f"{'true' if plan.needs_id_generator else 'false'})"
+        for plan in plans
     )
     lines = [
         f"DO ${SUPPORT_BLOCK}$",
@@ -251,9 +261,10 @@ def _render_support_check(plans: list[StagedEntityPlan]) -> list[str]:
         "    sequence_cycles boolean;",
         "    sequence_cache bigint;",
         "    insert_trigger text;",
+        "    needs_generator boolean;",
         "BEGIN",
-        "    FOR target_entity, target_relation, target_column IN",
-        f"        SELECT * FROM (VALUES {values}) AS targets(entity, relation, column_name)",
+        "    FOR target_entity, target_relation, target_column, needs_generator IN",
+        f"        SELECT * FROM (VALUES {values}) AS targets(entity, relation, column_name, needs_generator)",
         "    LOOP",
         "        IF to_regclass(target_relation) IS NULL THEN",
         "            RAISE EXCEPTION 'Staged relation % does not exist', target_relation;",
@@ -265,21 +276,23 @@ def _render_support_check(plans: list[StagedEntityPlan]) -> list[str]:
         "        ) THEN",
         "            RAISE EXCEPTION 'Staged target column %.% does not exist', target_relation, target_column;",
         "        END IF;",
-        "        target_sequence := pg_get_serial_sequence(target_relation, target_column);",
-        "        IF target_sequence IS NULL THEN",
-        "            RAISE EXCEPTION 'No ID generator is associated with %.%', target_relation, target_column;",
-        "        END IF;",
-        "        SELECT seqincrement, seqcycle, seqcache INTO sequence_increment, sequence_cycles, sequence_cache",
-        "        FROM pg_sequence WHERE seqrelid = target_sequence::regclass;",
-        "        IF sequence_increment IS NULL OR sequence_increment <= 0 THEN",
-        "            RAISE EXCEPTION 'Sequence % for %.% must use a positive increment',",
-        "                target_sequence, target_relation, target_column;",
-        "        END IF;",
-        "        IF sequence_cycles THEN",
-        "            RAISE EXCEPTION 'Sequence % for %.% must not cycle', target_sequence, target_relation, target_column;",
-        "        END IF;",
-        "        IF sequence_cache > 1 THEN",
-        "            RAISE EXCEPTION 'Sequence % for %.% must use CACHE 1', target_sequence, target_relation, target_column;",
+        "        IF needs_generator THEN",
+        "            target_sequence := pg_get_serial_sequence(target_relation, target_column);",
+        "            IF target_sequence IS NULL THEN",
+        "                RAISE EXCEPTION 'No ID generator is associated with %.%', target_relation, target_column;",
+        "            END IF;",
+        "            SELECT seqincrement, seqcycle, seqcache INTO sequence_increment, sequence_cycles, sequence_cache",
+        "            FROM pg_sequence WHERE seqrelid = target_sequence::regclass;",
+        "            IF sequence_increment IS NULL OR sequence_increment <= 0 THEN",
+        "                RAISE EXCEPTION 'Sequence % for %.% must use a positive increment',",
+        "                    target_sequence, target_relation, target_column;",
+        "            END IF;",
+        "            IF sequence_cycles THEN",
+        "                RAISE EXCEPTION 'Sequence % for %.% must not cycle', target_sequence, target_relation, target_column;",
+        "            END IF;",
+        "            IF sequence_cache > 1 THEN",
+        "                RAISE EXCEPTION 'Sequence % for %.% must use CACHE 1', target_sequence, target_relation, target_column;",
+        "            END IF;",
         "        END IF;",
         "        SELECT trigger_row.tgname INTO insert_trigger FROM pg_trigger AS trigger_row",
         "        WHERE trigger_row.tgrelid = target_relation::regclass AND NOT trigger_row.tgisinternal",

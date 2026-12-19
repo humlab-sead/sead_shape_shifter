@@ -1679,3 +1679,131 @@ def test_attach_local_only_approvals_rejects_child_link_when_group_changes(monke
 
     with pytest.raises(ProjectIngesterConfigurationError, match="key 'D'.*re-export the reconciliation group"):
         _attach_group_context(monkeypatch, tmp_path, catalog)
+
+
+def staging_request(deploy_strategy: str | None = "inline_staging") -> ProjectIngesterRequest:
+    """Build a valid request that selects one deploy strategy."""
+    return request().model_copy(update={"deploy_strategy": deploy_strategy})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("deploy_strategy", ["inline_staging", " Inline_Staging "])
+async def test_inline_staging_receives_the_backend_target_schema(monkeypatch, tmp_path, deploy_strategy) -> None:
+    """The saved-project request can select inline staging because the backend supplies the schema."""
+    project_service, _ = install_common_mocks(monkeypatch)
+    FakeTableIngester.instances.clear()
+    service = project_ingester_service(project_service, runtime_settings=settings(tmp_path, INGEST_STAGING_TARGET_SCHEMA="public"))
+
+    result = await service.validate_project_tables("sead_change_request", authorized_project(), staging_request(deploy_strategy))
+
+    assert result.is_valid is True
+    assert FakeTableIngester.instances[-1].config.extra["staging_target_schema"] == "public"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("deploy_strategy", [None, "inline_insert", "copy_csv"])
+async def test_other_deploy_strategies_receive_no_staging_schema(monkeypatch, tmp_path, deploy_strategy) -> None:
+    """The ingester rejects a staging schema for other strategies, so the configured setting is not passed."""
+    project_service, _ = install_common_mocks(monkeypatch)
+    FakeTableIngester.instances.clear()
+    service = project_ingester_service(project_service, runtime_settings=settings(tmp_path, INGEST_STAGING_TARGET_SCHEMA="public"))
+
+    result = await service.validate_project_tables("sead_change_request", authorized_project(), staging_request(deploy_strategy))
+
+    assert result.is_valid is True
+    assert "staging_target_schema" not in FakeTableIngester.instances[-1].config.extra
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("schema", [None, "  "])
+async def test_inline_staging_without_a_target_schema_setting_stops_before_normalization(monkeypatch, tmp_path, schema) -> None:
+    """A missing server setting is reported by name before provider or table work."""
+    project_service, calls = install_common_mocks(monkeypatch)
+    provider_service = FakeProjectDataProviderService()
+    service = project_ingester_service(
+        project_service,
+        provider_service=provider_service,
+        runtime_settings=settings(tmp_path, INGEST_STAGING_TARGET_SCHEMA=schema),
+    )
+
+    validation = await service.validate_project_tables("sead_change_request", authorized_project(), staging_request())
+    ingestion = await service.ingest_project_tables("sead_change_request", authorized_project(), staging_request())
+
+    assert validation.is_valid is False
+    assert "INGEST_STAGING_TARGET_SCHEMA" in validation.errors[0]
+    assert ingestion.success is False
+    assert "INGEST_STAGING_TARGET_SCHEMA" in (ingestion.error_details or "")
+    assert not provider_service.projects
+    assert not calls
+
+
+class _AllocatingSimsClient:
+    """Allocate one SIMS ID per requested row in a confirmed Binding Set."""
+
+    async def resolve_batch(self, items, submission_context) -> dict[str, Any]:  # pylint: disable=unused-argument
+        outcomes = [{"target_id": 900, "tracked_identity_uuid": None} for _ in items]
+        return {"outcomes": outcomes, "binding_set_uuid": "binding-staging", "binding_set_state": "confirmed"}
+
+    async def get_binding_set_state(self, binding_set_uuid: str) -> str:  # pylint: disable=unused-argument
+        return "confirmed"
+
+    async def associate_change_request(self, binding_set_uuid: str, change_request_name: str) -> None:  # pylint: disable=unused-argument
+        return None
+
+
+def aggregate_target_model() -> dict[str, Any]:
+    """Build a tracked parent with one child that only inline staging can write."""
+    return {
+        "model": {"name": "SEAD Test Model", "version": "0.1.0"},
+        "entities": {
+            "dataset": {
+                "role": "fact",
+                "public_id": "dataset_id",
+                "target_table": "tbl_datasets",
+                "columns": {"dataset_name": {"required": True, "type": "string", "nullable": False}},
+            },
+            "analysis_entity": {
+                "role": "fact",
+                "public_id": "analysis_entity_id",
+                "target_table": "tbl_analysis_entities",
+                "aggregate_parent": "dataset",
+                "columns": {"dataset_id": {"required": True, "type": "integer", "nullable": False}},
+                "foreign_keys": [{"entity": "dataset", "required": True}],
+            },
+        },
+        "constraints": [],
+    }
+
+
+@pytest.mark.asyncio
+async def test_saved_project_writes_a_new_child_row_with_inline_staging(monkeypatch, tmp_path) -> None:
+    """A new child row, blocked by the direct strategies, is staged through the real ingester."""
+    tables = {
+        "dataset": pd.DataFrame({"system_id": [10], "dataset_id": [None], "dataset_name": ["D1"]}),
+        "analysis_entity": pd.DataFrame({"system_id": [100], "analysis_entity_id": [None], "dataset_id": [10]}),
+    }
+    project_service, _ = install_common_mocks(monkeypatch, registry_ingester=SeadChangeRequestIngester, table_store=tables)
+    mapped = core_project(target_model=aggregate_target_model())
+    monkeypatch.setattr(project_ingester_module.ProjectMapper, "to_core", staticmethod(lambda project: mapped))
+    monkeypatch.setattr(
+        project_ingester_module,
+        "inject_ingester_runtime_dependencies",
+        lambda key, extra, configured_settings: {**extra, "sims_client": _AllocatingSimsClient()},
+    )
+    monkeypatch.setattr(project_ingester_module, "inject_ingester_database_dependencies", lambda key, extra, db_config: extra)
+    service = project_ingester_service(
+        project_service,
+        runtime_settings=settings(
+            tmp_path, INGEST_STAGING_TARGET_SCHEMA="public", INGEST_OUTPUT_DIR=tmp_path / "generated/change-requests"
+        ),
+    )
+
+    direct = await service.ingest_project_tables("sead_change_request", authorized_project(), staging_request("inline_insert"))
+    staged = await service.ingest_project_tables("sead_change_request", authorized_project(), staging_request())
+
+    assert direct.success is False
+    assert "inherit_aggregate" in (direct.error_details or "")
+    assert staged.success is True, staged.error_details
+    assert staged.deploy_artifact is not None
+    assert staged.deploy_artifact["metadata"]["deploy_strategy"] == "inline_staging"
+    assert "tbl_analysis_entities" in staged.deploy_artifact["deploy_sql"]
