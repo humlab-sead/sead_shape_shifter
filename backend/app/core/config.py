@@ -118,6 +118,8 @@ class Settings(BaseSettings):
     INGEST_TARGET_PORT: int = Field(default=5432, ge=1, le=65535)
     INGEST_TARGET_DBNAME: str | None = None
     INGEST_TARGET_USER: str | None = None
+    # Schema that the inline_staging deploy strategy writes to. Target checks during generation read `public`.
+    INGEST_STAGING_TARGET_SCHEMA: str | None = None
     INGEST_OUTPUT_DIR: Path | None = None
 
     MATERIALIZATION_INLINE_THRESHOLD: int = 20  # Rows below which data is stored inline in YAML

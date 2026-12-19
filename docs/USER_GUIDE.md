@@ -1125,6 +1125,16 @@ either restore the key list the registered contract holds or, when the new keys 
 approved contract, move the project to a new provider schema. See
 [OPERATIONS.md](OPERATIONS.md#provider-scope-key-contract-conflicts).
 
+**Deploy Output.** The choice decides how the bundle writes rows:
+
+- **Inline SQL Insert Package** (default) and **COPY CSV Bundle** write rows whose target IDs are known when the
+  bundle is generated. A new child row, such as `analysis_entity` or `abundance`, has no target ID of its own,
+  so the run blocks it.
+- **Inline Staging SQL Package** stages the rows and lets the database assign child IDs when the deploy SQL runs.
+  Use it when the delivery adds child rows. Each child table needs an ID default, and the server must set
+  `SHAPE_SHIFTER_INGEST_STAGING_TARGET_SCHEMA` (see [OPERATIONS.md](OPERATIONS.md)). New child rows of
+  `value_type` are not supported yet.
+
 The response and the emitted `manifest.json` both show the effective `scope_name` and `run_id`.
 A `run_id` is meaningful only together with its scope, so compare the two values together.
 

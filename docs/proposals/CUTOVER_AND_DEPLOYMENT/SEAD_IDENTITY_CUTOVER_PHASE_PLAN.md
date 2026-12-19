@@ -362,7 +362,7 @@ Enable projects one at a time with the [project checklist](PROJECT_PROVIDER_SCOP
 - approval of the project checklist proposal, and its open questions
 - before `arbodat-taxa` delivers, the [taxa changes](PROJECT_PROVIDER_SCOPE_CUTOVER.md#taxa-changes-prerequisite) ([#977](https://github.com/humlab-sead/sead_shape_shifter/issues/977))
 - before checklist step 6 for a project on the standard target model, a fix or decision for [#830](https://github.com/humlab-sead/sead_shape_shifter/issues/830)
-- before checklist step 6 for a delivery that adds child rows, `inline_staging` selectable from a saved project ([#980](https://github.com/humlab-sead/sead_shape_shifter/issues/980))
+- before checklist step 6 for a delivery that adds child rows, `SHAPE_SHIFTER_INGEST_STAGING_TARGET_SCHEMA` set on the server, so that `inline_staging` can be selected ([#980](https://github.com/humlab-sead/sead_shape_shifter/issues/980))
 
 **Outputs**
 

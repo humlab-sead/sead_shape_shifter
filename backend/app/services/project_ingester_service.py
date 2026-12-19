@@ -29,7 +29,8 @@ from backend.app.services.project_data_provider_service import ProjectDataProvid
 from backend.app.services.project_service import ProjectService, get_project_service
 from backend.app.services.reconciliation.mapping_manager import EntityMappingManager
 from ingesters.sead_change_request.contracts import TrustedProjectContext
-from ingesters.sead_change_request.input_resolution import TRUSTED_PROJECT_CONTEXT_KEY
+from ingesters.sead_change_request.input_resolution import STAGING_TARGET_SCHEMA_KEY, TRUSTED_PROJECT_CONTEXT_KEY
+from ingesters.sead_change_request.sql_builder import INLINE_STAGING_DEPLOY_ARTIFACT_STRATEGY
 from src.reconciliation.mapping_model import Alias, Link, LinkOwner, LinkSource, LocalOnlyApproval, MappingCatalog
 from src.reconciliation.model import DecisionStatus, EntityResolutionCatalog
 from src.specifications import CompositeProjectSpecification
@@ -257,6 +258,7 @@ class ProjectIngesterService:
             raise ProjectIngesterConfigurationError("Project ingester settings are missing: " + ", ".join(missing))
         if self.settings.INGEST_OUTPUT_DIR is None:
             raise ProjectIngesterConfigurationError("Project ingester setting INGEST_OUTPUT_DIR is required")
+        staging_target_schema = self._resolve_staging_target_schema(key, request)
 
         target_model_data = core_project.cfg.get("metadata", {}).get("target_model")
         if target_model_data is None:
@@ -288,6 +290,8 @@ class ProjectIngesterService:
             extra["foreign_key_value_sources"] = foreign_key_value_sources
         if request.deploy_strategy is not None:
             extra["deploy_strategy"] = request.deploy_strategy
+        if staging_target_schema is not None:
+            extra[STAGING_TARGET_SCHEMA_KEY] = staging_target_schema
 
         extra = inject_ingester_runtime_dependencies(key, extra, self.settings)
         host = self.settings.INGEST_TARGET_HOST
@@ -317,6 +321,19 @@ class ProjectIngesterService:
             output_folder=str(self.settings.INGEST_OUTPUT_DIR),
             extra=extra,
         )
+
+    def _resolve_staging_target_schema(self, key: str, request: ProjectIngesterRequest) -> str | None:
+        """Return the backend staging schema when the request selects inline staging, otherwise None.
+
+        Raises ProjectIngesterConfigurationError when inline staging is selected and the setting is empty.
+        """
+        strategy = (request.deploy_strategy or "").strip().lower()
+        if key != "sead_change_request" or strategy != INLINE_STAGING_DEPLOY_ARTIFACT_STRATEGY:
+            return None
+        schema = (self.settings.INGEST_STAGING_TARGET_SCHEMA or "").strip()
+        if not schema:
+            raise ProjectIngesterConfigurationError("Deploy strategy 'inline_staging' requires the setting INGEST_STAGING_TARGET_SCHEMA")
+        return schema
 
     def _attach_local_only_approvals(
         self,
