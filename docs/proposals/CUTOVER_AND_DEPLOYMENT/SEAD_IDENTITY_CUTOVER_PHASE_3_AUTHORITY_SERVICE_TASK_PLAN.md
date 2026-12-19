@@ -105,7 +105,7 @@ The effective identity of an entity is declared, or follows from its role and `a
 
 **Tasks:**
 
-* [ ] `T1.1` **Change:** Write the generator and the loader.
+* [x] `T1.1` **Change:** Write the generator and the loader.
   * **Target:** `src/identity_backfill/__init__.py` `NEW`, `src/identity_backfill/entity_set.py` `NEW`, `src/scripts/generate_identity_entity_set.py` `NEW`, `Makefile`.
   * **Implementation:**
     1. File format:
@@ -125,12 +125,26 @@ The effective identity of an entity is declared, or follows from its role and `a
     6. The loader returns frozen dataclasses and refuses a file with duplicate types or tables.
   * **Constraints:** Do not import Shape Shifter code. Sort the output, so the diff is stable.
   * **Validation:** `V-1`. `tests/identity/test_entity_set.py` `NEW`, with a small model and column file: each identity default, each failure in step 3, `--check` on an equal and a changed file, and duplicates.
-* [ ] `T1.2` **Change:** Generate and commit the file.
+* [x] `T1.2` **Change:** Generate and commit the file.
   * **Target:** `src/identity_backfill/entity_set.yml` `NEW`.
   * **Constraints:** Expect 71 entities, 1 without a table and 66 untracked. If the numbers differ, find out why before committing. Never edit the file by hand.
   * **Validation:** `V-1`, `V-4`. A test asserts that the 71 types match the rule that the UUID column is the ID column with `_id` replaced by `_uuid`.
 
 **Completion evidence:** `V-4` passes.
+
+**Results, 2026-12-19,** on `e6cab0f` with the Area 1 changes, merged into `dev` in [sead_authority_service#160](https://github.com/humlab-sead/sead_authority_service/pull/160). The inputs are target model 2.12.0 and the schema reference from `sead_shape_shifter` `4e77fdb1`.
+
+| Check | Result |
+|---|---|
+| `V-1` | Pass: 346 passed, 75 skipped |
+| `V-2` | Pass: 1174 passed, 19 skipped |
+| `V-4` | Pass: no difference |
+| Numbers in the file | 71 entities, 1 without a table and 66 untracked, as expected |
+| Comparison with Shape Shifter | `resolve_effective_identity` gives the same tracked and untracked entities for all 138 |
+| Comparison with `sead_staging` | The entity, table and UUID column names equal `tbl_tracked_entity_types` |
+| Lint, changed files | Ruff, import check, black, isort and pylint pass |
+
+Two details that the task does not state: the generator also refuses an entity whose settings give no identity, because it would belong in no list, and the loader also refuses a type that is in two of the three lists.
 
 ### Area 2: Backfill and coverage check
 
@@ -406,7 +420,7 @@ podman stop sead-identity-backfill
 
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
-| Area 1 | Not started | `T1.2`: Shape Shifter plan, Area 1 | |
+| Area 1 | Done | `T1.2`: Shape Shifter plan, Area 1 | [sead_authority_service#160](https://github.com/humlab-sead/sead_authority_service/pull/160) is merged into `dev`, not released. See the results under Area 1. |
 | Area 2 | Not started | `T1.2` | |
 | Area 3 | Done | None | [sead_authority_service#159](https://github.com/humlab-sead/sead_authority_service/pull/159) is merged into `dev`, not released. It names #110. See the results under Area 3. |
 | Area 4 | Not started | `T1.2` | |
