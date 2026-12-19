@@ -26,9 +26,9 @@
 
 1. [ ] `PH3-AC-1` (from `BF P-AC-4`, `BF P-AC-8`, `BF P-AC-10`) On a disposable database, each precondition and conflict case leaves SIMS unchanged and names the entity type and ID.
 2. [ ] `PH3-AC-2` (from `BF P-AC-5`, `BF P-AC-6`, `LC P-AC-4`) A rerun without new rows changes nothing, a rerun with new rows adds only those, and the coverage check reports missing identities and UUID mismatches with entity type and ID, without failing on SIMS-only identities.
-3. [ ] `PH3-AC-3` (from `BF P-AC-7`) An accepted link to a row with ID `0` binds through SIMS and Shape Shifter. *(SIMS half here.)*
+3. [x] `PH3-AC-3` (from `BF P-AC-7`) An accepted link to a row with ID `0` binds through SIMS and Shape Shifter. *(SIMS half here.)*
 4. [x] `PH3-AC-7` (from `LC P-AC-5`) A second delivery links by approved ID to a row created by the first, with no step in between. *(SIMS half here.)*
-5. [ ] `PH3-AC-9` (from `LC P-AC-8`) The coverage check reports a recorded UUID that is missing from the table its entity type names.
+5. [x] `PH3-AC-9` (from `LC P-AC-8`) The coverage check reports a recorded UUID that is missing from the table its entity type names.
 6. [ ] `PH3-AC-10` (from `LC P-AC-9`) The coverage check reports any difference between `tbl_tracked_entity_types` and the entity set.
 7. [ ] `PH3-AC-11` (from `CUT P-AC-6`) The identity policy check reports a name that is not a target model entity, a tracked type without an entry and a child type with an operation on, and passes on the released repository file.
 
@@ -156,7 +156,7 @@ Two details that the task does not state: the generator also refuses an entity w
 
 **Tasks:**
 
-* [ ] `T2.1` **Change:** Read the two databases.
+* [x] `T2.1` **Change:** Read the two databases.
   * **Target:** `src/identity_backfill/sead_state.py` `NEW`, `src/identity_backfill/sims_state.py` `NEW`.
   * **Implementation:**
     1. From SEAD, for each entity: the ID and UUID of every row, column defaults, and the last value issued by a sequence that the ID column owns. Also: each sequence in schema `public` owned by a table outside the set, with its next value and the highest value in its column; and the contents of `tbl_tracked_entity_types` and `tbl_submission_tracked_entities`.
@@ -164,7 +164,7 @@ Two details that the task does not state: the generator also refuses an entity w
     3. A missing table or column is returned as a finding, not raised as an error.
   * **Constraints:** Quote table and column names with `psycopg.sql`. Read through the two existing connection functions.
   * **Validation:** `V-5`.
-* [ ] `T2.2` **Change:** Compare them.
+* [x] `T2.2` **Change:** Compare them.
   * **Target:** `src/identity_backfill/checks.py` `NEW`. Functions without database access that take the data from `T2.1` and return findings.
   * **Implementation:** Each finding has a code, an entity type or table, up to 20 IDs and the total number.
     1. **Preconditions:**
@@ -189,7 +189,7 @@ Two details that the task does not state: the generator also refuses an entity w
        * for information only: the number of SIMS identities without a SEAD row, for each type
   * **Constraints:** Coverage does not look at the lifecycle state (`LC`, Coverage check).
   * **Validation:** `V-1`. `tests/identity/test_backfill_checks.py` `NEW`: one failing and one passing case for each item, asserting the code, entity type and ID; ID `0`; an empty table.
-* [ ] `T2.3` **Change:** Add the two commands.
+* [x] `T2.3` **Change:** Add the two commands.
   * **Target:** `src/identity_backfill/backfill.py` `NEW`, `src/scripts/backfill_identities.py` `NEW`, `src/scripts/check_identity_coverage.py` `NEW`.
   * **Implementation:**
     1. Both commands call `setup_config_store()` and first print the host, port, database and user of both connections.
@@ -203,7 +203,7 @@ Two details that the task does not state: the generator also refuses an entity w
     9. Exit status for both: 0 clean, 1 findings, 2 could not run.
   * **Constraints:** Add no endpoint. Nothing that `main.py` loads may import `src.identity_backfill`. After SIMS has allocated IDs that are deployed in SEAD, the backfill refuses to run; that is intended, because it is a one-time step.
   * **Validation:** `V-5`, `V-6`. `tests/identity/test_backfill_checks.py` also imports `main` in a new process and asserts that `src.identity_backfill` is not loaded.
-* [ ] `T2.4` **Change:** Test both commands on disposable databases.
+* [x] `T2.4` **Change:** Test both commands on disposable databases.
   * **Target:** `tests/identity/test_backfill_integration.py` `NEW`, `tests/identity/sql/make_state_s.sql` `NEW`.
   * **Implementation:**
     1. Build a SEAD database from `entity_set.yml`: the 71 tables, the two record tables, and one child table with a sequence. Install the identity schema with `schema/build_identity_sql.sh` in a second database. Reuse `psql`, `service_env` and `start_service` from `test_two_instances_integration.py`, with the same skip rule.
@@ -223,6 +223,34 @@ Two details that the task does not state: the generator also refuses an entity w
   * **Validation:** `V-5`.
 
 **Completion evidence:** `V-5` passes with no skipped tests, and the results of `V-6` are recorded.
+
+**Results, 2026-12-19,** on `1b189bc` with the Area 2 changes, merged into `dev` in [sead_authority_service#161](https://github.com/humlab-sead/sead_authority_service/pull/161):
+
+| Check | Result |
+|---|---|
+| `V-1` | Pass: 391 passed, 107 skipped. The 32 extra skips are the new database tests. |
+| `V-2` | Pass: 1174 passed, 19 skipped |
+| `V-4` | Pass: no difference |
+| `V-5` | Pass: 32 passed, none skipped, on a temporary `postgis/postgis:18-3.6` container that was removed afterwards |
+| `V-6` | Not run: it is part of `T5.2` |
+| Lint, changed files | Ruff, import check, black, isort and pylint pass |
+| Reader and preconditions on `sead_staging`, read-only | 269,524 rows and 71 entity types. The only findings are 71 column defaults and 35 sequences of empty tables, as in Repository Findings. |
+
+Details that the tasks do not state:
+
+- The coverage check does not read sequences, so a role with only `SELECT` on the tables can run it.
+- A row without a UUID is a coverage mismatch, because its identity has one.
+- Two tests are added to `T2.4`: a coverage finding after the inserts rolls the backfill back, and a lock on a SEAD table gives exit status 2 after the lock timeout.
+
+Changes after the review of the pull request, with four more tests in `T2.4`:
+
+- The backfill commits only if the SEAD transaction, which holds the table locks, is still alive. A SEAD failure after the commit is reported as committed, with exit status 0 and a request to run the coverage check.
+- The idle transaction timeout is off on the SEAD connection.
+- The wait for the identity table locks is limited to 5 seconds, because the SEAD tables are locked during it.
+
+The SEAD locks last only as long as the connection, so they do not replace the write freeze of phase 4.
+
+`PH3-AC-1`, `-2` and `-10` also need `V-6`.
 
 ### Area 3: Change the SIMS rules for approved IDs
 
@@ -421,7 +449,7 @@ podman stop sead-identity-backfill
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
 | Area 1 | Done | `T1.2`: Shape Shifter plan, Area 1 | [sead_authority_service#160](https://github.com/humlab-sead/sead_authority_service/pull/160) is merged into `dev`, not released. See the results under Area 1. |
-| Area 2 | Not started | `T1.2` | |
+| Area 2 | Done | `T1.2` | [sead_authority_service#161](https://github.com/humlab-sead/sead_authority_service/pull/161) is merged into `dev`, not released. `V-6` runs in `T5.2`. See the results under Area 2. |
 | Area 3 | Done | None | [sead_authority_service#159](https://github.com/humlab-sead/sead_authority_service/pull/159) is merged into `dev`, not released. It names #110. See the results under Area 3. |
 | Area 4 | Not started | `T1.2` | |
 | Area 5 | Not started | Areas 1 to 4 | The Shape Shifter `T5.3` waits for Areas 2 and 3 |
