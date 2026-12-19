@@ -2,7 +2,7 @@
 
 ## Status
 
-- Proposed cutover — draft for review
+- Approved 2026-12-19 by Roger Mähler; not implemented
 - Scope: the order and gates for switching SEAD to SIMS-issued identities
 - Goal: one ordered list of prerequisites that several owners can follow
 
@@ -64,6 +64,8 @@ Staging and production share one identity database, so the cutover covers both. 
 
 The freeze lasts until gate 6 passes. From then on, only change requests that use SIMS-issued IDs and UUIDs may insert tracked rows. Provider rows belong to the backfill entity set, so they must be part of S. [Allow new classifier rows](../ALLOW_NEW_CLASSIFIER_ROWS.md) follows after gate 7.
 
+Decided 2026-12-19 by Roger Mähler: no new data is entered into SEAD. Data entry is on hold until Shape Shifter delivers change requests, and this hold is how the freeze is enforced. At the start of the freeze, record for both staging and production, with the date, the row count and highest ID of each tracked table and the last change request deployed according to the Sqitch registry.
+
 ### Regenerated change requests
 
 Before a regenerated change request is added to the Sqitch plan, withdraw the earlier generated change request for the same submission, and record who checked this. A SIMS Binding Set status does not revoke generated SQL. A generated change request that is already deployed is not withdrawn; correct it with a new change request.
@@ -95,14 +97,17 @@ Rehearse gates 2 to 7 on a disposable copy of the target database and a copy of 
 - `P-AC-3` Gate 7 includes a deployed change request that used live SIMS allocation.
 - `P-AC-4` No regenerated change request enters the Sqitch plan while an earlier generated change request for the same submission is still pending.
 - `P-AC-5` Before gate 6, production holds the same value as S in every ID and UUID column of the backfill entity set.
+- `P-AC-6` Before the gate 7 test change request, the running identity policy names only target model entities, has an entry for every tracked type, and allows the decided operations, with child types off.
 
 ## Open Questions
 
 - Decided 2026-12-18 by Roger Mähler: compatibility views and removal of the old tables `tbl_dataset_masters`, `tbl_dataset_submissions` and `tbl_dataset_submission_types` are out of scope for the cutover. SEAD change control decides them in [sead_change_control#500](https://github.com/humlab-sead/sead_change_control/issues/500). Until then the old tables stay, and whatever reads them does not see new submissions. Before the first delivery after the cutover, check whether new datasets get a `master_set_id`, which some readers of `tbl_dataset_masters` join on.
 - Decided 2026-12-18 by Roger Mähler: which provider row and code each project uses. The registry codes use these rows in `tbl_data_providers`: `bugscep` 1, `mal` 2, `swedigarch` 4, `dendro_lund` 10, `afl_sth` 11, `dendro_sth` 13, `dendro_guld` 14, `strucke` 17 and `skea` 18. AFL's code is `afl_sth` (decided 2026-12-17). `strucke` and `skea` have no data in SEAD before the cutover, so there are no historical submissions to migrate for them. The Arbodat pilot uses `swedigarch` with the schema `archeobotany/arbodat-pilot`; the `arbodat-pilot` registry record and row 15 remain, unused by the pilot. On 2026-12-18 the running Authority Service listed only the internal scopes `sead://admin`, `sead://migration` and `sead://reconciliation`, so no identities were allocated under the earlier `afl` or `arbodat-pilot` codes. One deployed project has no saved provider-schema pair and needs one before it can be ingested.
 - Decided 2026-12-18 by Roger Mähler: S is built from empty, from the change control release that gate 2 produces. Production and other databases that must match SIMS are replaced by copies of S, so data that only they hold is lost. Whether production holds data that change control does not produce is not checked. Check it before gate 5.
-- Do the deploy scripts and Sqitch's record of deployed changes work with a starting point taken partway through the plan? Not checked. Resolve before gate 5.
-- Which writers outside change control and which consumers rely on the dropped defaults are affected by the new UUID columns, or insert datasets without a `submission_id`, which the fixed submission migration makes required? Change requests up to `@2026.10` no longer rely on ID defaults. Resolve before gate 3.
+- Do the deploy scripts and Sqitch's record of deployed changes work with a starting point taken partway through the plan? Not checked. Decided 2026-12-19 by Roger Mähler: check it in phase 2, before the freeze. The owner of gate 2 records the result.
+- Decided 2026-12-19 by Roger Mähler: no writer outside change control is allowed to write to the SEAD `public` schema, and no consumer is affected by the new UUID columns. Deviations are handled as bugs.
+- Decided 2026-12-19 by Roger Mähler: at gate 7 the Authority Service identity policy allows `bind_existing` and `allocate_new` for every entity type in the [SIMS entity set](SIMS_ENTITY_SET.md), except `sample_group`, `sample`, `dataset` and `submission`, which allow only `allocate_new`. Child entities stay off. The taxon type is named `taxa` after the phase 3 rename. The repository file `config/identity_policy.yml` was compared; the file on the host differs, was not read, and must end up with the same operations.
+- Decided 2026-12-19 by Roger Mähler: where entity names differ, the target model is the source of truth.
 
 ## Final Recommendation
 

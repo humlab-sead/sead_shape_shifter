@@ -164,7 +164,7 @@ Accept `approved_aggregate_id = 0` in the resolve request. Allocation still neve
 - Anything that relies on the dropped defaults fails until it supplies values.
 - A sequence outside the entity set can fall behind again if a later change request inserts explicit IDs.
 - Dropping defaults does not stop a writer that calls `nextval` or chooses its own IDs.
-- The effect of the new UUID columns on SEAD views, Clearinghouse functions and other consumers has not been checked.
+- Decided 2026-12-19 by Roger Mähler: no consumer is affected by the new UUID columns. A deviation is handled as a bug.
 - Verification detects later drift but does not prevent it.
 - Backfilled identities are normal SIMS records. Removing them means deleting or invalidating them and resetting allocators.
 - The backfill needs a realigned database. A build from empty, such as staging since 2026-12-17, is realigned. Production was not checked.
@@ -210,6 +210,7 @@ On a disposable database in state S:
 - `sead_identity` is in its own identity database, shared by staging and production. The backfill reads SEAD and writes the identity database over two connections; only the identity writes are one transaction.
 - SIMS-only identities are allowed; no cross-schema foreign keys.
 - ID corrections are part of S. Sites are the only entity whose IDs need correction. The site correction and the fixed tracked IDs are released in `sead_change_control` v1.24.0.
+- Decided 2026-12-19 by Roger Mähler: the backfill procedure and coverage check are in `sead_authority_service`.
 
 **Preserve**
 

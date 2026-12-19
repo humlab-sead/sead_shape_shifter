@@ -2,7 +2,7 @@
 
 ## Status
 
-- Proposed cutover — draft for review
+- Approved 2026-12-19 by Roger Mähler; not implemented
 - Scope: a per-project checklist for using a provider-schema scope in production; no application code
 - Goal: enable projects one at a time, with a recorded check for each
 
