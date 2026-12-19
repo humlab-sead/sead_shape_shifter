@@ -397,7 +397,7 @@ Details that the tasks do not state:
 
 **Completion evidence:** `V-6` has passed and the release exists.
 
-**Results, 2026-12-19,** on `d5c7a2f` with the `T5.1` documentation changes, which are in [sead_authority_service#163](https://github.com/humlab-sead/sead_authority_service/pull/163), not yet merged. `T5.3` is not done: nothing has been promoted or released.
+**Results, 2026-12-19,** on `d5c7a2f` with the `T5.1` documentation changes, merged into `dev` in [sead_authority_service#163](https://github.com/humlab-sead/sead_authority_service/pull/163). `T5.3` is not done: nothing has been promoted or released.
 
 | Check | Result |
 |---|---|
@@ -492,7 +492,7 @@ podman stop sead-identity-backfill
 | Area 2 | Done | `T1.2` | [sead_authority_service#161](https://github.com/humlab-sead/sead_authority_service/pull/161) is merged into `dev`, not released. `V-6` runs in `T5.2`. See the results under Area 2. |
 | Area 3 | Done | None | [sead_authority_service#159](https://github.com/humlab-sead/sead_authority_service/pull/159) is merged into `dev`, not released. It names #110. See the results under Area 3. |
 | Area 4 | Done | `T1.2` | [sead_authority_service#162](https://github.com/humlab-sead/sead_authority_service/pull/162) is merged into `dev`, not released. See the results under Area 4. |
-| Area 5 | In progress | Areas 1 to 4 | `T5.1` and `T5.2` are done; the documentation is in [sead_authority_service#163](https://github.com/humlab-sead/sead_authority_service/pull/163), not yet merged. `T5.3` waits for the promotion and release. The Shape Shifter `T5.3` can start: Areas 2 and 3 are on `dev`. |
+| Area 5 | In progress | Areas 1 to 4 | `T5.1` and `T5.2` are done; the documentation is merged into `dev` in [sead_authority_service#163](https://github.com/humlab-sead/sead_authority_service/pull/163), not released. `T5.3` waits for the promotion and release. The Shape Shifter `T5.3` can start: Areas 2 and 3 are on `dev`. |
 
 ## Definition Of Done
 
