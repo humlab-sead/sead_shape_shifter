@@ -50,7 +50,7 @@ Checked on 2026-12-04 against the standard target model, [docs/sead/columns.csv]
 
 - 71 entities with effective `identity_tracking` of `tracked` or `reconciled` map to a table. Each has its own table and a single integer primary key equal to its `public_id`. `abundance_element_group` has no table.
 - Those 71 tables hold roughly 165,000 rows.
-- 17 of the tables have a required UUID column, and 54 have none, among them `tbl_physical_samples`. All 79,626 existing values are unique, also across tables.
+- 17 of the tables have a required UUID column, and 54 have none, among them `tbl_physical_samples`. All 79,626 existing values are unique, also across tables. Since v1.26.0 of `sead_change_control`, all 71 tables have a required UUID column; a build from empty and the rebuilt staging have no missing or shared value (checked 2026-12-19).
 - SEAD builds can start from a database dump; `bin/deploy-staging` in `sead_change_control` uses `starting_point/sead_master_9_public.sql.gz` by default.
 - Five tables contain ID `0`: `project`, `project_stage`, `project_type`, `record_type` and `value_type`. The resolve request requires `approved_aggregate_id > 0`.
 - Some change control payloads supply UUID values, for example for value types, value classes and the datasets of the Lund living trees submission. No other UUIDs have been published from SEAD.
