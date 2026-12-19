@@ -28,10 +28,9 @@ It does not cover:
 Checked on 2026-12-17 unless stated otherwise:
 
 - Fixed IDs for tracked tables, the Bugs site realignment and the submission schema are released in `sead_change_control` v1.24.0.
-- Staging was rebuilt on 2026-12-18 with the fixes of v1.25.0 (checked the same day). It has no site in `4235–5531`, none of the 71 tracked ID columns has a default or sequence, it holds twelve provider rows with codes, and every dataset has a submission. Production was not checked.
-- 17 of the 71 tracked tables on staging had a UUID column, all with a default, and 54 had none.
-- `sead_change_control` v1.26.0, with the Sqitch tag `@2026.12`, was released on 2026-12-19. A test build from empty had a `NOT NULL` UUID column for each of the 71 tracked entity types, no shared UUID, and the `tbl_tracked_entity_types` and `tbl_submission_tracked_entities` tables; [#511](https://github.com/humlab-sead/sead_change_control/issues/511) is closed. It also restores the ID sequences of the four child tables in phase 2. `sead_staging` was not rebuilt from it. The Sqitch verify scripts were not run.
-- The four `isotope` placeholder changes are still in the Sqitch plan, after `@2026.12` (checked 2026-12-19).
+- Gate 2 passed on 2026-12-19 (Roger Mähler). Its release is `sead_change_control` v1.26.1: the database changes of v1.26.0, a repaired dump route in `bin/deploy-staging`, and seven empty pending changes commented out of the Sqitch plans, among them the four `isotope` placeholders.
+- `sead_staging` was rebuilt on 2026-12-19 with the changes of v1.26.0 (read the same day). It has 165 changes, a UUID column on each of the 71 tracked tables, no site in `4235–5531`, no default or sequence on any tracked ID column, and every dataset has a submission. The UUID columns still have defaults. Production was not checked.
+- `sead_change_control` v1.26.0, with the Sqitch tag `@2026.12`, was released on 2026-12-19. A build from empty has a `NOT NULL` UUID column for each of the 71 tracked entity types, no shared UUID, and the `tbl_tracked_entity_types` and `tbl_submission_tracked_entities` tables; [#511](https://github.com/humlab-sead/sead_change_control/issues/511) is closed. It also restores the ID sequences of the four child tables in phase 2. The Sqitch verify scripts were not run.
 - AFL uses provider code `afl_sth`, row 11, in both the Shape Shifter registry and the migration (decided 2026-12-17). v1.25.0 releases it, with row 17 for `strucke` and row 18 for `skea`. [#484](https://github.com/humlab-sead/sead_change_control/issues/484) and [#485](https://github.com/humlab-sead/sead_change_control/issues/485) were closed on 2026-12-18.
 - In v1.24.0 the submission migration migrates no historical submissions ([sead_change_control#502](https://github.com/humlab-sead/sead_change_control/issues/502)). The fix, [sead_change_control#503](https://github.com/humlab-sead/sead_change_control/pull/503), is released in v1.25.0.
 - SIMS rejects `approved_aggregate_id` values below 1 and binds an approved ID only to a `materialized` identity (Authority Service `dev`).
@@ -133,13 +132,13 @@ Make the database that becomes S contain everything the backfill and lifecycle n
 
 - Work is in `sead_change_control`. Old changes may be patched in place, because databases are built from scratch.
 - Values from random defaults are allowed while S is being built; phase 5 drops the defaults.
-- Run the starting point check on a disposable server only. Found by reading `bin/deploy-staging` on 2026-12-19, not run: `--create-snapshot` uses `pg_dump -C -c --if-exists`, so restoring its output drops and recreates the source database instead of filling the target. Fix this before the check.
+- The starting point check ran on a disposable server on 2026-12-19 and passed (`D14`), after three faults in the dump route of `bin/deploy-staging` were fixed.
 - S is a build from empty of the release that this phase produces (`D5`). The provider codes are decided (`D6`).
-- v1.26.0 delivers part of this phase; see Current Position. The `isotope` placeholders and the starting point check remain.
+- Delivered by v1.26.1. See the [phase 2 task plan](SEAD_IDENTITY_CUTOVER_PHASE_2_TASK_PLAN.md) for the commands and results.
 
 **Readiness**
 
-Ready for a task plan.
+Done. Gate 2 passed on 2026-12-19.
 
 ### Phase 3: Software
 
@@ -280,12 +279,15 @@ Create state S, make its dump the new starting point, and give production its va
 
 - The sequence reset is not a step in the Sqitch plan.
 - Older starting points no longer give databases that match SIMS.
-- Make the S dump the way the phase 2 starting point check proved.
+- Make the S dump the way the phase 2 starting point check proved, with `bin/deploy-staging` from v1.26.1 or later. Older versions can destroy the source database on restore.
+  - Create: `./bin/deploy-staging --host <host> --port <port> --user <user> --create-snapshot --source <database>`. It writes `starting_point/<database>_<YYYYMMDD>.sql.gz`.
+  - Restore: `./bin/deploy-staging --host <host> --port <port> --user <user> --create-database --source-type dump --source <dump file> --target-db-name <name>`, with `--deploy-to-tag <tag>` to deploy later changes or `--deploy-starting-point` to restore only.
+  - Roles must already exist on the target server, and database-level grants are not in the dump. Some `facet` changes refuse a database whose name does not start with `sead_staging`.
 - Replacing production loses any data that only production holds. Before it is replaced, check whether production holds data that change control does not produce, and move that data into change requests (cutover open question on S).
 
 **Readiness**
 
-Requires the result of the starting point check in phase 2 (`PH2-AC-8`).
+Ready for a task plan. The starting point check in phase 2 passed (`PH2-AC-8`).
 
 ### Phase 6: Backfill
 
@@ -437,4 +439,4 @@ Requires a named decision: the step 6 rule for a taxa-only delivery.
 
 ## Final Recommendation
 
-Phase 1 passed on 2026-12-19. Plan phases 2 and 3 next; they can run alongside each other. Phase 3 is the longest.
+Phases 1 and 2 passed on 2026-12-19. Phase 3 is next; it is the longest. Phase 4 starts only after phase 3 has passed.

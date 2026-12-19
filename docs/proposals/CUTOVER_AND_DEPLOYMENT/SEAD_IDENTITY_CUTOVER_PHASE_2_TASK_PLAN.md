@@ -6,7 +6,9 @@
 
 **Goal:** Make the database that becomes S contain everything the backfill and lifecycle need from SEAD.
 
-**Readiness:** Validated. The phase plan marks phase 2 ready, and its decisions (`D5`, `D6`, `D14`) are recorded. `sead_change_control` v1.26.0 already delivers the schema and data. The placeholder changes are commented out of the Sqitch plans, and the dump route of `bin/deploy-staging` is repaired, both in the open pull request [sead_change_control#519](https://github.com/humlab-sead/sead_change_control/pull/519). The rehearsal passed on 2026-12-19. What remains is the release and the record of gate 2.
+**Status:** Done. Released in `sead_change_control` v1.26.1; gate 2 passed on 2026-12-19 (Roger Mähler). The text below describes the state the plan was made from.
+
+**Readiness:** Validated. The phase plan marked phase 2 ready, and its decisions (`D5`, `D6`, `D14`) are recorded. `sead_change_control` v1.26.0 already delivers the schema and data. The placeholder changes are commented out of the Sqitch plans, and the dump route of `bin/deploy-staging` is repaired, both in the open pull request [sead_change_control#519](https://github.com/humlab-sead/sead_change_control/pull/519). The rehearsal passed on 2026-12-19. What remains is the release and the record of gate 2.
 
 **Sources:** [cutover proposal](SEAD_IDENTITY_CUTOVER.md) (`CUT`), [backfill](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md) (`BF`), [identity lifecycle](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md) (`LC`), [project checklist](PROJECT_PROVIDER_SCOPE_CUTOVER.md) (`PS`).
 
@@ -21,14 +23,14 @@
 
 **Acceptance criteria:**
 
-1. [ ] `PH2-AC-1` (from `BF P-AC-8`) In a build of that release, every table in the entity set has a UUID column with no missing or duplicate value across the set.
-2. [ ] `PH2-AC-2` (from `BF P-AC-8`) The same build has no site in `4235–5531` and no default or sequence on any tracked ID column.
-3. [ ] `PH2-AC-3` (from `PS P-AC-2`) Each project that phase 1 lists has a provider row whose code matches its registry entry, and #484 and #485 are closed.
-4. [ ] `PH2-AC-4` (from `CUT P-AC-1`) The `isotope` placeholder changes are not in the Sqitch plan.
-5. [ ] `PH2-AC-5` (from `CUT P-AC-1`) In a build of that release, the six historical submissions exist and every dataset has a submission.
-6. [ ] `PH2-AC-6` (from `LC P-AC-7`) In a build of that release, `tbl_submission_tracked_entities` exists with a foreign key to `tbl_submissions` and a unique `entity_uuid`.
-7. [ ] `PH2-AC-7` (from `LC P-AC-9`) In the same build, `tbl_tracked_entity_types` has one row for each entity in the entity set, naming a table and UUID column that exist.
-8. [ ] `PH2-AC-8` (from `CUT P-AC-1`) A dump taken partway through the plan restores with `bin/deploy-staging --source-type dump` into the named database without changing the database it was taken from, and a later deploy applies only the changes that the dump does not already record.
+1. [x] `PH2-AC-1` (from `BF P-AC-8`) In a build of that release, every table in the entity set has a UUID column with no missing or duplicate value across the set.
+2. [x] `PH2-AC-2` (from `BF P-AC-8`) The same build has no site in `4235–5531` and no default or sequence on any tracked ID column.
+3. [x] `PH2-AC-3` (from `PS P-AC-2`) Each project that phase 1 lists has a provider row whose code matches its registry entry, and #484 and #485 are closed.
+4. [x] `PH2-AC-4` (from `CUT P-AC-1`) The `isotope` placeholder changes are not in the Sqitch plan.
+5. [x] `PH2-AC-5` (from `CUT P-AC-1`) In a build of that release, the six historical submissions exist and every dataset has a submission.
+6. [x] `PH2-AC-6` (from `LC P-AC-7`) In a build of that release, `tbl_submission_tracked_entities` exists with a foreign key to `tbl_submissions` and a unique `entity_uuid`.
+7. [x] `PH2-AC-7` (from `LC P-AC-9`) In the same build, `tbl_tracked_entity_types` has one row for each entity in the entity set, naming a table and UUID column that exist.
+8. [x] `PH2-AC-8` (from `CUT P-AC-1`) A dump taken partway through the plan restores with `bin/deploy-staging --source-type dump` into the named database without changing the database it was taken from, and a later deploy applies only the changes that the dump does not already record.
 
 "That release" is the `sead_change_control` release that `T4.1` produces.
 
@@ -241,12 +243,13 @@ Found during the rehearsal:
 
 **Tasks:**
 
-* [ ] `T4.1` **Change:** Release Areas 1 and 2.
+* [x] `T4.1` **Change:** Release Areas 1 and 2.
   * **Target:** `sead_change_control`, `dev` → `staging` → `main`.
   * **Implementation:** Open the change pull request with `bin/workflow/create_change_pr.py` and `--no-merge`. After review, merge, then promote as described in `.github/instructions/features/deployment-release.instructions.md`, with the `T3.2` result as the deployment evidence. A push to `main` runs the release workflow. Use commit type `fix` for `bin/deploy-staging`, so that a version is released.
   * **Constraints:** Each merge needs the user's approval. Do not add a Sqitch tag: the plans up to `@2026.12` do not change, so S is built with `--deploy-to-tag @2026.12`.
   * **Validation:** `V-9`.
-* [ ] `T4.2` **Change:** Record the results in the cutover documents.
+  * **Result:** 2026-12-19, merges approved by Roger Mähler: [#519](https://github.com/humlab-sead/sead_change_control/pull/519) into `dev`, [#520](https://github.com/humlab-sead/sead_change_control/pull/520) into `staging` and [#521](https://github.com/humlab-sead/sead_change_control/pull/521) into `main`. The release workflow published [v1.26.1](https://github.com/humlab-sead/sead_change_control/releases/tag/v1.26.1).
+* [x] `T4.2` **Change:** Record the results in the cutover documents.
   * **Target and implementation:**
     - Cutover proposal: answer the open question on deploy scripts and the Sqitch registry (`D14`) with the result and date, and fill in the gate 2 `Result` cell as "Passed YYYY-MM-DD, <owner>".
     - Phase plan, Current Position: name the release, state that staging was rebuilt with the v1.26.0 changes on 2026-12-19, and correct the statements on the `isotope` placeholders.
@@ -254,6 +257,7 @@ Found during the rehearsal:
     - This plan: acceptance criteria, Progress Tracker and Definition Of Done.
   * **Constraints:** The owner of gate 2, Roger Mähler, decides that the gate has passed.
   * **Validation:** `V-8`.
+  * **Result:** 2026-12-19: Roger Mähler decided that gate 2 has passed. The cutover proposal, the phase plan, the [backfill proposal](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md) (Current Behavior) and this plan are updated.
 
 **Completion evidence:** The release exists, `V-9` shows no difference from the rehearsed commit, and the gate 2 result is recorded.
 
@@ -284,7 +288,7 @@ Run from the `sead_change_control` root unless stated otherwise. "Staging" in th
 | `V-6` | Snapshot and restore (`VM-18`) | The comparison below, before the snapshot and after step 5 of `T3.3` | `PH2-AC-8` | The source has the same `oid` and hash before and after; the data of the copy equals the source | Pass on 2026-12-19, commit `75b064e`: source unchanged, row hashes equal |
 | `V-7` | Later deploy (`VM-18`) | The query below on `sead_staging_phase2_later`, then `V-3` on the same database | `PH2-AC-8` | One row: `sead_model`, `20261219_DML_ADD_UUID_COLUMNS`. 165 changes in `sqitch.changes`. `V-3` passes. `tmp/phase2_later.log` has no "Cannot deploy" | Pass on 2026-12-19, commit `75b064e`: one change added, 165 in total, `V-3` passes |
 | `V-8` | Changed documents | From the `sead_shape_shifter` root: `lychee --offline --no-progress --root-dir . docs/proposals/CUTOVER_AND_DEPLOYMENT/*.md`; review that each result is recorded with date and commit | `PH2-AC-8` (`D14` recorded) | 0 errors; results recorded | Links pass on 2026-12-19: 105 OK, 0 errors, 56 excluded. Results not recorded yet |
-| `V-9` | The release equals the rehearsed commit | `git diff --stat 75b064e <release tag> -- '*/deploy' '*/sqitch.plan' projects.txt starting_point bin/deploy-staging bin/utility.sh` | All criteria | No output | Not run: no release yet |
+| `V-9` | The release equals the rehearsed commit | `git diff --stat 75b064e <release tag> -- '*/deploy' '*/sqitch.plan' projects.txt starting_point bin/deploy-staging bin/utility.sh` | All criteria | No output | Pass on 2026-12-19: no output against `v1.26.1` |
 
 **Regression:** `V-3` on a build from `empty` covers the normal route. Test case 5 of `T2.4` covers a dump like the default starting point. `--source-type db` shares only the tag detection, covered by case 6. The Sqitch verify scripts are not used: the one for `20261219_DML_ADD_UUID_COLUMNS` is an empty template.
 
@@ -396,18 +400,20 @@ psql -X -At -d sead_staging_phase2_later -c "select count(*) from sqitch.changes
 | Area 1: Comment out the placeholder changes | Done | None | 2026-12-19, `8a99ef6` |
 | Area 2: Repair the dump route | Done | None | 2026-12-19, `8a99ef6` and `75b064e` |
 | Area 3: Rehearse on a disposable server | Done | Areas 1 and 2 | Passed 2026-12-19 on `75b064e` |
-| Area 4: Release and pass gate 2 | In progress | Area 3 | [sead_change_control#519](https://github.com/humlab-sead/sead_change_control/pull/519) opened 2026-12-19, not merged. Merges and release need the user's approval |
+| Area 4: Release and pass gate 2 | Done | Area 3 | v1.26.1 released and gate 2 passed on 2026-12-19 |
 
 ## Definition Of Done
 
-* [ ] `PH2-AC-1` to `PH2-AC-8` have the evidence listed in Acceptance-Criteria Coverage.
-* [ ] `V-1` to `V-9` pass, with date and commit recorded for the rehearsal.
+* [x] `PH2-AC-1` to `PH2-AC-8` have the evidence listed in Acceptance-Criteria Coverage.
+* [x] `V-1` to `V-9` pass, with date and commit recorded for the rehearsal.
 * [x] The new tests failed before the fixes, where `T2.4` says so, and pass after them.
 * [x] A build from empty and the default starting point still work.
 * [x] No shared database was written, and the disposable server and the snapshot are removed.
-* [ ] `bin/deploy-staging.md` describes the released behavior.
-* [ ] The `D14` answer and the gate 2 result are recorded, with owner and date.
-* [ ] Deviations from this plan are recorded here.
+* [x] `bin/deploy-staging.md` describes the released behavior.
+* [x] The `D14` answer and the gate 2 result are recorded, with owner and date.
+* [x] Deviations from this plan are recorded here.
+
+Deviations: the dump check added in `T2.2` is wider than planned (see Area 2), the rehearsal steps changed (see Area 3), and `T4.2` also updated the backfill proposal.
 
 ## Risks And Open Questions
 
@@ -416,4 +422,4 @@ No open questions.
 **Risks:**
 
 - **Restoring an old snapshot destroys its source database.** Any snapshot made with v1.26.0 or earlier has this fault. The repaired script refuses it, but an older checkout still runs it.
-- **Pull request #464 overlaps with Areas 1 and 2.** It edits the same lines of `isotope/sqitch.plan`. Its author, or the owner of this phase, should close or rebase it before the change pull request is merged. Do not close it without asking.
+- **Pull request #464 overlapped with Areas 1 and 2.** It is closed (checked 2026-12-19).

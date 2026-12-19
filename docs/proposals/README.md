@@ -21,7 +21,7 @@ This index covers proposals and initiative records that need attention or provid
 | [Allow The Change Request To Insert New Classifier Rows](ALLOW_NEW_CLASSIFIER_ROWS.md) | Proposed change request — draft for review | Generate a SIMS target model that allows allocation and enable `allocate_new` and `auto_confirm`, starting with `feature_type`; depends on the identity backfill. |
 | [Backfill Existing SEAD Identities Into SIMS](CUTOVER_AND_DEPLOYMENT/BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md) | Approved 2026-12-04; not implemented | Build a SEAD starting state with a UUID on every tracked entity and no ID or UUID defaults, then copy its IDs and UUIDs into SIMS in one all-or-nothing run, initialize allocators, and check coverage. |
 | [Keep SEAD And SIMS Identities In Step After Cutover](CUTOVER_AND_DEPLOYMENT/IDENTITY_LIFECYCLE_AFTER_CUTOVER.md) | Approved 2026-12-19; not implemented | Make SIMS the only issuer of tracked IDs and UUIDs, write both into new rows, and rely on SEAD constraints and guards instead of tracking deployment in SIMS. |
-| [Cut Over SEAD To SIMS-Issued Identities](CUTOVER_AND_DEPLOYMENT/SEAD_IDENTITY_CUTOVER.md) | Approved 2026-12-19; not implemented | Order the switch into eight gates, from SEAD prerequisites through the new starting point and backfill to per-project enablement. |
+| [Cut Over SEAD To SIMS-Issued Identities](CUTOVER_AND_DEPLOYMENT/SEAD_IDENTITY_CUTOVER.md) | Approved 2026-12-19; gates 1 and 2 passed | Order the switch into eight gates, from SEAD prerequisites through the new starting point and backfill to per-project enablement. |
 
 ## Future Proposals
 
