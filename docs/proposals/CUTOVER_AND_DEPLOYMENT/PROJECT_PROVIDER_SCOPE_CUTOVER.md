@@ -37,7 +37,7 @@ Checked against the repository on 2026-12-04:
 - The registry files under `deployment/container/resources/data-providers` include `swedigarch`, `mal`, `strucke`, `skea`, `afl_sth`, `bugscep`, `dendro_guld`, `dendro_lund` and `dendro_sth` providers. The `arbodat-pilot` record is still there, but the Arbodat pilot uses `swedigarch` (decided 2026-12-18).
 - Shape Shifter registers a project's ordered business keys with SIMS before identity resolution. SIMS rejects a different key list for the same scope and entity. Registration needs `SHAPE_SHIFTER_SIMS_CONTRACT_REGISTRATION_TOKEN` and a matching caller in the Authority Service.
 - When the target model has a `submission` entity, the ingester rejects a project's `data_provider` table, which the backend requires ([#830](https://github.com/humlab-sead/sead_shape_shifter/issues/830), open). The standard target model has one. This comes from the code; a full delivery has not been run.
-- A change request writes new child rows, such as `analysis_entity` or `abundance`, only with the `inline_staging` deploy strategy. With `inline_insert` and `copy_csv` they are blocked. The saved-project ingest request cannot select `inline_staging`, because it has no field for the staging target schema. This comes from the code; a full delivery has not been run.
+- A change request writes new child rows, such as `analysis_entity` or `abundance`, only with the `inline_staging` deploy strategy. With `inline_insert` and `copy_csv` they are blocked. The saved-project ingest request cannot select `inline_staging`, because it has no field for the staging target schema ([#980](https://github.com/humlab-sead/sead_shape_shifter/issues/980)). This comes from the code; a full delivery has not been run.
 - Live project files under `data/` are deployment data and are not in git. Their current assignments on the target server have not been checked.
 
 ## Proposed Design
@@ -74,7 +74,7 @@ Decided 2026-12-18 by Roger Mähler: prepare these two, in this order.
 | Order | Project | Saved pair | Needed before its first delivery |
 |-------|---------|------------|----------------------------------|
 | 1 | `arbodat-taxa` | `swedigarch`, `archeobotany/arbodat-taxa` | the taxa changes below |
-| 2 | `rebecka-arbodat-2` | `swedigarch`, `archeobotany/arbodat-pilot` | #830 resolved; `inline_staging` selectable for its child rows; taxon identities from `arbodat-taxa` reconciled; `data_provider_id` in the provider row changed from 1 to 4 |
+| 2 | `rebecka-arbodat-2` | `swedigarch`, `archeobotany/arbodat-pilot` | #830 resolved; `inline_staging` selectable for its child rows ([#980](https://github.com/humlab-sead/sead_shape_shifter/issues/980)); taxon identities from `arbodat-taxa` reconciled; `data_provider_id` in the provider row changed from 1 to 4 |
 
 Step 1 approval still applies to both pairs.
 
