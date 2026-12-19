@@ -240,7 +240,7 @@ The effective identity of an entity is declared, or follows from its role and `a
 
 **Completion evidence:** `V-1`, `V-2` and `V-7` pass.
 
-**Results, 2026-12-19,** on `72449a9` with the Area 3 changes, now in [sead_authority_service#159](https://github.com/humlab-sead/sead_authority_service/pull/159) (open):
+**Results, 2026-12-19,** on `72449a9` with the Area 3 changes, merged into `dev` in [sead_authority_service#159](https://github.com/humlab-sead/sead_authority_service/pull/159):
 
 | Check | Result |
 |---|---|
@@ -408,7 +408,7 @@ podman stop sead-identity-backfill
 |---|---|---|---|
 | Area 1 | Not started | `T1.2`: Shape Shifter plan, Area 1 | |
 | Area 2 | Not started | `T1.2` | |
-| Area 3 | Done | None | [sead_authority_service#159](https://github.com/humlab-sead/sead_authority_service/pull/159) is open, not merged or released. It names #110. See the results under Area 3. |
+| Area 3 | Done | None | [sead_authority_service#159](https://github.com/humlab-sead/sead_authority_service/pull/159) is merged into `dev`, not released. It names #110. See the results under Area 3. |
 | Area 4 | Not started | `T1.2` | |
 | Area 5 | Not started | Areas 1 to 4 | The Shape Shifter `T5.3` waits for Areas 2 and 3 |
 
