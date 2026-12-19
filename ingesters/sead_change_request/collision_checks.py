@@ -66,7 +66,9 @@ async def check_projected_collisions(
 ) -> CollisionCheckResult:
     """Run target-side collision checks for rows that would be inserted.
 
-    Known target IDs and complete derived-bridge sets are always checked. With
+    Bridge rows are checked on their complete unique sets, whether or not the
+    bridge has an aggregate parent. A ``derived`` bridge must declare a unique set.
+    Known target IDs are checked for every entity that is not ``derived``. With
     ``pending``, values that only exist after deployment are deferred to the
     deployment checks instead of being reported as misses.
     """
@@ -88,12 +90,13 @@ async def check_projected_collisions(
         insert_frame: pd.DataFrame = projected_table.frame.loc[insert_mask]
         table_name: str = entity_spec.target_table or entity_name
 
-        effective = resolve_effective_identity(entity_spec)
-        if effective.identity_tracking == "derived":
-            if collision_checker is not None:
-                diagnostics.extend(
-                    await _check_bridge_collisions(entity_name, table_name, entity_spec, insert_frame, collision_checker, pending)
-                )
+        is_derived: bool = resolve_effective_identity(entity_spec).identity_tracking == "derived"
+        is_keyed_bridge: bool = entity_spec.role == "bridge" and bool(entity_spec.unique_sets)
+        if collision_checker is not None and (is_derived or is_keyed_bridge):
+            diagnostics.extend(
+                await _check_bridge_collisions(entity_name, table_name, entity_spec, insert_frame, collision_checker, pending)
+            )
+        if is_derived:
             continue
 
         if collision_checker is not None:
