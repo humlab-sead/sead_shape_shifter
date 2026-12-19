@@ -1,3 +1,14 @@
+## [2.13.1](https://github.com/humlab-sead/sead_shape_shifter/compare/v2.13.0...v2.13.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **ingester:** check duplicate pairs for bridges that have a parent ([2613e90](https://github.com/humlab-sead/sead_shape_shifter/commit/2613e90b2bdf81ce88697dacdf90e89c55797a38))
+* **ingester:** let saved projects use the inline staging strategy ([2fecc3c](https://github.com/humlab-sead/sead_shape_shifter/commit/2fecc3c2a2427dd4efb751bed26be4e0aa768806)), closes [#980](https://github.com/humlab-sead/sead_shape_shifter/issues/980)
+* **target-model:** make analysis_entity_age a child of analysis_entity ([58657f4](https://github.com/humlab-sead/sead_shape_shifter/commit/58657f49879f4debe1151b0fde2557eb4e5dcfd9))
+* **target-model:** make ecocode a child of ecocode_definition ([cdc8018](https://github.com/humlab-sead/sead_shape_shifter/commit/cdc8018c151a9fcc5fb1c5b152a4589640c8bdc2))
+* **target-model:** move four entities under their parent entity ([4bf3f70](https://github.com/humlab-sead/sead_shape_shifter/commit/4bf3f701a13e064f379e125ac3e188603c927b55))
+
 # [2.13.0](https://github.com/humlab-sead/sead_shape_shifter/compare/v2.12.0...v2.13.0) (2026-12-18)
 
 
