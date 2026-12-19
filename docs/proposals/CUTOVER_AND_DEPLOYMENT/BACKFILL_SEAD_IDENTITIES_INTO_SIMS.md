@@ -89,7 +89,7 @@ S is one SEAD database state, produced through change control, in which:
 
 - all ID corrections are applied
 - every table in the entity set has a UUID column that is `NOT NULL`, with values that are unique across all these tables
-- new UUID columns are named `<name>_uuid`, as `site_uuid` is for `site_id`; existing column names are kept
+- each of these UUID columns has the name of the ID column with `_id` replaced by `_uuid`, as `site_uuid` is for `site_id`. Two existing columns are renamed to follow this: `tbl_property_types.uuid` to `property_type_uuid`, and `tbl_value_qualifier_symbols.qualifier_uuid` to `qualifier_symbol_uuid`
 - the ID and UUID columns of these tables have no default. A build from empty at v1.24.0 or later already has no ID default or sequence on these tables; sequence objects that exist are kept
 - every sequence of a table outside the entity set is reset so that its next value is above the table's highest ID, or is 1 for an empty table. The reset runs on the finished database, after the last change request before S. It is not a step in the Sqitch plan, because resetting an empty table to 2 made a later change request with a fixed ID fail in a build from an empty database
 
