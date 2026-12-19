@@ -244,7 +244,7 @@ The effective identity of an entity is declared, or follows from its role and `a
 
 | Check | Result |
 |---|---|
-| `V-1` | Pass: 314 passed, 75 skipped. The extra skip is the new database test. |
+| `V-1` | Pass: 316 passed, 75 skipped. The extra skip is the new database test. |
 | `V-2` | Pass: 1174 passed, 19 skipped |
 | `V-7` | 46 passed, 1 failed, 1 skipped. The five tests for approved IDs passed. Unchanged `72449a9` has the same failure, `test_phase1_record_selection_read_only` (`feature_type` reported as unsupported), and the same skip (no `sample_group` allocator). |
 | Lint, changed files | Ruff, import check, black, isort and pylint pass |
@@ -255,6 +255,11 @@ Additions to `T3.2`, approved by Roger Mähler on 2026-12-19, for two places tha
 
 - `src/suggest.py` kept a suggestion only when `entity_id` was true, so `GET /suggest/entity` left out a row with ID `0`. It now compares with `None`, with a test in `tests/test_suggest.py`.
 - `docs/OPERATIONS.md` now says that a `target_id` must be a non-negative decimal value.
+
+Changes after the review of the pull request:
+
+- `approved_aggregate_id` refuses `true` and `false`. Pydantic read them as the IDs `1` and `0`, so `false` reached the identity for ID `0` once `0` was accepted.
+- The paragraph on approved IDs in `docs/SIMS/DESIGN.md`, part of `T5.1`, is updated in this change. The rest of `T5.1` is not done.
 
 ### Area 4: Complete and check the identity policy
 
