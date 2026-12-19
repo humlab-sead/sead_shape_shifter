@@ -13,7 +13,7 @@ def test_preview_override_reports_fixed_entity_shape_as_validation_error() -> No
         "type": "fixed",
         "public_id": "data_provider_id",
         "columns": ["data_provider_code", "data_provider_name", "contact_id"],
-        "values": [["arbodat-pilot", "Arbodat Pilot", None, "extra"]],
+        "values": [["swedigarch", "Arbodat Pilot", None, "extra"]],
     }
 
     with pytest.raises(ValidationError) as exc_info:

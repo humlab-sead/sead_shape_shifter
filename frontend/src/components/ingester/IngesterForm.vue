@@ -471,6 +471,7 @@ const approvedDatatypes = [
 const deployStrategyOptions = [
   { title: 'Inline SQL Insert Package', value: 'inline_insert' },
   { title: 'COPY CSV Bundle', value: 'copy_csv' },
+  { title: 'Inline Staging SQL Package', value: 'inline_staging' },
 ]
 
 interface SeadChangeRequestFormState {
@@ -825,6 +826,10 @@ function isValidDescription(value: string): boolean {
 function deployStrategyGuidance(strategy: string): string {
   if (strategy === 'copy_csv') {
     return 'Review the emitted SQL, manifest, and compressed table payload files before handing the bundle to the controlled SCCS runtime.'
+  }
+
+  if (strategy === 'inline_staging') {
+    return 'Use this when the delivery adds child rows: the database assigns their IDs when the deploy SQL runs. The server needs a staging target schema.'
   }
 
   return 'Review the generated deploy, revert, and verify SQL files plus the manifest before handing the package to the operator who will execute it.'

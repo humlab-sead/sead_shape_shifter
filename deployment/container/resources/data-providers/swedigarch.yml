@@ -6,3 +6,6 @@ schemas:
   - provider_schema: archeobotany/arbodat-pilot
     scope_name: provider://swedigarch/archeobotany/arbodat-pilot
     # description: Arbodat pilot schema
+  - provider_schema: archeobotany/arbodat-taxa
+    scope_name: provider://swedigarch/archeobotany/arbodat-taxa
+    # description: Arbodat taxa schema

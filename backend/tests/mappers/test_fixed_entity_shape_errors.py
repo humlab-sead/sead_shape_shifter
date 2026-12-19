@@ -12,7 +12,7 @@ def test_project_mapper_returns_actionable_error_for_invalid_fixed_row_shape() -
                 "type": "fixed",
                 "public_id": "data_provider_id",
                 "columns": ["data_provider_code", "data_provider_name", "contact_id"],
-                "values": [["arbodat-pilot", "Arbodat Pilot", None, "extra"]],
+                "values": [["swedigarch", "Arbodat Pilot", None, "extra"]],
             }
         },
     }

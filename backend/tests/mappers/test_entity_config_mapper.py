@@ -240,12 +240,12 @@ class TestFixedEntityConfigMapper:
                 "data_provider_name": "string",
                 "contact_id": "int",
             },
-            "values": [[1, 1, "arbodat-pilot", "Arbodat Pilot", None]],
+            "values": [[1, 1, "swedigarch", "Arbodat Pilot", None]],
         }
 
         result = mapper.to_core(config, EntityMapperContext(project_name="arbodat"), entity_name="data_provider")
 
-        assert result["values"] == [[1, 1, "arbodat-pilot", "Arbodat Pilot", None]]
+        assert result["values"] == [[1, 1, "swedigarch", "Arbodat Pilot", None]]
 
     def test_to_core_normalizes_legacy_single_column_scalar_values(self, mapper: FixedEntityConfigMapper) -> None:
         """Single-column fixed entities may still arrive as a flat scalar list from legacy YAML."""

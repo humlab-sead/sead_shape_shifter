@@ -67,6 +67,7 @@ Backend settings use the `SHAPE_SHIFTER_` prefix and are loaded from
 | `SHAPE_SHIFTER_INGEST_TARGET_PORT` | `5432` | Backend-selected PostgreSQL port for project-based Change Request generation. |
 | `SHAPE_SHIFTER_INGEST_TARGET_DBNAME` | `null` | Backend-selected PostgreSQL database name; required when that helper is used. |
 | `SHAPE_SHIFTER_INGEST_TARGET_USER` | `null` | Backend-selected PostgreSQL user; required when that helper is used. |
+| `SHAPE_SHIFTER_INGEST_STAGING_TARGET_SCHEMA` | `null` | Schema that the `inline_staging` deploy strategy writes to; required for that strategy. Use `public` for SEAD, because target checks during generation read `public`. |
 | `SHAPE_SHIFTER_INGEST_OUTPUT_DIR` | `null` | Writable root for generated Change Request bundles; required when that helper is used. Relative paths resolve under `SHAPE_SHIFTER_APPLICATION_ROOT`. |
 | `SHAPE_SHIFTER_ENABLE_FK_SUGGESTIONS` | `false` | Foreign-key candidate suggestions. |
 | `SHAPE_SHIFTER_INGESTER_PATHS` | `['ingesters']` | Ingester module directories. |
@@ -86,6 +87,71 @@ output directory from project YAML or request data. Configure `SHAPE_SHIFTER_ING
 to a writable location for the generated deploy bundles before enabling that workflow.
 `VITE_*` values are build-time settings in `~/config/deployment.env` and require
 a new image build.
+
+### Set Up the SIMS Integration
+
+A SEAD Change Request run registers the project's business keys with SIMS before any identity work. SIMS
+accepts the registration only when both services hold the same secret. Nothing issues the secret: generate it
+yourself, once per SIMS instance.
+
+1. Generate the secret:
+
+   ```bash
+   openssl rand -hex 32
+   ```
+
+2. In the SIMS deployment, add it to `~/container/.env`. The variable has **no** `SHAPE_SHIFTER_` prefix:
+
+   ```bash
+   SIMS_CONTRACT_REGISTRATION_TOKEN=<secret>
+   ```
+
+3. In the mounted SIMS configuration, `~/container/config/config.yml`, check that the caller is listed under
+   `identity`. A deployed configuration file that predates this entry is not updated automatically.
+
+   ```yaml
+   identity:
+     policy_file: config/identity_policy.yml
+     contract_registration:
+       callers:
+         - name: "shape-shifter"
+           token: "${SIMS_CONTRACT_REGISTRATION_TOKEN}"
+           scope_prefixes:
+             - "provider://"
+   ```
+
+4. In the Shape Shifter deployment, add the same secret to `~/config/backend.env`, with the prefix, and set the
+   SIMS address:
+
+   ```bash
+   SHAPE_SHIFTER_SIMS_CONTRACT_REGISTRATION_TOKEN=<secret>
+   SHAPE_SHIFTER_SIMS_SERVICE_URL=<SIMS base URL, as reachable from the Shape Shifter container>
+   ```
+
+5. Run `make restart` in `~/container` for **both** deployments. Environment files and `config.yml` are read
+   only when a container starts.
+
+6. Check what SIMS has loaded. The request uses a dummy token and a scope that no caller may write, so it
+   changes nothing:
+
+   ```bash
+   curl -sS -X POST '<SIMS base URL>/identity/scope-contracts' \
+     -H 'Content-Type: application/json' \
+     -H 'X-SIMS-Caller: shape-shifter' -H 'X-SIMS-Caller-Token: settings-check' \
+     -d '{"scope_name":"sead://settings-check","entities":[{"entity_type":"check","business_keys":["none"]}]}'
+   ```
+
+   | `detail` in the response | Meaning |
+   |---|---|
+   | `... supplied an invalid registration token` | Expected. SIMS has the caller and a token. |
+   | `Caller 'shape-shifter' has no registration token configured` | Step 2 is missing or misnamed, or SIMS was not restarted. |
+   | `No contract registration callers are configured; registration is disabled` | Step 3 is missing, or SIMS was not restarted. |
+
+   This does not compare the two secrets. A change request that stops with `supplied an invalid registration token`
+   means that `SHAPE_SHIFTER_SIMS_CONTRACT_REGISTRATION_TOKEN` is missing, misnamed, or different from the SIMS
+   value, or that Shape Shifter was not restarted.
+
+A change request also needs the `SHAPE_SHIFTER_INGEST_*` settings listed above.
 
 ### Provider-Scope Key Contract Conflicts
 
