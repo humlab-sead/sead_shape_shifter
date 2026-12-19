@@ -27,7 +27,7 @@
 1. [ ] `PH3-AC-1` (from `BF P-AC-4`, `BF P-AC-8`, `BF P-AC-10`) On a disposable database, each precondition and conflict case leaves SIMS unchanged and names the entity type and ID.
 2. [ ] `PH3-AC-2` (from `BF P-AC-5`, `BF P-AC-6`, `LC P-AC-4`) A rerun without new rows changes nothing, a rerun with new rows adds only those, and the coverage check reports missing identities and UUID mismatches with entity type and ID, without failing on SIMS-only identities.
 3. [ ] `PH3-AC-3` (from `BF P-AC-7`) An accepted link to a row with ID `0` binds through SIMS and Shape Shifter. *(SIMS half here.)*
-4. [ ] `PH3-AC-7` (from `LC P-AC-5`) A second delivery links by approved ID to a row created by the first, with no step in between. *(SIMS half here.)*
+4. [x] `PH3-AC-7` (from `LC P-AC-5`) A second delivery links by approved ID to a row created by the first, with no step in between. *(SIMS half here.)*
 5. [ ] `PH3-AC-9` (from `LC P-AC-8`) The coverage check reports a recorded UUID that is missing from the table its entity type names.
 6. [ ] `PH3-AC-10` (from `LC P-AC-9`) The coverage check reports any difference between `tbl_tracked_entity_types` and the entity set.
 7. [ ] `PH3-AC-11` (from `CUT P-AC-6`) The identity policy check reports a name that is not a target model entity, a tracked type without an entry and a child type with an operation on, and passes on the released repository file.
@@ -220,12 +220,12 @@ The effective identity of an entity is declared, or follows from its role and `a
 
 **Tasks:**
 
-* [ ] `T3.1` **Change:** Refuse only `invalidated` identities.
+* [x] `T3.1` **Change:** Refuse only `invalidated` identities.
   * **Target:** `src/identity/service.py::_lock_materialized_approved_identity`, renamed to `_lock_approved_identity`, and its two callers.
   * **Current → required:** any state but `materialized` is refused → only `invalidated` is. The message is `Approved <type> aggregate ID <id> is invalidated and cannot be bound`.
   * **Constraints:** Keep the row lock, the transaction, HTTP 409, and the checks on replay and on reused bindings. Do not change any lifecycle state.
   * **Validation:** `V-1`, `V-7`. Change `test_bind_rejects_nonmaterialized_approved_identity` and the replay test in `tests/identity/test_service.py`: `allocated` and `pending_materialization` bind, `invalidated` is refused. Do the same in `test_approved_id_states_replay_and_confirmed_binding` in `test_reconciliation_contract_integration.py`, and add a case there: one run allocates an ID, and a second run with another source key binds it by approved ID and gets the same UUID.
-* [ ] `T3.2` **Change:** Accept ID `0`.
+* [x] `T3.2` **Change:** Accept ID `0`.
   * **Target and change:**
 
     | File | Place | Change |
@@ -239,6 +239,22 @@ The effective identity of an entity is declared, or follows from its role and `a
   * **Validation:** `V-1`, `V-2`. Five tests assert that `0` is refused: `test_resolve_rejects_nonpositive_approved_aggregate_id` in `tests/identity/test_api.py`, `test_invalid_candidate_uris_are_rejected` in `tests/api/test_candidate_verification.py`, and, in `tests/api/test_record_selection.py`, the target ID test and the two tests of invalid URIs. Change them to accept `0` and refuse `-1`. Add one test each for verifying a candidate with ID `0` and reading its details.
 
 **Completion evidence:** `V-1`, `V-2` and `V-7` pass.
+
+**Results, 2026-12-19,** on `72449a9` with the Area 3 changes, now in [sead_authority_service#159](https://github.com/humlab-sead/sead_authority_service/pull/159) (open):
+
+| Check | Result |
+|---|---|
+| `V-1` | Pass: 314 passed, 75 skipped. The extra skip is the new database test. |
+| `V-2` | Pass: 1174 passed, 19 skipped |
+| `V-7` | 46 passed, 1 failed, 1 skipped. The five tests for approved IDs passed. Unchanged `72449a9` has the same failure, `test_phase1_record_selection_read_only` (`feature_type` reported as unsupported), and the same skip (no `sample_group` allocator). |
+| Lint, changed files | Ruff, import check, black, isort and pylint pass |
+
+The helper database already held site identities. A new `bootstrap site` run stopped, because the database has SIMS site IDs that are not in SEAD, and rolled back.
+
+Additions to `T3.2`, approved by Roger Mähler on 2026-12-19, for two places that the plan did not name:
+
+- `src/suggest.py` kept a suggestion only when `entity_id` was true, so `GET /suggest/entity` left out a row with ID `0`. It now compares with `None`, with a test in `tests/test_suggest.py`.
+- `docs/OPERATIONS.md` now says that a `target_id` must be a non-negative decimal value.
 
 ### Area 4: Complete and check the identity policy
 
@@ -387,7 +403,7 @@ podman stop sead-identity-backfill
 |---|---|---|---|
 | Area 1 | Not started | `T1.2`: Shape Shifter plan, Area 1 | |
 | Area 2 | Not started | `T1.2` | |
-| Area 3 | Not started | None | Closes #110. Can start now. |
+| Area 3 | Done | None | [sead_authority_service#159](https://github.com/humlab-sead/sead_authority_service/pull/159) is open, not merged or released. It names #110. See the results under Area 3. |
 | Area 4 | Not started | `T1.2` | |
 | Area 5 | Not started | Areas 1 to 4 | The Shape Shifter `T5.3` waits for Areas 2 and 3 |
 
