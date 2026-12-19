@@ -1,0 +1,382 @@
+# Task Plan: Cutover Phase 6 — Backfill
+
+## Phase Summary
+
+**Phase:** Phase 6: Backfill, from the [cutover phase plan](SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md#phase-6-backfill).
+
+**Goal:** Copy every identity in S into the identity database in one run, and initialize the allocators.
+
+**Readiness:** Validated. The phase plan marks phase 6 ready, and the approved backfill proposal has no open questions. The commands below were tried on disposable databases on 2026-12-19.
+
+**Start condition:** Area 1 needs the Authority Service release of phase 3 and the S dump of phase 5 (`T4.2` of the [phase 5 plan](SEAD_IDENTITY_CUTOVER_PHASE_5_TASK_PLAN.md)). Areas 2 and 3 start only when gate 5 is recorded as passed in the [cutover proposal](SEAD_IDENTITY_CUTOVER.md#proposed-design). On 2026-12-19 gates 3, 4 and 5 had not passed.
+
+**Sources:** [cutover proposal](SEAD_IDENTITY_CUTOVER.md) (`CUT`), [backfill proposal](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md) (`BF`). The [phase 4 plan](SEAD_IDENTITY_CUTOVER_PHASE_4_TASK_PLAN.md) supplies the start state of the freeze, and the [phase 5 plan](SEAD_IDENTITY_CUTOVER_PHASE_5_TASK_PLAN.md) supplies S, its dump and the hash of its tracked values.
+
+**Constraints:**
+
+- This is the first write to the real identity database, and the IDs and UUIDs it registers are permanent. Run `backfill_identities --execute` on it only after the owner of gate 6 has approved the trial run in `T2.2`.
+- The backfill writes nothing to SEAD. Do not change S to make the backfill pass: a finding about S goes back to phase 5.
+- Do not edit identities or allocators by hand, and do not change code in this phase.
+- Until `T1.3` has passed, use the real databases only for reading.
+- Ask the owner before creating the container, and before changing or commenting on a pull request.
+- This repository is public. Do not write server addresses, ports, user names or backup settings into this plan or the CSV files. Keep dumps and command output outside the repositories.
+- If the repository or a result contradicts this plan, stop and report it. Do not redesign.
+
+**Acceptance criteria:**
+
+1. [ ] `PH6-AC-1` (from `BF P-AC-1`, `BF P-AC-2`) Every row of every entity in the set has exactly one `materialized` identity with its primary key as `aggregate_id` and its UUID as `tracked_identity_uuid`.
+2. [ ] `PH6-AC-2` (from `BF P-AC-3`) Every entity type in the set has an allocator whose next ID is above its table IDs, sequence value and SIMS IDs.
+3. [ ] `PH6-AC-3` (from `BF P-AC-6`) The coverage check is clean.
+4. [ ] `PH6-AC-4` (from `CUT P-AC-2`) No tracked row was inserted in staging or production between the start of the freeze and the end of the backfill.
+5. [ ] `PH6-AC-5` (from `BF P-AC-1`) Before the run, the committed entity set matches one regenerated from the current target model and schema reference.
+
+In this plan, **S** is the database `sead_staging_s` that phase 5 builds and dumps. Staging, production and the other databases listed in `starting_point/STARTING_POINT.md` are restored from that dump. **Release** is the Authority Service release that phase 3 records. It must contain `src/identity_backfill/`; v2.1.0 does not.
+
+## Repository Findings
+
+**Repository basis:** planned on 2026-12-19.
+
+- `sead_shape_shifter`: `dev` at `3d284022`. Uncommitted changes to the phase plan, the backfill proposal and the phase 3 Authority Service plan were considered.
+- `sead_authority_service`: `origin/dev` at `d5c7a2f`. The uncommitted backfill section in its `docs/SIMS/OPERATIONS.md` was considered.
+- `sead_change_control`: v1.26.1.
+- `sead_staging` was read with the read-only role. The real identity database, the policy file on the host and production were not read.
+- The phase 5 plan was written on the same day and was not committed. Files that it or the phase 4 plan creates do not exist yet.
+
+| Source | Finding | Planning implication |
+|---|---|---|
+| `src/scripts/backfill_identities.py`, `src/identity_backfill/backfill.py` | Without `--execute`, the command does all the work, runs the coverage check and rolls back. With it, it commits only if there is no finding. Exit status: 0 clean, 1 findings, 2 could not run. It prints both connections first. | Run it on the real databases without `--execute` first, and compare the two outputs. |
+| `src/identity_backfill/checks.py::check_coverage` | Does not look at the lifecycle state, and does not read sequences. | `V-6` checks both with SQL. |
+| `lock_sead_tables` in `src/identity_backfill/sead_state.py`, and role privileges on `sead_staging` | The backfill must lock 73 tables. On staging only superuser roles can. `sead_authority` cannot read four of the tables, and the read-only role can read all of them. | Use an administrator role on SEAD for the backfill and the read-only role for the coverage check. The service role `sead_authority` is enough on the identity database. |
+| Full rehearsal in a disposable container, on a dump of `sead_staging` restored with `bin/deploy-staging` from v1.26.1 and prepared with `tests/identity/sql/make_state_s.sql` | 269,524 identities for 68 types and 71 allocators in 6 seconds. Three tables are empty. A rerun adds nothing, and coverage is clean. Before the preparation, the backfill refused: 71 column defaults and 35 sequences of empty tables. Phase 3 got the same numbers. | The procedure works at full size. Counts on S may differ, so compare with the CSV file of S, not with these numbers. |
+| `schema/sql/identity/` and `schema/build_identity_sql.sh` | Unchanged from `b6b0008`, from which the identity database was installed, to `d5c7a2f`. A new install of the v2.1.0 release file and a restored copy have the same structure. | Expect no difference in `V-2`. A difference means a later change or a manual edit. |
+| [Implementation record of the identity database](https://github.com/humlab-sead/sead_authority_service/blob/dev/docs/proposals/done/SIMS_SHARED_IDENTITY_DATABASE/SIMS_SHARED_IDENTITY_DATABASE_PHASE_3_TASK_PLAN.md#implementation-record) | On 2026-12-09 it held three scopes, 14 rows in `schema_migrations`, and no submission, identity or binding. | Expect the same in `T1.2`. Anything else must be explained before the run. |
+| `src/identity/repository.py::TrackedIdentityRepository.mint`, `config/identity_policy.yml` in v2.1.0 | Allocation fails for a type without an allocator. The policy already allows allocation for `site`, `feature_type`, `sample_group`, `sample`, `dataset` and `submission`. | Once the backfill has added the allocators, the running service can issue real IDs for these types, before gate 7. See `T3.2` and Risks. |
+| `src/scripts/generate_identity_entity_set.py --check` | Compares the whole file, including the target model version. A new model version with the same entities is reported as a difference. | `T1.1` says how to treat a difference in the version line only. |
+| `docs/sead/columns.sql` run on `sead_staging` | Gives exactly the committed `docs/sead/columns.csv`. | The schema reference can be compared with S without changing a file. |
+| [Phase 4 task plan](SEAD_IDENTITY_CUTOVER_PHASE_4_TASK_PLAN.md) | Adds `freeze/freeze_state.sql`, `freeze/tracked_tables.txt` and the start state files, and gives the comparison command. The query takes under a second. | Reuse them for `PH6-AC-4`. |
+| [Phase 5 task plan](SEAD_IDENTITY_CUTOVER_PHASE_5_TASK_PLAN.md) | Records a hash of every tracked ID and UUID in S, and adds `starting_point/tracked_values.sql` to compute it. It compares staging and production with the freeze start state right before replacing them, keeps `sead_staging_s` until gate 6 has passed, and does not allow writes to it. | Run the backfill on `sead_staging_s`. Compare the hash of S, staging and production with the recorded one before the run. Use its production result for `PH6-AC-4`. |
+| `sead_change_control` pull request [#429](https://github.com/humlab-sead/sead_change_control/pull/429) | Inserts a tracked row without an ID. Phase 4 puts it on hold until gate 6. | `T3.2` updates it. |
+
+## Scope
+
+**In scope:**
+
+- checking the entity set, the identity database and the freeze before the run
+- a rehearsal on copies of S and of the identity database
+- the backfill of the real identity database
+- checking the result against staging and production, ending the freeze and recording gate 6
+
+**Out of scope:**
+
+- changes to S or to production (phase 5)
+- changes to the identity policy, and upgrading the running Authority Service (phase 7)
+- code changes to the backfill or the coverage check; a fault goes back to phase 3
+- removing identities that earlier trials left in the real identity database, unless the owner decides it in `T1.2`
+
+**Affected:** the real identity database, and documentation in this folder. No code, contract or SEAD data changes.
+
+## Work Breakdown
+
+### Area 1: Check the inputs and rehearse
+
+**Objective:** The release, S and a copy of the real identity database give a clean backfill in a disposable container.
+
+**Affected files:** none in the repositories, except the results in this plan.
+
+**Dependencies:** the Authority Service release (phase 3) and the S dump (phase 5). `T1.2` can be tried earlier, but must be repeated for the rehearsal.
+
+**Tasks:**
+
+* [ ] `T1.1` **Change:** Check the entity set (`VM-17`).
+  * **Target:** `src/identity_backfill/entity_set.yml` in the release.
+  * **Implementation:**
+    1. Check out the release in a new folder, as under [Setup](#setup).
+    2. Run `V-1`. It exports the columns of S and compares the committed file with one generated from that export and the target model on `main` of `sead_shape_shifter`.
+  * **Constraints:** Change no file. What to do with a difference:
+    * *Only the target model version differs:* the entities are the same, so the criterion is met. Record both versions.
+    * *An entity, table or column differs:* stop. The file needs a new Authority Service release through phase 3. An added entity also needs a table and UUID column in S, so ask the owner whether phase 5 must be repeated.
+    * *S differs from `docs/sead/columns.csv` only in untracked tables:* continue, and report that the schema reference is out of date.
+  * **Validation:** `V-1`.
+* [ ] `T1.2` **Change:** Record what the real identity database contains and what the policy allows.
+  * **Target:** the result table under this area.
+  * **Implementation:**
+    1. Run the query of `V-2` on the real identity database, read-only.
+    2. Save the answer of `GET /identity/capabilities` from the running service, and list the types with `bind_existing` or `allocate_new` on.
+    3. Record the totals, the number of allocators and the enabled operations, with the date.
+  * **Constraints:** If there is any tracked identity or allocator, do not delete it. Find out which submission or trial it belongs to and whether a generated change request uses it, and show the owner. An identity whose ID is not in SEAD is allowed. One that overlaps a SEAD row stops the backfill, which the rehearsal shows. The owner decides before `T2.2`.
+  * **Validation:** `V-2`.
+* [ ] `T1.3` **Change:** Rehearse on copies, with the owner's approval of the container.
+  * **Target:** container `sead-cutover-phase6` on `127.0.0.1:55453`, with databases `sead_staging_phase6` and `sead_identity_phase6`.
+  * **Implementation:**
+    1. Create the container and the two copies with the commands under `V-3`. The SEAD copy comes from the dump `starting_point/sead_staging_s_<YYYYMMDD>.sql.gz` in `sead_change_control`, not from a new dump. Check its SHA-256 against `STARTING_POINT.md`.
+    2. Compare the structure of the identity copy with a new install of the release (`V-2`).
+    3. Point both connections at the container. Run the backfill without `--execute`, with `--execute` and again without, then the coverage check and `V-6`.
+    4. Record the totals and the run time.
+    5. When Area 2 is done and the owner agrees, run `podman stop sead-cutover-phase6` and delete the two dump files and the role files. `--rm` removes the databases.
+  * **Constraints:** Do not run `make_state_s.sql` on the copy. If the backfill reports a default or a sequence, phase 5 is not complete: stop. Check that both printed targets are `127.0.0.1` before `--execute`.
+  * **Validation:** `V-2`, `V-3`, `V-6`.
+
+**Completion evidence:** `V-1`, `V-2` and `V-3` pass, and the owner has decided about any identity found in `T1.2`.
+
+### Area 2: Run the backfill
+
+**Objective:** The real identity database has one identity for each tracked row in S, and an allocator for each type.
+
+**Affected files:** none in the repositories, except the results in this plan. The target is the real identity database.
+
+**Dependencies:** Area 1. Gate 5 recorded as passed.
+
+**Tasks:** Do all three on the same day, in this order.
+
+* [ ] `T2.1` **Change:** Check that nothing has changed, and back up.
+  * **Target:** S, staging, production and the real identity database, all read-only.
+  * **Implementation:**
+    1. Check that gate 5 is recorded as passed, and that the owner confirms that the freeze still holds.
+    2. Run `V-4`: the start state comparison for staging, and the hash of S, staging and production.
+    3. Run the `V-2` query again. The result must equal that of `T1.2`.
+    4. Dump the real identity database with `scripts/backup_identity_schema.sh`. Store a copy on another machine. Record the date and that it was done, not where.
+  * **Constraints:** On a difference in `V-4`, stop and show the owner which database and tables differ. A row added after the freeze started would be missing from SIMS, or get a permanent identity that production lacks.
+  * **Validation:** `V-2`, `V-4`.
+* [ ] `T2.2` **Change:** Run the backfill on S and the real identity database.
+  * **Target:** the real identity database.
+  * **Current → required:** no identities → one `materialized` identity for each row of the 71 tables, and 71 allocators.
+  * **Implementation:**
+    1. Set the connections as under [Setup](#setup): an administrator role on S (`sead_staging_s`), and `sead_authority` on the real identity database.
+    2. Run `V-5`, trial run. Check the printed host, port, database and user of both connections. Compare the total with the sum from `V-4`.
+    3. Show the owner the output and ask for approval.
+    4. Run `V-5` with `--execute`, at once. Save the output.
+  * **Constraints:**
+    * *Exit status 1:* nothing was written. Stop. The codes are explained in the backfill section of `docs/SIMS/OPERATIONS.md` in the release.
+    * *Exit status 2:* run the trial again before anything else. If it adds 0 rows, the identities were committed. If it adds all rows, nothing was written. A lock timeout means that another session holds a lock: find that session, then repeat from step 2.
+    * *Exit status 0 with a warning about the SEAD connection:* the identities are committed. Continue with Area 3.
+  * **Validation:** `V-5`.
+* [ ] `T2.3` **Change:** Run the trial again after the commit.
+  * **Implementation:** Run `V-5` without `--execute`.
+  * **Validation:** `V-5`: 0 rows added, and all rows skipped.
+
+**Completion evidence:** the output says `Committed.`, and the trial afterwards adds nothing.
+
+### Area 3: Check the result and pass gate 6
+
+**Objective:** SEAD and SIMS agree for staging and production, the freeze has ended, and gate 6 is recorded.
+
+**Affected files:** `freeze/end_staging.csv` `NEW`, `freeze/end_production.csv` `NEW`, [SEAD_IDENTITY_CUTOVER.md](SEAD_IDENTITY_CUTOVER.md), [SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md](SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md), [BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), the [proposals index](../README.md) and this plan.
+
+**Dependencies:** Area 2.
+
+**Tasks:**
+
+* [ ] `T3.1` **Change:** Check the result (`VM-11`).
+  * **Target:** every database listed in `starting_point/STARTING_POINT.md`, and the real identity database, all read-only.
+  * **Implementation:**
+    1. Run the coverage check with SEAD set to staging, then to production, then to each other listed database (`V-7`). They all share these identities.
+    2. Run `V-6`.
+    3. Run `V-4` for staging and production. Keep these two CSV files.
+  * **Constraints:** On a finding, do not end the freeze and do not repair by hand. If the registered values are wrong, the owner can have the dump from `T2.1` restored with `scripts/restore_identity_schema.sh --replace`. That is safe only while nothing else has been written to the identity database since the dump. Otherwise follow "Restoring an older backup" in `docs/SIMS/OPERATIONS.md`.
+  * **Validation:** `V-4`, `V-6`, `V-7`.
+* [ ] `T3.2` **Change:** End the freeze.
+  * **Target:** people who write change requests, and `sead_change_control` pull request #429.
+  * **Implementation:** With the owner's approval of the text:
+    1. Announce that the freeze has ended, with date and time. From now on, only change requests that use SIMS-issued IDs and UUIDs may insert tracked rows.
+    2. Say that the real service can now issue IDs for the types that its policy already allows, as recorded in `T1.2`. Until gate 7, use a copy of the identity database for trials, and deliver nothing.
+    3. Comment on #429 that gate 6 has passed and that the change needs a `unit_id` and `unit_uuid` from SIMS. Leave it a draft, because SIMS does not allocate units until gate 7.
+  * **Validation:** `V-8`.
+* [ ] `T3.3` **Change:** Record the result.
+  * **Target and implementation:**
+    * Cutover proposal: fill in the gate 6 `Result` cell as "Passed YYYY-MM-DD, <owner>", and update the gate list in Status.
+    * Phase plan: Current Position, the Readiness of phase 6 and Final Recommendation.
+    * Backfill proposal: Status, and the statements in Current Behavior that the run has changed.
+    * Proposals index: the status in the rows of these two proposals.
+    * This plan: the results, acceptance criteria, Progress Tracker and Definition Of Done.
+    * Tell the owner that `sead_staging_s` and the replaced databases that phase 5 kept are no longer needed for the cutover. The owner decides when to delete them.
+  * **Constraints:** The owner of gate 6, Roger Mähler, decides that the gate has passed. Ask before committing or opening a pull request.
+  * **Validation:** `V-8`.
+
+**Completion evidence:** `V-4`, `V-6` and `V-7` pass, and the gate 6 result is recorded.
+
+## Acceptance-Criteria Coverage
+
+| Criterion | Task IDs | Validation IDs | Expected evidence |
+|---|---|---|---|
+| `PH6-AC-1` | `T1.3`, `T2.2`, `T2.3`, `T3.1` | `V-3`, `V-5`, `V-6`, `V-7` | Coverage finds no missing identity or UUID mismatch; all identities from the backfill are `materialized`, and their number equals the rows in the CSV file |
+| `PH6-AC-2` | `T1.3`, `T2.2`, `T3.1` | `V-3`, `V-6`, `V-7` | 71 allocators, none at or below the highest ID; no tracked table owns a sequence |
+| `PH6-AC-3` | `T3.1` | `V-7` | Exit status 0 for staging, production and the other listed databases |
+| `PH6-AC-4` | `T2.1`, `T3.1` | `V-4` | Staging equals its start state before and after the run. Production equalled its start state right before phase 5 replaced it (`V-8` there), and equals staging after the run |
+| `PH6-AC-5` | `T1.1` | `V-1` | The entity set is current |
+
+`V-4`, `V-6` and `V-7` cover `VM-11`, and `V-1` covers `VM-17`. `T1.2`, `T3.2` and `T3.3` cover no criterion by themselves; `V-2` and `V-8` check them.
+
+## Validation And Testing
+
+No code changes, so there are no new automated tests. The backfill's own tests belong to phase 3.
+
+| ID | Check and target | Command or method | Covers | Expected result | Baseline |
+|---|---|---|---|---|---|
+| `V-1` | The entity set (`VM-17`) | The commands below | `PH6-AC-5` | `cmp` prints nothing, and `Entity set is current`. `T1.1` says what to do with a difference | Pass on 2026-12-19 with `sead_staging`, the model on `dev` (2.12.0) and `d5c7a2f`. `main` still had model 2.11.5 |
+| `V-2` | Contents and structure of the identity database | The query and the comparison below | Precondition | 14 scripts, 3 scopes and 0 in the other columns, or an explanation that the owner accepts. No difference in structure | The commands pass on disposable databases, 2026-12-19. The real database was not read |
+| `V-3` | Rehearsal on copies | The commands below | `PH6-AC-1`, `PH6-AC-2` | Trial and real run: exit status 0, `No findings`, the same totals. Second trial: 0 rows added. Coverage: exit status 0 | Pass on 2026-12-19 with a dump of `sead_staging`, prepared as S, and an empty identity database. S itself does not exist yet |
+| `V-4` | The freeze (`VM-11`) | The commands below | `PH6-AC-4` | No output from `diff`. All three hashes equal the recorded one | Not run: needs files from phases 4 and 5. The query gives 71 tables and 269,524 rows on `sead_staging` |
+| `V-5` | The real run | `uv run python -m src.scripts.backfill_identities`, first without and then with `--execute`; `echo $?` after each | `PH6-AC-1`, `PH6-AC-2` | Exit status 0 and `No findings`. The trial ends with `rolled back`, the real run with `Committed.` The total equals the sum from `V-4` | Not run: future step. Same command as `V-3` |
+| `V-6` | States, allocators and sequences (`VM-11`) | The queries below | `PH6-AC-1`, `PH6-AC-2` | One row `materialized,sead-backfill` with the number of rows in S; 71 allocators, 0 not above; 0 sequences | Pass in the rehearsal of 2026-12-19; 0 sequences on `sead_staging` |
+| `V-7` | Coverage check (`VM-11`) | `uv run python -m src.scripts.check_identity_coverage`; `echo $?`. With SEAD set to each database named in `T3.1`, and the read-only role | `PH6-AC-1`, `PH6-AC-2`, `PH6-AC-3` | `No findings` and exit status 0 for each. `info sims_only` lines are allowed for identities recorded in `T1.2` | Pass in the rehearsal of 2026-12-19, with the read-only role |
+| `V-8` | Records | From the repository root: `lychee --offline --no-progress --root-dir . docs/proposals/README.md docs/proposals/CUTOVER_AND_DEPLOYMENT/*.md`. Review that the results have dates and an owner, and no address, port or user name of a real server | Phase output | 0 errors; the record is complete | Links pass on 2026-12-19 |
+
+### Setup
+
+Work in a new folder, so that no local `.env` file supplies another database. `<release>` is the release tag. Passwords come from `~/.pgpass`.
+
+```bash
+work=$(mktemp -d); chmod 700 "$work"
+git clone -q --branch <release> https://github.com/humlab-sead/sead_authority_service.git "$work/authority"
+cd "$work/authority" && uv sync -q && ls src/identity_backfill/entity_set.yml
+```
+
+Connections for the backfill and the coverage check. Set all of them, in the same shell as the command:
+
+```bash
+export CONFIG_FILE=config/config.yml ENV_FILE=/dev/null
+export SEAD_AUTHORITY_OPTIONS_DATABASE_HOST=<host> SEAD_AUTHORITY_OPTIONS_DATABASE_PORT=<port>
+export SEAD_AUTHORITY_OPTIONS_DATABASE_DBNAME=<SEAD database> SEAD_AUTHORITY_OPTIONS_DATABASE_USER=<role>
+export SEAD_AUTHORITY_OPTIONS_DATABASE_PASSWORD=
+export SEAD_AUTHORITY_OPTIONS_IDENTITY_DATABASE_HOST=<host> SEAD_AUTHORITY_OPTIONS_IDENTITY_DATABASE_PORT=<port>
+export SEAD_AUTHORITY_OPTIONS_IDENTITY_DATABASE_DBNAME=<identity database> SEAD_AUTHORITY_OPTIONS_IDENTITY_DATABASE_USER=sead_authority
+export SEAD_AUTHORITY_OPTIONS_IDENTITY_DATABASE_PASSWORD=
+```
+
+For `psql` and `pg_dump`, set `PGHOST`, `PGPORT`, `PGUSER` and `PGDATABASE` to the database named in each check.
+
+**`V-1`,** from the `sead_shape_shifter` root, with `PG*` set to S and the read-only role:
+
+```bash
+git fetch -q origin
+git show origin/main:resources/target_models/sead_standard_model.yml > "$work/model.yml"
+git show origin/main:docs/sead/columns.csv > "$work/columns.csv"
+psql -X -w -q --csv -P null=NULL -v ON_ERROR_STOP=1 -f docs/sead/columns.sql -o "$work/columns_s.csv"
+cmp "$work/columns.csv" "$work/columns_s.csv"
+make -C "$work/authority" check-identity-entity-set TARGET_MODEL="$work/model.yml" SEAD_COLUMNS="$work/columns_s.csv"
+```
+
+**`V-2`,** contents, with `PG*` set to the identity database. It only reads:
+
+```bash
+PGOPTIONS='-c default_transaction_read_only=on' psql -X -w --csv -v ON_ERROR_STOP=1 <<'SQL'
+select name from sead_identity.schema_migrations order by 1;
+select (select count(*) from sead_identity.source_scopes) as scopes,
+       (select count(*) from sead_identity.submissions) as submissions,
+       (select count(*) from sead_identity.source_identities) as source_identities,
+       (select count(*) from sead_identity.binding_sets) as binding_sets,
+       (select count(*) from sead_identity.bindings) as bindings,
+       (select count(*) from sead_identity.internal_id_allocators) as allocators,
+       (select count(*) from sead_identity.tracked_identities) as identities;
+select entity_type, lifecycle_state, created_by, count(*) as identities, min(aggregate_id) as lowest_id, max(aggregate_id) as highest_id
+from sead_identity.tracked_identities group by 1, 2, 3 order by 1, 2, 3;
+SQL
+```
+
+**`V-3`,** the copies. The roles come from the servers that hold S and the identity database. If that is one server, dump them once. The only expected errors are roles that already exist.
+
+```bash
+podman run --rm -d --name sead-cutover-phase6 -e POSTGRES_HOST_AUTH_METHOD=trust \
+  -p 127.0.0.1:55453:5432 docker.io/postgis/postgis:18-3.6
+pg_dumpall -h <host> -p <port> -U <read-only role> -w --roles-only --no-role-passwords > "$work/roles.sql"
+psql -X -h 127.0.0.1 -p 55453 -U postgres -f "$work/roles.sql"
+
+# S, from the sead_change_control root, with bin/deploy-staging from v1.26.1 or later
+./bin/deploy-staging --host 127.0.0.1 --port 55453 --user humlab_admin --create-database --source-type dump \
+  --source <S dump file> --target-db-name sead_staging_phase6 --deploy-starting-point
+
+# The identity database, from $work/authority
+scripts/backup_identity_schema.sh --host <host> --port <port> --user <role> --database <identity database> \
+  --output "$work/identity_rehearsal.dump"
+createdb -h 127.0.0.1 -p 55453 -U humlab_admin sead_identity_phase6
+scripts/restore_identity_schema.sh --file "$work/identity_rehearsal.dump" \
+  --host 127.0.0.1 --port 55453 --user humlab_admin --database sead_identity_phase6
+```
+
+Then, for the structure in `V-2`, compare the copy with a new install of the release. No output from `diff` means no difference:
+
+```bash
+export PGHOST=127.0.0.1 PGPORT=55453 PGUSER=humlab_admin
+createdb sead_identity_release && schema/build_identity_sql.sh | psql -X -q -d sead_identity_release
+structure() { pg_dump -s -n sead_identity --no-owner --no-acl -d "$1" | grep -vE '^\\(un)?restrict'; }
+diff <(structure sead_identity_phase6) <(structure sead_identity_release)
+```
+
+Run the backfill and the coverage check with both connections set to `127.0.0.1:55453`, user `humlab_admin` for SEAD and `sead_authority` for the identity copy.
+
+**`V-4`,** from this folder, with `PG*` set to staging and the read-only role. In `T2.1`, write to `$work` instead of `freeze/`.
+
+```bash
+psql -X -w -v ON_ERROR_STOP=1 -v tables="$(paste -sd, freeze/tracked_tables.txt)" -f freeze/freeze_state.sql > freeze/end_staging.csv
+diff <(grep '^tbl_' freeze/start_staging.csv) <(grep '^tbl_' freeze/end_staging.csv)
+grep '^tbl_' freeze/end_staging.csv | awk -F, '{n += $3} END {print NR " tables, " n " rows"}'
+```
+
+Production was replaced in phase 5, so in `T3.1` compare it with staging and not with its own start state. Run the first command on production into `freeze/end_production.csv`, then:
+
+```bash
+diff <(grep '^tbl_' freeze/end_staging.csv) <(grep '^tbl_' freeze/end_production.csv)
+```
+
+The hash of the tracked values, in `T2.1`. Run `values_hash`, given under `V-6` of the [phase 5 plan](SEAD_IDENTITY_CUTOVER_PHASE_5_TASK_PLAN.md#validation-and-testing), on S, staging and production. Compare each result with the hash in `STARTING_POINT.md`.
+
+**`V-6`,** on the identity database:
+
+```sql
+select lifecycle_state, created_by, count(*) as identities from sead_identity.tracked_identities group by 1, 2;
+select count(*) as allocators,
+       count(*) filter (where next_internal_id <= (select coalesce(max(aggregate_id), 0) from sead_identity.tracked_identities t
+                                                   where t.entity_type = a.entity_type)) as not_above
+from sead_identity.internal_id_allocators a;
+```
+
+and on S. The result 0 means that no tracked table owns a sequence, so there is no sequence value that an allocator must be above:
+
+```sql
+select count(*) as sequences
+from pg_class s join pg_depend d on d.classid = 'pg_class'::regclass and d.objid = s.oid and d.deptype in ('a', 'i')
+where s.relkind = 'S' and d.refobjid in (select to_regclass('public.' || table_name) from public.tbl_tracked_entity_types);
+```
+
+## Deliverables
+
+| Deliverable | Target (in this folder unless stated) | Task IDs | Completion evidence |
+|---|---|---|---|
+| Backfilled identity database | The real identity database | `T2.2` | `V-5`, `V-6`, `V-7` |
+| Dump from before the run | Outside the repositories | `T2.1` | Recorded date |
+| State at the end of the freeze | `freeze/end_staging.csv` `NEW`, `freeze/end_production.csv` `NEW` | `T3.1` | `V-4` |
+| Recorded inputs and results | This plan | `T1.1`, `T1.2`, `T1.3`, `T3.3` | `V-8` |
+| Announcement that the freeze has ended | Outside the repositories, and `sead_change_control` #429 | `T3.2` | `V-8` |
+| Gate 6 result | [SEAD_IDENTITY_CUTOVER.md](SEAD_IDENTITY_CUTOVER.md) | `T3.3` | Dated result with owner |
+| Updated plan and proposal | [SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md](SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md), [BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), [proposals index](../README.md) | `T3.3` | `V-8` |
+
+## Progress Tracker
+
+| Area | Status | Dependencies | Notes |
+|---|---|---|---|
+| Area 1: Check the inputs and rehearse | Blocked | Authority Service release (phase 3); S dump (phase 5) | Neither existed on 2026-12-19 |
+| Area 2: Run the backfill | Blocked | Area 1; gate 5 | Needs the owner's approval in `T2.2` |
+| Area 3: Check the result and pass gate 6 | Not started | Area 2 | |
+
+## Definition Of Done
+
+* [ ] `PH6-AC-1` to `PH6-AC-5` have the evidence listed in Acceptance-Criteria Coverage.
+* [ ] `V-1` to `V-8` pass, with their dates recorded in this plan.
+* [ ] Gate 5 was recorded as passed before `T2.1`, and the owner approved the real run.
+* [ ] The rehearsal used the same release, the S dump and a copy of the real identity database.
+* [ ] SEAD was not changed, and the rehearsal container, the copies and the role files are removed.
+* [ ] No address, port, user name or backup setting of a real server is in the repository.
+* [ ] The gate 6 result is recorded with owner and date, and the freeze has been announced as ended.
+* [ ] Deviations from this plan are recorded here.
+
+## Risks And Open Questions
+
+No open question changes the work. What `T1.2` finds in the identity database may need a decision by the owner before `T2.2`.
+
+**Risks:**
+
+- **The service can issue real IDs before gate 7.** The policy allows allocation for six types, and the allocators that make it work exist after `T2.2`. IDs issued this way are valid, and at worst leave gaps. No block is added; `T3.2` tells people. Before `T2.2`, such a request fails.
+- **The start state shows only row counts and highest IDs (`D13`).** An update, or an insert with a lower ID that is matched by a deletion, does not change them. For staging and production, the hash in `V-4` and the coverage check in `V-7` find such a difference in an ID or UUID once phase 5 has replaced them. Before that, it is not found.
+- **A database that is missing from the phase 5 list is not checked.** It keeps other UUIDs than SIMS until someone runs the coverage check on it.
+- **A wrong but consistent S is not found here.** The backfill checks S against its preconditions, not whether its content is right. Phase 5 is the last chance to correct an ID or UUID.
+- **The run is one-time.** It can be repeated safely until IDs that SIMS has allocated are deployed in SEAD. After that it refuses, and only the coverage check can be used.
