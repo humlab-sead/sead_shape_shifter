@@ -79,7 +79,7 @@ From the [site identity mismatch investigation](https://github.com/humlab-sead/s
 
 The set is every `tracked` or `reconciled` entity in the standard target model that has a table. The SIMS entity type is the target model entity name. This settles two mappings: `tbl_physical_samples` is `sample`, and `tbl_taxa_tree_master` is `taxa`. The policy entry `taxa_tree_master` is renamed.
 
-The list is generated from the target model and the schema reference, so an added entity does not need new backfill code.
+The list is generated from the target model and the schema reference, so an added entity does not need new backfill code. The current set is listed in [SIMS entity set](SIMS_ENTITY_SET.md).
 
 Other `child` entities and `derived` entities are not tracked. They get no SIMS identity, UUID or allocator, and keep their serial IDs in SEAD.
 
