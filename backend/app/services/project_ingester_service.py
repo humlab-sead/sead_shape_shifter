@@ -9,7 +9,7 @@ from pydantic import ValidationError as PydanticValidationError
 
 from backend.app.authorization.models import Action, AuthorizedResource, ResourceType
 from backend.app.core.config import Settings, get_settings
-from backend.app.exceptions import ConfigurationError
+from backend.app.exceptions import ConfigurationError, ResourceNotFoundError
 from backend.app.exceptions import ValidationError as DomainValidationError
 from backend.app.ingesters.protocol import (
     ConfiguredTableIngester,
@@ -344,7 +344,7 @@ class ProjectIngesterService:
         """Return the registered table ingester or a clear file-input-required error."""
         ingester_class = get_ingester_registry().get(key)
         if ingester_class is None:
-            raise ValueError(f"Ingester '{key}' not found")
+            raise ResourceNotFoundError(f"Ingester '{key}' not found", resource_type="ingester", resource_id=key)
         if not issubclass(ingester_class, TableSourceIngester):
             message = f"Ingester '{key}' requires file input and does not support normalized tables"
             return ValidateResponse(is_valid=False, errors=[message])

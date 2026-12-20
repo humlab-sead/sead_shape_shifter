@@ -16,6 +16,7 @@ import pytest
 
 from backend.app.authorization.models import Action, AuthorizedResource, Principal, ResourceRecord, ResourceType
 from backend.app.core.config import Settings
+from backend.app.exceptions import ResourceNotFoundError
 from backend.app.ingesters.protocol import IngesterMetadata, IngestionResult, ValidationResult
 from backend.app.mappers.project_mapper import ProjectMapper
 from backend.app.models.ingester import ProjectIngesterRequest, ProjectSubmissionOptions
@@ -719,6 +720,14 @@ async def test_project_operations_reject_sidecar_for_different_project(monkeypat
     assert result.is_valid is False if method_name == "validate_project_tables" else result.success is False
     assert "does not match authorized project" in (result.errors[0] if method_name == "validate_project_tables" else result.error_details)
     assert not FakeTableIngester.instances
+
+
+def test_unknown_ingester_raises_resource_not_found(monkeypatch) -> None:
+    """An ingester that is not registered is reported as missing, not as a data error."""
+    monkeypatch.setattr(project_ingester_module, "get_ingester_registry", lambda: SimpleNamespace(get=lambda key: None))
+
+    with pytest.raises(ResourceNotFoundError, match="Ingester 'unknown' not found"):
+        ProjectIngesterService._get_table_ingester("unknown")
 
 
 @pytest.mark.asyncio

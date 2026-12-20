@@ -15,6 +15,7 @@ from backend.app.authorization.models import Grant, ResourceType
 from backend.app.authorization.repository import SQLiteAuthorizationRepository
 from backend.app.authorization.service import AuthorizationService
 from backend.app.core.config import settings
+from backend.app.exceptions import ResourceNotFoundError
 from backend.app.main import app
 from backend.app.models.execute import OutputExpectationResult as OutputExpectationResultModel
 from backend.app.models.ingester import DryRunResponse, IngestResponse, ProjectIngesterRequest, ValidateResponse
@@ -28,6 +29,7 @@ from backend.tests.services.test_project_ingester_service import (
 from backend.tests.services.test_project_ingester_service import settings as build_ingester_settings
 from ingesters.sead_change_request.contracts import CHANGE_REQUEST_FILE_INPUT_RETIRED_MESSAGE
 from ingesters.sead_change_request.ingester import SeadChangeRequestIngester
+from src.exceptions import MissingBusinessKeyError
 
 VALIDATE_PATH = "/api/v1/ingesters/sead_change_request/from-project/validate"
 INGEST_PATH = "/api/v1/ingesters/sead_change_request/from-project/ingest"
@@ -339,6 +341,35 @@ async def test_project_routes_reject_file_and_caller_configuration_fields(
 
     assert response.status_code == 422
     helper_method.assert_not_awaited()
+
+
+@pytest.mark.parametrize("path,method_name", PROJECT_METHODS)
+@pytest.mark.parametrize(
+    "error,expected_status",
+    [
+        (MissingBusinessKeyError("Entity 'genus': more than one row has the same value for keys ['genus_name']."), 400),
+        (ValueError("Entity 'genus': column 'x' is missing"), 400),
+        (ResourceNotFoundError("Ingester 'sead_change_request' not found"), 404),
+    ],
+    ids=["repeated-keys", "other-data-error", "missing-ingester"],
+)
+async def test_project_routes_report_data_errors_as_bad_request(
+    authorization_repository: SQLiteAuthorizationRepository,  # pylint: disable=unused-argument
+    monkeypatch,
+    path: str,
+    method_name: str,
+    error: Exception,
+    expected_status: int,
+) -> None:
+    """A problem in the project's data returns 400 with its message; only a missing resource returns 404."""
+    await create_project()
+    install_project_ingester_stub(monkeypatch, **{method_name: AsyncMock(side_effect=error)})
+
+    async with client_for_principal("project-admin") as client:
+        response = await client.post(path, json=PROJECT_REQUEST)
+
+    assert response.status_code == expected_status
+    assert response.json()["detail"] == str(error)
 
 
 @pytest.mark.parametrize("path,method_name", PROJECT_METHODS)
