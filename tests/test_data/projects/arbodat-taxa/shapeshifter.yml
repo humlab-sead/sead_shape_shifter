@@ -1,0 +1,113 @@
+metadata:
+  name: arbodat-taxa
+  type: shapeshifter-project
+  description: Project for arbodat-taxa
+  version: 1.0.0
+  data_provider_code: swedigarch
+  provider_schema: archeobotany/arbodat-taxa
+  default_entity:
+  target_model: '@load: ${GLOBAL_TARGET_MODEL_DIR}/sead_taxa_tree_model.yml'
+entities:
+  taxa_tree_order:
+    type: openpyxl
+    keys: []
+    columns: [excel_id, order_name, order_id, pcode]
+    public_id: order_id
+    options:
+      filename: merged_pilot_taxa_TO_shape_shifter_format.xlsx
+      location: local
+      sheet_name: order
+      range: A1:F2
+    extra_columns:
+      record_type_id: 2
+  taxa_tree_family:
+    type: openpyxl
+    keys: []
+    columns: [family_id, pcode]
+    public_id: family_id
+    options:
+      filename: merged_pilot_taxa_TO_shape_shifter_format.xlsx
+      location: local
+      sheet_name: family_shape_shift
+      range: A1:B20
+    foreign_keys:
+    - entity: taxa_tree_order
+      local_keys: [pcode]
+      remote_keys: [pcode]
+      how: left
+      constraints:
+        cardinality: many_to_one
+        allow_unmatched_right: true
+        require_unique_left: false
+        require_unique_right: false
+        allow_row_decrease: false
+        allow_unmatched_left: true
+        allow_null_keys: true
+  taxa_tree_genus:
+    type: openpyxl
+    keys: []
+    columns: [sead_genus_id, pcode, genus_name]
+    public_id: genus_id
+    options:
+      filename: merged_pilot_taxa_TO_shape_shifter_format.xlsx
+      location: local
+      sheet_name: genus_shape_shift
+    foreign_keys:
+    - entity: taxa_tree_family
+      local_keys: [pcode]
+      remote_keys: [pcode]
+      how: left
+      constraints:
+        cardinality: many_to_one
+        allow_unmatched_right: true
+        require_unique_left: false
+        require_unique_right: false
+        allow_row_decrease: false
+        allow_unmatched_left: true
+  taxa:
+    type: openpyxl
+    keys: []
+    columns: [taxon_name, pcode, taxon_id]
+    public_id: taxon_id
+    options:
+      filename: merged_pilot_taxa_TO_shape_shifter_format.xlsx
+      location: local
+      sheet_name: species_shape_shift
+    foreign_keys:
+    - entity: taxa_tree_genus
+      local_keys: [pcode]
+      remote_keys: [pcode]
+      how: left
+      constraints:
+        cardinality: many_to_one
+        allow_unmatched_right: true
+        require_unique_left: false
+        require_unique_right: false
+        allow_row_decrease: true
+        allow_null_keys: false
+        allow_unmatched_left: true
+    - entity: taxa_tree_author
+      local_keys: [pcode]
+      remote_keys: [pcode]
+      how: left
+      constraints:
+        cardinality: many_to_one
+        allow_unmatched_right: true
+        require_unique_left: false
+        require_unique_right: false
+        allow_row_decrease: false
+        allow_null_keys: false
+      extra_columns:
+        author_id: taxaut
+    extra_columns:
+      species: taxon_name
+  taxa_tree_author:
+    type: openpyxl
+    keys: []
+    columns: [taxaut, pcode]
+    public_id: author_id
+    options:
+      filename: arbodat_taxa_auth.xlsx
+      location: local
+      sheet_name: Sheet1
+options: {}
