@@ -416,7 +416,7 @@ Deviations from `T5.2`:
 - The commands need `CONFIG_FILE=config/config.yml` when `ENV_FILE=/dev/null`.
 - The container was recreated after `V-6`, so it is in its state after `setup`, with no identities. It and the dump file are kept.
 
-**Release, 2026-12-20.** [v2.2.0](https://github.com/humlab-sead/sead_authority_service/releases/tag/v2.2.0) is released, with `authority.sql` and `sead_identity.sql`. `dev` went to `staging` in [sead_authority_service#164](https://github.com/humlab-sead/sead_authority_service/pull/164) and to `main` in [sead_authority_service#165](https://github.com/humlab-sead/sead_authority_service/pull/165). Nothing is deployed.
+**Release, 2026-12-20.** [v2.2.0](https://github.com/humlab-sead/sead_authority_service/releases/tag/v2.2.0) is released, with `authority.sql` and `sead_identity.sql`. `dev` went to `staging` in [sead_authority_service#164](https://github.com/humlab-sead/sead_authority_service/pull/164) and to `main` in [sead_authority_service#165](https://github.com/humlab-sead/sead_authority_service/pull/165). `authority-service.sead.se` was updated to it on 2026-12-20: the service is alive, the running policy passes the policy check, and `site` match readiness reports ready.
 
 | Check | Result |
 |---|---|
