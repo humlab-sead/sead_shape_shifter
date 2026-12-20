@@ -5,6 +5,7 @@ from datetime import datetime
 from hashlib import sha256
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -27,6 +28,7 @@ from ingesters.sead_change_request import (
 from ingesters.sead_change_request.contracts import resolve_bundle_name
 from ingesters.sead_change_request.inline_staging_sql import _remote_entity_for_column
 from ingesters.sead_change_request.sql_builder import InlineStagingDeployStrategy
+from ingesters.sead_change_request.sql_rendering import render_literal
 from src.target_model.models import EntitySpec, TargetModel
 
 # pylint: disable=unused-argument, line-too-long
@@ -832,6 +834,54 @@ class TestBuildDeployArtifact:
             f"FROM program 'zcat -qac {expected_bundle_name}/tbl_sample.gz' WITH (FORMAT csv, DELIMITER E'\\t', ENCODING 'utf-8');",
             guarded_sample_update("changed row", 102),
         ]
+
+
+class TestNumericLiteralRendering:
+    """NumPy numbers come from DataFrame cells and must render as plain SQL numbers."""
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            (np.float64(2.0), "2.0"),
+            (np.float32(0.1), "0.1"),
+            (0.1234567890123456, "0.1234567890123456"),
+            (np.int64(7), "7"),
+            (np.float64("nan"), "NULL"),
+        ],
+    )
+    def test_renders_number_without_python_type_name(self, value: object, expected: str):
+        assert render_literal(value) == expected
+
+    def test_inline_insert_renders_rows_of_numeric_columns(self):
+        """A row whose columns are all numeric yields NumPy values from ``iterrows``."""
+        frame = pd.DataFrame({"sample_id": [101], "depth": [2.5]})
+        package = ChangeRequestPackage(
+            tables={
+                "sample": ChangeRequestTable(
+                    name="sample",
+                    frame=frame,
+                    row_states=pd.Series([ChangeRowState.NEWLY_ALLOCATED_ENTITY], index=frame.index),
+                )
+            }
+        )
+        target_model = minimal_target_model(sample={"role": "fact", "public_id": "sample_id", "target_table": "tbl_sample"})
+
+        deploy_sql = build_deploy_artifact(package, target_model, _staging_submission_context(), strategy="inline_insert").deploy_sql
+
+        assert 'INSERT INTO "tbl_sample" ("sample_id", "depth") VALUES (101.0, 2.5);' in deploy_sql
+
+    def test_inline_staging_renders_partly_empty_float_column(self):
+        """A foreign key column with a missing value is held as floats."""
+        package = _staging_package()
+        package.tables["abundance"].frame["taxon_id"] = [5.0, np.nan]
+
+        deploy_sql = build_deploy_artifact(
+            package, _staging_model(), _staging_submission_context(), strategy=INLINE_STAGING_DEPLOY_ARTIFACT_STRATEGY
+        ).deploy_sql
+
+        assert "np.float" not in deploy_sql
+        assert "(5.0, 1000, 100)" in deploy_sql
+        assert "(NULL, 1001, 100)" in deploy_sql
 
 
 class TestTemporalLiteralRendering:
