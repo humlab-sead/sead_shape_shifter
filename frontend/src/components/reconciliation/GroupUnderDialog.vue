@@ -160,7 +160,7 @@ function statusText(row: ReconciliationPreviewRow, key: string): string {
   const status = staged?.status ?? row.status
   const targetId = staged ? (staged.status === 'accepted' ? staged.target_id : null) : row.target_id
   const label = (status && STATUS_LABELS[status]) || 'Undecided'
-  return `${label}${targetId ? ` · target ID ${targetId}` : ''}${staged ? ' · unsaved' : ''}`
+  return `${label}${targetId != null ? ` · target ID ${targetId}` : ''}${staged ? ' · unsaved' : ''}`
 }
 
 function optionFor(row: ReconciliationPreviewRow, selected: boolean): ParentOption {
@@ -240,7 +240,7 @@ const warningColumns = computed(() => {
 })
 
 function describe(status: string, targetId: number | null | undefined): string {
-  return `${STATUS_LABELS[status] ?? 'Proposed'}${targetId ? `, target ID ${targetId}` : ''}`
+  return `${STATUS_LABELS[status] ?? 'Proposed'}${targetId != null ? `, target ID ${targetId}` : ''}`
 }
 
 /** What grouping removes from each row that becomes a child and has a decision or notes. */

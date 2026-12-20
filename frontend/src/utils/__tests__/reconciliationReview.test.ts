@@ -44,7 +44,8 @@ describe('row rules', () => {
     ['https://w3id.org/sead/id/feature_type/101', 101],
     ['https://w3id.org/sead/id/feature_type/101/', 101],
     ['https://w3id.org/sead/id/feature_type/abc', null],
-    ['https://w3id.org/sead/id/feature_type/0', null],
+    ['https://w3id.org/sead/id/feature_type/0', 0],
+    ['https://w3id.org/sead/id/feature_type/-1', null],
     ['101', null],
   ])('reads the target ID of %s', (id, expected) => {
     expect(targetIdFromCandidateId(id)).toBe(expected)

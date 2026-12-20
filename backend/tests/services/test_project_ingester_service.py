@@ -461,6 +461,7 @@ async def test_project_operations_attach_committed_approvals_from_normalization_
                 public_id="site_id",
                 links={
                     "Accepted Site": accepted_link,
+                    "Zero Site": accepted_link.model_copy(update={"target_id": 0}),
                     "Manual Site": Link(
                         target_id=43,
                         source=LinkSource.MANUAL,
@@ -527,6 +528,12 @@ async def test_project_operations_attach_committed_approvals_from_normalization_
                             target_id=42,
                         ),
                         ResolvedEntityPair(
+                            local_key_value="Zero Site",
+                            source_value="Zero Site",
+                            status=DecisionStatus.ACCEPTED,
+                            target_id=0,
+                        ),
+                        ResolvedEntityPair(
                             local_key_value="Nordic Site",
                             source_value="Nordic Site",
                             status=DecisionStatus.LOCAL_ONLY,
@@ -548,7 +555,7 @@ async def test_project_operations_attach_committed_approvals_from_normalization_
     assert attached.local_key_columns_by_entity == {"site": ("site_name",)}
     assert attached.local_only_approvals == {"site": {"Nordic Site": approval}}
     assert attached.verified_local_only_approval_owners == {"site": {"Nordic Site": approval.owner}}
-    assert attached.verified_reconciliation_links == {"site": {"Accepted Site": 42}}
+    assert attached.verified_reconciliation_links == {"site": {"Accepted Site": 42, "Zero Site": 0}}
     assert sum(call[0] == "normalize" for call in calls) == 1
 
 

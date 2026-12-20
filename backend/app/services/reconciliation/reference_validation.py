@@ -17,11 +17,11 @@ POSTGRES_INTEGER_MAX = 2_147_483_647
 
 
 def parse_record_uri(candidate_id: str, entity_type: str) -> int | None:
-    """Return the positive record ID encoded in ``candidate_id``, or ``None``.
+    """Return the non-negative record ID encoded in ``candidate_id``, or ``None``.
 
     A valid reference is an absolute URI with a scheme and host, no query string
-    or fragment, whose last two path segments are ``entity_type`` and a positive
-    ASCII decimal ID that fits a PostgreSQL ``integer``. Leading zeros are
+    or fragment, whose last two path segments are ``entity_type`` and a
+    non-negative ASCII decimal ID that fits a PostgreSQL ``integer``. Leading zeros are
     accepted.
     """
     if not isinstance(candidate_id, str) or not candidate_id:
@@ -49,7 +49,7 @@ def parse_record_uri(candidate_id: str, entity_type: str) -> int | None:
         record_id = int(id_segment)
     except ValueError:
         return None
-    if not 0 < record_id <= POSTGRES_INTEGER_MAX:
+    if not 0 <= record_id <= POSTGRES_INTEGER_MAX:
         return None
     return record_id
 
@@ -66,7 +66,7 @@ def accepted_reference_error(candidate_id: str | None, target_id: int | None, en
     if record_id is None:
         return (
             f"The candidate URI must be an absolute {entity_type} reference ending in "
-            f"'/{entity_type}/<positive integer ID>' with no query or fragment: {candidate_id!r}"
+            f"'/{entity_type}/<non-negative integer ID>' with no query or fragment: {candidate_id!r}"
         )
     if record_id != target_id:
         return "The selected candidate URI does not match the supplied target ID"

@@ -317,7 +317,7 @@ Deviations:
 
 **Tasks:**
 
-* [ ] `T4.1` **Change:** Accept `0` in Core, the backend and the ingester.
+* [x] `T4.1` **Change:** Accept `0` in Core, the backend and the ingester.
   * **Target and change:** `gt=0` becomes `ge=0`, and `> 0` or `<= 0` becomes the matching test for a non-negative ID:
 
     | File | Place |
@@ -334,12 +334,31 @@ Deviations:
 
   * **Constraints:** Negative IDs, fractions and booleans stay refused. Do not change the provider row checks (`_positive_int_or_none` and `data_provider_id`) or the `system_id` checks. In `models/sims.py`, also change the example `taxa_tree_master` to `taxa`.
   * **Validation:** `V-2`, `V-3`. These tests now assert that `0` is refused; change them to accept `0` and refuse `-1`: `test_reconciliation_service.py` (`parse_record_uri`), `test_reconciliation_selection.py` (`id: 0`), `test_reconciliation_decisions_batch.py`, `test_reconciliation_export.py` and `test_mapping.py`. Add a run in `test_sead_change_request_ingester.py` where a verified link to ID `0` is sent to SIMS and a child row gets `0` as its foreign key.
-* [ ] `T4.2` **Change:** Accept `0` in the frontend.
+* [x] `T4.2` **Change:** Accept `0` in the frontend.
   * **Target:** `frontend/src/utils/reconciliationReview.ts::targetIdFromCandidateId`; `frontend/src/components/reconciliation/ReconciliationDecisionPane.vue::isTargetId`; `frontend/src/stores/reconciliation.ts::isStagedDecision`; the manual link check and its message in `ReconciliationView.vue`; the two label expressions in `GroupUnderDialog.vue` that hide a target ID of `0`.
   * **Constraints:** An empty field is still an error, not `0`.
   * **Validation:** `V-4`. Add a case with `0` and one with a negative value to the tests for each changed file. The draft test in `stores/__tests__/reconciliation.test.ts` uses `target_id: 0` as an invalid value; use a negative one.
 
 **Completion evidence:** `V-3` and `V-4` pass, and no check in the listed places refuses `0`.
+
+**Results, 2026-12-20,** on `ffc11dfc` with the Area 4 changes:
+
+| Check | Result |
+|---|---|
+| `V-1` | Pass: 636 passed |
+| `V-2` | Pass: 591 passed, 39 skipped |
+| `V-3` | Pass: 356 passed |
+| `V-4` | Pass: 563 passed |
+| `V-5` | Pass: all in sync |
+| All frontend tests | 1511 passed |
+| `make test` | 6554 passed, 58 skipped |
+| Lint | Black, isort and Ruff pass. `eslint` passes. Pylint reports one older message in `tests/reconciliation/test_mapping_sidecar.py` |
+
+Deviations:
+
+- `T4.1`: `tests/reconciliation/test_mapping_sidecar.py` also asserted that `0` is refused, so it changed with the listed tests. Messages, docstrings and field descriptions that said "positive target ID" now say what is accepted.
+- `T4.2`: the dialog that removes a saved entry in `ReconciliationView.vue` also hid target ID `0`, and now shows it.
+- `T4.2`: `stores/__tests__/reconciliation.test.ts` had no draft test with `target_id: 0` as an invalid value. A new test covers a stored decision with `0` and with `-1`.
 
 ### Area 5: Check on a SEAD build, then release
 
@@ -451,7 +470,7 @@ Run `V-1` to `V-4` side by side; they do not depend on each other.
 | Area 1 | Done | None | [#995](https://github.com/humlab-sead/sead_shape_shifter/pull/995) is merged into `dev`, not released. The Authority Service `T1.2` can now use `public_uuid`. See the results under Area 1. |
 | Area 2 | Done | `T1.2` | See the results under Area 2. Not released. |
 | Area 3 | Done | `T1.2`, `T2.2` | Closes #929. See the results under Area 3. Not released. |
-| Area 4 | Not started | None | Can run alongside Areas 1 to 3 |
+| Area 4 | Done | None | See the results under Area 4. Not released. |
 | Area 5 | Not started | Areas 1 to 4 | `T5.3` waits for the Authority Service |
 
 ## Definition Of Done
