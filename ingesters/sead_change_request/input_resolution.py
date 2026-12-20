@@ -248,19 +248,39 @@ def _sanitized_column_labels(columns: list[object]) -> list[str]:
 
 
 def _resolve_target_model(config: IngesterConfig) -> TargetModel:
-    """Load the target model from the ingester config input."""
+    """Load the target model from the ingester config input, without references the package cannot hold."""
     extras: dict[str, Any] = config.extra or {}
     target_model_data = extras.get("target_model")
 
     if isinstance(target_model_data, TargetModel):
-        return target_model_data
+        return _without_own_id_foreign_keys(target_model_data)
     if isinstance(target_model_data, dict):
         try:
-            return TargetModel.model_validate(target_model_data)
+            return _without_own_id_foreign_keys(TargetModel.model_validate(target_model_data))
         except ValueError as exc:
             raise TargetModelError(str(exc)) from exc
 
     raise TargetModelError("Target model is required; provide config.extra['target_model'] as a dict or TargetModel")
+
+
+def _without_own_id_foreign_keys(target_model: TargetModel) -> TargetModel:
+    """Return a copy of the target model without foreign keys whose column is the entity's own ID column.
+
+    A foreign key column is named after the referenced entity's ``public_id``. For a reference to the same table,
+    such as dataset to dataset, that is the entity's own ID column, so no separate column holds the reference.
+    """
+    entities = dict(target_model.entities)
+    for entity_name, entity_spec in target_model.entities.items():
+        foreign_keys = [
+            foreign_key
+            for foreign_key in entity_spec.foreign_keys
+            if not entity_spec.public_id
+            or (remote_spec := target_model.entities.get(foreign_key.entity)) is None
+            or remote_spec.public_id != entity_spec.public_id
+        ]
+        if len(foreign_keys) != len(entity_spec.foreign_keys):
+            entities[entity_name] = entity_spec.model_copy(update={"foreign_keys": foreign_keys})
+    return target_model.model_copy(update={"entities": entities})
 
 
 def _resolve_trusted_project_context(config: IngesterConfig) -> TrustedProjectContext | None:

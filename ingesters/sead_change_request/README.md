@@ -112,6 +112,17 @@ Inside the package, those inputs are normalized into stable internal contracts d
 - `ChangeRequestPackage`: rows selected for insertion into the final change request
 - `DeployArtifact`: rendered SQL plus bundle metadata and sidecar files
 
+### Submission Tables
+
+When the target model has a `submission` entity, the ingester builds the `submission_state`, `data_provider`
+and `submission` tables (`submission_tables.py`) and refuses source tables with those names. The one exception
+is the project's fixed `data_provider` table: when it holds exactly the trusted provider ID and code, the built
+table replaces it. No row is written for `submission_state` or `data_provider`, so their required columns are
+not checked.
+
+A foreign key from an entity to its own table, such as `dataset` to `dataset`, is ignored. Its column would be
+the entity's own ID column, so the package has no column that can hold the reference.
+
 ### Preparation Workflow
 
 `prepare_change_request()` exists to keep the shared workflow out of the protocol adapter.
@@ -248,6 +259,9 @@ Common inputs include:
 - `business_keys`: the ordered `EntityConfig.keys` per entity. For every tracked project
   entity, the transformed delivery must contain each declared key column with a non-blank,
   unique value. A failure blocks the run before any SIMS request or bundle write.
+  The backend adds `submission: [submission_name]`, because a project cannot supply that table.
+  SIMS therefore treats a submission name that is used again in one provider scope as the same
+  submission.
 - `nullable_keys`: for each entity that declares it, the key columns that may hold a missing
   value. The context lists only entities with a declaration. A missing value in one of these
   columns passes the key check; a missing value in any other key column, or a row in which every

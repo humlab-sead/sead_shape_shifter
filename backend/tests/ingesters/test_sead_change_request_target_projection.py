@@ -1,6 +1,7 @@
 """Tests for SEAD change request PK/FK target projection."""
 
 import pandas as pd
+import pytest
 
 from ingesters.sead_change_request import ChangeRowState, project_target_ids
 from ingesters.sead_change_request.contracts import (
@@ -681,3 +682,20 @@ class TestKnownRequiredValueDiagnostics:
         frame = pd.DataFrame({"system_id": []})
 
         assert not known_required_value_diagnostics([_planned_sample(frame)], _sample_model_with_required_columns())
+
+    @pytest.mark.parametrize("with_submission", [True, False], ids=["derived", "supplied-by-the-project"])
+    def test_provider_columns_are_required_only_when_the_project_supplies_the_table(self, with_submission: bool):
+        provider = {
+            "role": "lookup",
+            "public_id": "data_provider_id",
+            "columns": {"data_provider_name": {"type": "string", "required": True, "nullable": False}},
+        }
+        submission = {"submission": {"role": "fact", "public_id": "submission_id"}} if with_submission else {}
+        model = minimal_target_model(data_provider=provider, **submission)
+        frame = pd.DataFrame({"system_id": [1], "data_provider_id": [51]})
+        planned = make_planned_table("data_provider", frame, [PlannedRowAction.ALLOCATE])
+
+        result = known_required_value_diagnostics([planned], model)
+
+        expected = [] if with_submission else ["Entity 'data_provider' is missing required target column 'data_provider_name'"]
+        assert result == expected

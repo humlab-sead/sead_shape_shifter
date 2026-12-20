@@ -19,7 +19,7 @@ from backend.app.models.project import Project, ProjectMetadata
 from backend.app.services import project_ingester_service as project_ingester_module
 from backend.app.services.project_data_provider_service import ProjectDataProviderError
 from backend.app.services.project_ingester_service import ProjectIngesterConfigurationError, ProjectIngesterService
-from backend.tests.ingesters.tracked_model_helpers import tracked_uuid, with_tracked_rows
+from backend.tests.ingesters.tracked_model_helpers import ProviderRowChecker, tracked_uuid, with_tracked_rows
 from ingesters.sead_change_request.contracts import TrustedProjectContext
 from ingesters.sead_change_request.ingester import SeadChangeRequestIngester
 from ingesters.sead_change_request.input_resolution import TRUSTED_PROJECT_CONTEXT_KEY
@@ -1817,3 +1817,74 @@ async def test_saved_project_writes_a_new_child_row_with_inline_staging(monkeypa
     assert staged.deploy_artifact is not None
     assert staged.deploy_artifact["metadata"]["deploy_strategy"] == "inline_staging"
     assert "tbl_analysis_entities" in staged.deploy_artifact["deploy_sql"]
+
+
+def saved_submission_target_model() -> dict[str, Any]:
+    """Build a target model with the submission tables and a dataset that can refer to another dataset."""
+    return {
+        "model": {"name": "SEAD Test Model", "version": "0.1.0"},
+        "entities": {
+            "submission_state": {"role": "classifier", "public_id": "submission_state_id", "target_table": "tbl_submission_states"},
+            "data_provider": {
+                "role": "lookup",
+                "public_id": "data_provider_id",
+                "target_table": "tbl_data_providers",
+                "columns": {"data_provider_name": {"required": True, "type": "string", "nullable": False}},
+            },
+            "submission": {
+                "role": "fact",
+                "identity_tracking": "tracked",
+                "reconciliation": "allocate",
+                "public_id": "submission_id",
+                "target_table": "tbl_submissions",
+                "foreign_keys": [{"entity": "submission_state", "required": True}, {"entity": "data_provider", "required": True}],
+            },
+            "dataset": {
+                "role": "fact",
+                "identity_tracking": "tracked",
+                "reconciliation": "allocate",
+                "public_id": "dataset_id",
+                "target_table": "tbl_datasets",
+                "columns": {"dataset_name": {"required": True, "type": "string", "nullable": False}},
+                "foreign_keys": [{"entity": "submission", "required": True}, {"entity": "dataset", "required": False}],
+            },
+        },
+        "constraints": [],
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("strategy", ["inline_insert", "copy_csv", "inline_staging"])
+async def test_saved_project_with_its_fixed_provider_row_writes_a_submission(monkeypatch, tmp_path, strategy) -> None:
+    """The project's own fixed provider row is accepted, and the run adds one submission and one dataset."""
+    tables = {
+        "data_provider": pd.DataFrame({"system_id": [1], "data_provider_id": [51], "data_provider_code": ["SEAD"]}),
+        "dataset": pd.DataFrame({"system_id": [10], "dataset_id": [None], "dataset_name": ["D1"]}),
+    }
+    project_service, _ = install_common_mocks(monkeypatch, registry_ingester=SeadChangeRequestIngester, table_store=tables)
+    mapped = core_project(target_model=saved_submission_target_model())
+    monkeypatch.setattr(project_ingester_module.ProjectMapper, "to_core", staticmethod(lambda project: mapped))
+    monkeypatch.setattr(
+        project_ingester_module,
+        "inject_ingester_runtime_dependencies",
+        lambda key, extra, configured_settings: with_tracked_rows(
+            {**extra, "sims_client": _AllocatingSimsClient(), "collision_checker": ProviderRowChecker()}
+        ),
+    )
+    monkeypatch.setattr(project_ingester_module, "inject_ingester_database_dependencies", lambda key, extra, db_config: extra)
+    service = project_ingester_service(
+        project_service,
+        runtime_settings=settings(
+            tmp_path, INGEST_STAGING_TARGET_SCHEMA="public", INGEST_OUTPUT_DIR=tmp_path / "generated/change-requests"
+        ),
+    )
+
+    result = await service.ingest_project_tables("sead_change_request", authorized_project(), staging_request(strategy))
+
+    assert result.success is True, result.error_details
+    assert result.deploy_artifact is not None
+    lines = [line.strip() for line in result.deploy_artifact["deploy_sql"].splitlines()]
+    writes = [line for line in lines if "INSERT INTO" in line or line.startswith("\\copy")]
+    for table in ("tbl_submissions", "tbl_datasets"):
+        assert any(table in line for line in writes), writes
+    assert not any("tbl_data_providers" in line for line in writes), writes

@@ -1108,6 +1108,8 @@ The project needs:
    SEAD `data_provider_id` yourself. Before SIMS work, the run confirms the ID and code identify
    one existing `tbl_data_providers` row. Data validation makes the same check earlier, against the
    same target database, and reports a mismatch as an error on the `data_provider` row.
+   With a target model that has a `submission` entity, do not declare `submission` or `submission_state`
+   entities: the run builds those tables itself and refuses a project that supplies them.
 3. **Declared business keys.** Every tracked project entity declares its identity columns in
    `keys`. The run rejects a missing key column, a blank value, or a duplicate value in one
    delivery before any SIMS request or bundle write. Before identity work, the run registers
@@ -1115,6 +1117,7 @@ The project needs:
    ordered match; a different key list or order stops the run with a conflict and no batch is
    sent. Projects that share a provider scope must therefore declare the same keys in the same
    order before either can send identity work.
+   The submission is identified by its submission name, so give each new delivery a new name.
 4. **A target database connection.** The provider row check reads SEAD, so a run without target
    database details stops before SIMS.
 

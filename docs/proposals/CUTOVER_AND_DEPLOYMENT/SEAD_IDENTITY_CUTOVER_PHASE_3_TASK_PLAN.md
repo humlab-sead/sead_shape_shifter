@@ -22,12 +22,12 @@
 
 **Acceptance criteria covered here:**
 
-1. [ ] `PH3-AC-3` (from `BF P-AC-7`) An accepted link to a row with ID `0` binds through SIMS and Shape Shifter. *(Shared with the Authority Service.)*
-2. [ ] `PH3-AC-4` (from `LC P-AC-2`) New tracked rows carry the SIMS `tracked_identity_uuid` in every deploy strategy.
-3. [ ] `PH3-AC-5` (from `LC P-AC-3`) A generated change request fails to deploy when a row it updates or refers to is missing, in every deploy strategy.
-4. [ ] `PH3-AC-6` (from `LC P-AC-6`) A generated change request that inserts datasets and submissions deploys on a database built from empty at v1.24.0 or later.
-5. [ ] `PH3-AC-7` (from `LC P-AC-5`) A second delivery links by approved ID to a row created by the first, with no step in between. *(Shared with the Authority Service.)*
-6. [ ] `PH3-AC-8` (from `LC P-AC-7`) A deployed generated change request leaves one `tbl_submission_tracked_entities` row for each tracked row it added, with the same UUID, in every deploy strategy.
+1. [x] `PH3-AC-3` (from `BF P-AC-7`) An accepted link to a row with ID `0` binds through SIMS and Shape Shifter. *(Shared with the Authority Service.)*
+2. [x] `PH3-AC-4` (from `LC P-AC-2`) New tracked rows carry the SIMS `tracked_identity_uuid` in every deploy strategy.
+3. [x] `PH3-AC-5` (from `LC P-AC-3`) A generated change request fails to deploy when a row it updates or refers to is missing, in every deploy strategy.
+4. [x] `PH3-AC-6` (from `LC P-AC-6`) A generated change request that inserts datasets and submissions deploys on a database built from empty at v1.24.0 or later.
+5. [x] `PH3-AC-7` (from `LC P-AC-5`) A second delivery links by approved ID to a row created by the first, with no step in between. *(Shared with the Authority Service.)*
+6. [x] `PH3-AC-8` (from `LC P-AC-7`) A deployed generated change request leaves one `tbl_submission_tracked_entities` row for each tracked row it added, with the same UUID, in every deploy strategy.
 
 The Authority Service task plan covers `PH3-AC-1`, `-2`, `-9`, `-10` and `-11`: the backfill, the coverage check and the identity policy check. See the [Authority Service task plan](SEAD_IDENTITY_CUTOVER_PHASE_3_AUTHORITY_SERVICE_TASK_PLAN.md). Gate 3 passes only when both plans are done.
 
@@ -370,7 +370,7 @@ Deviations:
 
 **Tasks:**
 
-* [ ] `T5.1` **Change:** Rewrite the submission deployment test for the current workflow.
+* [x] `T5.1` **Change:** Rewrite the submission deployment test for the current workflow.
   * **Target:** `test_sead_change_request_submission_sims_integration.py`.
   * **Implementation:**
     1. Load `resources/target_models/sead_standard_model.yml` instead of the small inline model.
@@ -379,7 +379,7 @@ Deviations:
     4. Run `inline_insert`, `copy_csv` and `inline_staging`, each in a transaction that is rolled back. Assert the rows, their SIMS UUIDs, the records in `tbl_submission_tracked_entities`, and that the sequences of tracked tables are unchanged.
   * **Constraints:** Keep the check that the host is a loopback address, and skip when the variables are not set.
   * **Validation:** `V-7`.
-* [ ] `T5.2` **Change:** Prepare the disposable SEAD database and run `V-7`, with the user's approval.
+* [x] `T5.2` **Change:** Prepare the disposable SEAD database and run `V-7`, with the user's approval.
   * **Target:** container `sead-cutover-phase3` on `127.0.0.1:55451`.
   * **Implementation:** Run from the `sead_authority_service` root. `sead_staging` was built from empty at v1.26.0, so a copy of it meets `PH3-AC-6`.
 
@@ -395,7 +395,7 @@ Deviations:
 
   * **Constraints:** The separate dump file keeps the older `sead_staging.dump`, which other tests use. Choose another port if 55451 is taken. The dump may contain sensitive data; keep it outside the repositories.
   * **Validation:** `V-7`.
-* [ ] `T5.3` **Change:** Test two deliveries and a link to ID `0` against a local Authority Service.
+* [x] `T5.3` **Change:** Test two deliveries and a link to ID `0` against a local Authority Service.
   * **Target:** `test_sead_change_request_two_deliveries_sims_integration.py` `NEW`. Follow the setup and the guards against shared services in `test_sead_change_request_group_sims_integration.py`.
   * **Implementation:**
     1. On the `T5.2` database, run the Authority Service backfill, then start the service locally with both connections pointing at this database. Use a scratch policy file that allows `allocate_new` and `bind_existing` with `auto_confirm` for the types used.
@@ -416,18 +416,23 @@ Deviations:
 
 **Completion evidence:** `V-7` and `V-8` pass with no skipped tests, and the release exists.
 
-## Acceptance-Criteria Coverage
+**Results, 2026-12-20,** on `279df090` with the Area 5 changes, and `sead_authority_service` at `cb47224`:
 
-| Criterion | Task IDs | Validation IDs | Expected evidence |
-|---|---|---|---|
-| `PH3-AC-3` | `T4.1`, `T4.2`, `T5.3` | `V-2`, `V-3`, `V-4`, `V-8` | A verified link to ID `0` is bound by SIMS and used as a foreign key |
-| `PH3-AC-4` | `T1.1`, `T1.2`, `T1.3`, `T1.4`, `T2.1`, `T2.2`, `T2.3`, `T2.4`, `T5.1`, `T5.2` | `V-1`, `V-2`, `V-5`, `V-7` | In each strategy, the deployed UUIDs equal those SIMS returned |
-| `PH3-AC-5` | `T1.2`, `T1.3`, `T1.4`, `T3.1`, `T3.2`, `T3.4` | `V-1`, `V-2`, `V-6` | Deployment stops and nothing is written |
-| `PH3-AC-6` | `T5.1`, `T5.2` | `V-7` | A dataset and a submission deploy on a copy of a build from empty at v1.26.0 |
-| `PH3-AC-7` | `T5.3` | `V-8` | The second delivery refers to the site added by the first |
-| `PH3-AC-8` | `T2.2`, `T3.3`, `T3.4`, `T5.1`, `T5.2` | `V-2`, `V-6`, `V-7` | One record per tracked insert, with the same UUID |
+| Check | Result |
+|---|---|
+| `V-7` | Pass: 3 passed, none skipped, on the v1.26.0 build, with the unchanged standard model |
+| `V-8` | Pass: 2 passed, none skipped. The service ran locally on a backfilled copy (269,524 identities, no findings). |
+| `V-6` | Pass: 31 passed, none skipped. The temporary container was removed afterwards. |
+| `V-2`, `V-3` | Pass: 598 passed, 43 skipped; 359 passed |
+| `make test`, `check-layer-imports` | Pass: 6565 passed, 62 skipped |
 
-`V-6` and `V-7` cover `VM-5` of the phase plan. `V-8` covers `VM-6`, and the link to ID `0` in `VM-4`. `T5.4` is the release and covers no criterion by itself; `V-9` and `V-10` check it.
+Deviations:
+
+* `T5.2`: the existing `sead-cutover-phase3` database was used without a new dump. It has since been put in state S and backfilled for `V-8`, so `V-7` ran on that database.
+* The first `V-7` run failed in all three strategies, before SIMS. Three faults that the plan did not cover stopped every saved project with the standard model. The user approved fixing them:
+  1. The `data_provider` table that the ingester builds has no `data_provider_name`, which the model requires. Required columns are no longer checked for the `data_provider` and `submission_state` tables that the ingester builds, because no row is written for them. Present in v2.13.1.
+  2. `dataset` and `value_class` have a foreign key to their own table, and the ingester read the row's own ID as that reference. The ingester now ignores such a foreign key. A link to another dataset needs a column of its own, which the model does not give it. Present in v2.13.1.
+  3. A saved project could not give SIMS a business key for `submission`, and its required `data_provider` table was refused as a reserved name. The backend now uses `submission_name` as the key, and the ingester replaces a provider table that holds exactly the trusted provider row. A project that declares `submission` or `submission_state` entities is still refused.
 
 ## Validation And Testing
 
@@ -471,7 +476,7 @@ Run `V-1` to `V-4` side by side; they do not depend on each other.
 | Area 2 | Done | `T1.2` | See the results under Area 2. Not released. |
 | Area 3 | Done | `T1.2`, `T2.2` | Closes #929. See the results under Area 3. Not released. |
 | Area 4 | Done | None | See the results under Area 4. Not released. |
-| Area 5 | Not started | Areas 1 to 4 | `T5.3` waits for the Authority Service |
+| Area 5 | In progress | Areas 1 to 4 | `T5.1` to `T5.3` are done. `T5.4`, the release, is not started. See the results under Area 5. |
 
 ## Definition Of Done
 
