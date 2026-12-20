@@ -67,6 +67,8 @@ class ResolvedInputs:
     local_key_columns_by_entity: dict[str, tuple[str, ...]] = field(default_factory=dict)
     local_only_approvals: dict[str, dict[str, LocalOnlyApproval]] = field(default_factory=dict)
     local_only_aliases: dict[str, dict[str, str]] = field(default_factory=dict)
+    skipped_entities: tuple[str, ...] = ()
+    """Project entities left out of ``bundle`` because the target model does not have them."""
 
     @property
     def is_staging(self) -> bool:

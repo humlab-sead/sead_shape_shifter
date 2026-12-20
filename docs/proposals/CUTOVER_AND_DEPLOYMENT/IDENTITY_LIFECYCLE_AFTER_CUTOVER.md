@@ -2,7 +2,7 @@
 
 ## Status
 
-- Approved 2026-12-19 by Roger Mähler; not implemented
+- Approved 2026-12-19 by Roger Mähler. The software changes planned in cutover phase 3 are released in Authority Service v2.2.0 and [Shape Shifter v2.14.0](https://github.com/humlab-sead/sead_shape_shifter/releases/tag/v2.14.0) (2026-12-20). `shape-shifter.sead.se` runs v2.14.0 (checked 2026-12-20).
 - Scope: rules and software changes for identities created after the [backfill](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md)
 - Goal: every SEAD row added after cutover has a matching SIMS identity, and later deliveries can link to it
 
@@ -13,6 +13,8 @@ Related: the [cutover proposal](SEAD_IDENTITY_CUTOVER.md) and its [phase plan](S
 After the backfill, SIMS is the only issuer of IDs and UUIDs for tracked entities. Generated change requests write both into new rows. SIMS accepts a link to any identity it has issued and not invalidated. Consistency is protected in SEAD, at deployment. SIMS is not told when a generated change request is deployed.
 
 ## Problem
+
+This describes the behavior before cutover phase 3. Authority Service v2.2.0 changes the first point, and Shape Shifter v2.14.0 the third.
 
 - SIMS binds an accepted link (`approved_aggregate_id`) only to a `materialized` identity. No Authority Service code outside its tests sets that state, so a row created by one delivery cannot be linked by ID in a later one.
 - Setting the state needs a step that reads SEAD after each deployment. With one [shared identity database](https://github.com/humlab-sead/sead_authority_service/blob/dev/docs/proposals/SIMS_SHARED_IDENTITY_DATABASE/SIMS_SHARED_IDENTITY_DATABASE.md), the state could not say whether a row is in staging or in production.

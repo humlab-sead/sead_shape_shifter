@@ -30,6 +30,16 @@ SUBMISSION_ENTITIES: dict[str, dict[str, Any]] = {
 }
 
 
+# The columns of the submission row that the ingester builds. A model that writes the row must list them.
+SUBMISSION_COLUMNS: dict[str, dict[str, Any]] = {
+    name: {}
+    for name in (
+        "submission_state_id biblio_id upload_date submission_date submission_identifier issue_identifier author notes "
+        "data_provider_id submission_name source_name data_types"
+    ).split()
+}
+
+
 def tracked_uuid(entity_name: str, target_id: object) -> str:
     """Return the fixed UUID that a SIMS double issues for one entity and target ID."""
     return str(uuid5(NAMESPACE_OID, f"{entity_name}:{target_id}"))

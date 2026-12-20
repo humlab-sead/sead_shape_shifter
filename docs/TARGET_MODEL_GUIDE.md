@@ -224,6 +224,8 @@ Shape Shifter treats a column as present if the project defines it directly or a
   - a column added by a foreign key (the related entity's `public_id`)
   - a column kept or created by an `unnest` transformation (`id_vars`, `var_name`, or `value_name`)
 
+The SEAD Change Request Ingester writes only entities that are in the model, and only the columns that the model gives an entity: those under `columns`, the `public_id`, the `public_uuid`, and the ID column of each foreign key without `via`. Other project entities and columns are reported in warnings and not written. List every column of the target table that a project may supply, or its values never reach SEAD. `tests/target_model/test_sead_model_schema_reference.py` checks this for the SEAD models against `docs/sead/columns.csv`.
+
 #### UUID Column
 
 `public_uuid` names the column that holds the SIMS UUID of a row, such as `site_uuid` for `site`. Treat it like `public_id`: do not list it under `columns` or `unique_sets`, because a project does not supply its value.
@@ -466,10 +468,12 @@ The SEAD Change Request Ingester uses some target-model fields to decide how to 
 | `role`                                                          | Supplies defaults when explicit identity settings are absent.                                                                                                                          |
 | `public_id_generation`<br>`target_table`<br>`public_id`         | Affect target ID reservation, key projection, collision checks, and emitted SQL.                                                                                                       |
 | `foreign_keys`                                                  | Affect FK projection and required-FK checks. A `required_when` link is checked after reconciliation against inserted rows only. The ingester does not directly read `via`; bridge entities are handled as their own entities. |
-| `columns.required`<br>`columns.nullable`<br>`columns.generated` | Required and nullable settings affect target-row checks; `generated` controls omission of generated values from inserts. Column `type` and `description` are not used by the ingester. |
+| `columns`                                                       | Decides which project columns are written. See [Column Specs](#column-specs). |
+| `columns.required`<br>`columns.nullable`<br>`columns.generated` | Required and nullable settings affect target-row checks; `generated` controls omission of generated values from inserts. Column `type` decides how date and time values are written. `description` is not used by the ingester. |
 | `unique_sets`                                                   | Support collision checks for derived/bridge rows.                                                                                                                                      |
 | Entity-level `required`                                         | Affects conformance, not ingester planning.                                                                                                                                            |
-| `public_uuid`<br>`columns.reference_entity`                     | The ingester does not read these.                                                                                                                                                       |
+| `public_uuid`                                                   | Names the column that receives the SIMS UUID of a new tracked row.                                                                                                                     |
+| `columns.reference_entity`                                      | Adds a check to the deploy SQL that the referenced rows exist.                                                                                                                         |
 | `description`<br>`domains`                                     | Have no direct ingester effect. `domains` can still affect generated project scaffolds.                                                                                                |
 
 ---

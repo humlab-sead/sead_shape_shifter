@@ -84,6 +84,69 @@ describe('extraColumnsEditorUtils', () => {
     ).toBe(true)
   })
 
+  describe('extra column that fills the public ID', () => {
+    const diagnose = (source: string | null, availableColumns = ['sead_genus_id', 'genus_name']) =>
+      getExtraColumnDiagnostics([{ column: 'genus_id', source }], 0, {
+        reservedNames: ['system_id'],
+        availableColumns,
+        publicIdName: 'genus_id',
+      })
+
+    it.each(['sead_genus_id', 'SEAD_GENUS_ID', '=to_int(sead_genus_id)', '{sead_genus_id}'])(
+      'reports success for %s',
+      (source) => {
+        const diagnostics = diagnose(source)
+
+        expect(diagnostics.filter((diagnostic) => diagnostic.severity === 'success')).toEqual([
+          { severity: 'success', message: "Fills the existing public ID column 'genus_id'." },
+        ])
+        expect(diagnostics.some((diagnostic) => diagnostic.severity === 'error')).toBe(false)
+      }
+    )
+
+    it.each(['clean_id', 'CLEAN_ID'])('reports an error for %s, which names another derived column', (source) => {
+      const diagnostics = getExtraColumnDiagnostics(
+        [
+          { column: 'clean_id', source: '=to_int(sead_genus_id)' },
+          { column: 'genus_id', source },
+        ],
+        1,
+        {
+          reservedNames: ['system_id'],
+          availableColumns: ['sead_genus_id', 'clean_id'],
+          publicIdName: 'genus_id',
+        }
+      )
+
+      expect(diagnostics.some((diagnostic) => diagnostic.severity === 'success')).toBe(false)
+      expect(diagnostics.filter((diagnostic) => diagnostic.severity === 'error')).toEqual([
+        {
+          severity: 'error',
+          message: `'${source}' is a derived column, which cannot be copied by name, so every row would get the text as public ID. Use a source column or a formula.`,
+        },
+      ])
+    })
+
+    it.each(['sead_genusid', '5', '==5'])('reports an error for the constant %s', (source) => {
+      const diagnostics = diagnose(source)
+
+      expect(diagnostics.some((diagnostic) => diagnostic.severity === 'success')).toBe(false)
+      expect(
+        diagnostics.some((diagnostic) => diagnostic.severity === 'error' && diagnostic.message.includes(source))
+      ).toBe(true)
+    })
+
+    it('does not call a value unknown before the column names are loaded', () => {
+      expect(diagnose('sead_genus_id', []).some((diagnostic) => diagnostic.severity === 'error')).toBe(false)
+    })
+
+    it('does not claim to fill the column when the expression is empty', () => {
+      const severities = diagnose(null).map((diagnostic) => diagnostic.severity)
+
+      expect(severities).toEqual(['info'])
+    })
+  })
+
   it('warns when interpolation references are not currently available', () => {
     const diagnostics = getExtraColumnDiagnostics([{ column: 'label', source: '{country_name} / {sample_code}' }], 0, {
       reservedNames: [],

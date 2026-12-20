@@ -49,7 +49,7 @@ Fifteen source tables have no model entity. All Tier 1 and Tier 2 tables are mod
 
 These are comparisons, not automatic defects. Column `required` is a project requirement, while nullability is a target-schema property; the two are decided separately.
 
-- 17 non-key source columns, across 15 entities, are not declared by their modelled entity. Most are UUID columns (`dataset.dataset_uuid`, `site.site_uuid`, `method.method_uuid`, and similar).
+- Every column of a modelled table is listed by its entity since version 2.12.2 (2026-12-20). `tests/target_model/test_sead_model_schema_reference.py` checks this, because the Change Request Ingester does not write unlisted columns. At the 2026-11-12 review, 17 columns across 15 entities were missing, most of them UUID columns.
 - One model column is absent from its source table: `site_location.site_location_id`, the model's generated bridge key.
 - 7 declared type differences: `analysis_entity_age.age_range` and `dendro_date.age_range` (`int4range` as `string`), `chronology.date_prepared` (timestamp as `date`), and four UUID columns typed `string`.
 - 47 nullability differences, split between model-stricter and model-looser.

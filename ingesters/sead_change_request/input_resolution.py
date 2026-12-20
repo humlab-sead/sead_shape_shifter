@@ -25,6 +25,7 @@ from ingesters.sead_change_request.contracts import (
 )
 from ingesters.sead_change_request.preparation import ResolvedInputs
 from ingesters.sead_change_request.sql_builder import STAGING_TARGET_SCHEMA_KEY, resolve_deploy_artifact_strategy
+from ingesters.sead_change_request.submission_tables import DERIVED_SUBMISSION_TABLES
 from src.reconciliation.mapping_model import LinkOwner
 from src.target_model.models import TargetModel
 from src.utility import sanitize_columns
@@ -118,11 +119,13 @@ def resolve_inputs(config: IngesterConfig, source: object) -> ResolvedInputs:
         existing_row_update_entities: set[str] | None = _resolve_existing_row_update_entities(config)
         staging_target_schema: str | None = _resolve_staging_target_schema(config)
         deploy_strategy: Any | None = _resolve_deploy_strategy(config, staging_target_schema)
+        bundle, skipped_entities = _drop_unlisted_tables(bundle, target_model)
     except InputResolutionError as exc:
         raise exc.with_warnings(bundle.warnings) from exc
 
     return ResolvedInputs(
         bundle=bundle,
+        skipped_entities=skipped_entities,
         target_model=target_model,
         foreign_key_value_sources=foreign_key_value_sources,
         submission_context=submission_context,
@@ -136,6 +139,26 @@ def resolve_inputs(config: IngesterConfig, source: object) -> ResolvedInputs:
         local_only_approvals=trusted_project_context.local_only_approvals if trusted_project_context is not None else {},
         local_only_aliases=trusted_project_context.verified_local_only_aliases if trusted_project_context is not None else {},
     )
+
+
+def _drop_unlisted_tables(bundle: SourceTableBundle, target_model: TargetModel) -> tuple[SourceTableBundle, tuple[str, ...]]:
+    """Return the bundle without tables whose entity is not in the target model, and the names of those entities.
+
+    A project uses such entities as intermediate steps. The returned bundle has a warning that names them, because
+    a misnamed entity is left out the same way. Raises SourceBundleError when entities are left out and no other
+    table than the submission tables remains, since the project then has nothing to deliver.
+    """
+    skipped = tuple(entity_name for entity_name in bundle.tables if entity_name not in target_model.entities)
+    if not skipped:
+        return bundle, ()
+
+    names = ", ".join(skipped)
+    tables = {entity_name: frame for entity_name, frame in bundle.tables.items() if entity_name in target_model.entities}
+    if not tables.keys() - DERIVED_SUBMISSION_TABLES:
+        raise SourceBundleError(f"None of the project's entities are in the target model: {names}")
+
+    warning = f"The target model does not have these project entities, so they are not written to SEAD: {names}"
+    return SourceTableBundle(tables=tables, source_name=bundle.source_name, warnings=[*bundle.warnings, warning]), skipped
 
 
 def _resolve_foreign_key_value_sources(config: IngesterConfig, target_model: TargetModel) -> dict[str, dict[str, str]]:

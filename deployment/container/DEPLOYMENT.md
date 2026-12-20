@@ -63,19 +63,22 @@ Place the tree from a reviewed repository checkout, as root:
 
 ```bash
 # First install: copy the tree and fix ownership
-sudo rsync --archive --no-group --exclude=/.env deployment/container/ \
-  ~USER/container/
+sudo rsync --archive --no-group --exclude=/.env --exclude=/resources/data-providers \
+  deployment/container/ ~USER/container/
 sudo chown -R USER:USER ~USER/container
 
-# Later refreshes: sync the tree (also installs the systemd unit)
-deployment/container-host/deploy/sync-to-deploy --deploy-user USER
+# After `make setup`, and for later refreshes: sync the tree and the provider
+# registry (also installs the systemd unit)
+deployment/container-host/deploy/sync-to-deploy USER
 ```
 
 `sync-to-deploy` mirrors `deployment/container/` into `~/container`, removes
 files deleted locally, fixes ownership, installs the systemd user unit, and
-reloads the daemon. It never touches `~/config` or `~/container-data`, and it
-does not restart or enable the service. It refuses a symlinked target so a
-sync cannot overwrite an older manager selection.
+reloads the daemon. It also synchronizes the
+[curated provider registry](#curated-provider-registry) and the
+[shared target models](#shared-target-models) to `~/container-data/shared`. It never touches `~/config` or anything
+else in `~/container-data`, and it does not restart or enable the service. It
+refuses a symlinked target so a sync cannot overwrite an older manager selection.
 
 After placing or refreshing the files, build and start as the deployment user:
 
@@ -98,25 +101,50 @@ rule, so a direct script call and a Make target agree.
 ### Curated provider registry
 
 The provider-schema registry is reviewed data, not runtime data. Reviewed files
-live in `deployment/container/resources/data-providers/`, which `sync-to-deploy`
-copies with the rest of the deployment tree to `~/container/resources/data-providers`.
-`podman-compose.yml` mounts that directory read-only over
-`/app/shared/data-providers`, so the writable `~/container-data/shared` mount
-never supplies or receives provider records.
+live in `deployment/container/resources/data-providers/`. `sync-to-deploy` copies
+them to `~/container-data/shared/data-providers` and not to `~/container`. The
+container sees them as `/app/shared/data-providers` through the shared data mount.
+
+The sync makes the host directory equal to the reviewed one: it replaces files
+edited on the host and removes files that are not in the repository. The
+application reads the registry on every request, so a change takes effect at
+once, without a restart. Review it first with `--dry-run`. The application has no
+function that writes provider records, but the mount itself is writable.
+
+The sync is refused, before anything is changed, if it would remove a provider or
+schema that a project in `~/container-data/projects` uses. It lists those projects.
+Renaming a provider file is allowed, because the check compares provider and schema
+codes. The sync is also refused if a file needed for the check cannot be read. To
+continue anyway, add `--force`; the listed projects then refer to a provider that is
+not registered. The check needs `python3` with PyYAML where you run the command.
+
+`make setup` creates `~/container-data/shared`. Until it exists, `sync-to-deploy`
+skips the registry and prints a warning. If `~/config/deployment.env` sets another
+`DATA_DIR`, pass the same value with `--data-dir`.
 
 The default `SHAPE_SHIFTER_GLOBAL_DATA_PROVIDER_DIR=shared/data-providers`
 resolves to `/app/shared/data-providers` because `SHAPE_SHIFTER_APPLICATION_ROOT`
-is `/app`. Do not override it inside a container; the reviewed directory is the
-only source. Refresh it with the existing sync workflow and verify the effective
-mount after a restart:
+is `/app`. Do not override it inside a container. For local development, set
+`SHAPE_SHIFTER_GLOBAL_DATA_PROVIDER_DIR` to the absolute path of the reviewed
+directory.
 
-```bash
-podman inspect shape-shifter --format '{{json .Mounts}}'
-```
+### Shared target models
 
-The listed mounts must show `/app/shared/data-providers` with `RW: false`.
-For local development, set `SHAPE_SHIFTER_GLOBAL_DATA_PROVIDER_DIR` to the
-absolute path of the reviewed directory instead of mounting it.
+Projects load shared target models from `~/container-data/shared/target-models`. The
+maintained models are in `resources/target_models/` in the repository, and
+`sync-to-deploy` copies them if the application in the running container can read all
+of them. An application version that does not know a field in a model rejects the
+whole model, and then validation fails for every project that uses it. In that case,
+or when the container is not running, nothing is copied and the command prints a
+warning.
+
+- A copied model takes effect at once. A project that does not conform to it fails
+  validation from then on; the sync does not check this.
+- A model edited on the host is replaced if a model with the same name is in the
+  repository. Models that exist only on the host are kept.
+- After you deploy an image that supports newer models, run `sync-to-deploy` again.
+- Before you go back to an older image, run `sync-to-deploy` from a checkout of that
+  version. The older image may not be able to read the newer models.
 
 ---
 
@@ -415,13 +443,13 @@ To refresh an environment's deployment files, sync the reviewed tree from a
 repository checkout (see [Place the deployment files](#place-the-deployment-files)):
 
 ```bash
-deployment/container-host/deploy/sync-to-deploy --deploy-user USER
+deployment/container-host/deploy/sync-to-deploy USER
 ```
 
 Configuration, credentials, project data, logs, backups, and authorization
-state are unchanged; only the files under `~/container` are replaced, and the
-systemd unit is reinstalled. Restart the service afterwards to run the new
-scripts:
+state are unchanged; only the files under `~/container` and the provider registry
+and shared target models in `~/container-data/shared` are replaced, and the systemd
+unit is reinstalled. Restart the service afterwards to run the new scripts:
 
 ```bash
 systemctl --user --machine=USER@.host restart shape-shifter
@@ -462,8 +490,11 @@ To test deployment files without touching an environment, synchronize to a
 separate directory instead of the environment's `~/container`:
 
 ```bash
-deployment/container-host/deploy/sync-to-deploy --remote-dir container-dev
+deployment/container-host/deploy/sync-to-deploy USER --remote-dir container-dev
 ```
+
+With another `--remote-dir`, the provider registry and the target models are not
+synchronized unless you also pass `--data-dir`.
 
 `sync-to-deploy` refuses a symlinked target and any target that resolves into
 `/opt/shape-shifter/<user>/`, the storage of a retired manager selection, so an
@@ -479,12 +510,13 @@ through the Make targets. Refresh the tree with `sync-to-deploy` (it removes the
 stale scripts), then reinstall and restart the unit:
 
 ```bash
-deployment/container-host/deploy/sync-to-deploy --deploy-user USER
+deployment/container-host/deploy/sync-to-deploy USER
 sudo -u USER -H bash -lc 'cd ~/container && make service-install'
 sudo -u USER -H bash -lc 'cd ~/container && make service-restart'
 ```
 
-`~/config` and `~/container-data` are untouched by every step. An environment
+`~/config` and `~/container-data` are untouched by every step, except that the sync
+updates the provider registry and target models in `~/container-data/shared`. An environment
 whose `~/container` is still a symlink into `/opt/shape-shifter/` (a retired
 manager selection) must be moved first: an administrator reviews and removes the
 symlink, then the steps above place a real directory.

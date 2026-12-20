@@ -14,6 +14,7 @@ from ingesters.sead_change_request.contracts import (
     ResolvedIdentityTable,
     TargetProjectionResult,
 )
+from ingesters.sead_change_request.sql_rendering import renderable_columns
 from ingesters.sead_change_request.tracked_rows import resolve_submission_id, write_tracked_uuids
 from src.reconciliation.mapping_model import LocalOnlyApproval, encode_local_key
 from src.target_model.models import TargetModel
@@ -53,6 +54,7 @@ def build_change_request_package(
         raise ValueError("Target model is required to identify direct foreign-key columns in a change package")
 
     tables: dict[str, ChangeRequestTable] = {}
+    skipped_columns: dict[str, list[str]] = {}
     infos: list[str] = []
     planned_table_lookup: dict[str, PlannedTable] = {planned_table.entity_name: planned_table for planned_table in planned_tables or []}
 
@@ -87,10 +89,14 @@ def build_change_request_package(
             {ChangeRowState.NEWLY_ALLOCATED_ENTITY},
         )
         entity_spec = target_model.entities.get(entity_name) if target_model is not None else None
-        if entity_spec is not None:
+        if target_model is not None and entity_spec is not None:
             row_column_presence = write_tracked_uuids(
                 entity_spec, package_frame, package_row_states, resolved_table.tracked_identity_uuids, row_column_presence
             )
+
+            package_frame, skipped = _drop_unlisted_columns(entity_name, package_frame, target_model)
+            if skipped:
+                skipped_columns[entity_name] = skipped
 
         tables[entity_name] = ChangeRequestTable(
             name=entity_name,
@@ -114,6 +120,7 @@ def build_change_request_package(
         infos=infos,
         direct_foreign_keys=_select_direct_foreign_keys(tables, foreign_key_value_sources, target_model),
         submission_id=resolve_submission_id(identity_result),
+        skipped_columns=skipped_columns,
     )
 
 
@@ -146,6 +153,7 @@ def build_staging_package(
     """
     infos: list[str] = []
     tables: dict[str, ChangeRequestTable] = {}
+    skipped_columns: dict[str, list[str]] = {}
 
     for planned_table in planned_tables:
         resolved_table = identity_result.tables.get(planned_table.entity_name)
@@ -174,6 +182,9 @@ def build_staging_package(
             row_column_presence = write_tracked_uuids(
                 entity_spec, staged_frame, staged_row_states, resolved_table.tracked_identity_uuids, row_column_presence
             )
+            staged_frame, skipped = _drop_unlisted_columns(planned_table.entity_name, staged_frame, target_model)
+            if skipped:
+                skipped_columns[planned_table.entity_name] = skipped
         tables[planned_table.entity_name] = ChangeRequestTable(
             name=planned_table.entity_name,
             frame=staged_frame,
@@ -193,7 +204,34 @@ def build_staging_package(
         direct_foreign_keys=direct_foreign_keys,
         target_schema=target_schema,
         submission_id=resolve_submission_id(identity_result),
+        skipped_columns=skipped_columns,
     )
+
+
+def skipped_column_warnings(change_package: ChangeRequestPackage) -> list[str]:
+    """Return one warning for each entity with columns that the package leaves out."""
+    return [
+        f"Entity '{entity_name}': the target model does not list these columns, so they are not written to SEAD: {', '.join(columns)}"
+        for entity_name, columns in change_package.skipped_columns.items()
+    ]
+
+
+def _drop_unlisted_columns(entity_name: str, frame: pd.DataFrame, target_model: TargetModel) -> tuple[pd.DataFrame, list[str]]:
+    """Return the frame without the columns that the target model does not list, and the names of those columns.
+
+    Keeps the entity's ``columns``, ``public_id`` and ``public_uuid``, the ID columns of its foreign keys, and
+    internal columns such as ``system_id``, which are never written. A foreign key with ``via`` has no column in
+    the entity's own table, so its ID column is dropped.
+    """
+    entity_spec = target_model.entities[entity_name]
+    listed: set[str | None] = {*entity_spec.columns, entity_spec.public_id, entity_spec.public_uuid}
+    for foreign_key in entity_spec.foreign_keys:
+        remote_spec = target_model.entities.get(foreign_key.entity)
+        if foreign_key.via is None and remote_spec is not None:
+            listed.add(remote_spec.public_id)
+
+    skipped = [column for column in renderable_columns(frame) if column not in listed]
+    return (frame.drop(columns=skipped) if skipped else frame), skipped
 
 
 def _collect_known_id_mappings(

@@ -16,6 +16,9 @@ MODEL_FILES: list[str] = ["sead_standard_model.yml", "sead_taxa_tree_model.yml"]
 # These entities declare a foreign key to themselves, so the key column is the table's own primary key.
 SELF_REFERENCING_ENTITIES: frozenset[str] = frozenset({"value_class", "dataset"})
 
+# The taxa model has no location entity, and the ingester never writes a contact row.
+COLUMNS_LEFT_OUT: frozenset[tuple[str, str, str]] = frozenset({("sead_taxa_tree_model.yml", "contact", "location_id")})
+
 
 @pytest.fixture(scope="module", name="sead_columns")
 def fixture_sead_columns() -> dict[tuple[str, str], dict[str, str]]:
@@ -71,5 +74,20 @@ def test_model_foreign_keys_without_a_database_constraint_declare_reference_enti
             column_spec = spec.columns.get(column_name)
             if column_spec is None or column_spec.reference_entity != foreign_key.entity:
                 problems.append(f"{name}: {spec.target_table}.{column_name} -> {foreign_key.entity}")
+
+    assert not problems, problems
+
+
+@pytest.mark.parametrize("file_name", MODEL_FILES)
+def test_entities_list_every_column_of_their_table(file_name: str, sead_columns: dict) -> None:
+    """The change request ingester does not write a column that the model leaves out."""
+    model: TargetModel = load_model(file_name)
+    problems: list[str] = []
+    for name, spec in model.entities.items():
+        listed: set[str | None] = {*spec.columns, spec.public_id, spec.public_uuid}
+        for table_name, column_name in sead_columns:
+            if table_name != spec.target_table or column_name in listed or (file_name, name, column_name) in COLUMNS_LEFT_OUT:
+                continue
+            problems.append(f"{name}: {table_name}.{column_name}")
 
     assert not problems, problems
