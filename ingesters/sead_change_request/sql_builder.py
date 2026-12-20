@@ -109,6 +109,7 @@ class InlineInsertDeployStrategy:
             artifact_metadata={
                 "deploy_statement_count": len(statements),
                 **_direct_fk_metadata(change_package, target_model),
+                "skipped_columns": change_package.skipped_columns,
                 **_common_contract_metadata(submission_context, statements=statements, bundle_files={}),
             },
         )
@@ -191,6 +192,7 @@ class CopyCsvDeployStrategy:
                 "deploy_statement_count": len(statements),
                 "bundle_file_count": len(bundle_files),
                 **_direct_fk_metadata(change_package, target_model),
+                "skipped_columns": change_package.skipped_columns,
                 **_common_contract_metadata(
                     submission_context,
                     statements=statements,
@@ -238,6 +240,7 @@ class InlineStagingDeployStrategy:
                 "staged_table_count": len(change_package.tables),
                 "known_id_mapping_count": len(change_package.known_id_mappings),
                 **_direct_fk_metadata(change_package, target_model),
+                "skipped_columns": change_package.skipped_columns,
                 **_common_contract_metadata(submission_context, statements=statements, bundle_files={}),
             },
         )

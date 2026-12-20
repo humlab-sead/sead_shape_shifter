@@ -479,6 +479,8 @@ class SeadChangeRequestIngester:
             logger.warning("SEAD change request ingest failed at deploy-rendering boundary: {}", exc)
             return IngestionResult.create_failed_result(message="Deploy strategy not implemented", details=str(exc))
 
+        deploy_artifact.metadata_artifact["skipped_entities"] = list(preparation.inputs.skipped_entities)
+
         referenced_existing_rows = preparation.orchestration_result.referenced_existing_rows
         if referenced_existing_rows:
             deploy_artifact.metadata["referenced_existing_rows"] = [

@@ -455,7 +455,13 @@ class TestTrackedRowUuids:
             {
                 "model": {"name": "SEAD Test Model", "version": "0.1.0"},
                 "entities": {
-                    "site": {"role": "fact", "public_id": "site_id", "public_uuid": "site_uuid", "target_table": "tbl_sites"},
+                    "site": {
+                        "role": "fact",
+                        "public_id": "site_id",
+                        "public_uuid": "site_uuid",
+                        "target_table": "tbl_sites",
+                        "columns": {"site_name": {}},
+                    },
                     "submission": {"role": "fact", "public_id": "submission_id", "target_table": "tbl_submissions"},
                 },
                 "constraints": [],
@@ -550,3 +556,125 @@ class TestTrackedRowDiagnostics:
             "Entity 'site' row '0' is a new tracked row without a SIMS UUID",
             "Entity 'site' adds tracked rows, but the change request has no submission ID to record them under",
         ]
+
+
+class TestColumnsOutsideTheTargetModel:
+    """Both package builders leave out columns that the target model does not list for the entity."""
+
+    @staticmethod
+    def _model() -> TargetModel:
+        return TargetModel.model_validate(
+            {
+                "model": {"name": "SEAD Test Model", "version": "0.1.0"},
+                "entities": {
+                    "genus": {"role": "classifier", "public_id": "genus_id", "target_table": "tbl_genera"},
+                    "region": {"role": "lookup", "public_id": "region_id", "target_table": "tbl_regions"},
+                    "taxa": {
+                        "role": "classifier",
+                        "public_id": "taxon_id",
+                        "public_uuid": "taxon_uuid",
+                        "target_table": "tbl_taxa",
+                        "columns": {"species": {"type": "string"}, "notes": {"type": "string"}},
+                        "foreign_keys": [{"entity": "genus"}, {"entity": "region", "via": "taxa_region"}],
+                    },
+                },
+            }
+        )
+
+    def _build(
+        self,
+        builder: str,
+        frame: pd.DataFrame,
+        *,
+        action: PlannedRowAction = PlannedRowAction.ALLOCATE,
+        state: ChangeRowState = ChangeRowState.NEWLY_ALLOCATED_ENTITY,
+        approvals: dict[str, LocalOnlyApproval] | None = None,
+    ) -> ChangeRequestPackage:
+        identity = IdentityResolutionResult(
+            tables={
+                "taxa": ResolvedIdentityTable(
+                    entity_name="taxa",
+                    frame=frame,
+                    row_states=pd.Series([state] * len(frame.index), index=frame.index),
+                    resolved_target_ids=frame["taxon_id"].astype("Int64"),
+                    tracked_identity_uuids=pd.Series(["a-sims-uuid"] * len(frame.index), index=frame.index, dtype="object"),
+                )
+            }
+        )
+        planned = [
+            PlannedTable(
+                entity_name="taxa",
+                frame=frame,
+                planned_actions=pd.Series([action] * len(frame.index), index=frame.index),
+                mutable_fields=None,
+            )
+        ]
+        curation: dict = {"local_key_columns_by_entity": {"taxa": ("pcode",)}, "local_only_approvals": {"taxa": approvals or {}}}
+        if builder == "staging":
+            return build_staging_package(identity, planned, self._model(), "public", **curation)
+        projection = TargetProjectionResult(tables={"taxa": ProjectedTable(entity_name="taxa", frame=frame.copy())})
+        return build_change_request_package(projection, identity, planned, target_model=self._model(), **curation)
+
+    @pytest.mark.parametrize("builder", ["direct", "staging"])
+    def test_keeps_model_columns_and_reports_the_rest(self, builder: str):
+        frame = pd.DataFrame(
+            {
+                "system_id": [1],
+                "taxon_id": [501],
+                "genus_id": [7],
+                "species": ["sp."],
+                "pcode": ["ARNE"],
+                "helper_id": [3],
+                "_row_note": ["internal"],
+            }
+        )
+
+        package = self._build(builder, frame)
+
+        assert set(package.tables["taxa"].frame.columns) == {"system_id", "taxon_id", "genus_id", "species", "taxon_uuid", "_row_note"}
+        assert package.skipped_columns == {"taxa": ["pcode", "helper_id"]}
+        assert "pcode" in frame.columns
+
+    @pytest.mark.parametrize("builder", ["direct", "staging"])
+    def test_skips_the_column_of_a_link_that_goes_through_a_bridge_table(self, builder: str):
+        frame = pd.DataFrame({"system_id": [1], "taxon_id": [501], "region_id": [4], "pcode": ["ARNE"]})
+
+        package = self._build(builder, frame)
+
+        assert "region_id" not in package.tables["taxa"].frame.columns
+        assert package.skipped_columns == {"taxa": ["region_id", "pcode"]}
+
+    @pytest.mark.parametrize("builder", ["direct", "staging"])
+    def test_a_skipped_key_column_still_selects_the_curated_values(self, builder: str):
+        frame = pd.DataFrame({"system_id": [1], "taxon_id": [501], "species": ["sp."], "pcode": ["ARNE"]})
+        approval = LocalOnlyApproval(
+            owner=LinkOwner(entity_name="taxa", target_field="species"), curated_values={"notes": "checked", "unknown": "x"}
+        )
+
+        package = self._build(builder, frame, approvals={encode_local_key(["pcode"], ["ARNE"]): approval})
+
+        assert package.tables["taxa"].frame["notes"].tolist() == ["checked"]
+        assert package.skipped_columns == {"taxa": ["pcode", "unknown"]}
+
+    def test_an_update_keeps_the_stored_values_and_does_not_set_a_skipped_column(self):
+        frame = pd.DataFrame(
+            {
+                "system_id": [1],
+                "taxon_id": [501],
+                "species": ["new"],
+                "species__existing": ["old"],
+                "pcode": ["ARNE"],
+                "pcode__existing": ["ARNI"],
+            }
+        )
+
+        package = self._build("direct", frame, action=PlannedRowAction.UPDATE_EXISTING_CANDIDATE, state=ChangeRowState.EXISTING_ENTITY)
+        artifact = build_deploy_artifact(package, self._model(), SubmissionContext("s", "p", datetime(2026, 1, 1)))
+
+        assert "\"species\" = 'new'" in artifact.deploy_sql
+        assert "pcode" not in artifact.deploy_sql
+
+    def test_reports_nothing_when_every_column_is_in_the_model(self):
+        package = self._build("direct", pd.DataFrame({"system_id": [1], "taxon_id": [501], "species": ["sp."]}))
+
+        assert not package.skipped_columns

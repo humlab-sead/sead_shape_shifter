@@ -7,6 +7,7 @@ No infrastructure dependencies.
 
 import pandas as pd
 
+from src.business_keys import is_missing_key_value
 from src.target_model.models import EntitySpec, ForeignKeySpec
 from src.validators.data_validators import DataValidationIssue
 
@@ -24,11 +25,14 @@ _DTYPE_FAMILIES: dict[str, tuple[str, ...]] = {
 
 
 class NullabilityConformanceValidator:
-    """Required, non-nullable columns declared in the target model must have no nulls in produced data."""
+    """Required, non-nullable columns declared in the target model must have no nulls in new rows."""
 
     @staticmethod
     def validate(df: pd.DataFrame, entity_spec: EntitySpec, entity_name: str) -> list[DataValidationIssue]:
-        """Check that required, non-nullable columns contain no null values.
+        """Check that required, non-nullable columns contain no null values in new rows.
+
+        A row with a value in the entity's ``public_id`` column refers to an existing target
+        record and may lack required values. All rows are checked when that column is absent.
 
         A column is checked when its ColumnSpec has ``required=True`` and ``nullable`` is
         ``False`` or ``None`` (unspecified — required implies not-null by default).
@@ -45,6 +49,10 @@ class NullabilityConformanceValidator:
         if df.empty:
             return []
 
+        new_rows: pd.DataFrame = df
+        if entity_spec.public_id and entity_spec.public_id in df.columns:
+            new_rows = df.loc[df[entity_spec.public_id].map(is_missing_key_value).astype(bool)]
+
         issues: list[DataValidationIssue] = []
         for col_name, col_spec in entity_spec.columns.items():
             if not col_spec.required or col_spec.nullable is True:
@@ -52,7 +60,7 @@ class NullabilityConformanceValidator:
             if col_name not in df.columns:
                 continue  # structural conformance will report this separately
 
-            null_count = int(df[col_name].isna().sum())
+            null_count = int(new_rows[col_name].isna().sum())
             if null_count > 0:
                 issues.append(
                     DataValidationIssue(
@@ -61,10 +69,10 @@ class NullabilityConformanceValidator:
                         field=col_name,
                         message=(
                             f"Column '{col_name}' in entity '{entity_name}' is declared required and non-nullable "
-                            f"in the target model but contains {null_count} null value(s)"
+                            f"in the target model but contains {null_count} null value(s) in new rows"
                         ),
                         code="NULL_IN_REQUIRED_COLUMN",
-                        suggestion=f"Fix the source data or mapping so '{col_name}' is never null.",
+                        suggestion=f"Fix the source data or mapping so '{col_name}' is never null in new rows.",
                         category="conformance",
                         priority="high",
                         auto_fixable=False,

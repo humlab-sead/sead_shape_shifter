@@ -43,6 +43,7 @@ from backend.app.clients.sims_client import SimsClient
 from backend.app.ingesters import IngesterConfig
 from backend.app.ingesters.protocol import IngestionResult
 from backend.app.services.ingester_runtime import SeadChangeRequestSimsAdapter, SeadChangeRequestTargetCollisionChecker
+from backend.tests.ingesters.tracked_model_helpers import SUBMISSION_COLUMNS
 from ingesters.sead_change_request.contracts import SimsResolveItem, SubmissionContext, TrustedProjectContext
 from ingesters.sead_change_request.ingester import SeadChangeRequestIngester
 from ingesters.sead_change_request.submission_tables import SUBMISSION_BUSINESS_KEYS
@@ -203,7 +204,7 @@ def _target_model() -> dict[str, Any]:
         "entities": {
             "submission_state": {"role": "classifier", "public_id": "submission_state_id", "target_table": "tbl_submission_states"},
             "data_provider": {"role": "lookup", "public_id": "data_provider_id", "target_table": "tbl_data_providers"},
-            "submission": tracked("submission", "tbl_submissions"),
+            "submission": tracked("submission", "tbl_submissions", columns=SUBMISSION_COLUMNS),
             "method": {"role": "classifier", "public_id": "method_id", "target_table": "tbl_methods"},
             "record_type": {
                 "role": "classifier",
@@ -212,11 +213,13 @@ def _target_model() -> dict[str, Any]:
                 "target_table": "tbl_record_types",
                 **reconciled,
                 "unique_sets": [["record_type_name"]],
+                "columns": {"record_type_name": {}},
             },
-            "site": tracked("site", "tbl_sites", unique_sets=[["site_name"]], **reconciled),
+            "site": tracked("site", "tbl_sites", unique_sets=[["site_name"]], columns={"site_name": {}}, **reconciled),
             "sample_group": tracked(
                 "sample_group",
                 "tbl_sample_groups",
+                columns={"sample_group_name": {}},
                 foreign_keys=[{"entity": "site", "required": True}, {"entity": "method", "required": True}],
             ),
         },
