@@ -64,11 +64,11 @@ entities:
         require_unique_right: false
         allow_row_decrease: false
         allow_unmatched_left: true
-  taxa:
+  taxa_tree_master:
     type: openpyxl
     keys: []
     columns: [taxon_name, pcode, taxon_id]
-    public_id: taxon_id
+    public_id: taxa_tree_master_id
     options:
       filename: merged_pilot_taxa_TO_shape_shifter_format.xlsx
       location: local
@@ -86,7 +86,7 @@ entities:
         allow_row_decrease: true
         allow_null_keys: false
         allow_unmatched_left: true
-    - entity: taxa_tree_author
+    - entity: arbodat_taxa_auth
       local_keys: [pcode]
       remote_keys: [pcode]
       how: left
@@ -101,11 +101,11 @@ entities:
         author_id: taxaut
     extra_columns:
       species: taxon_name
-  taxa_tree_author:
+  arbodat_taxa_auth:
     type: openpyxl
     keys: []
     columns: [taxaut, pcode]
-    public_id: author_id
+    public_id: arbodat_taxa_auth_id
     options:
       filename: arbodat_taxa_auth.xlsx
       location: local
