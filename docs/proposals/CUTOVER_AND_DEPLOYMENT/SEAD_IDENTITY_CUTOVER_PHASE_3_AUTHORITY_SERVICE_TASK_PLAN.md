@@ -30,7 +30,7 @@
 4. [x] `PH3-AC-7` (from `LC P-AC-5`) A second delivery links by approved ID to a row created by the first, with no step in between. *(SIMS half here.)*
 5. [x] `PH3-AC-9` (from `LC P-AC-8`) The coverage check reports a recorded UUID that is missing from the table its entity type names.
 6. [x] `PH3-AC-10` (from `LC P-AC-9`) The coverage check reports any difference between `tbl_tracked_entity_types` and the entity set.
-7. [ ] `PH3-AC-11` (from `CUT P-AC-6`) The identity policy check reports a name that is not a target model entity, a tracked type without an entry and a child type with an operation on, and passes on the released repository file.
+7. [x] `PH3-AC-11` (from `CUT P-AC-6`) The identity policy check reports a name that is not a target model entity, a tracked type without an entry and a child type with an operation on, and passes on the released repository file.
 
 The Shape Shifter plan covers `PH3-AC-4`, `-5`, `-6` and `-8`, and proves the shared `PH3-AC-3` and `PH3-AC-7` end to end in its `T5.3`. Gate 3 passes only when both plans are done.
 
@@ -385,7 +385,7 @@ Details that the tasks do not state:
     2. Do the steps in `V-6`.
   * **Constraints:** Do not run `bootstrap` on it. Set all ten `SEAD_AUTHORITY_OPTIONS_*` database variables and `ENV_FILE=/dev/null`, so that a local `.env` file cannot supply another database. Check the printed targets before using `--execute`. Keep the dump outside the repositories.
   * **Validation:** `V-6`.
-* [ ] `T5.3` **Change:** Release, and record the result.
+* [x] `T5.3` **Change:** Release, and record the result.
   * **Target:** an Authority Service release; the Baseline column in this plan; Current Position in the [phase plan](SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md); Current Behavior in the backfill and lifecycle proposals; #110.
   * **Implementation:**
     1. Run `V-3`. Merge through pull requests into `dev`, with `Closes #110` in the commit for `T3.1`. Promote to `staging` and `main` when the user asks.
@@ -397,7 +397,7 @@ Details that the tasks do not state:
 
 **Completion evidence:** `V-6` has passed and the release exists.
 
-**Results, 2026-12-19,** on `d5c7a2f` with the `T5.1` documentation changes, merged into `dev` in [sead_authority_service#163](https://github.com/humlab-sead/sead_authority_service/pull/163). `T5.3` is not done: nothing has been promoted or released.
+**Results, 2026-12-19,** on `d5c7a2f` with the `T5.1` documentation changes, merged into `dev` in [sead_authority_service#163](https://github.com/humlab-sead/sead_authority_service/pull/163). `T5.3` was done on 2026-12-20; see below.
 
 | Check | Result |
 |---|---|
@@ -408,13 +408,24 @@ Details that the tasks do not state:
 | `V-6` step 4 | Exit status 0, and `tracked_identities` still empty |
 | `V-6` step 5 | 269,524 identities, one for each row in the 71 tables, and 71 allocators, in 5.8 s. Five rows have ID `0`. |
 | `V-6` steps 6 and 7 | The rerun added nothing. Coverage exits with 0 and no findings. |
-| `V-9` | Not run: it needs the release |
+| `V-9` | Not run on this date: it needed the release |
 
 Deviations from `T5.2`:
 
 - `setup` failed on a dump of the current `sead_staging`: 66 trigram indexes on SEAD tables use a function in the `authority` schema, which the dump leaves out. They were left out of the restore into a temporary database, which was dumped to the planned file name. `setup` then created all of them when it installed `authority`. `scripts/verify_sims_identity_candidates.sh` is unchanged, so a new `dump` still fails at `setup`. This also affects `T5.2` of the Shape Shifter plan.
 - The commands need `CONFIG_FILE=config/config.yml` when `ENV_FILE=/dev/null`.
 - The container was recreated after `V-6`, so it is in its state after `setup`, with no identities. It and the dump file are kept.
+
+**Release, 2026-12-20.** [v2.2.0](https://github.com/humlab-sead/sead_authority_service/releases/tag/v2.2.0) is released, with `authority.sql` and `sead_identity.sql`. `dev` went to `staging` in [sead_authority_service#164](https://github.com/humlab-sead/sead_authority_service/pull/164) and to `main` in [sead_authority_service#165](https://github.com/humlab-sead/sead_authority_service/pull/165). Nothing is deployed.
+
+| Check | Result |
+|---|---|
+| `staging` workflows on `b246985` | Pass: tests, Ruff, image build and staging schema files |
+| Release workflow on `482ebd36` | Pass: tests, Ruff, release and image build |
+| `V-3` | Not rerun in full. The released code is that of the 2026-12-19 run. |
+| `V-9` | Pass: the release contains Areas 1 to 4, #110 is closed, and the released policy file passes the policy check (`PH3-AC-11`). The documents were updated after the release to say that it exists. |
+
+The upgrade warning about the host policy file and `taxa_tree_master` is in [sead_authority_service#162](https://github.com/humlab-sead/sead_authority_service/pull/162). The container and the dump file are kept. Gate 3 is not passed: the Shape Shifter plan is not done.
 
 Outside the files that `T5.1` names, the row for the reconciliation contract proposal in the proposals index now says that it is implemented. The documented database roles of the backfill and coverage check were also tried on the container, with only those grants.
 
@@ -446,7 +457,7 @@ Run from the `sead_authority_service` root. Baselines were run on 2026-12-19 at 
 | `V-6` | Backfill at full size | The steps below | `PH3-AC-1`, `-2`, `-10` | As described in each step | Not run: needs a container, which the user approves first |
 | `V-7` | Approved IDs on a real identity schema | On the helper database from `docs/DEVELOPMENT.md` (port 55432, after `bootstrap site`), with its connection variables set: `SIMS_INTEGRATION_DB=1 uv run pytest -o addopts='' -q tests/identity/test_reconciliation_contract_integration.py tests/identity/test_service_integration.py` | `PH3-AC-7` | Pass, with the tests for approved IDs not skipped | Not run: needs a container |
 | `V-8` | Policy check | `uv run python -m src.scripts.check_identity_policy`, and the wrong files in `test_policy_check.py` | `PH3-AC-11` | Exit status 0 for the repository file | Not run: the command is new |
-| `V-9` | Release and records | Review: the release contains Areas 1 to 4, #110 is closed, and the documents in `T5.1` and `T5.3` match the code and results | Phase output | Complete | Not run: future step |
+| `V-9` | Release and records | Review: the release contains Areas 1 to 4, #110 is closed, and the documents in `T5.1` and `T5.3` match the code and results | Phase output | Complete | Pass, 2026-12-20 |
 
 `V-1` and `V-2` do not depend on each other; run them side by side.
 
@@ -488,15 +499,15 @@ podman stop sead-identity-backfill
 
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
-| Area 1 | Done | `T1.2`: Shape Shifter plan, Area 1 | [sead_authority_service#160](https://github.com/humlab-sead/sead_authority_service/pull/160) is merged into `dev`, not released. See the results under Area 1. |
-| Area 2 | Done | `T1.2` | [sead_authority_service#161](https://github.com/humlab-sead/sead_authority_service/pull/161) is merged into `dev`, not released. `V-6` runs in `T5.2`. See the results under Area 2. |
-| Area 3 | Done | None | [sead_authority_service#159](https://github.com/humlab-sead/sead_authority_service/pull/159) is merged into `dev`, not released. It names #110. See the results under Area 3. |
-| Area 4 | Done | `T1.2` | [sead_authority_service#162](https://github.com/humlab-sead/sead_authority_service/pull/162) is merged into `dev`, not released. See the results under Area 4. |
-| Area 5 | In progress | Areas 1 to 4 | `T5.1` and `T5.2` are done; the documentation is merged into `dev` in [sead_authority_service#163](https://github.com/humlab-sead/sead_authority_service/pull/163), not released. `T5.3` waits for the promotion and release. The Shape Shifter `T5.3` can start: Areas 2 and 3 are on `dev`. |
+| Area 1 | Done | `T1.2`: Shape Shifter plan, Area 1 | [sead_authority_service#160](https://github.com/humlab-sead/sead_authority_service/pull/160) is released in v2.2.0. See the results under Area 1. |
+| Area 2 | Done | `T1.2` | [sead_authority_service#161](https://github.com/humlab-sead/sead_authority_service/pull/161) is released in v2.2.0. `V-6` runs in `T5.2`. See the results under Area 2. |
+| Area 3 | Done | None | [sead_authority_service#159](https://github.com/humlab-sead/sead_authority_service/pull/159) is released in v2.2.0. It names #110. See the results under Area 3. |
+| Area 4 | Done | `T1.2` | [sead_authority_service#162](https://github.com/humlab-sead/sead_authority_service/pull/162) is released in v2.2.0. See the results under Area 4. |
+| Area 5 | Done | Areas 1 to 4 | Released in [v2.2.0](https://github.com/humlab-sead/sead_authority_service/releases/tag/v2.2.0). The Shape Shifter `T5.3` can start. The container and dump file are removed when neither plan needs them. |
 
 ## Definition Of Done
 
-* [ ] Each criterion covered here has a passing validation result recorded in this plan.
+* [x] Each criterion covered here has a passing validation result recorded in this plan.
 * [ ] `V-1` to `V-9` pass, and no test written for this plan was skipped.
 * [ ] The behavior listed under "Must keep working" still has passing tests.
 * [ ] The entity set, the policy file and the documentation agree with the target model version that the entity set names.
