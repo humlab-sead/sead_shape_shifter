@@ -11,7 +11,7 @@ export interface ExtraColumnAnalysis {
 }
 
 export interface ExtraColumnDiagnostic {
-  severity: 'error' | 'warning' | 'info'
+  severity: 'error' | 'warning' | 'info' | 'success'
   message: string
 }
 
@@ -145,12 +145,51 @@ export function formatExtraColumnEditorValue(value: ExtraColumnValue | undefined
   return String(value)
 }
 
+/**
+ * Describes an extra column that fills the entity's public ID column.
+ * A constant is an error, because every row would get the same ID. This also catches a misspelled column name.
+ * The name of a derived column is an error too, because the backend stores it as text.
+ * Returns null for an empty expression, and for a constant when the available columns are not known yet.
+ */
+function getPublicIdDiagnostic(
+  columnName: string,
+  expression: string,
+  analysis: ExtraColumnAnalysis,
+  availableColumns: Set<string>,
+  derivedColumns: string[]
+): ExtraColumnDiagnostic | null {
+  if (analysis.kind === 'empty') return null
+
+  if (derivedColumns.some((column) => column.toLowerCase() === expression.toLowerCase())) {
+    return {
+      severity: 'error',
+      message: `'${expression}' is a derived column, which cannot be copied by name, so every row would get the text as public ID. Use a source column or a formula.`,
+    }
+  }
+
+  const isConstant = analysis.kind === 'constant' || analysis.kind === 'escaped-literal'
+  // The backend ignores case when it copies a column.
+  const copiesColumn = [...availableColumns].some((column) => column.toLowerCase() === expression.toLowerCase())
+
+  if (isConstant && !copiesColumn) {
+    if (availableColumns.size === 0) return null
+    return {
+      severity: 'error',
+      message: `'${expression}' is not a known column, so every row would get it as public ID. Use a column or a formula.`,
+    }
+  }
+
+  return { severity: 'success', message: `Fills the existing public ID column '${columnName}'.` }
+}
+
 export function getExtraColumnDiagnostics(
   rows: ExtraColumnEditorRow[],
   index: number,
   options: {
     reservedNames?: string[]
     availableColumns?: string[]
+    /** The entity's public ID column, when an extra column may fill it. */
+    publicIdName?: string
   } = {}
 ): ExtraColumnDiagnostic[] {
   const row = rows[index]
@@ -180,6 +219,12 @@ export function getExtraColumnDiagnostics(
   }
 
   const analysis = analyzeExtraColumnExpression(expression, [...availableColumns])
+
+  if (columnName === options.publicIdName && !reservedNames.has(columnName)) {
+    const derivedColumns = rows.map((candidate) => candidate.column.trim()).filter(Boolean)
+    const diagnostic = getPublicIdDiagnostic(columnName, expression, analysis, availableColumns, derivedColumns)
+    if (diagnostic) diagnostics.push(diagnostic)
+  }
 
   if (analysis.kind === 'empty') {
     diagnostics.push({ severity: 'info', message: 'Empty expression stores null.' })

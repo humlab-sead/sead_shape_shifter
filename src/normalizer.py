@@ -330,6 +330,9 @@ class ShapeShifter:
         if table_cfg.system_id and table_cfg.system_id not in self.table_store[entity].columns:
             self.table_store[entity] = add_system_id(self.table_store[entity], table_cfg.system_id)
 
+        # An expression for public_id that is still deferred was never evaluated. The column is added empty below.
+        unresolved_public_id: bool = table_cfg.public_id in deferred_extra_columns
+
         # Add public_id column immediately so downstream merged entities see a complete source table
         self.table_store[entity] = table_cfg.add_public_id_column(self.table_store[entity])
         self._apply_mapping_sidecar_links(entity, table_cfg)
@@ -345,8 +348,12 @@ class ShapeShifter:
                     column: value for column, value in table_cfg.extra_columns.items() if column not in consumed_value_vars
                 }
 
+            evaluated_data: pd.DataFrame = self.table_store[entity]
+            if unresolved_public_id:
+                evaluated_data = evaluated_data[[column for column in evaluated_data.columns if column != table_cfg.public_id]]
+
             unresolved_extra_columns = self.extra_col_evaluator.get_unresolved_extra_columns(
-                self.table_store[entity],
+                evaluated_data,
                 extra_columns_to_verify,
             )
 
@@ -355,7 +362,7 @@ class ShapeShifter:
             else:
                 self.unresolved_extra_columns.pop(entity, None)
 
-            self.extra_col_evaluator.verify_extra_columns(self.table_store[entity], extra_columns_to_verify, entity)
+            self.extra_col_evaluator.verify_extra_columns(evaluated_data, extra_columns_to_verify, entity)
 
         # Reorder columns immediately so each entity is fully formed before downstream entities process it
         self.table_store[entity] = self.project.reorder_columns(entity, self.table_store[entity])
