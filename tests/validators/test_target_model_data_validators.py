@@ -78,6 +78,27 @@ class TestNullabilityConformanceValidator:
         codes = [i.code for i in issues]
         assert codes.count("NULL_IN_REQUIRED_COLUMN") == 2
 
+    def test_rows_that_already_exist_in_the_target_may_lack_required_values(self):
+        """A row with a public ID refers to an existing target record and is not written."""
+        spec = make_entity_spec(public_id="person_id", columns={"name": ColumnSpec(required=True, nullable=False)})
+        df = pd.DataFrame({"person_id": [7, 8], "name": [None, None]})
+        assert not NullabilityConformanceValidator.validate(df, spec, "person")
+
+    def test_only_new_rows_are_counted(self):
+        """A missing or blank public ID means that the row is new."""
+        spec = make_entity_spec(public_id="person_id", columns={"name": ColumnSpec(required=True, nullable=False)})
+        df = pd.DataFrame({"person_id": ["7", None, " "], "name": [None, None, None]}, index=[4, 4, 9])
+        issues = NullabilityConformanceValidator.validate(df, spec, "person")
+        assert len(issues) == 1
+        assert "2 null" in issues[0].message
+
+    def test_all_rows_are_checked_when_the_public_id_column_is_absent(self):
+        spec = make_entity_spec(public_id="person_id", columns={"name": ColumnSpec(required=True, nullable=False)})
+        df = pd.DataFrame({"name": ["Alice", None]})
+        issues = NullabilityConformanceValidator.validate(df, spec, "person")
+        assert len(issues) == 1
+        assert "1 null" in issues[0].message
+
 
 # ---------------------------------------------------------------------------
 # TypeCompatibilityConformanceValidator
