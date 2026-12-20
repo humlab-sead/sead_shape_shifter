@@ -992,6 +992,7 @@
                   v-model="formData.advanced.extra_columns"
                   :available-columns="columnAvailability?.extra_columns.sources ?? []"
                   :reserved-names="extraColumnsReservedNames"
+                  :public-id-name="extraColumnsPublicIdName"
                 />
               </v-window-item>
 
@@ -3400,13 +3401,30 @@ const sourceReferenceColumn = computed(() => {
   return sourcePublicId
 })
 
+/**
+ * The public ID column, when an extra column may fill it. Undefined when the value would be skipped or lost.
+ * This mirrors the backend ExtraColumnsConflictsSpecification rule.
+ */
+const extraColumnsPublicIdName = computed<string | undefined>(() => {
+  const publicId = String(formData.value.public_id || '').trim()
+  const { unnest, append } = formData.value.advanced
+  const idVars: unknown[] = Array.isArray(unnest?.id_vars) ? unnest.id_vars : []
+
+  if (!publicId || (formData.value.columns || []).includes(publicId)) return undefined
+  if (formData.value.type === 'fixed' || formData.value.type === 'merged') return undefined
+  if (append?.length) return undefined
+  if (unnest && !idVars.includes(publicId)) return undefined
+
+  return publicId
+})
+
 const extraColumnsReservedNames = computed(() => {
   // Business keys only mark existing columns; they do not add result columns.
   // A key may point at an extra column, so keys are not reserved names here.
   // This mirrors the backend ExtraColumnsConflictsSpecification rule.
   const names = [
     'system_id',
-    formData.value.public_id,
+    extraColumnsPublicIdName.value ? undefined : formData.value.public_id,
     ...(formData.value.columns || []),
     formData.value.advanced.unnest?.var_name,
     formData.value.advanced.unnest?.value_name,

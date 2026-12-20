@@ -1,5 +1,7 @@
 """Tests for entity-level specifications."""
 
+from typing import Any
+
 import pytest
 
 from src.model import TableConfig
@@ -1744,6 +1746,74 @@ class TestExtraColumnsConflictsSpecification:
         assert result is False
         conflicting = {error.message.split("'")[1] for error in spec.errors}
         assert conflicting == {"property_type", "property_value"}
+
+
+class TestExtraColumnFillsPublicId:
+    """An extra column may fill the entity's public_id when no value is lost, skipped or replaced by a constant."""
+
+    @staticmethod
+    def _check(**overrides: Any) -> ExtraColumnsConflictsSpecification:
+        entity: dict[str, Any] = {
+            "type": "openpyxl",
+            "public_id": "genus_id",
+            "keys": ["genus_name"],
+            "columns": ["sead_genus_id", "genus_name"],
+            "extra_columns": {"genus_id": "sead_genus_id"},
+        }
+        entity.update(overrides)
+        spec = ExtraColumnsConflictsSpecification({"entities": {"genus": entity}})
+        spec.is_satisfied_by(entity_name="genus")
+        return spec
+
+    @pytest.mark.parametrize(
+        "value",
+        ["sead_genus_id", "SEAD_GENUS_ID", "=to_int(sead_genus_id)", "{sead_genus_id}", None],
+        ids=["copy", "copy-other-case", "formula", "interpolation", "null"],
+    )
+    def test_value_from_a_column_is_allowed(self, value: str | None):
+        spec = self._check(extra_columns={"genus_id": value})
+
+        assert not spec.errors
+        assert not spec.warnings
+
+    def test_copy_of_another_extra_column_is_allowed(self):
+        spec = self._check(extra_columns={"clean_id": "=to_int(sead_genus_id)", "genus_id": "clean_id"})
+
+        assert not spec.errors
+
+    def test_public_id_kept_by_unnest_is_allowed(self):
+        unnest = {"id_vars": ["genus_id"], "value_vars": ["genus_name"], "var_name": "kind", "value_name": "text"}
+
+        assert not self._check(unnest=unnest).errors
+
+    @pytest.mark.parametrize(
+        ("overrides", "reason"),
+        [
+            ({"columns": ["sead_genus_id", "genus_id"]}, "'columns' already lists it"),
+            ({"type": "fixed"}, "type 'fixed'"),
+            ({"type": "merged"}, "type 'merged'"),
+            ({"append": [{"source": "other"}]}, "'append'"),
+            ({"unnest": {"id_vars": ["genus_name"], "value_vars": ["x"], "var_name": "k", "value_name": "v"}}, "'id_vars'"),
+            ({"extra_columns": {"genus_id": "sead_genusid"}}, "'sead_genusid'"),
+            ({"extra_columns": {"genus_id": 5}}, "constant"),
+            ({"extra_columns": {"genus_id": "==5"}}, "constant"),
+        ],
+        ids=["in-columns", "fixed", "merged", "append", "dropped-by-unnest", "unknown-column", "number", "escaped-literal"],
+    )
+    def test_unsafe_value_is_an_error_that_names_the_reason(self, overrides: dict[str, Any], reason: str):
+        spec = self._check(**overrides)
+
+        assert len(spec.errors) == 1
+        assert "'genus_id'" in spec.errors[0].message
+        assert reason in spec.errors[0].message
+
+    def test_column_name_cannot_be_checked_without_a_column_list(self):
+        """Columns are then detected from the source, so a misspelled name is only known when the data is loaded."""
+        spec = self._check(columns=[])
+
+        assert not spec.errors
+        assert len(spec.warnings) == 1
+        assert "'sead_genus_id'" in spec.warnings[0].message
 
 
 class TestAppendSpecification:

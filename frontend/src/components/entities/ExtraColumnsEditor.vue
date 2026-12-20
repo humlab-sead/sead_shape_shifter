@@ -34,7 +34,18 @@
               density="compact"
               placeholder="e.g., new_column"
               :error-messages="columnMessages(index)"
-            />
+              :messages="publicIdMessages(index)"
+            >
+              <template #message="{ message }">
+                <span
+                  v-if="publicIdMessages(index).includes(message)"
+                  class="text-success"
+                  data-testid="extra-column-fills-public-id"
+                  >{{ message }}</span
+                >
+                <template v-else>{{ message }}</template>
+              </template>
+            </v-text-field>
           </v-col>
           <v-col cols="12" md="6">
             <v-text-field
@@ -123,6 +134,8 @@ interface Props {
   modelValue?: Record<string, ExtraColumnValue>
   availableColumns?: string[]
   reservedNames?: string[]
+  /** The entity's public ID column, when an extra column may fill it. */
+  publicIdName?: string
 }
 
 const props = defineProps<Props>()
@@ -180,6 +193,7 @@ const rowDiagnostics = computed(() =>
     getExtraColumnDiagnostics(extraColumns.value, index, {
       availableColumns: props.availableColumns ?? [],
       reservedNames: props.reservedNames ?? [],
+      publicIdName: props.publicIdName,
     })
   )
 )
@@ -217,6 +231,14 @@ function columnMessages(index: number): string[] {
   )
 }
 
+function publicIdMessages(index: number): string[] {
+  return (
+    rowDiagnostics.value[index]
+      ?.filter((diagnostic) => diagnostic.severity === 'success')
+      .map((diagnostic) => diagnostic.message) ?? []
+  )
+}
+
 function expressionHint(index: number): string {
   const diagnostics = rowDiagnostics.value[index] ?? []
   const info = diagnostics.find((diagnostic) => diagnostic.severity === 'info')
@@ -226,7 +248,7 @@ function expressionHint(index: number): string {
 function expressionMessages(index: number): string[] {
   return (
     rowDiagnostics.value[index]
-      ?.filter((diagnostic) => diagnostic.severity !== 'error')
+      ?.filter((diagnostic) => diagnostic.severity === 'info' || diagnostic.severity === 'warning')
       .map((diagnostic) => diagnostic.message) ?? []
   )
 }

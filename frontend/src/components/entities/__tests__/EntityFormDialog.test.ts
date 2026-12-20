@@ -211,7 +211,7 @@ const childStubs = {
   BranchEditor: { template: '<div data-testid="branch-editor" />' },
   ExtraColumnsEditor: {
     name: 'ExtraColumnsEditor',
-    props: ['availableColumns', 'reservedNames'],
+    props: ['availableColumns', 'reservedNames', 'publicIdName'],
     template: '<div data-testid="extra-columns-editor" />',
   },
   ReplacementsEditor: {
@@ -1817,7 +1817,7 @@ describe('EntityFormDialog', () => {
 
     const reservedNames = wrapper.findComponent({ name: 'ExtraColumnsEditor' }).props('reservedNames') as string[]
 
-    // Real result columns stay reserved.
+    // Real result columns stay reserved. So does the public ID, because unnest would drop it here.
     expect(reservedNames).toEqual(
       expect.arrayContaining(['system_id', 'sample_id', 'sample_name', 'measurement_type', 'measurement_value'])
     )
@@ -1829,6 +1829,32 @@ describe('EntityFormDialog', () => {
       availableColumns: ['sample_name'],
     })
     expect(diagnostics.some((diagnostic) => diagnostic.severity === 'error')).toBe(false)
+  })
+
+  it.each([
+    ['a plain entity', {}, true],
+    ['an unnest that keeps the public ID', { unnest: { id_vars: ['genus_id'], value_vars: ['reading'] } }, true],
+    ['an unnest that drops the public ID', { unnest: { id_vars: ['genus_name'], value_vars: ['reading'] } }, false],
+    ['a public ID listed in columns', { columns: ['genus_id', 'sead_genus_id'] }, false],
+    ['a fixed entity', { type: 'fixed', values: [] }, false],
+    ['appended rows', { append: [{ source: 'other' }] }, false],
+  ])('decides whether an extra column may fill the public ID for %s', async (_label, overrides, allowed) => {
+    const entity = createEntity('genus', {
+      type: 'entity',
+      public_id: 'genus_id',
+      columns: ['sead_genus_id', 'genus_name'],
+      keys: ['genus_name'],
+      extra_columns: { genus_id: 'sead_genus_id' },
+      ...overrides,
+    })
+
+    const wrapper = mountEntityFormDialog({ mode: 'edit', entity })
+    await flushPromises()
+    await nextTick()
+
+    const editor = wrapper.findComponent({ name: 'ExtraColumnsEditor' })
+    expect(editor.props('publicIdName')).toBe(allowed ? 'genus_id' : undefined)
+    expect((editor.props('reservedNames') as string[]).includes('genus_id')).toBe(!allowed)
   })
 
   it('supports toggling preview between merged rows and branch source rows', async () => {

@@ -1118,9 +1118,12 @@ class ExtraColumnsConflictsSpecification(ProjectSpecification):
 
     Checks that extra_column names don't conflict with:
     - Columns from "columns" field
-    - Public ID from "public_id" field
     - System column "system_id"
     - Unnest output columns (value_name, var_name)
+
+    An extra_column may fill the entity's "public_id" column, which is otherwise
+    added empty. This is an error when the value could be skipped, lost or wrong;
+    see ``_public_id_problem``.
 
     Business keys from the "keys" field are not checked. A key only marks an
     existing column, so an extra_column name may also be used as a key.
@@ -1149,23 +1152,86 @@ class ExtraColumnsConflictsSpecification(ProjectSpecification):
         # Unnest id_vars are passthrough inputs, not outputs, so they are excluded.
         existing_columns: set[str] = set(table_cfg.columns)
         existing_columns.add(table_cfg.system_id)
-        if table_cfg.public_id:
-            existing_columns.add(table_cfg.public_id)
         existing_columns.update(table_cfg.unnest_columns)
 
-        conflicts: set[str] = set(table_cfg.extra_columns.keys()) & existing_columns
+        if table_cfg.public_id in table_cfg.extra_columns:
+            self._check_public_id(table_cfg)
+
+        conflicts: set[str] = (set(table_cfg.extra_columns.keys()) & existing_columns) - {table_cfg.public_id}
 
         if conflicts:
             for conflict in sorted(conflicts):
                 self.add_error(
                     f"extra_columns '{conflict}' conflicts with an existing result column in entity '{entity_name}'. "
-                    "Rename the derived column instead of overriding source, system_id, public_id, or unnest output columns.",
+                    "Rename the derived column instead of overriding source, system_id, or unnest output columns.",
                     entity=entity_name,
                     field="extra_columns",
                     expression=table_cfg.extra_columns.get(conflict),
                 )
 
         return not self.has_errors()
+
+    def _check_public_id(self, table_cfg: TableConfig) -> None:
+        """Report an extra_column that cannot safely fill the entity's public_id."""
+        public_id: str = table_cfg.public_id
+        value: Any = table_cfg.extra_columns[public_id]
+
+        problem: str | None = self._public_id_problem(table_cfg, value)
+        if problem:
+            self.add_error(
+                f"extra_columns '{public_id}' cannot fill the public_id of entity '{table_cfg.entity_name}': {problem}",
+                entity=table_cfg.entity_name,
+                field="extra_columns",
+                expression=value,
+            )
+        elif not table_cfg.safe_columns and self._is_plain_text(value):
+            self.add_warning(
+                f"extra_columns '{public_id}' fills the public_id of entity '{table_cfg.entity_name}' from '{value}', but the entity "
+                "lists no columns, so the name cannot be checked. "
+                f"If the source has no column '{value}', every row gets that text as its ID.",
+                entity=table_cfg.entity_name,
+                field="extra_columns",
+                expression=value,
+            )
+
+    def _public_id_problem(self, table_cfg: TableConfig, value: Any) -> str | None:
+        """Return why the value cannot fill the public_id, or None when it can."""
+        public_id: str = table_cfg.public_id
+
+        if public_id in table_cfg.safe_columns:
+            return "'columns' already lists it, so the extra column would be skipped. Remove one of them."
+        if table_cfg.type in ("fixed", "merged"):
+            return f"this is not supported for entities of type '{table_cfg.type}'."
+        if table_cfg.has_append:
+            return "this is not supported for entities with 'append', because appended rows may lack the source column."
+        if table_cfg.unnest and public_id not in table_cfg.unnest.id_vars:
+            return "unnest drops the column. Add it to 'id_vars' to keep it."
+        if value is None:
+            return None
+        if not isinstance(value, str) or EscapedEqualsStrategy.is_escaped_equals_literal(value):
+            return "a constant would give every row the same ID. Use a source column or a formula."
+        if self._is_plain_text(value) and table_cfg.safe_columns and value.lower() not in self._copy_sources(table_cfg):
+            return f"the entity has no column '{value}', so every row would get that text as its ID. Add the column to 'columns'."
+        return None
+
+    @staticmethod
+    def _is_plain_text(value: Any) -> bool:
+        """Return True for a value that copies a column, or is stored as text when no such column exists."""
+        return (
+            isinstance(value, str)
+            and not EscapedEqualsStrategy.is_escaped_equals_literal(value)
+            and not FormulaStrategy.is_dsl_formula(value)
+            and not InterpolationStrategy.is_interpolated_string(value)
+        )
+
+    def _copy_sources(self, table_cfg: TableConfig) -> set[str]:
+        """Return the lowercase names of columns that the public_id can be copied from.
+
+        Column names are matched without regard to case, as they are when the copy is made.
+        """
+        columns: set[str] = self.get_entity_columns(table_cfg.entity_name, include_types={"columns", "foreign_keys", "unnest"})
+        columns.update(table_cfg.extra_columns)
+        return {column.lower() for column in columns - {table_cfg.public_id}}
 
 
 @ENTITY_SPECIFICATION.register(key="append")
