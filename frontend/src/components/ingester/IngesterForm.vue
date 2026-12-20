@@ -284,9 +284,7 @@
           </div>
           <div v-if="validationResult.errors.length > 0" class="mt-2">
             <div class="text-caption">Errors:</div>
-            <ul>
-              <li v-for="(error, i) in validationResult.errors" :key="i">{{ error }}</li>
-            </ul>
+            <IngesterMessages :messages="validationResult.errors" />
           </div>
           <div v-if="validationResult.warnings.length > 0" class="mt-2">
             <div class="text-caption">Warnings:</div>
@@ -377,9 +375,7 @@
               <strong>Handoff:</strong> {{ activeDeployArtifactGuidance }}
             </div>
           </div>
-          <div v-else-if="ingestionResult.error_details" class="text-caption mt-2">
-            {{ ingestionResult.error_details }}
-          </div>
+          <IngesterMessages v-else-if="ingestionResult.error_details" :messages="ingestionResult.error_details" />
         </v-alert>
 
         <v-alert
@@ -390,7 +386,7 @@
           data-test="dry-run-result"
         >
           <div class="text-subtitle-2">{{ dryRunResult.message }}</div>
-          <div v-if="dryRunResult.error_details" class="text-caption mt-2">{{ dryRunResult.error_details }}</div>
+          <IngesterMessages v-if="dryRunResult.error_details" :messages="dryRunResult.error_details" />
           <div class="text-body-2 mt-2">
             SIMS was not contacted. New identities have placeholder IDs, so this Change Request cannot be deployed.
           </div>
@@ -460,6 +456,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
 import { storeToRefs } from 'pinia'
+import IngesterMessages from '@/components/ingester/IngesterMessages.vue'
 import { useIngesterStore } from '@/stores/ingester'
 import { useDataSourceStore } from '@/stores/data-source'
 import { useProjectStore } from '@/stores/project'

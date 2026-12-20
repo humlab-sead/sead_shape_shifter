@@ -252,6 +252,8 @@ For a SEAD Change Request, you can click **Dry run** first. It creates the compl
 
 The result shows the simulated new identities per entity, the checks that were not made, and the folder with the files. The folder is `output/dry-runs/` in the project folder on the server; ask your administrator if you cannot open it.
 
+If Validate, Dry run or Dispatch fails, the errors are grouped per entity. Errors that differ only in the row number are shown once, with the number of rows and the row numbers.
+
 A dry run has limits:
 
 - A successful dry run does not guarantee that Dispatch succeeds, because SIMS can still reject the data.
