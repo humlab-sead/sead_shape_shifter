@@ -699,3 +699,113 @@ class TestKnownRequiredValueDiagnostics:
 
         expected = [] if with_submission else ["Entity 'data_provider' is missing required target column 'data_provider_name'"]
         assert result == expected
+
+
+class TestRequiredValuesOfRowsThatAreNotWritten:
+    """Required values are only demanded for rows that the change request writes."""
+
+    @staticmethod
+    def _frame(**columns: list) -> pd.DataFrame:
+        """Return an existing row with only its ID and a new row with all values, or the given columns."""
+        values: dict[str, list] = {
+            "system_id": [10, 11],
+            "physical_sample_id": [601, None],
+            "sample_name": [None, "new"],
+            "sample_group_id": [None, 1],
+            "sample_type_id": [None, 2],
+        }
+        return pd.DataFrame({**values, **columns})
+
+    @staticmethod
+    def _project(frame: pd.DataFrame, actions: list[PlannedRowAction], states: list[ChangeRowState]) -> list[str]:
+        parents = {
+            "sample_group": make_resolved_table(
+                "sample_group", pd.DataFrame({"system_id": [1], "sample_group_id": [801]}), [ChangeRowState.EXISTING_ENTITY], [801]
+            ),
+            "sample_type": make_resolved_table(
+                "sample_type", pd.DataFrame({"system_id": [2], "sample_type_id": [901]}), [ChangeRowState.EXISTING_ENTITY], [901]
+            ),
+        }
+        identity = IdentityResolutionResult(tables={**parents, "sample": make_resolved_table("sample", frame, states, [601, 602])})
+        planned = [make_planned_table("sample", frame, actions)]
+        return project_target_ids(identity, _sample_model_with_required_columns(), planned_tables=planned).diagnostics
+
+    @pytest.mark.parametrize("action", [PlannedRowAction.REFERENCE_EXISTING, PlannedRowAction.SHARE_PARENT_IDENTITY])
+    def test_a_row_that_is_not_written_may_lack_required_values(self, action: PlannedRowAction):
+        frame = self._frame()
+        actions = [action, PlannedRowAction.ALLOCATE]
+
+        early = known_required_value_diagnostics([make_planned_table("sample", frame, actions)], _sample_model_with_required_columns())
+        projected = self._project(frame, actions, [ChangeRowState.RECONCILED_CLASSIFIER, ChangeRowState.NEWLY_ALLOCATED_ENTITY])
+
+        assert not early
+        assert not projected
+
+    def test_only_the_written_rows_are_counted(self):
+        frame = self._frame(sample_name=[None, None], sample_group_id=[None, None])
+        actions = [PlannedRowAction.REFERENCE_EXISTING, PlannedRowAction.ALLOCATE]
+        expected = [
+            "Entity 'sample' has 1 null value(s) in required target column 'sample_name'",
+            "Entity 'sample' has 1 missing required FK value(s) for 'sample_group_id'",
+        ]
+
+        early = known_required_value_diagnostics([make_planned_table("sample", frame, actions)], _sample_model_with_required_columns())
+        projected = self._project(frame, actions, [ChangeRowState.EXISTING_ENTITY, ChangeRowState.NEWLY_ALLOCATED_ENTITY])
+
+        assert early == expected
+        assert projected == expected
+
+    def test_absent_required_columns_are_accepted_when_no_row_is_written(self):
+        frame = pd.DataFrame({"system_id": [10, 11], "physical_sample_id": [601, 602]})
+        actions = [PlannedRowAction.REFERENCE_EXISTING] * 2
+
+        early = known_required_value_diagnostics([make_planned_table("sample", frame, actions)], _sample_model_with_required_columns())
+
+        assert not early
+        assert not self._project(frame, actions, [ChangeRowState.EXISTING_ENTITY] * 2)
+
+    def test_an_update_of_an_existing_row_is_still_checked(self):
+        frame = self._frame()
+        actions = [PlannedRowAction.UPDATE_EXISTING_CANDIDATE, PlannedRowAction.ALLOCATE]
+
+        early = known_required_value_diagnostics([make_planned_table("sample", frame, actions)], _sample_model_with_required_columns())
+        projected = self._project(frame, actions, [ChangeRowState.EXISTING_ENTITY, ChangeRowState.NEWLY_ALLOCATED_ENTITY])
+
+        assert "Entity 'sample' has 1 null value(s) in required target column 'sample_name'" in early
+        assert early == projected
+
+    def test_a_row_that_is_not_written_may_refer_to_an_unresolved_parent(self):
+        frame = self._frame(sample_group_id=[99, 1])
+        actions = [PlannedRowAction.REFERENCE_EXISTING, PlannedRowAction.ALLOCATE]
+
+        assert not self._project(frame, actions, [ChangeRowState.EXISTING_ENTITY, ChangeRowState.NEWLY_ALLOCATED_ENTITY])
+
+    def test_foreign_keys_of_rows_that_are_not_written_are_still_translated(self):
+        """Existing rows must not keep local row numbers in a column that otherwise holds target IDs."""
+        frame = pd.DataFrame({"system_id": [10], "sample_id": [601], "site_id": [1]})
+        parent = make_resolved_table("site", pd.DataFrame({"system_id": [1], "site_id": [801]}), [ChangeRowState.EXISTING_ENTITY], [801])
+        child = make_resolved_table("sample", frame, [ChangeRowState.EXISTING_ENTITY], [601])
+        model = minimal_target_model(
+            site={"role": "lookup", "public_id": "site_id"},
+            sample={"role": "fact", "public_id": "sample_id", "foreign_keys": [{"entity": "site"}]},
+        )
+
+        result = project_target_ids(IdentityResolutionResult(tables={"site": parent, "sample": child}), model)
+
+        assert result.tables["sample"].frame["site_id"].tolist() == [801]
+        assert not result.diagnostics
+
+    def test_a_missing_parent_table_is_only_reported_for_written_rows(self):
+        model = minimal_target_model(
+            site={"role": "lookup", "public_id": "site_id"},
+            sample={"role": "fact", "public_id": "sample_id", "foreign_keys": [{"entity": "site"}]},
+        )
+
+        def project(state: ChangeRowState) -> list[str]:
+            frame = pd.DataFrame({"system_id": [10], "sample_id": [None], "site_id": [1]})
+            return project_target_ids(
+                IdentityResolutionResult(tables={"sample": make_resolved_table("sample", frame, [state], [601])}), model
+            ).diagnostics
+
+        assert not project(ChangeRowState.EXISTING_ENTITY)
+        assert len(project(ChangeRowState.NEWLY_ALLOCATED_ENTITY)) == 1

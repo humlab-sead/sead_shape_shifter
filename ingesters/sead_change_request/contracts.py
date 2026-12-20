@@ -424,6 +424,8 @@ class ChangeRequestPackage:
     target_schema: str | None = None
     submission_id: int | None = None
     """Target ID of the submission that the package's new tracked rows belong to."""
+    skipped_columns: dict[str, list[str]] = field(default_factory=dict)
+    """Columns left out of ``tables`` because the target model does not list them, per entity."""
 
     @property
     def is_staging(self) -> bool:

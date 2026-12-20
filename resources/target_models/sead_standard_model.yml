@@ -1,7 +1,7 @@
 model:
   name: SEAD Clearinghouse Extended
   format_version: "1"
-  version: 2.12.0
+  version: 2.12.2
   description: SEAD archaeological research data model with enhanced spatial, dating, and metadata coverage
 
 entities:
@@ -85,6 +85,9 @@ entities:
         nullable: true
       site_preservation_status_id:
         type: integer
+        nullable: true
+      site_location_accuracy:
+        type: string
         nullable: true
     foreign_keys:
       - entity: location
@@ -678,6 +681,9 @@ entities:
         required: true
         type: string
         nullable: false
+      dimension_description:
+        type: string
+        nullable: true
       method_group_id:
         type: integer
         nullable: true
@@ -2472,6 +2478,9 @@ entities:
         required: true
         type: integer
         nullable: false
+      property_scope:
+        type: string
+        nullable: false
       value_type_id:
         type: integer
         nullable: true
@@ -2607,7 +2616,7 @@ entities:
     public_id: genus_id
     public_uuid: genus_uuid
     unique_sets:
-      - [genus_name]
+      - [family_id, genus_name]
     columns:
       family_id:
         type: integer
@@ -3372,6 +3381,9 @@ entities:
         required: true
         type: string
         nullable: false
+      description:
+        type: string
+        nullable: true
     unique_sets:
       - [uncertainty]
 
@@ -3642,6 +3654,9 @@ entities:
       dating_uncertainty_id:
         type: integer
         nullable: true
+      geochron_uuid:
+        type: uuid
+        nullable: false
     foreign_keys:
       - entity: analysis_entity
         required: true

@@ -1772,3 +1772,43 @@ def test_process_entity_post_link_stages_match_the_baseline_projection_contract(
         "backend/app/services/link_baseline_service.py so the temporary config still "
         "reproduces a link input, then update this contract."
     )
+
+
+class TestExtraColumnFillsPublicId:
+    """An extra column can supply the values of the entity's public_id column."""
+
+    @staticmethod
+    async def _normalize(expression: str) -> ShapeShifter:
+        project = ShapeShiftProject(
+            cfg={
+                "entities": {
+                    "genus": {
+                        "public_id": "genus_id",
+                        "keys": [],
+                        "columns": ["sead_genus_id", "genus_name"],
+                        "extra_columns": {"genus_id": expression},
+                    }
+                }
+            }
+        )
+        source = pd.DataFrame({"sead_genus_id": [830, None], "genus_name": ["Hordeum", "Arnebia"]})
+        normalizer = ShapeShifter(project=project, default_entity="sheet", table_store=TableStore({"sheet": source}))
+        await normalizer.normalize()
+        return normalizer
+
+    @pytest.mark.asyncio
+    async def test_copies_source_ids(self):
+        normalizer = await self._normalize("sead_genus_id")
+
+        ids = normalizer.table_store["genus"]["genus_id"]
+        assert ids[0] == 830
+        assert pd.isna(ids[1])
+        assert not normalizer.unresolved_extra_columns
+
+    @pytest.mark.asyncio
+    async def test_unresolved_expression_is_reported(self):
+        """The public_id column is always added, so its presence does not mean that the expression was evaluated."""
+        normalizer = await self._normalize("=to_int(missing_column)")
+
+        assert normalizer.table_store["genus"]["genus_id"].isna().all()
+        assert normalizer.unresolved_extra_columns["genus"]["genus_id"]["missing_dependencies"] == ["missing_column"]

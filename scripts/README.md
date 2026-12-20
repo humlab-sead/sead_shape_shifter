@@ -489,10 +489,13 @@ or IDs invented without notice.
   numbers `system_id` from 1 and drops the stored public IDs.
 - The `system_id` auto-fixes assign new values without updating references in other
   entities. Review such rows by hand.
+- Columns that the target model does not list are loaded into the project, but a SEAD Change
+  Request does not write them. Validation lists them in a warning, so they can stay in the
+  workbook.
 - Before ingestion, business keys must be added and the remaining validation errors
   resolved. See
-  [Needed Before Ingestion](../docs/proposals/done/BOOTSTRAP_PROJECT_FROM_EXCEL/BOOTSTRAP_PROJECT_FROM_EXCEL.md#needed-before-ingestion),
-  [#829](https://github.com/humlab-sead/sead_shape_shifter/issues/829) (unlisted columns) and
+  [Needed Before Ingestion](../docs/proposals/done/BOOTSTRAP_PROJECT_FROM_EXCEL/BOOTSTRAP_PROJECT_FROM_EXCEL.md#needed-before-ingestion)
+  and
   [#830](https://github.com/humlab-sead/sead_shape_shifter/issues/830) (`submission` and
   `data_provider`).
 

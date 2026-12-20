@@ -425,7 +425,7 @@ Deviations from `T5.2`:
 | `V-3` | Not rerun in full. The released code is that of the 2026-12-19 run. |
 | `V-9` | Pass: the release contains Areas 1 to 4, #110 is closed, and the released policy file passes the policy check (`PH3-AC-11`). The documents were updated after the release to say that it exists. |
 
-The upgrade warning about the host policy file and `taxa_tree_master` is in [sead_authority_service#162](https://github.com/humlab-sead/sead_authority_service/pull/162). The container and the dump file are kept. Gate 3 is not passed: the Shape Shifter plan is not done.
+The upgrade warning about the host policy file and `taxa_tree_master` is in [sead_authority_service#162](https://github.com/humlab-sead/sead_authority_service/pull/162). The container and the dump file were kept at the release. The `sead-cutover-phase3` container, its data volume and `sead_staging_cutover_phase3.dump` were removed on 2026-12-20, as the user asked. Gate 3 is not marked as passed.
 
 **`V-7`, 2026-12-20,** with the changes of [sead_authority_service#167](https://github.com/humlab-sead/sead_authority_service/pull/167), merged into `dev`: 48 passed, none failed or skipped. The earlier failure and skip had causes in the tests and the helper database, not in the released code: the test session did not register the classifiers, the helper database had an `authority` schema from before `label_ambiguous`, and nothing created the `sample_group` allocator. The schema was installed again in the helper database, and `docs/DEVELOPMENT.md` now says how.
 
@@ -505,7 +505,7 @@ podman stop sead-identity-backfill
 | Area 2 | Done | `T1.2` | [sead_authority_service#161](https://github.com/humlab-sead/sead_authority_service/pull/161) is released in v2.2.0. `V-6` runs in `T5.2`. See the results under Area 2. |
 | Area 3 | Done | None | [sead_authority_service#159](https://github.com/humlab-sead/sead_authority_service/pull/159) is released in v2.2.0. It names #110. See the results under Area 3. |
 | Area 4 | Done | `T1.2` | [sead_authority_service#162](https://github.com/humlab-sead/sead_authority_service/pull/162) is released in v2.2.0. See the results under Area 4. |
-| Area 5 | Done | Areas 1 to 4 | Released in [v2.2.0](https://github.com/humlab-sead/sead_authority_service/releases/tag/v2.2.0). The Shape Shifter `T5.3` can start. The container and dump file are removed when neither plan needs them. |
+| Area 5 | Done | Areas 1 to 4 | Released in [v2.2.0](https://github.com/humlab-sead/sead_authority_service/releases/tag/v2.2.0). The Shape Shifter `T5.3` can start. The container and dump file were removed on 2026-12-20. |
 
 ## Definition Of Done
 

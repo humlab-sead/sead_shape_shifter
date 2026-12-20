@@ -31,11 +31,12 @@ The implementation follows this high-level flow:
 receive normalized tables in memory through validate_tables() or ingest_tables()
   -> copy each table and sanitize the copied column labels
   -> validate the resolved config inputs
+  -> leave out tables whose entity is not in the target model
   -> plan each table against the target model
   -> orchestrate identity work via injected clients
   -> project PK/FK values
   -> run optional collision checks
-  -> assemble the change package
+  -> assemble the change package, without columns the target model does not list
   -> render the deploy artifact
   -> emit the artifact bundle
 ```
@@ -138,6 +139,8 @@ It prepares:
 
 Before any SIMS call, preparation checks required target values that are already known from row data or a Core link (`known_required_value_diagnostics()`). When one is missing, it stops there and returns the same diagnostics that the check after projection gives. Values that come from identity assignment, a target-ID lookup, `foreign_key_value_sources: public_id` or a conditional FK are checked later.
 
+Both checks cover only rows that can be written: new rows, updates of existing rows, and blocked rows. A row that only refers to an existing SEAD row, or that shares the new ID of its parent in a reconciliation group, supplies an ID for links and may lack required values and foreign keys.
+
 After SIMS returns a `proposed` Binding Set, preparation decides whether confirming the set could still make the run succeed. It runs projection again with the assignments from before the rows were blocked for confirmation (`orchestration_result.assignments_if_confirmed`).
 
 - **Rejected:** the run has a direct-FK diagnostic, a projection diagnostic that remains in that second projection, or an exception after the SIMS resolve. Preparation calls `reject_binding_set` once. The result names the set, says the next run needs a new `run_id`, and has no pending-confirmation report. An exception is raised as before, with the message added as a note.
@@ -161,6 +164,20 @@ The ingester resolves the requested strategy from `IngesterConfig.extra["deploy_
 Its deploy SQL requires an ID sequence only on tables where the database assigns IDs; a table loaded with SIMS IDs may have none.
 
 All three strategies apply one temporal rule. For a target column declared with type `date`, the rendered literal uses only the normalized calendar date. For a timezone-naive timestamp target, the literal keeps the normalized calendar and clock fields and drops timezone metadata without conversion. An explicitly timezone-aware target type such as `timestamp with time zone` or `timestamptz` fails with a clear `ValueError` before the artifact bundle is written.
+
+### Tables And Columns Written
+
+The target model decides which tables a change request contains. `resolve_inputs()` leaves out every source table whose entity is not in the target model, before planning and any SIMS call. Projects use such entities as intermediate steps. `validate_tables()` names them in one warning, and the manifest lists them under `skipped_entities`. The run stops with an error when entities are left out and nothing but the submission tables remains, because the project then has nothing to deliver.
+
+The target model also decides which columns the deploy SQL and the CSV payload files contain. For each entity, the package builders keep:
+
+- the columns listed under `columns`
+- `public_id` and `public_uuid`
+- the ID column of each foreign key, except a foreign key with `via`, which has no column in the entity's own table
+
+Every other column is left out of the package, for inserts and updates and for all three strategies. Business keys, links and New-value overrides are read before the columns are left out, so a project can use an unlisted column in `keys` or in a join.
+
+`validate_tables()` returns one warning for each entity with columns left out, and the manifest lists them under `skipped_columns`. Check the list for misspelled names: a misspelled optional column is skipped, while a missing required column is still an error. Columns of rows that only refer to existing SEAD records are not reported, because those rows are not written.
 
 ### Tracked Rows
 

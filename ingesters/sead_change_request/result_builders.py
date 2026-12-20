@@ -5,6 +5,7 @@ from loguru import logger
 from backend.app.ingesters.protocol import IngestionResult, ValidationResult
 from ingesters.sead_change_request.input_resolution import InputResolutionError
 from ingesters.sead_change_request.orchestration import SIMS_AGGREGATE_ID_CAPABILITY_NOTE
+from ingesters.sead_change_request.package_builder import skipped_column_warnings
 from ingesters.sead_change_request.preparation import PreparationResult
 
 
@@ -19,6 +20,8 @@ def build_validation_result(preparation: PreparationResult) -> ValidationResult:
     if preparation.preflight_result is not None:
         validation_errors = validation_errors + preparation.preflight_result.diagnostics
     warnings = list(preparation.planned.warnings)
+    if preparation.change_package is not None:
+        warnings.extend(skipped_column_warnings(preparation.change_package))
 
     if preparation.resolution_result.blocked_rows:
         validation_errors.extend(preparation.resolution_result.diagnostics)

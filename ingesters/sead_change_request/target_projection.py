@@ -10,10 +10,13 @@ from ingesters.sead_change_request.contracts import (
     ResolvedIdentityTable,
     TargetProjectionResult,
 )
-from ingesters.sead_change_request.package_builder import INSERTABLE_ROW_STATES
+from ingesters.sead_change_request.package_builder import INSERTABLE_ROW_STATES, REFERENCE_ROW_STATES
 from ingesters.sead_change_request.staging_eligibility import PendingDeploymentMap
 from ingesters.sead_change_request.submission_tables import DERIVED_REFERENCE_TABLES
 from src.target_model.models import EntitySpec, ForeignKeySpec, TargetModel
+
+UNWRITTEN_ACTIONS: frozenset[PlannedRowAction] = frozenset({PlannedRowAction.REFERENCE_EXISTING, PlannedRowAction.SHARE_PARENT_IDENTITY})
+"""Planned actions of rows that only supply an ID for links. The change request never writes these rows."""
 
 
 def project_target_ids(
@@ -24,6 +27,9 @@ def project_target_ids(
     foreign_key_value_sources: dict[str, dict[str, str]] | None = None,
 ) -> TargetProjectionResult:
     """Replace local identity values with target-facing PK/FK values.
+
+    Required values and unresolved foreign keys are only reported for rows that can be written.
+    Rows that only refer to an existing target ID may lack them.
 
     Conditional foreign keys are evaluated from the final reconciled row states, so
     ``planned_tables`` carries the planned row actions that distinguish an accepted
@@ -54,7 +60,8 @@ def project_target_ids(
                     f"Entity '{entity_name}' has {unresolved_pk_count} row(s) without a resolved target ID for '{entity_spec.public_id}'"
                 )
 
-        table_diagnostics.extend(_required_column_diagnostics(entity_name, entity_spec, frame, target_model))
+        checked_mask = _checked_row_mask(planned_table_lookup.get(entity_name), resolved_table)
+        table_diagnostics.extend(_required_column_diagnostics(entity_name, entity_spec, frame.loc[checked_mask], target_model))
 
         for foreign_key in entity_spec.foreign_keys:
             if foreign_key.entity in direct_fk_targets.get(entity_name, set()):
@@ -83,7 +90,7 @@ def project_target_ids(
                 continue
 
             fk_column = remote_spec.public_id
-            missing_fk_diagnostic = _missing_required_fk_diagnostic(entity_name, foreign_key, fk_column, frame)
+            missing_fk_diagnostic = _missing_required_fk_diagnostic(entity_name, foreign_key, fk_column, frame.loc[checked_mask])
             if missing_fk_diagnostic is not None:
                 table_diagnostics.append(missing_fk_diagnostic)
             if fk_column not in frame.columns:
@@ -91,25 +98,28 @@ def project_target_ids(
             if not bool(frame[fk_column].notna().any()):
                 continue
 
+            has_checked_value = bool(frame.loc[checked_mask, fk_column].notna().any())
             remote_table = identity_result.tables.get(remote_entity)
             if remote_table is None:
-                table_diagnostics.append(
-                    f"Entity '{entity_name}' cannot project foreign key '{fk_column}' because "
-                    f"resolved table '{remote_entity}' is missing"
-                )
+                if has_checked_value:
+                    table_diagnostics.append(
+                        f"Entity '{entity_name}' cannot project foreign key '{fk_column}' because "
+                        f"resolved table '{remote_entity}' is missing"
+                    )
                 continue
 
             if "system_id" not in remote_table.frame.columns:
-                table_diagnostics.append(
-                    f"Entity '{entity_name}' cannot project foreign key '{fk_column}' "
-                    f"because resolved table '{remote_entity}' has no system_id column"
-                )
+                if has_checked_value:
+                    table_diagnostics.append(
+                        f"Entity '{entity_name}' cannot project foreign key '{fk_column}' "
+                        f"because resolved table '{remote_entity}' has no system_id column"
+                    )
                 continue
 
             remote_mapping = _build_remote_id_mapping(remote_table.frame["system_id"], remote_table.resolved_target_ids)
             projected_fk = frame[fk_column].map(remote_mapping).astype("Int64")
             deferred_mask = _pending_foreign_key_mask(pending, entity_name, fk_column, frame.index)
-            unresolved_fk_count = int((frame[fk_column].notna() & projected_fk.isna() & ~deferred_mask).sum())
+            unresolved_fk_count = int((checked_mask & frame[fk_column].notna() & projected_fk.isna() & ~deferred_mask).sum())
             frame[fk_column] = projected_fk
             if unresolved_fk_count:
                 table_diagnostics.append(f"Entity '{entity_name}' has {unresolved_fk_count} unresolved FK value(s) for '{fk_column}'")
@@ -194,7 +204,8 @@ def known_required_value_diagnostics(
     row data, and returns the same text as ``project_target_ids``. Does not check
     identity assignment, target-ID lookup, foreign keys declared as
     ``foreign_key_value_sources: public_id``, or conditional foreign keys
-    (``required_when``); those are checked after SIMS. Does not call SIMS or change the tables.
+    (``required_when``); those are checked after SIMS. Skips rows that are never written, such as
+    references to existing SEAD rows. Does not call SIMS or change the tables.
     """
     direct_fk_targets = _direct_fk_targets(foreign_key_value_sources)
     diagnostics: list[str] = []
@@ -203,7 +214,7 @@ def known_required_value_diagnostics(
         entity_spec = target_model.entities.get(entity_name)
         if entity_spec is None:
             continue
-        frame = planned_table.frame
+        frame = planned_table.frame.loc[~planned_table.planned_actions.isin(UNWRITTEN_ACTIONS)]
         diagnostics.extend(_required_column_diagnostics(entity_name, entity_spec, frame, target_model))
         for foreign_key in entity_spec.foreign_keys:
             if foreign_key.entity in direct_fk_targets.get(entity_name, set()) or foreign_key.required_when is not None:
@@ -302,6 +313,15 @@ def _project_conditional_foreign_key(
         )
 
     return diagnostics
+
+
+def _checked_row_mask(planned_table: PlannedTable | None, resolved_table: ResolvedIdentityTable) -> pd.Series:
+    """Return a mask of the rows whose values must be complete.
+
+    Leaves out rows that only refer to an existing or shared target ID, because they are not written.
+    Blocked rows are included, so that their missing values are reported together with the block.
+    """
+    return ~resolved_table.row_states.isin(REFERENCE_ROW_STATES) | _build_packaged_update_mask(planned_table, resolved_table)
 
 
 def _build_packaged_update_mask(planned_table: PlannedTable | None, resolved_table: ResolvedIdentityTable) -> pd.Series:

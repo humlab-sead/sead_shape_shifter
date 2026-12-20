@@ -1,20 +1,219 @@
 model:
   name: SEAD Taxa Tree
   format_version: "1"
-  version: 1.1.0
+  version: 1.2.0
   description: >-
     SEAD taxonomy sub-model: the taxa tree (order, family, genus, taxon), synonyms, common names,
-    measured attributes, associations, seasonality, notes and taxonomic order systems. Entities and
-    columns are copied from sead_standard_model.yml. Foreign keys to entities outside this sub-model
-    (citation, contact, language, location, record_type, season) are not declared; their key columns
-    (biblio_id, contact_id, language_id, location_id, record_type_id, season_id) stay as plain columns.
-    tbl_taxa_images is left out, as in the standard model.
+    measured attributes, associations, seasonality, notes and taxonomic order systems. It also has the
+    entities that a change request needs for its submission row (submission, submission_state,
+    data_provider) and the contact and citation entities they refer to. Entities and columns are copied
+    from sead_standard_model.yml, with some settings changed for taxa-only projects. Foreign keys to
+    entities outside this sub-model (language, location, record_type, season) are not declared; their key
+    columns (language_id, location_id, record_type_id, season_id) stay as plain columns, except that
+    contact has no location_id. In the taxonomy entities, biblio_id and contact_id are also plain columns
+    without a foreign key. tbl_taxa_images is left out, as in the standard model.
 
 entities:
+  data_provider:
+    role: lookup
+    required: true
+    description: Organization or individual that provides submitted data.
+    domains: [core, provenance]
+    target_table: tbl_data_providers
+    public_id: data_provider_id
+    public_uuid: data_provider_uuid
+    identity_tracking: reconciled
+    reconciliation: lookup-only
+    columns:
+      data_provider_code:
+        required: true
+        type: string
+      data_provider_name:
+        required: true
+        type: string
+        nullable: false
+      notes:
+        type: string
+        nullable: true
+      contact_id:
+        required: true
+        type: integer
+        nullable: true
+      biblio_id:
+        type: integer
+        nullable: true
+      url:
+        type: string
+        nullable: true
+    unique_sets:
+      - [data_provider_code]
+      - [data_provider_name]
+    foreign_keys:
+      - entity: contact
+        required: false
+      - entity: citation
+        required: false
+
+  submission_state:
+    role: classifier
+    required: false
+    description: Lifecycle state assigned to a submission.
+    domains: [core, provenance]
+    target_table: tbl_submission_states
+    public_id: submission_state_id
+    public_uuid: submission_state_uuid
+    columns:
+      submission_state:
+        required: true
+        type: string
+        nullable: false
+      note:
+        type: string
+        nullable: true
+    unique_sets:
+      - [submission_state]
+
+  submission:
+    role: fact
+    identity_tracking: tracked
+    reconciliation: allocate
+    required: false
+    description: Metadata that groups datasets delivered by one data provider.
+    domains: [core, provenance]
+    target_table: tbl_submissions
+    public_id: submission_id
+    public_uuid: submission_uuid
+    columns:
+      submission_state_id:
+        required: true
+        type: integer
+        nullable: false
+      biblio_id:
+        type: integer
+        nullable: true
+      upload_date:
+        type: date
+        nullable: true
+      submission_date:
+        type: date
+        nullable: true
+      submission_identifier:
+        type: string
+        nullable: true
+      issue_identifier:
+        type: string
+        nullable: true
+      author:
+        type: string
+        nullable: true
+      notes:
+        type: string
+        nullable: true
+      data_provider_id:
+        required: true
+        type: integer
+        nullable: false
+      submission_name:
+        required: true
+        type: string
+        nullable: false
+      source_name:
+        type: string
+        nullable: true
+      data_types:
+        type: string
+        nullable: true
+    foreign_keys:
+      - entity: submission_state
+        required: true
+      - entity: data_provider
+        required: true
+      - entity: citation
+        required: false
+
+
+  contact:
+    role: lookup
+    required: false
+    description: Person or organization contact metadata used by datasets, projects, and dating laboratories.
+    reconciliation: lookup-only
+    domains: [contacts]
+    target_table: tbl_contacts
+    public_id: contact_id
+    public_uuid: contact_uuid
+    columns:
+      first_name:
+        type: string
+        nullable: true
+      last_name:
+        type: string
+        nullable: true
+      email:
+        type: string
+        nullable: true
+      phone_number:
+        type: string
+        nullable: true
+      address_1:
+        type: string
+        nullable: true
+      address_2:
+        type: string
+        nullable: true
+      url:
+        type: string
+        nullable: true
+    unique_sets: []
+
+  citation:
+    role: lookup
+    required: false
+    description: Bibliographic reference reused by datasets, methods, and other SEAD entities.
+    reconciliation: reconcile-fuzzy
+    domains: [provenance, bibliography]
+    target_table: tbl_biblio
+    public_id: biblio_id
+    public_uuid: biblio_uuid
+    unique_sets:
+      - [title, year, authors]
+    columns:
+      bugs_reference:
+        type: string
+        nullable: true
+      doi:
+        type: string
+        nullable: true
+      isbn:
+        type: string
+        nullable: true
+      notes:
+        type: string
+        nullable: true
+      title:
+        required: true
+        type: string
+        nullable: true
+      year:
+        required: true
+        type: string
+        nullable: true
+      authors:
+        required: true
+        type: string
+        nullable: true
+      full_reference:
+        type: string
+        nullable: false
+      url:
+        type: string
+        nullable: true
+
+
   taxa_tree_order:
     role: classifier
     required: false
     description: Order-level taxonomy node above family in the SEAD taxonomy hierarchy.
+    reconciliation: reconcile-exact
     domains: [taxonomy]
     target_table: tbl_taxa_tree_orders
     public_id: order_id
@@ -36,6 +235,7 @@ entities:
     role: classifier
     required: false
     description: Family-level taxonomy node referenced by genera and taxon synonyms.
+    reconciliation: reconcile-exact
     domains: [taxonomy]
     target_table: tbl_taxa_tree_families
     public_id: family_id
@@ -59,6 +259,7 @@ entities:
     role: classifier
     required: false
     description: Author or authority credited for a taxon name.
+    reconciliation: reconcile-exact
     domains: [taxonomy]
     target_table: tbl_taxa_tree_authors
     public_id: author_id
@@ -74,12 +275,13 @@ entities:
     role: classifier
     required: false
     description: Genus-level taxonomy node referenced by taxa and taxon synonyms.
+    reconciliation: reconcile-exact
     domains: [taxonomy]
     target_table: tbl_taxa_tree_genera
     public_id: genus_id
     public_uuid: genus_uuid
     unique_sets:
-      - [genus_name]
+      - [family_id, genus_name]
     columns:
       family_id:
         type: integer
@@ -96,7 +298,7 @@ entities:
     role: classifier
     required: true
     description: Canonical SEAD taxonomy entity referenced by abundance and other taxon-linked observations.
-    reconciliation: lookup-extensible
+    reconciliation: reconcile-exact
     domains: [taxonomy]
     target_table: tbl_taxa_tree_master
     public_id: taxon_id
@@ -120,8 +322,7 @@ entities:
         required_when:
           has_new_rows: taxa
       - entity: taxa_tree_author
-        required_when:
-          has_new_rows: taxa
+
 
   taxa_common_names:
     role: lookup

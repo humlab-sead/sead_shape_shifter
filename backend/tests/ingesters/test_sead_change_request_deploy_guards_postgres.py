@@ -24,7 +24,7 @@ import pytest
 from psycopg import sql
 
 from backend.app.ingesters.protocol import IngesterConfig
-from backend.tests.ingesters.tracked_model_helpers import PROVIDER_ID, ProviderRowChecker, tracked_uuid
+from backend.tests.ingesters.tracked_model_helpers import PROVIDER_ID, SUBMISSION_COLUMNS, ProviderRowChecker, tracked_uuid
 from ingesters.sead_change_request.contracts import TrustedProjectContext
 from ingesters.sead_change_request.ingester import SeadChangeRequestIngester
 
@@ -148,8 +148,15 @@ def _target_model() -> dict[str, Any]:
                 "public_id": "submission_id",
                 "public_uuid": "submission_uuid",
                 "target_table": "tbl_submissions",
+                "columns": SUBMISSION_COLUMNS,
             },
-            "site": {"role": "fact", "public_id": "site_id", "public_uuid": "site_uuid", "target_table": "tbl_sites"},
+            "site": {
+                "role": "fact",
+                "public_id": "site_id",
+                "public_uuid": "site_uuid",
+                "target_table": "tbl_sites",
+                "columns": {"site_name": {}},
+            },
             "sample_group": {
                 "role": "fact",
                 "public_id": "sample_group_id",
@@ -162,6 +169,7 @@ def _target_model() -> dict[str, Any]:
                 "role": "fact",
                 "public_id": "site_note_id",
                 "target_table": "tbl_site_notes",
+                "columns": {"note": {}},
                 "aggregate_parent": "site",
                 "foreign_keys": [{"entity": "site", "required": True}],
             },
