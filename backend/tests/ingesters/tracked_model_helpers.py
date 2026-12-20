@@ -15,7 +15,7 @@ from ingesters.sead_change_request.contracts import (
     TrustedProjectContext,
 )
 from src.target_model.effective_identity import resolve_effective_identity
-from src.target_model.models import EntitySpec
+from src.target_model.models import EntitySpec, TargetModel
 
 EXISTING_SUBMISSION_ID = 9001
 """Submission ID used when a test is not about the submission row, so that no row is added for it."""
@@ -35,9 +35,9 @@ def tracked_uuid(entity_name: str, target_id: object) -> str:
     return str(uuid5(NAMESPACE_OID, f"{entity_name}:{target_id}"))
 
 
-def with_public_uuids(model: dict[str, Any]) -> dict[str, Any]:
+def with_public_uuids(model: dict[str, Any] | TargetModel) -> dict[str, Any]:
     """Return a copy of a target model payload that names a UUID column on every tracked entity."""
-    model = deepcopy(model)
+    model = model.model_dump(exclude_unset=True) if isinstance(model, TargetModel) else deepcopy(model)
     for entity_name, entity in model["entities"].items():
         if resolve_effective_identity(EntitySpec.model_validate(entity)).identity_tracking in {"tracked", "reconciled"}:
             entity.setdefault("public_uuid", f"{entity_name}_uuid")
@@ -71,7 +71,8 @@ def with_tracked_rows(extra: dict[str, Any]) -> dict[str, Any]:
     if "submission" not in model["entities"]:
         model["entities"] = {**SUBMISSION_ENTITIES, **model["entities"]}
         assignments["submission"] = {0: {"state": ChangeRowState.EXISTING_ENTITY, "target_id": EXISTING_SUBMISSION_ID}}
-        context = extra.setdefault("trusted_project_context", _trusted_context(extra["submission_context"]))
+        context = extra.get("trusted_project_context") or _trusted_context(extra["submission_context"])
+        extra["trusted_project_context"] = context
         checker = extra.get("collision_checker")
         if checker is None:
             extra["collision_checker"] = ProviderRowChecker()

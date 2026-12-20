@@ -234,6 +234,7 @@ Deviation in `T1.1`: the refreshed reference has one change that the task does n
 | Check | Result |
 |---|---|
 | `V-2` | Pass: 575 passed, 23 skipped (17 new tests) |
+| `make test` | 6537 passed, 42 skipped |
 | `make check-layer-imports` | Pass |
 | Lint, changed Python files | Black, isort, Ruff and pylint pass |
 
@@ -241,6 +242,7 @@ Deviations:
 
 - `T2.2`: the check before SIMS reports a missing `submission` entity only when tracked rows are planned for allocation, so a run that only updates or refers to rows still works with `sead_taxa_tree_model.yml`.
 - `T2.4`: a model with a `submission` entity also makes the ingester require a trusted project context and a confirmed provider row, so the helper supplies both. It states that the submission already exists, so the tests that are not about the submission get no extra rows.
+- `T2.4`: three tests in `backend/tests/services/test_project_ingester_service.py` also add tracked rows. `V-2` does not run them; `make test` found them. They use the same helper.
 - `T2.4`: besides test data, some expectations changed. Expected SQL and payloads now include the UUID. The direct foreign key test without a lookup now expects "cannot verify", because a run that adds tracked rows always has a target connection. One test picks the `site` table by name instead of by position. One SIMS double now lists `submission` in its capabilities.
 
 ### Area 3: Guard deployments and record the added rows
