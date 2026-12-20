@@ -108,6 +108,21 @@ export interface IngestResponse {
   output_expectation_results: OutputExpectationResult[]
 }
 
+export interface DryRunResponse {
+  success: boolean
+  message: string
+  output_path?: string | null
+  error_details?: string | null
+  scope_name?: string | null
+  run_id?: string | null
+  /** Number of distinct new SIMS identities per entity. */
+  simulated_new_identities: Record<string, number>
+  /** Number of SEAD lookups per table that were not made because they contain a placeholder ID. */
+  skipped_sead_checks: Record<string, number>
+  sims_checks_not_made: string[]
+  output_expectation_results: OutputExpectationResult[]
+}
+
 export interface DatabaseConfig {
   host: string
   port: number

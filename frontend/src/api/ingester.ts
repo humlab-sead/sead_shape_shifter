@@ -4,6 +4,7 @@
 
 import { apiClient } from './client'
 import type {
+  DryRunResponse,
   IngesterMetadata,
   ValidateRequest,
   ValidateResponse,
@@ -52,6 +53,14 @@ export const ingesterApi = {
    */
   async ingestProject(request: ProjectIngesterRequest): Promise<IngestResponse> {
     const response = await apiClient.post<IngestResponse>(`${projectChangeRequestPath}/ingest`, request)
+    return response.data
+  },
+
+  /**
+   * Create a Change Request with placeholder IDs in the project folder, without contacting SIMS
+   */
+  async dryRunProject(request: ProjectIngesterRequest): Promise<DryRunResponse> {
+    const response = await apiClient.post<DryRunResponse>(`${projectChangeRequestPath}/dry-run`, request)
     return response.data
   },
 }

@@ -1,6 +1,6 @@
 """Compose project validation and table-based ingester operations."""
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -21,22 +21,48 @@ from backend.app.ingesters.protocol import (
 from backend.app.ingesters.registry import get_ingester_registry
 from backend.app.mappers.output_expectation_mapper import OutputExpectationMapper
 from backend.app.mappers.project_mapper import ProjectMapper
+from backend.app.mappers.project_name_mapper import ProjectNameMapper
 from backend.app.models.execute import OutputExpectationResult
-from backend.app.models.ingester import IngestResponse, ProjectIngesterRequest, ValidateResponse
+from backend.app.models.ingester import DryRunResponse, IngestResponse, ProjectIngesterRequest, ValidateResponse
 from backend.app.models.project import Project
-from backend.app.services.ingester_runtime import inject_ingester_database_dependencies, inject_ingester_runtime_dependencies
+from backend.app.services.change_request_dry_run import (
+    SIMS_CHECKS_NOT_MADE,
+    DryRunTargetChecker,
+    PlaceholderIds,
+    SimsDryRunTransport,
+    count_new_identities,
+    reserve_dry_run_folder,
+    write_request_files,
+)
+from backend.app.services.ingester_runtime import (
+    inject_ingester_database_dependencies,
+    inject_ingester_runtime_dependencies,
+    use_dry_run_dependencies,
+)
 from backend.app.services.project_data_provider_service import ProjectDataProviderError, ProjectDataProviderService
 from backend.app.services.project_service import ProjectService, get_project_service
 from backend.app.services.reconciliation.mapping_manager import EntityMappingManager
 from ingesters.sead_change_request.contracts import TrustedProjectContext
 from ingesters.sead_change_request.input_resolution import STAGING_TARGET_SCHEMA_KEY, TRUSTED_PROJECT_CONTEXT_KEY
 from ingesters.sead_change_request.sql_builder import INLINE_STAGING_DEPLOY_ARTIFACT_STRATEGY
+from src.path_resolution import resolve_contained_path
 from src.reconciliation.mapping_model import Alias, Link, LinkOwner, LinkSource, LocalOnlyApproval, MappingCatalog
 from src.reconciliation.model import DecisionStatus, EntityResolutionCatalog
 from src.specifications import CompositeProjectSpecification
 from src.target_model.conformance import ConformanceIssue, ForeignKeyValueSourceConformanceValidator
 from src.target_model.models import TargetModel
 from src.workflow import normalize_project
+
+
+@dataclass(frozen=True)
+class _PreparedIngestion:
+    """Normalized tables and settings that are ready for the ingester."""
+
+    ingester_class: type[ConfiguredTableIngester]
+    config: IngesterConfig
+    tables: dict[str, Any]
+    project_warnings: list[str]
+    expectation_results: list[OutputExpectationResult]
 
 
 class ProjectIngesterService:
@@ -109,6 +135,108 @@ class ProjectIngesterService:
     ) -> IngestResponse:
         """Normalize and ingest tables from the authorized saved project."""
         project_name = self._guard_project_call(authorized_project, request)
+        prepared = await self._prepare_ingestion(key, project_name, request)
+        if isinstance(prepared, IngestResponse):
+            return prepared
+
+        ingester: TableSourceIngester = prepared.ingester_class(config=prepared.config)
+        result: IngestionResult = await ingester.ingest_tables(
+            prepared.tables,
+            source_name=f"project:{project_name}",
+            validate_first=True,
+        )
+        self._log_project_warnings(project_name, prepared.project_warnings)
+
+        return IngestResponse(
+            success=result.success,
+            records_processed=result.records_inserted,
+            message=result.message,
+            submission_id=result.submission_id,
+            output_path=result.output_path,
+            error_details=result.error_details,
+            scope_name=result.scope_name,
+            run_id=result.run_id,
+            deploy_artifact=result.deploy_artifact,
+            pending_confirmation_report=result.pending_confirmation_report,
+            output_expectation_results=prepared.expectation_results,
+        )
+
+    async def dry_run_project_tables(
+        self,
+        key: str,
+        authorized_project: AuthorizedResource,
+        request: ProjectIngesterRequest,
+    ) -> DryRunResponse:
+        """Create a Change Request with placeholder IDs in the project folder, without contacting SIMS.
+
+        Saves the requests that a normal run would send to SIMS beside the Change Request files. Does
+        not write to SEAD, and does not use INGEST_OUTPUT_DIR. When the run fails after the first
+        request, the request files are kept; when it fails earlier, no folder remains.
+        """
+        project_name = self._guard_project_call(authorized_project, request)
+        project_folder = resolve_contained_path(ProjectNameMapper.to_path(project_name), self.settings.PROJECTS_DIR)
+        prepared = await self._prepare_ingestion(key, project_name, request, output_folder=project_folder)
+        if isinstance(prepared, IngestResponse):
+            return DryRunResponse(
+                success=False,
+                message=prepared.message,
+                error_details=prepared.error_details,
+                sims_checks_not_made=list(SIMS_CHECKS_NOT_MADE),
+                output_expectation_results=prepared.output_expectation_results,
+            )
+
+        placeholder_ids = PlaceholderIds()
+        extra: dict[str, Any] = prepared.config.extra or {}
+        transport = SimsDryRunTransport(extra["target_model"].entities, placeholder_ids)
+        extra = use_dry_run_dependencies(extra, self.settings, transport, placeholder_ids)
+        checker = extra.get("collision_checker")
+
+        folder = reserve_dry_run_folder(project_folder)
+        ingester: TableSourceIngester = prepared.ingester_class(config=replace(prepared.config, output_folder=str(folder), extra=extra))
+        try:
+            result: IngestionResult = await ingester.ingest_tables(
+                prepared.tables,
+                source_name=f"project:{project_name}",
+                validate_first=True,
+            )
+        except Exception:  # pylint: disable=broad-except
+            logger.exception("Change Request dry run failed for project '{}'", project_name)
+            result = IngestionResult.create_failed_result(
+                message="Dry run failed",
+                details="An unexpected error stopped the dry run. See the server log.",
+            )
+        self._log_project_warnings(project_name, prepared.project_warnings)
+
+        if transport.exchanges:
+            write_request_files(folder, transport.exchanges)
+        elif not any(folder.iterdir()):
+            folder.rmdir()
+
+        return DryRunResponse(
+            success=result.success,
+            message="Dry run completed" if result.success else result.message,
+            output_path=str(folder) if folder.exists() else None,
+            error_details=result.error_details,
+            scope_name=result.scope_name,
+            run_id=result.run_id,
+            simulated_new_identities=count_new_identities(transport.exchanges),
+            skipped_sead_checks=checker.skipped_checks if isinstance(checker, DryRunTargetChecker) else {},
+            sims_checks_not_made=list(SIMS_CHECKS_NOT_MADE),
+            output_expectation_results=prepared.expectation_results,
+        )
+
+    async def _prepare_ingestion(
+        self,
+        key: str,
+        project_name: str,
+        request: ProjectIngesterRequest,
+        *,
+        output_folder: Path | None = None,
+    ) -> _PreparedIngestion | IngestResponse:
+        """Load, normalize and check the project's tables; return a failed response when a step fails.
+
+        Uses INGEST_OUTPUT_DIR when ``output_folder`` is not given.
+        """
         project, core_project, project_warnings, project_error = self._load_validated_project(project_name)
         if project_error:
             return self._ingestion_failure("Project validation failed", project_error)
@@ -118,7 +246,7 @@ class ProjectIngesterService:
             return self._ingestion_failure("File input required", ingester_class.errors)
 
         try:
-            config = self._create_trusted_config(key, project, core_project, request)
+            config = self._create_trusted_config(key, project, core_project, request, output_folder=output_folder)
         except (ConfigurationError, ProjectDataProviderError, PydanticValidationError, ProjectIngesterConfigurationError) as exc:
             return self._ingestion_failure("Ingestion configuration failed", [str(exc)])
 
@@ -160,27 +288,12 @@ class ProjectIngesterService:
             return self._ingestion_failure("Ingestion configuration failed", [str(exc)], expectation_results)
         tables = shapeshifter.table_store
         self._log_table_counts(project_name, tables)
-        ingester: TableSourceIngester = ingester_class(config=config)
-        result: IngestionResult = await ingester.ingest_tables(
-            tables,
-            source_name=f"project:{project_name}",
-            validate_first=True,
-        )
-        if project_warnings:
-            logger.warning("Project '{}' passed specification checks with warnings: {}", project_name, project_warnings)
-
-        return IngestResponse(
-            success=result.success,
-            records_processed=result.records_inserted,
-            message=result.message,
-            submission_id=result.submission_id,
-            output_path=result.output_path,
-            error_details=result.error_details,
-            scope_name=result.scope_name,
-            run_id=result.run_id,
-            deploy_artifact=result.deploy_artifact,
-            pending_confirmation_report=result.pending_confirmation_report,
-            output_expectation_results=expectation_results,
+        return _PreparedIngestion(
+            ingester_class=ingester_class,
+            config=config,
+            tables=tables,
+            project_warnings=project_warnings,
+            expectation_results=expectation_results,
         )
 
     def _guard_project_call(self, authorized_project: AuthorizedResource, request: ProjectIngesterRequest) -> str:
@@ -246,8 +359,13 @@ class ProjectIngesterService:
         project: Project,
         core_project: Any,
         request: ProjectIngesterRequest,
+        *,
+        output_folder: Path | None = None,
     ) -> IngesterConfig:
-        """Build the ingester config from backend settings and named request values."""
+        """Build the ingester config from backend settings and named request values.
+
+        The setting INGEST_OUTPUT_DIR is required only when ``output_folder`` is not given.
+        """
         required_connection_values = {
             "INGEST_TARGET_HOST": self.settings.INGEST_TARGET_HOST,
             "INGEST_TARGET_DBNAME": self.settings.INGEST_TARGET_DBNAME,
@@ -256,7 +374,8 @@ class ProjectIngesterService:
         missing = [name for name, value in required_connection_values.items() if not isinstance(value, str) or not value.strip()]
         if missing:
             raise ProjectIngesterConfigurationError("Project ingester settings are missing: " + ", ".join(missing))
-        if self.settings.INGEST_OUTPUT_DIR is None:
+        output_folder = output_folder or self.settings.INGEST_OUTPUT_DIR
+        if output_folder is None:
             raise ProjectIngesterConfigurationError("Project ingester setting INGEST_OUTPUT_DIR is required")
         staging_target_schema = self._resolve_staging_target_schema(key, request)
 
@@ -318,7 +437,7 @@ class ProjectIngesterService:
             user=user,
             submission_name=request.submission_context.submission_name,
             data_types=request.submission_context.datatype,
-            output_folder=str(self.settings.INGEST_OUTPUT_DIR),
+            output_folder=str(output_folder),
             extra=extra,
         )
 
@@ -498,6 +617,12 @@ class ProjectIngesterService:
             sum(counts.values()),
             counts,
         )
+
+    @staticmethod
+    def _log_project_warnings(project_name: str, project_warnings: list[str]) -> None:
+        """Log the specification warnings of a project that was passed to the ingester."""
+        if project_warnings:
+            logger.warning("Project '{}' passed specification checks with warnings: {}", project_name, project_warnings)
 
     @staticmethod
     def _incomplete_output_detail(incomplete_entities: dict[str, str]) -> str:

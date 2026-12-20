@@ -373,6 +373,53 @@ name, route project, timestamp, datatype, or identifier starts a new attempt; a 
 also ends the attempt. A page reload starts a new attempt. Other API callers may omit `run_id`; the
 server then creates the effective ID before SIMS resolution and output reservation.
 
+## Dry Run
+
+A dry run creates a complete Change Request without contacting SIMS. Use it to inspect the Change Request and
+the SIMS requests before any identity is created, also when the entity types are not enabled in SIMS yet.
+The operator starts it with **Dry run** in the project's Dispatch tab, or with
+`POST /api/v1/ingesters/sead_change_request/from-project/dry-run`.
+
+The backend runs this ingester as for Dispatch, with two replaced collaborators from
+`backend/app/services/change_request_dry_run.py`:
+
+- **SIMS stand-in.** The real `SimsClient` and SIMS adapter build the requests. An HTTP transport inside the
+  process answers and records them instead of sending them. It allows every entity type in the target model,
+  accepts the business keys, confirms the Binding Set, and returns an approved existing ID unchanged. It stops
+  the run on a request it does not know.
+- **SEAD checker wrapper.** A lookup with only real values still goes to SEAD. A lookup that contains a
+  placeholder ID is not sent; it counts as "not found" and is reported per table as skipped.
+
+New identities get placeholder IDs that count down from `-1000000001`. An entity with
+`public_id_generation: database_sequence` gets its ID from the same counter, so `nextval` is not called.
+
+### Dry Run Files
+
+Files are saved in the project folder, and `INGEST_OUTPUT_DIR` is not used:
+
+```text
+<project folder>/output/dry-runs/<YYYYMMDDTHHMMSSZ>/
+  sims-requests.json     method, path, body and stand-in answer of every request; no headers
+  identities.csv         entity, business key, ID and kind (new, existing or shared) per requested identity
+  <run folder>/          the normal Change Request files
+```
+
+If the run fails after the first SIMS request, the two request files are kept. If it fails earlier, no
+timestamp folder remains.
+
+### Protection Against Deployment
+
+Placeholder IDs must never reach SEAD. `config.extra["dry_run"]` sets `SubmissionContext.dry_run`, and
+`sql_builder.py` then raises an error as the first statement after `BEGIN;` in the deploy file. PostgreSQL
+rejects the rest of the transaction, so no row or sequence changes. `manifest.json` contains
+`"dry_run": true`, and the API response contains no SQL.
+
+### What A Dry Run Does Not Check
+
+A successful dry run does not guarantee a successful Dispatch. It does not check whether SIMS has the entity
+types enabled, accepts the business keys or the batch, already knows an identity, or needs the Binding Set to be
+confirmed. Every row without an approved ID is shown as new, also when SIMS knows it from an earlier delivery.
+
 ## Retired File Input
 
 The public protocol methods keep their signatures so the shared request and response models stay

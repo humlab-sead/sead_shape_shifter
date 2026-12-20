@@ -382,6 +382,33 @@
           </div>
         </v-alert>
 
+        <v-alert
+          v-if="isSeadChangeRequest && dryRunResult"
+          :type="dryRunResult.success ? 'success' : 'error'"
+          variant="tonal"
+          class="mt-4"
+          data-test="dry-run-result"
+        >
+          <div class="text-subtitle-2">{{ dryRunResult.message }}</div>
+          <div v-if="dryRunResult.error_details" class="text-caption mt-2">{{ dryRunResult.error_details }}</div>
+          <div class="text-body-2 mt-2">
+            SIMS was not contacted. New identities have placeholder IDs, so this Change Request cannot be deployed.
+          </div>
+          <div class="text-caption mt-2">
+            <strong>Simulated new identities:</strong> {{ formatCounts(dryRunResult.simulated_new_identities) }}
+          </div>
+          <div class="text-caption">
+            <strong>Skipped SEAD checks:</strong> {{ formatCounts(dryRunResult.skipped_sead_checks) }}
+          </div>
+          <div v-if="dryRunResult.output_path" class="text-caption">
+            <strong>Files:</strong> {{ dryRunResult.output_path }}
+          </div>
+          <div class="text-caption mt-2"><strong>Not checked:</strong></div>
+          <ul class="text-caption">
+            <li v-for="check in dryRunResult.sims_checks_not_made" :key="check">{{ check }}</li>
+          </ul>
+        </v-alert>
+
         <v-alert v-if="error" type="error" variant="tonal" class="mt-4" closable @click:close="clearError">
           {{ error }}
         </v-alert>
@@ -398,6 +425,19 @@
       >
         <v-icon start>mdi-check-circle</v-icon>
         Validate
+      </v-btn>
+
+      <v-btn
+        v-if="isSeadChangeRequest"
+        color="primary"
+        variant="outlined"
+        data-test="dry-run-button"
+        :loading="isIngesting"
+        :disabled="!formValid || !selectedIngesterAllowed || !canRunSelectedIngester"
+        @click="handleDryRun"
+      >
+        <v-icon start>mdi-test-tube</v-icon>
+        Dry run
       </v-btn>
 
       <v-btn
@@ -448,9 +488,19 @@ const ingesterStore = useIngesterStore()
 const dataSourceStore = useDataSourceStore()
 const projectStore = useProjectStore()
 
-const { selectedIngester, validationResult, ingestionResult, error, isValidating, isIngesting } =
+const { selectedIngester, validationResult, ingestionResult, dryRunResult, error, isValidating, isIngesting } =
   storeToRefs(ingesterStore)
-const { validate, ingest, validateProject, ingestProject, clearError, clearValidation, clearIngestion } = ingesterStore
+const {
+  validate,
+  ingest,
+  validateProject,
+  ingestProject,
+  dryRunProject,
+  clearError,
+  clearValidation,
+  clearIngestion,
+  clearDryRun,
+} = ingesterStore
 const { selectedProject } = storeToRefs(projectStore)
 
 const formRef = ref()
@@ -839,6 +889,10 @@ function formatList(values: string[]): string {
   return values.length > 0 ? values.join(', ') : 'None'
 }
 
+function formatCounts(counts: Record<string, number>): string {
+  return formatList(Object.entries(counts).map(([name, count]) => `${name}: ${count}`))
+}
+
 function applyIngesterDefaults() {
   const config = ingesterConfig.value
 
@@ -967,6 +1021,7 @@ async function handleIngest() {
 
   clearValidation()
   clearIngestion()
+  clearDryRun()
   clearError()
 
   if (isSeadChangeRequest.value) {
@@ -974,6 +1029,21 @@ async function handleIngest() {
   } else {
     await ingest(buildIngestRequest())
   }
+}
+
+async function handleDryRun() {
+  if (!isSeadChangeRequest.value || !selectedIngesterAllowed.value || !canRunSelectedIngester.value) return
+
+  const validationState = await formRef.value?.validate?.()
+  if (validationState && validationState.valid === false) return
+  if (!formValid.value) return
+
+  clearValidation()
+  clearIngestion()
+  clearDryRun()
+  clearError()
+
+  await dryRunProject(buildProjectRequest())
 }
 
 function resetForm() {
@@ -989,6 +1059,7 @@ function resetForm() {
   applyIngesterDefaults()
   clearValidation()
   clearIngestion()
+  clearDryRun()
   clearError()
 }
 

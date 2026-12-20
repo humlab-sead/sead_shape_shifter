@@ -244,6 +244,20 @@ Run the normalization pipeline and generate:
 
 Dispatch sends already-processed data to downstream systems using ingester configuration.
 
+For a SEAD Change Request, you can click **Dry run** first. It creates the complete Change Request and a list of the identities it would request, without contacting SIMS, the SEAD identity service. Use it when you want to:
+
+- inspect the Change Request before any permanent ID is created
+- see how many new identities each entity would get
+- prepare a project whose entity types are not yet enabled in SIMS
+
+The result shows the simulated new identities per entity, the checks that were not made, and the folder with the files. The folder is `output/dry-runs/` in the project folder on the server; ask your administrator if you cannot open it.
+
+A dry run has limits:
+
+- A successful dry run does not guarantee that Dispatch succeeds, because SIMS can still reject the data.
+- Rows that SIMS already knows from an earlier delivery are also shown as new, unless they have an approved existing ID.
+- New rows have temporary negative IDs. A Change Request from a dry run cannot be deployed. Run **Dispatch** to create the real one.
+
 ---
 
 # 4. Projects and Workspace

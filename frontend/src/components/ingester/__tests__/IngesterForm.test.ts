@@ -1,9 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick, reactive, toRefs } from 'vue'
-import { shallowMount } from '@vue/test-utils'
+import { flushPromises, shallowMount } from '@vue/test-utils'
 
 import IngesterForm from '../IngesterForm.vue'
-import type { IngestResponse, IngesterMetadata, ProjectIngesterRequest, ValidateResponse } from '@/types/ingester'
+import type {
+  DryRunResponse,
+  IngestResponse,
+  IngesterMetadata,
+  ProjectIngesterRequest,
+  ValidateResponse,
+} from '@/types/ingester'
 
 vi.mock('pinia', async () => {
   const actual = await vi.importActual<typeof import('pinia')>('pinia')
@@ -19,6 +25,7 @@ const ingesterStore = reactive({
   selectedIngester: null as IngesterMetadata | null,
   validationResult: null as ValidateResponse | null,
   ingestionResult: null as IngestResponse | null,
+  dryRunResult: null as DryRunResponse | null,
   error: null as string | null,
   isValidating: false,
   isIngesting: false,
@@ -27,6 +34,7 @@ const ingesterStore = reactive({
   ingest: vi.fn(async () => {}),
   validateProject: vi.fn(async () => {}),
   ingestProject: vi.fn(async () => {}),
+  dryRunProject: vi.fn(async () => {}),
   resetProjectAttempt: vi.fn(),
   selectIngester: vi.fn((key: string) => {
     ingesterStore.selectedIngester = ingesterStore.ingesters.find((ingester) => ingester.key === key) ?? null
@@ -39,6 +47,9 @@ const ingesterStore = reactive({
   }),
   clearIngestion: vi.fn(() => {
     ingesterStore.ingestionResult = null
+  }),
+  clearDryRun: vi.fn(() => {
+    ingesterStore.dryRunResult = null
   }),
 })
 
@@ -188,7 +199,9 @@ describe('IngesterForm', () => {
     ingesterStore.selectedIngester = ingesterStore.ingesters[0] ?? null
     ingesterStore.validationResult = null
     ingesterStore.ingestionResult = null
+    ingesterStore.dryRunResult = null
     ingesterStore.error = null
+    ingesterStore.dryRunProject.mockClear()
   })
 
   it('uses project-only actions for Change Request and keeps pending-confirmation guidance', async () => {
@@ -310,6 +323,86 @@ describe('IngesterForm', () => {
     expect(wrapper.text()).toContain('provider://mal/archeobotany/arbodat-pilot')
     expect(wrapper.text()).toContain('run-abc-123')
     expect(wrapper.text()).toContain('Review the emitted SQL, manifest, and compressed table payload files')
+  })
+
+  const dryRunResult: DryRunResponse = {
+    success: true,
+    message: 'Dry run completed',
+    output_path: '/projects/pilot_bugs/output/dry-runs/20261220T090807Z',
+    simulated_new_identities: { site: 2, sample_group: 14 },
+    skipped_sead_checks: { tbl_sites: 3 },
+    sims_checks_not_made: ['Whether the entity types are enabled in SIMS', 'Whether SIMS accepts the batch'],
+    output_expectation_results: [],
+  }
+
+  it('starts a dry run with the project request from its own button', async () => {
+    const wrapper = mountForm({ projectName: 'pilot_bugs' })
+    const vm = wrapper.vm as unknown as { formValid: boolean; buildProjectRequest: () => ProjectIngesterRequest }
+    const button = wrapper.find('[data-test="dry-run-button"]')
+    const buttonComponent = wrapper.findAllComponents({ name: 'VBtn' }).find((node) => node.text().includes('Dry run'))!
+    vm.formValid = false
+    await nextTick()
+    expect(buttonComponent.props('disabled')).toBe(true)
+
+    vm.formValid = true
+    await nextTick()
+    expect(buttonComponent.props('disabled')).toBe(false)
+    await button.trigger('click')
+    await flushPromises()
+
+    expect(ingesterStore.dryRunProject).toHaveBeenCalledTimes(1)
+    expect(ingesterStore.dryRunProject).toHaveBeenCalledWith(vm.buildProjectRequest())
+    expect(ingesterStore.ingestProject).not.toHaveBeenCalled()
+  })
+
+  it('shows what a dry run simulated, what it did not check and where the files are', () => {
+    ingesterStore.dryRunResult = dryRunResult
+
+    const result = mountForm({ projectName: 'pilot_bugs' }).find('[data-test="dry-run-result"]')
+
+    expect(result.text()).toContain('SIMS was not contacted')
+    expect(result.text()).toContain('Simulated new identities')
+    expect(result.text()).toContain('site: 2')
+    expect(result.text()).toContain('sample_group: 14')
+    expect(result.text()).toContain('Whether the entity types are enabled in SIMS')
+    expect(result.text()).toContain('Whether SIMS accepts the batch')
+    expect(result.text()).toContain('tbl_sites: 3')
+    expect(result.text()).toContain('/projects/pilot_bugs/output/dry-runs/20261220T090807Z')
+    expect(result.text()).not.toContain('Handoff')
+  })
+
+  it('shows the error of a failed dry run, with the folder only when it was kept', async () => {
+    ingesterStore.dryRunResult = {
+      ...dryRunResult,
+      success: false,
+      message: 'Target collision checks failed',
+      error_details: 'Row 1 collides',
+    }
+    const wrapper = mountForm({ projectName: 'pilot_bugs' })
+    const result = () => wrapper.find('[data-test="dry-run-result"]').text()
+
+    expect(result()).toContain('Target collision checks failed')
+    expect(result()).toContain('Row 1 collides')
+    expect(result()).toContain('/output/dry-runs/')
+
+    ingesterStore.dryRunResult = { ...ingesterStore.dryRunResult, output_path: null }
+    await nextTick()
+    expect(result()).not.toContain('Files')
+  })
+
+  it('clears the dry-run result on Dispatch and Reset', async () => {
+    const wrapper = mountForm({ projectName: 'pilot_bugs' })
+    const vm = wrapper.vm as unknown as { formValid: boolean; handleIngest: () => Promise<void>; resetForm: () => void }
+    vm.formValid = true
+    await nextTick()
+
+    ingesterStore.dryRunResult = dryRunResult
+    await vm.handleIngest()
+    expect(ingesterStore.dryRunResult).toBeNull()
+
+    ingesterStore.dryRunResult = dryRunResult
+    vm.resetForm()
+    expect(ingesterStore.dryRunResult).toBeNull()
   })
 
   it('shows backend errors for blocked Change Request business keys', () => {
