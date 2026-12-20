@@ -3,6 +3,7 @@ public,tbl_abundance_elements,abundance_element_id,1,integer,32,0,NULL,NO,YES,NO
 public,tbl_abundance_elements,record_type_id,2,integer,32,0,NULL,YES,NO,YES,tbl_record_types,record_type_id
 public,tbl_abundance_elements,element_name,3,character varying,NULL,NULL,100,NO,NO,NO,NULL,NULL
 public,tbl_abundance_elements,element_description,4,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
+public,tbl_abundance_elements,abundance_element_uuid,6,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_abundance_ident_levels,abundance_ident_level_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_abundance_ident_levels,abundance_id,2,bigint,64,0,NULL,NO,NO,YES,tbl_abundances,abundance_id
 public,tbl_abundance_ident_levels,identification_level_id,3,integer,32,0,NULL,NO,NO,YES,tbl_identification_levels,identification_level_id
@@ -21,12 +22,15 @@ public,tbl_abundances,abundance,5,integer,32,0,NULL,NO,NO,NO,NULL,NULL
 public,tbl_activity_types,activity_type_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_activity_types,activity_type,2,character varying,NULL,NULL,50,YES,NO,NO,NULL,NULL
 public,tbl_activity_types,description,3,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
+public,tbl_activity_types,activity_type_uuid,5,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_age_types,age_type_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_age_types,age_type,2,character varying,NULL,NULL,150,NO,NO,NO,NULL,NULL
 public,tbl_age_types,description,3,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
+public,tbl_age_types,age_type_uuid,5,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_alt_ref_types,alt_ref_type_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_alt_ref_types,alt_ref_type,2,character varying,NULL,NULL,50,NO,NO,NO,NULL,NULL
 public,tbl_alt_ref_types,description,4,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
+public,tbl_alt_ref_types,alt_ref_type_uuid,5,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_analysis_boolean_values,analysis_boolean_value_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_analysis_boolean_values,analysis_value_id,2,bigint,64,0,NULL,NO,NO,YES,tbl_analysis_values,analysis_value_id
 public,tbl_analysis_boolean_values,qualifier,3,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
@@ -146,13 +150,16 @@ public,tbl_chronologies,chronology_name,4,text,NULL,NULL,NULL,YES,NO,NO,NULL,NUL
 public,tbl_chronologies,contact_id,5,integer,32,0,NULL,YES,NO,YES,tbl_contacts,contact_id
 public,tbl_chronologies,date_prepared,6,timestamp without time zone,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
 public,tbl_chronologies,notes,8,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
+public,tbl_chronologies,chronology_uuid,9,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_colours,colour_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_colours,colour_name,2,character varying,NULL,NULL,30,NO,NO,NO,NULL,NULL
 public,tbl_colours,method_id,4,integer,32,0,NULL,NO,NO,YES,tbl_methods,method_id
 public,tbl_colours,rgb,5,integer,32,0,NULL,YES,NO,NO,NULL,NULL
+public,tbl_colours,colour_uuid,6,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_contact_types,contact_type_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_contact_types,contact_type_name,2,character varying,NULL,NULL,150,NO,NO,NO,NULL,NULL
 public,tbl_contact_types,description,4,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
+public,tbl_contact_types,contact_type_uuid,5,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_contacts,contact_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_contacts,address_1,2,character varying,NULL,NULL,255,YES,NO,NO,NULL,NULL
 public,tbl_contacts,address_2,3,character varying,NULL,NULL,255,YES,NO,NO,NULL,NULL
@@ -162,11 +169,13 @@ public,tbl_contacts,first_name,6,character varying,NULL,NULL,50,YES,NO,NO,NULL,N
 public,tbl_contacts,last_name,7,character varying,NULL,NULL,100,YES,NO,NO,NULL,NULL
 public,tbl_contacts,phone_number,8,character varying,NULL,NULL,50,YES,NO,NO,NULL,NULL
 public,tbl_contacts,url,9,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
+public,tbl_contacts,contact_uuid,11,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_coordinate_method_dimensions,coordinate_method_dimension_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_coordinate_method_dimensions,dimension_id,2,integer,32,0,NULL,NO,NO,YES,tbl_dimensions,dimension_id
 public,tbl_coordinate_method_dimensions,method_id,3,integer,32,0,NULL,NO,NO,YES,tbl_methods,method_id
 public,tbl_coordinate_method_dimensions,limit_upper,4,numeric,18,10,NULL,YES,NO,NO,NULL,NULL
 public,tbl_coordinate_method_dimensions,limit_lower,5,numeric,18,10,NULL,YES,NO,NO,NULL,NULL
+public,tbl_coordinate_method_dimensions,coordinate_method_dimension_uuid,7,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_data_providers,data_provider_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_data_providers,data_provider_code,2,text,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_data_providers,data_provider_uuid,3,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
@@ -178,10 +187,12 @@ public,tbl_data_providers,url,8,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
 public,tbl_data_type_groups,data_type_group_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_data_type_groups,data_type_group_name,2,character varying,NULL,NULL,25,YES,NO,NO,NULL,NULL
 public,tbl_data_type_groups,description,4,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
+public,tbl_data_type_groups,data_type_group_uuid,5,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_data_types,data_type_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_data_types,data_type_group_id,2,integer,32,0,NULL,NO,NO,YES,tbl_data_type_groups,data_type_group_id
 public,tbl_data_types,data_type_name,3,character varying,NULL,NULL,25,YES,NO,NO,NULL,NULL
 public,tbl_data_types,definition,5,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
+public,tbl_data_types,data_type_uuid,6,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_dataset_contacts,dataset_contact_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_dataset_contacts,contact_id,2,integer,32,0,NULL,NO,NO,YES,tbl_contacts,contact_id
 public,tbl_dataset_contacts,contact_type_id,3,integer,32,0,NULL,NO,NO,YES,tbl_contact_types,contact_type_id
@@ -200,6 +211,7 @@ public,tbl_dataset_methods,method_id,3,integer,32,0,NULL,NO,NO,YES,tbl_methods,m
 public,tbl_dataset_submission_types,submission_type_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_dataset_submission_types,submission_type,2,character varying,NULL,NULL,60,NO,NO,NO,NULL,NULL
 public,tbl_dataset_submission_types,description,3,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
+public,tbl_dataset_submission_types,submission_type_uuid,5,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_dataset_submissions,dataset_submission_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_dataset_submissions,dataset_id,2,integer,32,0,NULL,NO,NO,YES,tbl_datasets,dataset_id
 public,tbl_dataset_submissions,submission_type_id,3,integer,32,0,NULL,NO,NO,YES,tbl_dataset_submission_types,submission_type_id
@@ -215,21 +227,24 @@ public,tbl_datasets,updated_dataset_id,6,integer,32,0,NULL,YES,NO,YES,tbl_datase
 public,tbl_datasets,project_id,7,integer,32,0,NULL,YES,NO,YES,tbl_projects,project_id
 public,tbl_datasets,dataset_name,8,character varying,NULL,NULL,50,NO,NO,NO,NULL,NULL
 public,tbl_datasets,dataset_uuid,10,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
-public,tbl_datasets,submission_id,11,integer,32,0,NULL,YES,NO,YES,tbl_submissions,submission_id
+public,tbl_datasets,submission_id,11,integer,32,0,NULL,NO,NO,YES,tbl_submissions,submission_id
 public,tbl_dating_labs,dating_lab_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_dating_labs,contact_id,2,integer,32,0,NULL,YES,NO,YES,tbl_contacts,contact_id
 public,tbl_dating_labs,international_lab_id,3,character varying,NULL,NULL,10,NO,NO,NO,NULL,NULL
 public,tbl_dating_labs,lab_name,4,character varying,NULL,NULL,100,YES,NO,NO,NULL,NULL
 public,tbl_dating_labs,country_id,5,integer,32,0,NULL,YES,NO,NO,NULL,NULL
+public,tbl_dating_labs,dating_lab_uuid,7,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_dating_material,dating_material_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_dating_material,geochron_id,2,integer,32,0,NULL,NO,NO,YES,tbl_geochronology,geochron_id
 public,tbl_dating_material,taxon_id,3,integer,32,0,NULL,YES,NO,YES,tbl_taxa_tree_master,taxon_id
 public,tbl_dating_material,material_dated,4,character varying,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
 public,tbl_dating_material,description,5,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
 public,tbl_dating_material,abundance_element_id,6,integer,32,0,NULL,YES,NO,YES,tbl_abundance_elements,abundance_element_id
+public,tbl_dating_material,dating_material_uuid,8,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_dating_uncertainty,dating_uncertainty_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_dating_uncertainty,description,3,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
 public,tbl_dating_uncertainty,uncertainty,4,character varying,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
+public,tbl_dating_uncertainty,dating_uncertainty_uuid,5,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_dendro,dendro_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_dendro,analysis_entity_id,2,integer,32,0,NULL,NO,NO,YES,tbl_analysis_entities,analysis_entity_id
 public,tbl_dendro,measurement_value,3,character varying,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
@@ -250,12 +265,14 @@ public,tbl_dendro_lookup,dendro_lookup_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NUL
 public,tbl_dendro_lookup,method_id,2,integer,32,0,NULL,YES,NO,YES,tbl_methods,method_id
 public,tbl_dendro_lookup,name,3,character varying,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_dendro_lookup,description,4,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
+public,tbl_dendro_lookup,dendro_lookup_uuid,6,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_dimensions,dimension_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_dimensions,dimension_abbrev,3,character varying,NULL,NULL,40,YES,NO,NO,NULL,NULL
 public,tbl_dimensions,dimension_description,4,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
 public,tbl_dimensions,dimension_name,5,character varying,NULL,NULL,50,NO,NO,NO,NULL,NULL
 public,tbl_dimensions,unit_id,6,integer,32,0,NULL,YES,NO,YES,tbl_units,unit_id
 public,tbl_dimensions,method_group_id,7,integer,32,0,NULL,YES,NO,YES,tbl_method_groups,method_group_id
+public,tbl_dimensions,dimension_uuid,8,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_ecocode_definitions,ecocode_definition_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_ecocode_definitions,abbreviation,2,character varying,NULL,NULL,10,YES,NO,NO,NULL,NULL
 public,tbl_ecocode_definitions,definition,4,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
@@ -263,11 +280,13 @@ public,tbl_ecocode_definitions,ecocode_group_id,5,integer,32,0,NULL,YES,NO,YES,t
 public,tbl_ecocode_definitions,name,6,character varying,NULL,NULL,150,YES,NO,NO,NULL,NULL
 public,tbl_ecocode_definitions,notes,7,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
 public,tbl_ecocode_definitions,sort_order,8,smallint,16,0,NULL,YES,NO,NO,NULL,NULL
+public,tbl_ecocode_definitions,ecocode_definition_uuid,9,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_ecocode_groups,ecocode_group_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_ecocode_groups,definition,3,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
 public,tbl_ecocode_groups,ecocode_system_id,4,integer,32,0,NULL,YES,NO,YES,tbl_ecocode_systems,ecocode_system_id
 public,tbl_ecocode_groups,name,5,character varying,NULL,NULL,200,YES,NO,NO,NULL,NULL
 public,tbl_ecocode_groups,abbreviation,6,character varying,NULL,NULL,255,YES,NO,NO,NULL,NULL
+public,tbl_ecocode_groups,ecocode_group_uuid,7,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_ecocode_systems,ecocode_system_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_ecocode_systems,biblio_id,2,integer,32,0,NULL,YES,NO,YES,tbl_biblio,biblio_id
 public,tbl_ecocode_systems,definition,4,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
@@ -284,10 +303,12 @@ public,tbl_feature_properties,property_value,4,text,NULL,NULL,NULL,NO,NO,NO,NULL
 public,tbl_feature_types,feature_type_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_feature_types,feature_type_name,2,character varying,NULL,NULL,128,YES,NO,NO,NULL,NULL
 public,tbl_feature_types,feature_type_description,3,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
+public,tbl_feature_types,feature_type_uuid,5,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_features,feature_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_features,feature_type_id,2,integer,32,0,NULL,NO,NO,YES,tbl_feature_types,feature_type_id
 public,tbl_features,feature_name,3,character varying,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
 public,tbl_features,feature_description,4,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
+public,tbl_features,feature_uuid,6,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_geochron_refs,geochron_ref_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_geochron_refs,geochron_id,2,integer,32,0,NULL,NO,NO,YES,tbl_geochronology,geochron_id
 public,tbl_geochron_refs,biblio_id,3,integer,32,0,NULL,NO,NO,YES,tbl_biblio,biblio_id
@@ -306,10 +327,12 @@ public,tbl_horizons,horizon_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_horizons,description,3,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
 public,tbl_horizons,horizon_name,4,character varying,NULL,NULL,15,NO,NO,NO,NULL,NULL
 public,tbl_horizons,method_id,5,integer,32,0,NULL,NO,NO,YES,tbl_methods,method_id
+public,tbl_horizons,horizon_uuid,6,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_identification_levels,identification_level_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_identification_levels,identification_level_abbrev,2,character varying,NULL,NULL,50,YES,NO,NO,NULL,NULL
 public,tbl_identification_levels,identification_level_name,3,character varying,NULL,NULL,50,YES,NO,NO,NULL,NULL
 public,tbl_identification_levels,notes,4,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
+public,tbl_identification_levels,identification_level_uuid,6,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_image_types,image_type_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_image_types,description,3,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
 public,tbl_image_types,image_type,4,character varying,NULL,NULL,40,NO,NO,NO,NULL,NULL
@@ -319,6 +342,7 @@ public,tbl_imported_taxa_replacements,taxon_id,4,integer,32,0,NULL,NO,NO,YES,tbl
 public,tbl_languages,language_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_languages,language_name_english,3,character varying,NULL,NULL,100,YES,NO,NO,NULL,NULL
 public,tbl_languages,language_name_native,4,character varying,NULL,NULL,100,YES,NO,NO,NULL,NULL
+public,tbl_languages,language_uuid,5,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_lithology,lithology_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_lithology,depth_bottom,3,numeric,20,5,NULL,YES,NO,NO,NULL,NULL
 public,tbl_lithology,depth_top,4,numeric,20,5,NULL,NO,NO,NO,NULL,NULL
@@ -328,11 +352,13 @@ public,tbl_lithology,sample_group_id,7,integer,32,0,NULL,NO,NO,YES,tbl_sample_gr
 public,tbl_location_types,location_type_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_location_types,description,3,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
 public,tbl_location_types,location_type,4,character varying,NULL,NULL,40,YES,NO,NO,NULL,NULL
+public,tbl_location_types,location_type_uuid,5,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_locations,location_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_locations,location_name,2,character varying,NULL,NULL,255,NO,NO,NO,NULL,NULL
 public,tbl_locations,location_type_id,3,integer,32,0,NULL,NO,NO,YES,tbl_location_types,location_type_id
 public,tbl_locations,default_lat_dd,4,numeric,18,10,NULL,YES,NO,NO,NULL,NULL
 public,tbl_locations,default_long_dd,5,numeric,18,10,NULL,YES,NO,NO,NULL,NULL
+public,tbl_locations,location_uuid,7,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_measured_value_dimensions,measured_value_dimension_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_measured_value_dimensions,dimension_id,3,integer,32,0,NULL,NO,NO,YES,tbl_dimensions,dimension_id
 public,tbl_measured_value_dimensions,dimension_value,4,numeric,18,10,NULL,NO,NO,NO,NULL,NULL
@@ -343,6 +369,7 @@ public,tbl_measured_values,measured_value,4,numeric,20,10,NULL,NO,NO,NO,NULL,NUL
 public,tbl_method_groups,method_group_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_method_groups,description,3,text,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_method_groups,group_name,4,character varying,NULL,NULL,100,NO,NO,NO,NULL,NULL
+public,tbl_method_groups,method_group_uuid,5,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_methods,method_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_methods,biblio_id,2,integer,32,0,NULL,YES,NO,YES,tbl_biblio,biblio_id
 public,tbl_methods,description,4,text,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
@@ -355,6 +382,7 @@ public,tbl_methods,method_uuid,10,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_modification_types,modification_type_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_modification_types,modification_type_name,2,character varying,NULL,NULL,128,YES,NO,NO,NULL,NULL
 public,tbl_modification_types,modification_type_description,3,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
+public,tbl_modification_types,modification_type_uuid,5,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_physical_sample_features,physical_sample_feature_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_physical_sample_features,feature_id,3,integer,32,0,NULL,NO,NO,YES,tbl_features,feature_id
 public,tbl_physical_sample_features,physical_sample_id,4,integer,32,0,NULL,NO,NO,YES,tbl_physical_samples,physical_sample_id
@@ -364,24 +392,29 @@ public,tbl_physical_samples,alt_ref_type_id,3,integer,32,0,NULL,YES,NO,YES,tbl_a
 public,tbl_physical_samples,sample_type_id,4,integer,32,0,NULL,NO,NO,YES,tbl_sample_types,sample_type_id
 public,tbl_physical_samples,sample_name,5,character varying,NULL,NULL,50,NO,NO,NO,NULL,NULL
 public,tbl_physical_samples,date_sampled,7,character varying,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
+public,tbl_physical_samples,physical_sample_uuid,8,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_project_stages,project_stage_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_project_stages,stage_name,2,character varying,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
 public,tbl_project_stages,description,3,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
+public,tbl_project_stages,project_stage_uuid,5,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_project_types,project_type_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_project_types,project_type_name,2,character varying,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
 public,tbl_project_types,description,3,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
+public,tbl_project_types,project_type_uuid,5,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_projects,project_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_projects,project_type_id,2,integer,32,0,NULL,YES,NO,YES,tbl_project_types,project_type_id
 public,tbl_projects,project_stage_id,3,integer,32,0,NULL,YES,NO,YES,tbl_project_stages,project_stage_id
 public,tbl_projects,project_name,4,character varying,NULL,NULL,150,YES,NO,NO,NULL,NULL
 public,tbl_projects,project_abbrev_name,5,character varying,NULL,NULL,25,YES,NO,NO,NULL,NULL
 public,tbl_projects,description,6,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
+public,tbl_projects,project_uuid,8,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_property_type_groups,property_type_group_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_property_type_groups,property_type_group,2,text,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_property_type_groups,property_type_group_abbrev,3,text,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_property_type_groups,description,4,text,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
+public,tbl_property_type_groups,property_type_group_uuid,5,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_property_types,property_type_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
-public,tbl_property_types,uuid,2,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
+public,tbl_property_types,property_type_uuid,2,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_property_types,property_scope,3,text,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_property_types,property_type_name,4,text,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_property_types,description,5,text,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
@@ -407,12 +440,14 @@ public,tbl_rdb_systems,rdb_system_uuid,9,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_record_types,record_type_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_record_types,record_type_name,2,character varying,NULL,NULL,50,YES,NO,NO,NULL,NULL
 public,tbl_record_types,record_type_description,3,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
+public,tbl_record_types,record_type_uuid,5,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_relative_age_refs,relative_age_ref_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_relative_age_refs,biblio_id,2,integer,32,0,NULL,NO,NO,YES,tbl_biblio,biblio_id
 public,tbl_relative_age_refs,relative_age_id,4,integer,32,0,NULL,NO,NO,YES,tbl_relative_ages,relative_age_id
 public,tbl_relative_age_types,relative_age_type_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_relative_age_types,age_type,2,character varying,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
 public,tbl_relative_age_types,description,3,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
+public,tbl_relative_age_types,relative_age_type_uuid,5,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_relative_ages,relative_age_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_relative_ages,relative_age_type_id,2,integer,32,0,NULL,YES,NO,YES,tbl_relative_age_types,relative_age_type_id
 public,tbl_relative_ages,relative_age_name,3,character varying,NULL,NULL,50,YES,NO,NO,NULL,NULL
@@ -449,6 +484,7 @@ public,tbl_sample_description_sample_group_contexts,sample_description_type_id,3
 public,tbl_sample_description_types,sample_description_type_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_sample_description_types,type_name,2,character varying,NULL,NULL,255,YES,NO,NO,NULL,NULL
 public,tbl_sample_description_types,type_description,3,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
+public,tbl_sample_description_types,sample_description_type_uuid,5,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_sample_descriptions,sample_description_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_sample_descriptions,sample_description_type_id,2,integer,32,0,NULL,NO,NO,YES,tbl_sample_description_types,sample_description_type_id
 public,tbl_sample_descriptions,physical_sample_id,3,integer,32,0,NULL,NO,NO,YES,tbl_physical_samples,physical_sample_id
@@ -470,6 +506,7 @@ public,tbl_sample_group_description_type_sampling_contexts,sample_group_descript
 public,tbl_sample_group_description_types,sample_group_description_type_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_sample_group_description_types,type_name,2,character varying,NULL,NULL,255,YES,NO,NO,NULL,NULL
 public,tbl_sample_group_description_types,type_description,3,character varying,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
+public,tbl_sample_group_description_types,sample_group_description_type_uuid,5,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_sample_group_descriptions,sample_group_description_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_sample_group_descriptions,group_description,2,character varying,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
 public,tbl_sample_group_descriptions,sample_group_description_type_id,3,integer,32,0,NULL,NO,NO,YES,tbl_sample_group_description_types,sample_group_description_type_id
@@ -495,6 +532,7 @@ public,tbl_sample_group_sampling_contexts,sampling_context_id,1,integer,32,0,NUL
 public,tbl_sample_group_sampling_contexts,sampling_context,2,character varying,NULL,NULL,80,NO,NO,NO,NULL,NULL
 public,tbl_sample_group_sampling_contexts,description,3,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
 public,tbl_sample_group_sampling_contexts,sort_order,4,smallint,16,0,NULL,NO,NO,NO,NULL,NULL
+public,tbl_sample_group_sampling_contexts,sampling_context_uuid,6,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_sample_groups,sample_group_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_sample_groups,site_id,2,integer,32,0,NULL,YES,NO,YES,tbl_sites,site_id
 public,tbl_sample_groups,sampling_context_id,3,integer,32,0,NULL,YES,NO,YES,tbl_sample_group_sampling_contexts,sampling_context_id
@@ -517,6 +555,7 @@ public,tbl_sample_location_type_sampling_contexts,sample_location_type_id,3,inte
 public,tbl_sample_location_types,sample_location_type_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_sample_location_types,location_type,2,character varying,NULL,NULL,255,YES,NO,NO,NULL,NULL
 public,tbl_sample_location_types,location_type_description,3,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
+public,tbl_sample_location_types,sample_location_type_uuid,5,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_sample_locations,sample_location_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_sample_locations,sample_location_type_id,2,integer,32,0,NULL,NO,NO,YES,tbl_sample_location_types,sample_location_type_id
 public,tbl_sample_locations,physical_sample_id,3,integer,32,0,NULL,NO,NO,YES,tbl_physical_samples,physical_sample_id
@@ -528,14 +567,17 @@ public,tbl_sample_notes,note,4,text,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_sample_types,sample_type_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_sample_types,type_name,2,character varying,NULL,NULL,40,NO,NO,NO,NULL,NULL
 public,tbl_sample_types,description,3,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
+public,tbl_sample_types,sample_type_uuid,5,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_season_types,season_type_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_season_types,description,3,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
 public,tbl_season_types,season_type,4,character varying,NULL,NULL,30,YES,NO,NO,NULL,NULL
+public,tbl_season_types,season_type_uuid,5,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_seasons,season_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_seasons,season_name,3,character varying,NULL,NULL,20,YES,NO,NO,NULL,NULL
 public,tbl_seasons,season_type,4,character varying,NULL,NULL,30,YES,NO,NO,NULL,NULL
 public,tbl_seasons,season_type_id,5,integer,32,0,NULL,YES,NO,YES,tbl_season_types,season_type_id
 public,tbl_seasons,sort_order,6,smallint,16,0,NULL,YES,NO,NO,NULL,NULL
+public,tbl_seasons,season_uuid,7,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_site_images,site_image_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_site_images,contact_id,2,integer,32,0,NULL,YES,NO,YES,tbl_contacts,contact_id
 public,tbl_site_images,credit,3,character varying,NULL,NULL,100,YES,NO,NO,NULL,NULL
@@ -584,11 +626,13 @@ public,tbl_site_type_groups,site_type_group,3,character varying,NULL,NULL,255,NO
 public,tbl_site_type_groups,description,4,text,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_site_type_groups,origin_code,5,character varying,NULL,NULL,40,YES,NO,NO,NULL,NULL
 public,tbl_site_type_groups,origin_description,6,text,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
+public,tbl_site_type_groups,site_type_group_uuid,7,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_site_types,site_type_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_site_types,site_type_group_id,2,integer,32,0,NULL,NO,NO,YES,tbl_site_type_groups,site_type_group_id
 public,tbl_site_types,site_type_abbrev,3,character varying,NULL,NULL,40,NO,NO,NO,NULL,NULL
 public,tbl_site_types,site_type,4,character varying,NULL,NULL,256,NO,NO,NO,NULL,NULL
 public,tbl_site_types,description,5,text,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
+public,tbl_site_types,site_type_uuid,6,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_sites,site_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_sites,altitude,2,numeric,18,10,NULL,YES,NO,NO,NULL,NULL
 public,tbl_sites,latitude_dd,3,numeric,18,10,NULL,YES,NO,NO,NULL,NULL
@@ -602,6 +646,7 @@ public,tbl_sites,site_uuid,11,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_species_association_types,association_type_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_species_association_types,association_type_name,2,character varying,NULL,NULL,255,YES,NO,NO,NULL,NULL
 public,tbl_species_association_types,association_description,3,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
+public,tbl_species_association_types,association_type_uuid,5,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_species_associations,species_association_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_species_associations,associated_taxon_id,2,integer,32,0,NULL,NO,NO,NO,NULL,NULL
 public,tbl_species_associations,biblio_id,3,integer,32,0,NULL,YES,NO,YES,tbl_biblio,biblio_id
@@ -612,9 +657,11 @@ public,tbl_species_associations,species_association_uuid,8,uuid,NULL,NULL,NULL,N
 public,tbl_submission_states,submission_state_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_submission_states,submission_state,2,text,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_submission_states,note,3,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
+public,tbl_submission_states,submission_state_uuid,4,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_submission_task_types,submission_task_type_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_submission_task_types,action_task_name,2,text,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_submission_task_types,description,3,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
+public,tbl_submission_task_types,submission_task_type_uuid,4,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_submission_tasks,submission_task_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_submission_tasks,submission_task_type_id,2,integer,32,0,NULL,NO,NO,YES,tbl_submission_task_types,submission_task_type_id
 public,tbl_submission_tasks,contact_id,3,integer,32,0,NULL,NO,NO,YES,tbl_contacts,contact_id
@@ -622,6 +669,11 @@ public,tbl_submission_tasks,submission_id,4,integer,32,0,NULL,NO,NO,YES,tbl_subm
 public,tbl_submission_tasks,biblio_id,5,integer,32,0,NULL,YES,NO,YES,tbl_biblio,biblio_id
 public,tbl_submission_tasks,event_date,6,date,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
 public,tbl_submission_tasks,notes,7,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
+public,tbl_submission_tasks,submission_task_uuid,8,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
+public,tbl_submission_tracked_entities,submission_tracked_entity_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
+public,tbl_submission_tracked_entities,submission_id,2,integer,32,0,NULL,NO,NO,YES,tbl_submissions,submission_id
+public,tbl_submission_tracked_entities,tracked_entity_type_id,3,integer,32,0,NULL,NO,NO,YES,tbl_tracked_entity_types,tracked_entity_type_id
+public,tbl_submission_tracked_entities,entity_uuid,4,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_submissions,submission_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_submissions,submission_state_id,2,integer,32,0,NULL,YES,NO,YES,tbl_submission_states,submission_state_id
 public,tbl_submissions,biblio_id,3,integer,32,0,NULL,YES,NO,YES,tbl_biblio,biblio_id
@@ -673,20 +725,25 @@ public,tbl_taxa_synonyms,reference_type,10,character varying,NULL,NULL,NULL,YES,
 public,tbl_taxa_synonyms,synonym_uuid,11,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_taxa_tree_authors,author_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_taxa_tree_authors,author_name,2,character varying,NULL,NULL,100,YES,NO,NO,NULL,NULL
+public,tbl_taxa_tree_authors,author_uuid,4,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_taxa_tree_families,family_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_taxa_tree_families,family_name,3,character varying,NULL,NULL,100,YES,NO,NO,NULL,NULL
 public,tbl_taxa_tree_families,order_id,4,integer,32,0,NULL,NO,NO,YES,tbl_taxa_tree_orders,order_id
+public,tbl_taxa_tree_families,family_uuid,5,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_taxa_tree_genera,genus_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_taxa_tree_genera,family_id,3,integer,32,0,NULL,YES,NO,YES,tbl_taxa_tree_families,family_id
 public,tbl_taxa_tree_genera,genus_name,4,character varying,NULL,NULL,100,YES,NO,NO,NULL,NULL
+public,tbl_taxa_tree_genera,genus_uuid,5,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_taxa_tree_master,taxon_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_taxa_tree_master,author_id,2,integer,32,0,NULL,YES,NO,YES,tbl_taxa_tree_authors,author_id
 public,tbl_taxa_tree_master,genus_id,4,integer,32,0,NULL,YES,NO,YES,tbl_taxa_tree_genera,genus_id
 public,tbl_taxa_tree_master,species,5,character varying,NULL,NULL,255,YES,NO,NO,NULL,NULL
+public,tbl_taxa_tree_master,taxon_uuid,6,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_taxa_tree_orders,order_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_taxa_tree_orders,order_name,3,character varying,NULL,NULL,50,YES,NO,NO,NULL,NULL
 public,tbl_taxa_tree_orders,record_type_id,4,integer,32,0,NULL,YES,NO,YES,tbl_record_types,record_type_id
 public,tbl_taxa_tree_orders,sort_order,5,integer,32,0,NULL,YES,NO,NO,NULL,NULL
+public,tbl_taxa_tree_orders,order_uuid,6,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_taxonomic_order,taxonomic_order_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_taxonomic_order,taxon_id,3,integer,32,0,NULL,YES,NO,YES,tbl_taxa_tree_master,taxon_id
 public,tbl_taxonomic_order,taxonomic_code,4,numeric,18,10,NULL,YES,NO,NO,NULL,NULL
@@ -721,10 +778,15 @@ public,tbl_text_identification_keys,biblio_id,2,integer,32,0,NULL,NO,NO,YES,tbl_
 public,tbl_text_identification_keys,key_text,4,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
 public,tbl_text_identification_keys,taxon_id,5,integer,32,0,NULL,NO,NO,YES,tbl_taxa_tree_master,taxon_id
 public,tbl_text_identification_keys,key_uuid,6,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
+public,tbl_tracked_entity_types,tracked_entity_type_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
+public,tbl_tracked_entity_types,entity_type,2,text,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
+public,tbl_tracked_entity_types,table_name,3,text,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
+public,tbl_tracked_entity_types,uuid_column_name,4,text,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_units,unit_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_units,description,3,text,NULL,NULL,NULL,YES,NO,NO,NULL,NULL
 public,tbl_units,unit_abbrev,4,character varying,NULL,NULL,15,YES,NO,NO,NULL,NULL
 public,tbl_units,unit_name,5,character varying,NULL,NULL,50,NO,NO,NO,NULL,NULL
+public,tbl_units,unit_uuid,6,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_value_classes,value_class_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_value_classes,value_type_id,2,integer,32,0,NULL,NO,NO,YES,tbl_value_types,value_type_id
 public,tbl_value_classes,method_id,3,integer,32,0,NULL,NO,NO,YES,tbl_methods,method_id
@@ -735,7 +797,7 @@ public,tbl_value_classes,value_class_uuid,7,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NU
 public,tbl_value_qualifier_symbols,qualifier_symbol_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_value_qualifier_symbols,symbol,2,text,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_value_qualifier_symbols,cardinal_qualifier_id,3,integer,32,0,NULL,NO,NO,YES,tbl_value_qualifiers,qualifier_id
-public,tbl_value_qualifier_symbols,qualifier_uuid,4,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
+public,tbl_value_qualifier_symbols,qualifier_symbol_uuid,4,uuid,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_value_qualifiers,qualifier_id,1,integer,32,0,NULL,NO,YES,NO,NULL,NULL
 public,tbl_value_qualifiers,symbol,2,text,NULL,NULL,NULL,NO,NO,NO,NULL,NULL
 public,tbl_value_qualifiers,description,3,text,NULL,NULL,NULL,NO,NO,NO,NULL,NULL

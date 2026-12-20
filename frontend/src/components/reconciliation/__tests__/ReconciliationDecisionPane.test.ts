@@ -1029,7 +1029,7 @@ describe('ReconciliationDecisionPane Info tab', () => {
 
   it.each([
     ['abc', 'abc'],
-    [0, '0'],
+    [-1, '-1'],
     [1.5, '1.5'],
   ])('gives a reason instead of requesting the active ID %j', async (currentId, reason) => {
     await mountPane(1, { rows: list, currentId })
@@ -1037,6 +1037,14 @@ describe('ReconciliationDecisionPane Info tab', () => {
 
     expect(store.loadRecordDetails).not.toHaveBeenCalled()
     expect(byId('info-no-record').text()).toContain(reason)
+  })
+
+  it('requests the record of active ID 0', async () => {
+    await mountPane(1, { rows: list, currentId: 0 })
+    await click('pane-tab-info')
+
+    expect(store.loadRecordDetails).toHaveBeenCalled()
+    expect(vi.mocked(store.loadRecordDetails).mock.calls[0]).toContain(0)
   })
 
   it('shows no explanation when the row has no target ID at all', async () => {

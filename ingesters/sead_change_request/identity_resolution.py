@@ -50,6 +50,7 @@ def _resolve_table(
     """Resolve a single planned table into row states and target IDs."""
     row_states: pd.Series = pd.Series(index=planned_table.frame.index, dtype="object", name="_row_state")
     resolved_target_ids: pd.Series = pd.Series(index=planned_table.frame.index, dtype="Int64", name="_target_id")
+    tracked_identity_uuids: pd.Series = pd.Series(index=planned_table.frame.index, dtype="object", name="_tracked_identity_uuid")
     diagnostics: list[str] = []
 
     for row_index, planned_action in planned_table.planned_actions.items():
@@ -96,6 +97,8 @@ def _resolve_table(
         row_states.at[row_key] = assignment.state
         if assignment.target_id is not None:
             resolved_target_ids.at[row_key] = assignment.target_id
+        if assignment.tracked_identity_uuid is not None:
+            tracked_identity_uuids.at[row_key] = assignment.tracked_identity_uuid
         if assignment.note:
             diagnostics.append(f"Entity '{planned_table.entity_name}' row '{row_index}': {assignment.note}")
 
@@ -105,4 +108,5 @@ def _resolve_table(
         row_states=row_states,
         resolved_target_ids=resolved_target_ids,
         diagnostics=diagnostics,
+        tracked_identity_uuids=tracked_identity_uuids,
     )

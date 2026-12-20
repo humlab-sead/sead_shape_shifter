@@ -19,8 +19,8 @@
 
 **Acceptance criteria:**
 
-1. [ ] `PH1-AC-1` (from `CUT P-AC-1`) Every gate has a named owner, recorded with the date.
-2. [ ] `PH1-AC-2` (from `CUT P-AC-1`) Each Focus item has a recorded answer, or a recorded phase by which it will be answered that is no later than the phase that needs it.
+1. [x] `PH1-AC-1` (from `CUT P-AC-1`) Every gate has a named owner, recorded with the date.
+2. [x] `PH1-AC-2` (from `CUT P-AC-1`) Each Focus item has a recorded answer, or a recorded phase by which it will be answered that is no later than the phase that needs it.
 
 ## Repository Findings
 
@@ -76,9 +76,9 @@ Decider and date are filled in when each decision is made. "Needed by" is the ea
 
 | ID | Decision | Needed by | Record in | Decider | Answer or answer-by phase | Date |
 |---|---|---:|---|---|---|---|
-| `D1` | Approve the cutover proposal | 1 | Cutover Status; index row | Roger Mähler | | |
-| `D2` | Approve the lifecycle proposal | 3 | Lifecycle Status; index row | Roger Mähler | | |
-| `D3` | Approve the project checklist proposal | 8 | Checklist Status; index row | Roger Mähler | | |
+| `D1` | Approve the cutover proposal | 1 | Cutover Status; index row | Roger Mähler | Approved | 2026-12-19 |
+| `D2` | Approve the lifecycle proposal | 3 | Lifecycle Status; index row | Roger Mähler | Approved | 2026-12-19 |
+| `D3` | Approve the project checklist proposal | 8 | Checklist Status; index row | Roger Mähler | Approved | 2026-12-19 |
 | `D4` | Owner of each gate 1–8 | 1 | Cutover gate table | Roger Mähler | Roger Mähler owns all eight gates, by proxy | 2026-12-18 |
 | `D5` | Which database is built as S | 2 | Cutover Open Questions | Roger Mähler | A build from empty of the change control release that phase 2 produces | 2026-12-18 |
 | `D6` | Provider row and code for each project; how #484 and #485 are closed | 2 | Cutover Open Questions | Roger Mähler | Each registry code has a migration row with the same code; rows are listed under the cutover open question. The Arbodat pilot uses `swedigarch`, row 4. No provider scope existed in SIMS on 2026-12-18. #484 and #485 closed | 2026-12-18 |
@@ -86,14 +86,14 @@ Decider and date are filled in when each decision is made. "Needed by" is the ea
 | `D8` | How a hand-written change request gets IDs and UUIDs from SIMS | 3 | Lifecycle Open Questions | Roger Mähler | Tools are deferred to a follow-up proposal, [sead_change_control#509](https://github.com/humlab-sead/sead_change_control/issues/509); until then the author calls the SIMS API | 2026-12-18 |
 | `D9` | Whether SIMS adopts a UUID supplied by a source | 3 | Lifecycle Open Questions | Roger Mähler | Yes, but deferred to a follow-up proposal, [sead_authority_service#156](https://github.com/humlab-sead/sead_authority_service/issues/156) | 2026-12-18 |
 | `D10` | How the change request builder learns about new UUID columns | 3 | Lifecycle Open Questions | Roger Mähler | From a `public_uuid` property on each tracked entity in the target model | 2026-12-18 |
-| `D11` | Repository for the backfill procedure and coverage check | 3 | Backfill Planning Handoff | Roger Mähler | | |
-| `D12` | Writers outside change control, and consumers, that rely on the dropped defaults or are affected by new UUID columns | 3 | Cutover Open Questions | Roger Mähler | | |
-| `D13` | How the freeze is enforced, and what the start state records | 4 | Cutover "Staging and production" | Roger Mähler | | |
-| `D14` | Whether a starting point taken partway through the plan works with the deploy scripts and the Sqitch registry | 5 | Cutover Open Questions | Roger Mähler | | |
-| `D15` | Which entity types and operations the identity policy enables | 7 | Cutover Open Questions | Roger Mähler | | |
-| `D16` | Projects, order and pairs; who approves (BugsCEP, the first two projects and the approver answered 2026-12-18) | 8 | Checklist Open Questions | Roger Mähler | | |
+| `D11` | Repository for the backfill procedure and coverage check | 3 | Backfill Planning Handoff | Roger Mähler | `sead_authority_service` | 2026-12-19 |
+| `D12` | Writers outside change control, and consumers, that rely on the dropped defaults or are affected by new UUID columns | 3 | Cutover Open Questions | Roger Mähler | No writer outside change control is allowed; no consumer is affected by the new UUID columns; deviations are handled as bugs | 2026-12-19 |
+| `D13` | How the freeze is enforced, and what the start state records | 4 | Cutover "Staging and production" | Roger Mähler | Enforced by the hold on data entry; the start state records, per environment, row count and highest ID of each tracked table and the last deployed change request | 2026-12-19 |
+| `D14` | Whether a starting point taken partway through the plan works with the deploy scripts and the Sqitch registry | 5 | Cutover Open Questions | Roger Mähler | Checked in phase 2; the owner of gate 2 records the result | 2026-12-19 |
+| `D15` | Which entity types and operations the identity policy enables | 7 | Cutover Open Questions | Roger Mähler | Both operations for all tracked types, except `sample_group`, `sample`, `dataset` and `submission`, which are create only | 2026-12-19 |
+| `D16` | Projects, order and pairs; who approves; how step 6 applies to a taxa-only delivery (BugsCEP, the first two projects and the approver answered 2026-12-18) | 8 | Checklist Open Questions | Roger Mähler | Roger Mähler approves; later projects, their order and pairs, and the step 6 rule: answer by phase 8 | 2026-12-19 |
 
-`D1`–`D12` are the phase 1 Focus items, with approval split into three. `D13`–`D16` come from later phases' Readiness. Of these, the phase plan allows only `D16` to wait.
+`D1`–`D6` and `D8`–`D15` cover the phase 1 Focus items, with approval split into three. `D7` comes from the cutover proposal's open questions, and `D16` from phase 8, which the phase plan allows to wait.
 
 ## Work Breakdown
 
@@ -118,10 +118,11 @@ Decider and date are filled in when each decision is made. "Needed by" is the ea
   * **Implementation:** The owner of gate 1 assigns the deciders. One person may decide several items.
   * **Result:** 2026-12-18: Roger Mähler decides all of them. No answers are recorded by this task.
   * **Validation:** `V-1`.
-* [ ] `T1.3` **Change:** Record the approval decision for the cutover (`D1`), lifecycle (`D2`) and project checklist (`D3`) proposals.
+* [x] `T1.3` **Change:** Record the approval decision for the cutover (`D1`), lifecycle (`D2`) and project checklist (`D3`) proposals.
   * **Target:** the Status section of each proposal and its row in [docs/proposals/README.md](../README.md).
   * **Implementation:** Follow the backfill proposal's form, "Approved YYYY-MM-DD by <name>; not implemented". If a proposal is not approved yet, record in the register the phase by which it must be: phase 1 for `D1`, 3 for `D2`, 8 for `D3`.
   * **Constraints:** Approving the lifecycle proposal requires an answer to its open questions (`D8`–`D10`), as its Planning Handoff says. Do `T3.1`–`T3.3` before or together with `D2`. A proposal changed by an answer is approved in its changed form.
+  * **Result:** 2026-12-19: Roger Mähler approved the cutover (`D1`), lifecycle (`D2`) and project checklist (`D3`) proposals.
   * **Validation:** `V-1`, `V-3`.
 
 **Completion evidence:** The gate table shows eight owners with dates. Every register row has a decider. `D1` is recorded as approved.
@@ -179,13 +180,15 @@ Decider and date are filled in when each decision is made. "Needed by" is the ea
   * **Implementation:** Record the source, for example declaring `type: uuid` columns in [sead_standard_model.yml](../../../resources/target_models/sead_standard_model.yml), and how the 54 new columns from phase 2 get there.
   * **Result:** 2026-12-18: a `public_uuid` property next to `public_id` in the target model, on each entity in the backfill entity set. It needs a change to the target model's Python definition, a check against the schema reference, and a change request builder that fails when a tracked entity has none. The entries for the new columns are added with or after the phase 2 release.
   * **Validation:** `V-1`.
-* [ ] `T3.4` **Change:** Record the repository for the backfill procedure and coverage check (`D11`).
+* [x] `T3.4` **Change:** Record the repository for the backfill procedure and coverage check (`D11`).
   * **Target:** "Planning Handoff" in [BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), as a confirmed decision with decider and date.
   * **Constraints:** The backfill is already approved. Record only the repository; do not change the design.
+  * **Result:** 2026-12-19: `sead_authority_service`, decided by Roger Mähler.
   * **Validation:** `V-1`.
-* [ ] `T3.5` **Change:** Record the writers outside change control and the consumers that rely on the dropped ID or UUID defaults, or are affected by new UUID columns (`D12`).
+* [x] `T3.5` **Change:** Record the writers outside change control and the consumers that rely on the dropped ID or UUID defaults, or are affected by new UUID columns (`D12`).
   * **Target:** the last cutover open question.
   * **Implementation:** Record the list, or "none", with who checked. Candidates found in planning: the Clearinghouse commit tooling (`bin/commit-submission`, `bin/deploy-clearinghouse-commit`, and the Clearinghouse functions in `subsystem/deploy/`), SEAD views, and Clearinghouse functions over tracked tables. Mark each as "changes in phase 3" or "not affected".
+  * **Result:** 2026-12-19: none, decided by Roger Mähler as a rule; see the cutover open question. The candidates found in planning were not inspected.
   * **Validation:** `V-1`.
 
 **Completion evidence:** The three lifecycle open questions and the cutover writer question have dated answers. The backfill handoff names a repository.
@@ -200,20 +203,24 @@ Decider and date are filled in when each decision is made. "Needed by" is the ea
 
 **Tasks:**
 
-* [ ] `T4.1` **Change:** Record how the freeze is enforced and what its start state records (`D13`), or that it will be answered before phase 4 starts.
+* [x] `T4.1` **Change:** Record how the freeze is enforced and what its start state records (`D13`), or that it will be answered before phase 4 starts.
   * **Target:** "Staging and production" in [SEAD_IDENTITY_CUTOVER.md](SEAD_IDENTITY_CUTOVER.md).
+  * **Result:** 2026-12-19: decided by Roger Mähler; see "Staging and production" in the cutover proposal.
   * **Validation:** `V-1`.
-* [ ] `T4.2` **Change:** Record who checks, and by which phase, whether a starting point taken partway through the plan works with `bin/deploy-staging` and the Sqitch registry (`D14`). Record the answer if it is already known.
+* [x] `T4.2` **Change:** Record who checks, and by which phase, whether a starting point taken partway through the plan works with `bin/deploy-staging` and the Sqitch registry (`D14`). Record the answer if it is already known.
   * **Target:** the cutover open question on deploy scripts.
   * **Constraints:** The answer-by phase must be no later than 5. The check must happen before phase 5, because phase 5 cannot create S without it. A rehearsal during phase 2 is the earliest point.
+  * **Result:** 2026-12-19: checked in phase 2 (`PH2-AC-8` in the phase plan). The answer is not known yet.
   * **Validation:** `V-1`.
-* [ ] `T4.3` **Change:** Record the entity types and operations to enable (`D15`), or an answer-by phase no later than 7.
+* [x] `T4.3` **Change:** Record the entity types and operations to enable (`D15`), or an answer-by phase no later than 7.
   * **Target:** a new cutover open question, or an answer under gate 7.
   * **Implementation:** Name the identity policy file that is being compared: the host file, which differs from the repository. If the `taxa` rename (phase 3) affects the answer, say so.
+  * **Result:** 2026-12-19: decided by Roger Mähler; see the cutover open questions. The repository file was compared; the host file was not read.
   * **Validation:** `V-1`.
-* [ ] `T4.4` **Change:** Record the project decisions (`D16`), or record that they are answered in phase 8.
+* [x] `T4.4` **Change:** Record the project decisions (`D16`), or record that they are answered in phase 8.
   * **Target:** the Open Questions in [PROJECT_PROVIDER_SCOPE_CUTOVER.md](PROJECT_PROVIDER_SCOPE_CUTOVER.md).
   * **Constraints:** `T2.2` needs each enabled project's provider code by phase 2. Any project not named by then needs a provider row added later, through a change request.
+  * **Result:** 2026-12-19: Roger Mähler confirmed as approver. Later projects, their order and pairs, and the step 6 rule for a taxa-only delivery, are answered in phase 8.
   * **Validation:** `V-1`.
 
 **Completion evidence:** Each of `D13`–`D16` has an answer or a phase number no later than its "Needed by".
@@ -228,17 +235,20 @@ Decider and date are filled in when each decision is made. "Needed by" is the ea
 
 **Tasks:**
 
-* [ ] `T5.1` **Change:** Review the register and the proposals against the phase 1 Focus list (`VM-1`).
+* [x] `T5.1` **Change:** Review the register and the proposals against the phase 1 Focus list (`VM-1`).
   * **Target:** this plan and the documents in "Record in".
   * **Implementation:** Run `V-1` to `V-3`. Fix any gaps before passing the gate.
+  * **Result:** 2026-12-19: all 16 rows have an answer or an answer-by phase in the document they name. Fixed during the review: the step 6 question for a taxa-only delivery had no register row and is now part of `D16`; the checklist did not name the phase that answers its two open questions.
   * **Validation:** `V-1`, `V-2`, `V-3`.
-* [ ] `T5.2` **Change:** Update the phase plan to match the decisions.
+* [x] `T5.2` **Change:** Update the phase plan to match the decisions.
   * **Target:** "Current Position" and each phase's **Readiness** and **Task-Plan Handoff** "Blocking" line in [SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md](SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md).
   * **Implementation:** Set a phase to "Ready for a task plan" only when all its blocking decisions are answered. Add `D13`–`D15` to phase 1 Focus, so the phase plan matches this plan.
+  * **Result:** 2026-12-19: phase 2 is ready; phases 3, 4, 6 and 7 were already marked ready. Phase 5 waits for the starting point check in phase 2, and phase 8 for `D16`. The phase plan now also carries `public_uuid` (`D10`), the check of data that only production holds (`D5`), the `master_set_id` check (`D7`) and the v1.26.0 release.
   * **Validation:** `V-3`.
-* [ ] `T5.3` **Change:** Record gate 1 as passed.
+* [x] `T5.3` **Change:** Record gate 1 as passed.
   * **Target:** the gate 1 `Result` cell in [SEAD_IDENTITY_CUTOVER.md](SEAD_IDENTITY_CUTOVER.md), and the Progress Tracker of this plan.
   * **Implementation:** Write "Passed YYYY-MM-DD, <owner>".
+  * **Result:** 2026-12-19: recorded as passed by Roger Mähler.
   * **Validation:** `V-2`.
 
 **Completion evidence:** The gate 1 result is recorded, and phases 2–8 show readiness that matches the register.
@@ -256,8 +266,8 @@ No automated tests apply. Phase 1 changes only documents.
 
 | ID | Check and target | Command or method | Covers | Expected result | Baseline |
 |---|---|---|---|---|---|
-| `V-1` | Decision register against the phase 1 Focus list and later phases' blocking decisions (`VM-1`) | Manual: for each of `D1`–`D16`, open the "Record in" location and confirm the answer, decider and date. Where only a phase is recorded, confirm it is no later than "Needed by". Confirm each Focus bullet in the phase plan maps to at least one register row. | `PH1-AC-2` | All 16 rows complete; no Focus bullet without a row | Not run: most decisions are not recorded yet |
-| `V-2` | Gate owners (`VM-1`) | Manual: read the gate table in [SEAD_IDENTITY_CUTOVER.md](SEAD_IDENTITY_CUTOVER.md). Then `grep -n "TBD" docs/proposals/CUTOVER_AND_DEPLOYMENT/SEAD_IDENTITY_CUTOVER.md` | `PH1-AC-1` | Eight rows with owner and date; the gate 1 result is filled in; no `TBD` in the owner column | Partly: eight owners and dates recorded 2026-12-18; the gate 1 result is not filled in |
+| `V-1` | Decision register against the phase 1 Focus list and later phases' blocking decisions (`VM-1`) | Manual: for each of `D1`–`D16`, open the "Record in" location and confirm the answer, decider and date. Where only a phase is recorded, confirm it is no later than "Needed by". Confirm each Focus bullet in the phase plan maps to at least one register row. | `PH1-AC-2` | All 16 rows complete; no Focus bullet without a row | Pass on 2026-12-19: all 16 rows complete, every Focus bullet has a row |
+| `V-2` | Gate owners (`VM-1`) | Manual: read the gate table in [SEAD_IDENTITY_CUTOVER.md](SEAD_IDENTITY_CUTOVER.md). Then `grep -n "TBD" docs/proposals/CUTOVER_AND_DEPLOYMENT/SEAD_IDENTITY_CUTOVER.md` | `PH1-AC-1` | Eight rows with owner and date; the gate 1 result is filled in; no `TBD` in the owner column | Pass on 2026-12-19: eight owners with dates, gate 1 result recorded, no `TBD` |
 | `V-3` | Links in the changed documents | `lychee --offline --no-progress --root-dir . docs/proposals/CUTOVER_AND_DEPLOYMENT/*.md docs/proposals/README.md`. `make check-doc-links` does not scan `docs/proposals/`. | `PH1-AC-2` (documents readable and linked) | 0 errors | Pass on 2026-12-17: 81 OK, 0 errors, 26 excluded |
 
 ## Deliverables
@@ -276,24 +286,24 @@ No automated tests apply. Phase 1 changes only documents.
 
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
-| Area 1: Approvals and gate owners | In progress | None | `D4` decided and deciders named 2026-12-18; `D2` can be decided, since `D8`–`D10` are answered |
+| Area 1: Approvals and gate owners | Done | None | `D4` decided and deciders named 2026-12-18; `D1`–`D3` approved 2026-12-19 |
 | Area 2: SEAD decisions | Done | `T1.2` | `D5`–`D7` decided 2026-12-18 |
-| Area 3: Software decisions | In progress | `T1.2` | `D8`–`D10` decided 2026-12-18 |
-| Area 4: Later-phase decisions | Not started | `T1.2` | Only `D16` may wait until phase 8 |
-| Area 5: Review and pass gate 1 | Not started | Areas 1–4 | |
+| Area 3: Software decisions | Done | `T1.2` | `D8`–`D10` decided 2026-12-18; `D11` and `D12` decided 2026-12-19 |
+| Area 4: Later-phase decisions | Done | `T1.2` | `D13` and `D15` decided 2026-12-19; `D14` answered by phase 2, `D16` by phase 8 |
+| Area 5: Review and pass gate 1 | Done | Areas 1–4 | Gate 1 passed 2026-12-19 |
 
 ## Definition Of Done
 
-* [ ] `PH1-AC-1` and `PH1-AC-2` have the evidence listed in Acceptance-Criteria Coverage.
-* [ ] All 16 register rows have a decider, a date, and an answer or an answer-by phase no later than the phase that needs it.
-* [ ] Every answer is in the document the register names. No answer is recorded only in this plan.
-* [ ] The proposal Status lines and [docs/proposals/README.md](../README.md) agree.
-* [ ] The phase plan's Readiness lines match the register.
-* [ ] `V-3` reports 0 errors.
-* [ ] Gate 1 is recorded as passed, with owner and date.
+* [x] `PH1-AC-1` and `PH1-AC-2` have the evidence listed in Acceptance-Criteria Coverage.
+* [x] All 16 register rows have a decider, a date, and an answer or an answer-by phase no later than the phase that needs it.
+* [x] Every answer is in the document the register names. No answer is recorded only in this plan.
+* [x] The proposal Status lines and [docs/proposals/README.md](../README.md) agree.
+* [x] The phase plan's Readiness lines match the register.
+* [x] `V-3` reports 0 errors.
+* [x] Gate 1 is recorded as passed, with owner and date.
 
 ## Risks And Open Questions
 
-- **The phase plan's phase 1 Focus omits `D13`–`D15`.** Phases 4, 5 and 7 are blocked on these, and phase 5 lists phase 1 as the source of `D14`. This plan includes them. `T5.2` adds them to the phase plan's Focus.
+- **The follow-up proposals for `D8` and `D9` are not merged.** `SIMS_MANUAL_ALLOCATION_TOOLS.md` and `SIMS_ADOPT_PROVIDER_UUIDS.md` are on the branches `docs/propose-tools-for-manual-sims-identity` (`sead_change_control`) and `docs/defer-adopting-provider-supplied-uuids-in` (`sead_authority_service`), checked 2026-12-19. Nothing in the cutover depends on them.
 - **Production was not compared with a build from empty (`D5`).** S is built from empty, and production is replaced by a copy of it. Rows that only production holds, for example from the Clearinghouse commit tooling or manual edits, would be lost. Compare the two before gate 5, and move any such data into change requests.
-- **`D15` depends on the host policy file.** The repository file has 12 entries; the host file differs, as the user stated, and was not read. Decide against the host file.
+- **The host policy file differs from the repository file.** It was not read. `D15` covers all tracked types, so the answer does not depend on the difference, but phase 7 must update the host file.

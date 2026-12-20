@@ -12,6 +12,7 @@ from ingesters.sead_change_request.contracts import (
 )
 from ingesters.sead_change_request.package_builder import INSERTABLE_ROW_STATES
 from ingesters.sead_change_request.staging_eligibility import PendingDeploymentMap
+from ingesters.sead_change_request.submission_tables import DERIVED_REFERENCE_TABLES
 from src.target_model.models import EntitySpec, ForeignKeySpec, TargetModel
 
 
@@ -53,8 +54,7 @@ def project_target_ids(
                     f"Entity '{entity_name}' has {unresolved_pk_count} row(s) without a resolved target ID for '{entity_spec.public_id}'"
                 )
 
-        required_fk_columns = _required_fk_columns(entity_spec, target_model)
-        table_diagnostics.extend(_required_column_diagnostics(entity_name, entity_spec, frame, required_fk_columns))
+        table_diagnostics.extend(_required_column_diagnostics(entity_name, entity_spec, frame, target_model))
 
         for foreign_key in entity_spec.foreign_keys:
             if foreign_key.entity in direct_fk_targets.get(entity_name, set()):
@@ -133,14 +133,18 @@ def _required_column_diagnostics(
     entity_name: str,
     entity_spec: EntitySpec,
     frame: pd.DataFrame,
-    required_fk_columns: set[str],
+    target_model: TargetModel,
 ) -> list[str]:
     """Return diagnostics for required target columns that are absent or hold null values.
 
     Skips nullable and generated columns, the entity's own public ID, and the columns of required foreign keys.
+    Skips the reference tables that the ingester derives for a submission, which hold an existing ID and no row data.
     Reads only the frame; does not call SIMS.
     """
     diagnostics: list[str] = []
+    if "submission" in target_model.entities and entity_name in DERIVED_REFERENCE_TABLES:
+        return diagnostics
+    required_fk_columns = _required_fk_columns(entity_spec, target_model)
     for column_name, column_spec in entity_spec.columns.items():
         if (
             frame.empty  # pylint: disable=too-many-boolean-expressions
@@ -200,7 +204,7 @@ def known_required_value_diagnostics(
         if entity_spec is None:
             continue
         frame = planned_table.frame
-        diagnostics.extend(_required_column_diagnostics(entity_name, entity_spec, frame, _required_fk_columns(entity_spec, target_model)))
+        diagnostics.extend(_required_column_diagnostics(entity_name, entity_spec, frame, target_model))
         for foreign_key in entity_spec.foreign_keys:
             if foreign_key.entity in direct_fk_targets.get(entity_name, set()) or foreign_key.required_when is not None:
                 continue

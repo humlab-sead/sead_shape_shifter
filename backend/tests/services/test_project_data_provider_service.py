@@ -165,6 +165,11 @@ class TestBuildTrustedContext:
         assert context.business_keys["site"] == ("site_code", "site_name")
         assert context.business_keys["data_provider"] == ("data_provider_code",)
 
+    def test_uses_the_submission_name_as_the_submission_key(self, service: ProjectDataProviderService):
+        context = service.build_trusted_context(_api_project())
+
+        assert context.business_keys["submission"] == ("submission_name",)
+
     def test_preserves_declared_key_order(self, service: ProjectDataProviderService):
         context = service.build_trusted_context(_api_project(_entities(extra_keys=["site_name", "site_code"])))
 

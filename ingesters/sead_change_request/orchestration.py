@@ -353,6 +353,7 @@ async def orchestrate_identity_assignments(
                             note=SIMS_AGGREGATE_ID_CAPABILITY_NOTE,
                         )
                     else:
+                        tracked_identity_uuid = outcome.get("tracked_identity_uuid")
                         sims_outcome = outcome.get("outcome")
                         if sims_outcome is None:
                             sims_outcome = "new"
@@ -393,19 +394,19 @@ async def orchestrate_identity_assignments(
                                     )
                                     referenced_existing_rows.setdefault(entity_name, {})[row_index] = int(target_id)
                                 else:
-                                    assignments.setdefault(entity_name, {})[row_index] = IdentityAssignment(
-                                        state=ChangeRowState.NEWLY_ALLOCATED_ENTITY,
-                                        target_id=target_id,
+                                    assignments.setdefault(entity_name, {})[row_index] = _new_entity_assignment(
+                                        entity_name,
+                                        row_index,
+                                        target_id,
+                                        tracked_identity_uuid,
                                         note=(
                                             f"Allocated {entity_name}; SIMS matched an earlier binding to target ID {target_id} "
                                             "that is not yet in SEAD, so the row is inserted"
                                         ),
                                     )
                         else:
-                            assignments.setdefault(entity_name, {})[row_index] = IdentityAssignment(
-                                state=ChangeRowState.NEWLY_ALLOCATED_ENTITY,
-                                target_id=target_id,
-                                note=(f"Allocated {entity_name}"),
+                            assignments.setdefault(entity_name, {})[row_index] = _new_entity_assignment(
+                                entity_name, row_index, target_id, tracked_identity_uuid, note=f"Allocated {entity_name}"
                             )
                     sims_assigned_rows.append((entity_name, row_index))
             except Exception as exc:  # pylint: disable=broad-exception-caught
@@ -438,6 +439,28 @@ async def orchestrate_identity_assignments(
         referenced_existing_rows=referenced_existing_rows,
         target_id_existence_results=target_id_existence_results,
         assignments_if_confirmed=assignments_if_confirmed,
+    )
+
+
+def _new_entity_assignment(
+    entity_name: str,
+    row_index: object,
+    target_id: int,
+    tracked_identity_uuid: object,
+    *,
+    note: str,
+) -> IdentityAssignment:
+    """Return the assignment for a row that SIMS gave a new identity; blocks the row when SIMS returned no UUID."""
+    if not tracked_identity_uuid:
+        return IdentityAssignment(
+            state=ChangeRowState.BLOCKED_UNRESOLVED,
+            note=f"SIMS returned no tracked identity UUID for '{entity_name}' row '{row_index}' with target ID {target_id}",
+        )
+    return IdentityAssignment(
+        state=ChangeRowState.NEWLY_ALLOCATED_ENTITY,
+        target_id=target_id,
+        note=note,
+        tracked_identity_uuid=str(tracked_identity_uuid),
     )
 
 

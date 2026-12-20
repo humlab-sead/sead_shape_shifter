@@ -29,6 +29,7 @@ from backend.app.models.validation import ValidationError
 from backend.app.services.data_provider_service import DataProviderRegistryError, DataProviderService
 from backend.app.services.project_provider_binding_service import ProjectProviderBindingService
 from ingesters.sead_change_request.contracts import TrustedProjectContext
+from ingesters.sead_change_request.submission_tables import SUBMISSION_BUSINESS_KEYS
 from src.model import ShapeShiftProject, TableConfig
 from src.types.fixed_entity_types import build_fixed_entity_full_columns
 
@@ -244,6 +245,7 @@ class ProjectDataProviderService:
         core_project: ShapeShiftProject = ProjectMapper.to_core(project)
         fixed_row = self.require_fixed_row(core_project, provider_code)
         business_keys = {entity_name: tuple(table.safe_keys) for entity_name, table in core_project.tables.items()}
+        business_keys["submission"] = SUBMISSION_BUSINESS_KEYS
         nullable_keys = {
             entity_name: tuple(table.nullable_keys) for entity_name, table in core_project.tables.items() if table.nullable_keys
         }

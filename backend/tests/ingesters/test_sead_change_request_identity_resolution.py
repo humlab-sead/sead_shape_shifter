@@ -349,3 +349,24 @@ class TestResolvePlannedTables:
         assert resolved.resolved_target_ids.isna().tolist() == [True]
         assert result.blocked_rows == 1
         assert result.diagnostics == ["Entity 'sample' row '0' is missing an identity assignment for planned action 'allocate'"]
+
+
+def test_resolved_tables_keep_the_tracked_identity_uuid():
+    """The UUID of each assignment follows its row, like the target ID."""
+    frame = pd.DataFrame({"sample_id": [None, None]})
+    target_model = minimal_target_model(sample={"role": "fact", "public_id": "sample_id"})
+    assignments = {
+        "sample": {
+            0: IdentityAssignment(
+                state=ChangeRowState.NEWLY_ALLOCATED_ENTITY, target_id=501, tracked_identity_uuid="11111111-2222-5333-8444-555555555555"
+            ),
+            1: IdentityAssignment(state=ChangeRowState.BLOCKED_UNRESOLVED),
+        }
+    }
+
+    result = resolve_planned_tables([_planned("sample", frame, PlannedRowAction.ALLOCATE)], target_model, assignments)
+
+    uuids = result.tables["sample"].tracked_identity_uuids
+    assert uuids is not None
+    assert uuids.iloc[0] == "11111111-2222-5333-8444-555555555555"
+    assert pd.isna(uuids.iloc[1])

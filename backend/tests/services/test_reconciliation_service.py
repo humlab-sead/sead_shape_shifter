@@ -607,6 +607,7 @@ class TestReconciliationService:
     def test_parse_record_uri_rejects_wrong_type_and_shape(self):
         """A different type, relative path, query, fragment, or invalid ID is rejected."""
         assert parse_record_uri("https://w3id.org/sead/id/site/12345", "site") == 12345
+        assert parse_record_uri("https://w3id.org/sead/id/site/0", "site") == 0
         for candidate in (
             "https://w3id.org/sead/id/location/12345",
             "https://w3id.org/sead/id/site/12345?x=1",
@@ -615,7 +616,7 @@ class TestReconciliationService:
             "https://w3id.org/sead/id/site/12345/extra",
             "https://w3id.org/sead/id/site/12a",
             "https://w3id.org/sead/id/site/\u0661\u0662\u0663",
-            "https://w3id.org/sead/id/site/0",
+            "https://w3id.org/sead/id/site/-1",
             f"https://w3id.org/sead/id/site/{POSTGRES_INTEGER_MAX + 1}",
         ):
             assert parse_record_uri(candidate, "site") is None, candidate

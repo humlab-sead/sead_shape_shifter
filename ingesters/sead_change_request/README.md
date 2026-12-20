@@ -112,6 +112,17 @@ Inside the package, those inputs are normalized into stable internal contracts d
 - `ChangeRequestPackage`: rows selected for insertion into the final change request
 - `DeployArtifact`: rendered SQL plus bundle metadata and sidecar files
 
+### Submission Tables
+
+When the target model has a `submission` entity, the ingester builds the `submission_state`, `data_provider`
+and `submission` tables (`submission_tables.py`) and refuses source tables with those names. The one exception
+is the project's fixed `data_provider` table: when it holds exactly the trusted provider ID and code, the built
+table replaces it. No row is written for `submission_state` or `data_provider`, so their required columns are
+not checked.
+
+A foreign key from an entity to its own table, such as `dataset` to `dataset`, is ignored. Its column would be
+the entity's own ID column, so the package has no column that can hold the reference.
+
 ### Preparation Workflow
 
 `prepare_change_request()` exists to keep the shared workflow out of the protocol adapter.
@@ -151,6 +162,30 @@ Its deploy SQL requires an ID sequence only on tables where the database assigns
 
 All three strategies apply one temporal rule. For a target column declared with type `date`, the rendered literal uses only the normalized calendar date. For a timezone-naive timestamp target, the literal keeps the normalized calendar and clock fields and drops timezone metadata without conversion. An explicitly timezone-aware target type such as `timestamp with time zone` or `timestamptz` fails with a clear `ValueError` before the artifact bundle is written.
 
+### Tracked Rows
+
+A tracked row is a new row of an entity that the target model tracks and gives a target table. SEAD records each one with its UUID and the submission that added it.
+
+SIMS is the only issuer of these UUIDs. The ingester writes the returned UUID into the column named by the entity's `public_uuid`, replacing any value the project supplied. It does not generate UUIDs.
+
+A run that adds tracked rows fails before writing a bundle when:
+
+- the entity has no `public_uuid` in the target model
+- SIMS returned no UUID for a row
+- the target model has no `submission` entity, or the run has no submission ID
+
+### Deploy Checks And Records
+
+The deploy SQL of all strategies checks what it writes and records it, in the same transaction. Each step is a `DO` block that raises an error, so a failure rolls back the whole change request. The code is in [deploy_guards.py](./deploy_guards.py).
+
+| Step | Fails when | Strategies |
+|---|---|---|
+| Update of an existing row | the `UPDATE` matches no row | `inline_insert`, `copy_csv` |
+| Reference check, after all inserts | a column with `reference_entity` holds an ID that no row has | all |
+| Tracked-row record, after the reference checks | fewer rows were recorded than added, for example because the entity name is missing from `tbl_tracked_entity_types.entity_type` | all |
+
+Reference checks cover only the columns the change request writes. Records go to `tbl_submission_tracked_entities`; child rows are not recorded. SIMS does not read SEAD, so these checks are where a missing row is found.
+
 ## Module Map By Workflow Step
 
 ### Foundation And Package Surface
@@ -172,6 +207,7 @@ All three strategies apply one temporal rule. For a target column declared with 
 - [preparation.py](./preparation.py): shared workflow hub used by both private bundle methods
 - [orchestration.py](./orchestration.py): thin orchestration over injected SIMS and reconciliation clients
 - [identity_resolution.py](./identity_resolution.py): applies identity assignments back onto planned tables
+- [tracked_rows.py](./tracked_rows.py): writes the SIMS UUIDs into new tracked rows and reports rows that cannot be recorded
 - [target_projection.py](./target_projection.py): rewrites local working IDs into target-facing PK/FK values
 
 ### Step 4: Shape Validation And Precondition Results
@@ -183,6 +219,8 @@ All three strategies apply one temporal rule. For a target column declared with 
 - [collision_checks.py](./collision_checks.py): optional target-side collision checks before package generation
 - [package_builder.py](./package_builder.py): selects insertable rows and builds the in-memory change package
 - [sql_builder.py](./sql_builder.py): renders deploy artifacts and strategy-specific payload metadata
+- [inline_staging_sql.py](./inline_staging_sql.py): renders the SQL for the `inline_staging` strategy
+- [deploy_guards.py](./deploy_guards.py): renders the update checks, reference checks and tracked-row records
 - [artifact_writer.py](./artifact_writer.py): writes deploy, revert, verify, manifest, and payload files to disk
 
 ### Runtime Entry Point
@@ -221,6 +259,9 @@ Common inputs include:
 - `business_keys`: the ordered `EntityConfig.keys` per entity. For every tracked project
   entity, the transformed delivery must contain each declared key column with a non-blank,
   unique value. A failure blocks the run before any SIMS request or bundle write.
+  The backend adds `submission: [submission_name]`, because a project cannot supply that table.
+  SIMS therefore treats a submission name that is used again in one provider scope as the same
+  submission.
 - `nullable_keys`: for each entity that declares it, the key columns that may hold a missing
   value. The context lists only entities with a declaration. A missing value in one of these
   columns passes the key check; a missing value in any other key column, or a row in which every

@@ -22,6 +22,7 @@ import pytest
 from psycopg.rows import TupleRow
 
 from backend.app.ingesters.protocol import IngesterConfig, IngestionResult
+from backend.tests.ingesters.tracked_model_helpers import tracked_uuid, with_tracked_rows
 from ingesters.sead_change_request.ingester import SeadChangeRequestIngester
 
 pytestmark = pytest.mark.integration
@@ -45,7 +46,8 @@ class _SimsClient:
         outcomes = []
         for item in items:
             self.requests.append(item.entity_name)
-            outcomes.append({"target_id": self.target_ids.get(item.entity_name, self.default_target_id), "tracked_identity_uuid": None})
+            target_id = self.target_ids.get(item.entity_name, self.default_target_id)
+            outcomes.append({"target_id": target_id, "tracked_identity_uuid": tracked_uuid(item.entity_name, target_id)})
         return {"outcomes": outcomes, "binding_set_uuid": "binding-staging", "binding_set_state": "confirmed"}
 
     async def get_binding_set_state(self, binding_set_uuid: str) -> str:
@@ -87,8 +89,18 @@ def _disposable_schema() -> Generator[str, None, None]:
         f'CREATE TABLE "{schema_name}".tbl_sites (site_id serial PRIMARY KEY, site_name text NOT NULL)',
         (
             f'CREATE TABLE "{schema_name}".tbl_datasets '
-            "(dataset_id integer PRIMARY KEY, site_id bigint NOT NULL, dataset_name text NOT NULL)"
+            "(dataset_id integer PRIMARY KEY, dataset_uuid uuid NOT NULL, submission_id integer, "
+            "site_id bigint NOT NULL, dataset_name text NOT NULL)"
         ),
+        (
+            f'CREATE TABLE "{schema_name}".tbl_tracked_entity_types '
+            "(tracked_entity_type_id serial PRIMARY KEY, entity_type text NOT NULL UNIQUE)"
+        ),
+        (
+            f'CREATE TABLE "{schema_name}".tbl_submission_tracked_entities '
+            "(submission_id integer NOT NULL, tracked_entity_type_id integer NOT NULL, entity_uuid uuid NOT NULL UNIQUE)"
+        ),
+        f"""INSERT INTO "{schema_name}".tbl_tracked_entity_types (entity_type) VALUES ('dataset')""",
         (
             f'CREATE TABLE "{schema_name}".tbl_analysis_entities ('
             "analysis_entity_id serial PRIMARY KEY, dataset_id bigint NOT NULL, taxon_id bigint)"
@@ -233,14 +245,16 @@ def _ingester(
             dbname="test_db",
             user="test_user",
             output_folder=str(output_folder),
-            extra={
-                "tables": tables,
-                "target_model": target_model or _target_model(),
-                "submission_context": _submission_context(),
-                "sims_client": sims or _SimsClient(),
-                "deploy_strategy": "inline_staging",
-                "staging_target_schema": schema,
-            },
+            extra=with_tracked_rows(
+                {
+                    "tables": tables,
+                    "target_model": target_model or _target_model(),
+                    "submission_context": _submission_context(),
+                    "sims_client": sims or _SimsClient(),
+                    "deploy_strategy": "inline_staging",
+                    "staging_target_schema": schema,
+                }
+            ),
         )
     )
 

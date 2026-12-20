@@ -1,6 +1,6 @@
 # Cutover And Deployment
 
-Documents for switching SEAD to SIMS-issued identities. Start with the cutover proposal for the order of the work, then the phase plan for what each step delivers. Only the backfill proposal is approved.
+Documents for switching SEAD to SIMS-issued identities. Start with the cutover proposal for the order of the work, then the phase plan for what each step delivers. The cutover, backfill, identity lifecycle and provider-schema scope proposals are approved.
 
 | Document | Type | Decides or covers |
 |---|---|---|

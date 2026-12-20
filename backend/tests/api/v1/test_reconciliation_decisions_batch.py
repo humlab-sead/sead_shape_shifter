@@ -223,7 +223,7 @@ class TestDecisionBatchRoutes:
             path,
             json={
                 "drafts": [
-                    _accepted_draft("A", target_id=0, candidate_id="https://w3id.org/sead/id/site/0"),
+                    _accepted_draft("A", target_id=-1, candidate_id="https://w3id.org/sead/id/site/-1"),
                     _accepted_draft("B", target_id=101, candidate_id="https://w3id.org/sead/id/location/101"),
                 ]
             },
@@ -234,6 +234,18 @@ class TestDecisionBatchRoutes:
         assert {issue["local_key_value"] for issue in issues} == {"A", "B"}
         assert {issue["code"] for issue in issues} == {"invalid_reference"}
         assert _catalog_path(tmp_path).read_bytes() == original
+
+    async def test_batch_accepts_target_id_zero(self, authorized_client, tmp_path, monkeypatch) -> None:
+        await _create_project(authorized_client, tmp_path, monkeypatch)
+        _write_catalog(tmp_path)
+
+        response = await authorized_client.post(
+            "/api/v1/projects/batch/reconciliation/site/site_name/decisions",
+            json={"drafts": [_accepted_draft("A", target_id=0)]},
+        )
+
+        assert response.status_code == 200, response.text
+        assert "target_id: 0" in _catalog_path(tmp_path).read_text(encoding="utf-8")
 
     async def test_batch_returns_404_for_unknown_specification(self, authorized_client, tmp_path, monkeypatch) -> None:
         await _create_project(authorized_client, tmp_path, monkeypatch)

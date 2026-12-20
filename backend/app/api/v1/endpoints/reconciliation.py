@@ -489,7 +489,7 @@ async def search_record_selection(
     authorized_project: Annotated[AuthorizedResource, Depends(require_project(Action.READ))],
     service: ReconciliationService = Depends(get_reconciliation_service),
 ) -> api.RecordSelectionSearchResult:
-    """Run bounded ranked search, or an exact type-scoped lookup for 'id: <positive integer>'.
+    """Run bounded ranked search, or an exact type-scoped lookup for 'id: <target ID>'.
 
     Text that starts with 'id:' is never sent to fuzzy matching, so a malformed
     identifier is an input error and an unknown identifier returns no record.
@@ -526,7 +526,7 @@ async def get_selection_record(
     project_name: str,  # pylint: disable=unused-argument
     entity_name: str,
     target_field: str,
-    target_id: Annotated[int, PathParam(gt=0, le=2147483647)],
+    target_id: Annotated[int, PathParam(ge=0, le=2147483647)],
     authorized_project: Annotated[AuthorizedResource, Depends(require_project(Action.READ))],
     service: ReconciliationService = Depends(get_reconciliation_service),
 ) -> api.ReconciliationRecordDetails:

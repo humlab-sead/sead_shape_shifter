@@ -1,6 +1,9 @@
 """Tests for SEAD change request in-memory package building."""
 
+from datetime import datetime
+
 import pandas as pd
+import pytest
 
 from ingesters.sead_change_request import (
     ChangeRowState,
@@ -11,12 +14,17 @@ from ingesters.sead_change_request import (
     project_target_ids,
 )
 from ingesters.sead_change_request.contracts import (
+    ChangeRequestPackage,
+    ChangeRequestTable,
     IdentityResolutionResult,
     ProjectedTable,
     ResolvedIdentityTable,
+    SubmissionContext,
     TargetProjectionResult,
 )
 from ingesters.sead_change_request.package_builder import build_staging_package
+from ingesters.sead_change_request.sql_builder import build_deploy_artifact
+from ingesters.sead_change_request.tracked_rows import tracked_row_diagnostics
 from src.reconciliation.mapping_model import LinkOwner, LocalOnlyApproval, encode_local_key
 from src.target_model.models import TargetModel
 
@@ -434,3 +442,111 @@ def test_local_only_overrides_keep_per_row_column_presence_and_source_keys():
     assert "optional_note" in table.columns_present_for_row(0)
     assert "optional_note" in table.columns_present_for_row(1)
     assert "optional_note" not in table.columns_present_for_row(2)
+
+
+class TestTrackedRowUuids:
+    """New tracked rows carry the SIMS UUID in both package builders."""
+
+    SIMS_UUID = "11111111-2222-5333-8444-555555555555"
+
+    @staticmethod
+    def _model() -> TargetModel:
+        return TargetModel.model_validate(
+            {
+                "model": {"name": "SEAD Test Model", "version": "0.1.0"},
+                "entities": {
+                    "site": {"role": "fact", "public_id": "site_id", "public_uuid": "site_uuid", "target_table": "tbl_sites"},
+                    "submission": {"role": "fact", "public_id": "submission_id", "target_table": "tbl_submissions"},
+                },
+                "constraints": [],
+            }
+        )
+
+    def _identity(
+        self, frame: pd.DataFrame, states: list[ChangeRowState], *, submission_state: ChangeRowState = ChangeRowState.EXISTING_ENTITY
+    ) -> IdentityResolutionResult:
+        submission_frame = pd.DataFrame({"system_id": [1], "submission_id": [None]})
+        return IdentityResolutionResult(
+            tables={
+                "site": ResolvedIdentityTable(
+                    entity_name="site",
+                    frame=frame,
+                    row_states=pd.Series(states, index=frame.index),
+                    resolved_target_ids=pd.Series([501] * len(frame.index), index=frame.index, dtype="Int64"),
+                    tracked_identity_uuids=pd.Series([self.SIMS_UUID] * len(frame.index), index=frame.index, dtype="object"),
+                ),
+                "submission": ResolvedIdentityTable(
+                    entity_name="submission",
+                    frame=submission_frame,
+                    row_states=pd.Series([submission_state], index=submission_frame.index),
+                    resolved_target_ids=pd.Series([77], index=submission_frame.index, dtype="Int64"),
+                ),
+            }
+        )
+
+    @staticmethod
+    def _planned(frame: pd.DataFrame, action: PlannedRowAction, mutable_fields: list[str] | None = None) -> list[PlannedTable]:
+        return [
+            PlannedTable(
+                entity_name="site",
+                frame=frame,
+                planned_actions=pd.Series([action] * len(frame.index), index=frame.index),
+                mutable_fields=mutable_fields,
+            )
+        ]
+
+    @pytest.mark.parametrize("supplied", [{}, {"site_uuid": ["a-project-value"]}], ids=["no-column", "project-value"])
+    @pytest.mark.parametrize("builder", ["direct", "staging"])
+    def test_writes_the_sims_uuid_to_a_new_tracked_row(self, builder: str, supplied: dict):
+        frame = pd.DataFrame({"system_id": [1], "site_id": [501], **supplied})
+        identity = self._identity(frame, [ChangeRowState.NEWLY_ALLOCATED_ENTITY])
+        planned = self._planned(frame, PlannedRowAction.ALLOCATE)
+
+        if builder == "staging":
+            package = build_staging_package(identity, planned, self._model(), "public")
+        else:
+            projection = TargetProjectionResult(tables={"site": ProjectedTable(entity_name="site", frame=frame.copy())})
+            package = build_change_request_package(projection, identity, planned, target_model=self._model())
+
+        assert package.tables["site"].frame["site_uuid"].tolist() == [self.SIMS_UUID]
+        assert package.submission_id == 77
+
+    def test_update_does_not_write_the_uuid_column(self):
+        frame = pd.DataFrame(
+            {
+                "system_id": [1],
+                "site_id": [501],
+                "site_name": ["New name"],
+                "site_name__existing": ["Old name"],
+                "site_uuid": ["a-project-value"],
+                "site_uuid__existing": ["the-stored-value"],
+            }
+        )
+        identity = self._identity(frame, [ChangeRowState.EXISTING_ENTITY])
+        planned = self._planned(frame, PlannedRowAction.UPDATE_EXISTING_CANDIDATE, ["site_name", "site_uuid"])
+        projection = TargetProjectionResult(tables={"site": ProjectedTable(entity_name="site", frame=frame.copy())})
+
+        package = build_change_request_package(projection, identity, planned, target_model=self._model())
+        artifact = build_deploy_artifact(package, self._model(), SubmissionContext("s", "p", datetime(2026, 1, 1)))
+
+        assert "site_uuid" not in artifact.deploy_sql
+        assert "\"site_name\" = 'New name'" in artifact.deploy_sql
+
+
+class TestTrackedRowDiagnostics:
+    """A package that cannot write or record its tracked rows is reported."""
+
+    def test_reports_a_missing_uuid_and_a_missing_submission_id(self):
+        frame = pd.DataFrame({"site_id": [501], "site_uuid": [None]})
+        package = ChangeRequestPackage(
+            tables={
+                "site": ChangeRequestTable(
+                    name="site", frame=frame, row_states=pd.Series([ChangeRowState.NEWLY_ALLOCATED_ENTITY], index=frame.index)
+                )
+            }
+        )
+
+        assert tracked_row_diagnostics(package, TestTrackedRowUuids._model()) == [
+            "Entity 'site' row '0' is a new tracked row without a SIMS UUID",
+            "Entity 'site' adds tracked rows, but the change request has no submission ID to record them under",
+        ]

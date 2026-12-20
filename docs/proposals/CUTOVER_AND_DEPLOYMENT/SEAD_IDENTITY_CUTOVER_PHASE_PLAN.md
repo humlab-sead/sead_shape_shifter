@@ -6,7 +6,7 @@ This plan orders the delivery of the [cutover proposal](SEAD_IDENTITY_CUTOVER.md
 
 Acceptance criteria name their source proposal with a prefix: `CUT` for the cutover proposal, `BF` for the backfill, `LC` for the identity lifecycle and `PS` for the project checklist. For example, `BF P-AC-1` is `P-AC-1` of the backfill proposal.
 
-Only the backfill proposal is approved. Phases that depend on the other three, or on their open questions, are marked as requiring a decision.
+The cutover proposal and the three design proposals are approved. Phases that depend on their open questions are marked as requiring a decision.
 
 ## Problem
 
@@ -28,15 +28,16 @@ It does not cover:
 Checked on 2026-12-17 unless stated otherwise:
 
 - Fixed IDs for tracked tables, the Bugs site realignment and the submission schema are released in `sead_change_control` v1.24.0.
-- Staging was rebuilt on 2026-12-18 with the fixes of v1.25.0 (checked the same day). It has no site in `4235–5531`, none of the 71 tracked ID columns has a default or sequence, it holds twelve provider rows with codes, and every dataset has a submission. Production was not checked.
-- 17 of the 71 tracked tables on staging have a UUID column, and all 17 have a default. 54 have none.
+- Gate 2 passed on 2026-12-19 (Roger Mähler). Its release is `sead_change_control` v1.26.1: the database changes of v1.26.0, a repaired dump route in `bin/deploy-staging`, and seven empty pending changes commented out of the Sqitch plans, among them the four `isotope` placeholders.
+- `sead_staging` was rebuilt on 2026-12-19 with the changes of v1.26.0 (read the same day). It has 165 changes, a UUID column on each of the 71 tracked tables, no site in `4235–5531`, no default or sequence on any tracked ID column, and every dataset has a submission. The UUID columns still have defaults. Production was not checked.
+- `sead_change_control` v1.26.0, with the Sqitch tag `@2026.12`, was released on 2026-12-19. A build from empty has a `NOT NULL` UUID column for each of the 71 tracked entity types, no shared UUID, and the `tbl_tracked_entity_types` and `tbl_submission_tracked_entities` tables; [#511](https://github.com/humlab-sead/sead_change_control/issues/511) is closed. It also restores the ID sequences of the four child tables in phase 2. The Sqitch verify scripts were not run.
 - AFL uses provider code `afl_sth`, row 11, in both the Shape Shifter registry and the migration (decided 2026-12-17). v1.25.0 releases it, with row 17 for `strucke` and row 18 for `skea`. [#484](https://github.com/humlab-sead/sead_change_control/issues/484) and [#485](https://github.com/humlab-sead/sead_change_control/issues/485) were closed on 2026-12-18.
 - In v1.24.0 the submission migration migrates no historical submissions ([sead_change_control#502](https://github.com/humlab-sead/sead_change_control/issues/502)). The fix, [sead_change_control#503](https://github.com/humlab-sead/sead_change_control/pull/503), is released in v1.25.0.
-- SIMS rejects `approved_aggregate_id` values below 1 and binds an approved ID only to a `materialized` identity (Authority Service `dev`).
+- Authority Service v2.2.0, released on 2026-12-20, accepts `approved_aggregate_id` `0` and binds an approved ID to an identity in any state but `invalidated`. `authority-service.sead.se` runs it (deployed and checked 2026-12-20).
 - Shape Shifter no longer advances the `dataset` and `submission` sequences in generated change requests. The change is released in v2.13.0 (checked 2026-12-18). Its two disposable-database tests had not run.
 - Per the lifecycle proposal, generated change requests do not yet write the SIMS `tracked_identity_uuid`. Not rechecked.
-- The backfill procedure and coverage check do not exist. No repository is named for them.
-- Stated by the user, not rechecked here: one Authority Service instance runs, and it already uses the shared identity database. The identity schema was installed from a `dev` checkout. The host `identity_policy.yml` differs from the repository.
+- The backfill, the coverage check and the identity policy check are released in `sead_authority_service` v2.2.0 (`D11`, 2026-12-20). On a local copy of `sead_staging` prepared as the starting point, the backfill registered 269,524 rows and the coverage check reported nothing.
+- Stated by the user, not rechecked here: one Authority Service instance runs, and it already uses the shared identity database. The identity schema was installed from a `dev` checkout; `schema/sql/identity/` in v2.2.0 does not differ from that commit (checked 2026-12-20). The host `identity_policy.yml` had no local changes against v2.1.0 and was replaced by the v2.2.0 file on 2026-12-20.
 
 ## Phase Plan
 
@@ -55,6 +56,9 @@ Record the decisions that later phases need, with an owner for each gate.
 - how a hand-written SEAD change request gets IDs and UUIDs from SIMS, whether SIMS adopts a UUID supplied by a source, and how the change request builder learns about new UUID columns
 - which repository holds the backfill procedure and coverage check
 - which writers outside change control, and which consumers, rely on the dropped defaults or are affected by new UUID columns
+- how the freeze is enforced, and what its start state records
+- whether a starting point taken partway through the plan works with the deploy scripts and the Sqitch registry
+- which entity types and operations the identity policy enables
 
 **Depends On**
 
@@ -96,6 +100,7 @@ Make the database that becomes S contain everything the backfill and lifecycle n
 - the historical submissions migrated (fixed in v1.25.0, #502)
 - the `tbl_submission_tracked_entities` and `tbl_tracked_entity_types` tables ([sead_change_control#511](https://github.com/humlab-sead/sead_change_control/issues/511))
 - remove the four `isotope` placeholder changes (three Glykou, one Strucke) from the Sqitch plan
+- check that a starting point taken partway through the plan works with `bin/deploy-staging` and the Sqitch registry (`D14`)
 - if S is not a build from empty at v1.24.0 or later, deploy the realignment change request and drop the tracked ID defaults on it
 
 **Depends On**
@@ -115,21 +120,25 @@ Make the database that becomes S contain everything the backfill and lifecycle n
 - `PH2-AC-5` (from `CUT P-AC-1`) In a build of that release, the six historical submissions exist and every dataset has a submission.
 - `PH2-AC-6` (from `LC P-AC-7`) In a build of that release, `tbl_submission_tracked_entities` exists with a foreign key to `tbl_submissions` and a unique `entity_uuid`.
 - `PH2-AC-7` (from `LC P-AC-9`) In the same build, `tbl_tracked_entity_types` has one row for each entity in the entity set, naming a table and UUID column that exist.
+- `PH2-AC-8` (from `CUT P-AC-1`) A dump taken partway through the plan restores with `bin/deploy-staging --source-type dump` into the named database without changing the database it was taken from, and a later deploy applies only the changes that the dump does not already record.
 
 **Validation Milestones**
 
 - `VM-2` A build from empty, rehearsed on a disposable database, checked for UUID columns and values, site IDs, tracked ID defaults, provider codes and historical submissions. Covers `PH2-AC-1`, `PH2-AC-2`, `PH2-AC-3`, `PH2-AC-5`, `PH2-AC-6`, `PH2-AC-7`.
 - `VM-3` Review of the Sqitch plan. Covers `PH2-AC-4`.
+- `VM-18` On a disposable database server: dump a rehearsal build partway through the plan, restore it under another name and deploy one later change. Covers `PH2-AC-8`.
 
 **Task-Plan Handoff**
 
 - Work is in `sead_change_control`. Old changes may be patched in place, because databases are built from scratch.
 - Values from random defaults are allowed while S is being built; phase 5 drops the defaults.
-- Blocking: which database is built as S, and the provider codes.
+- The starting point check ran on a disposable server on 2026-12-19 and passed (`D14`), after three faults in the dump route of `bin/deploy-staging` were fixed.
+- S is a build from empty of the release that this phase produces (`D5`). The provider codes are decided (`D6`).
+- Delivered by v1.26.1. See the [phase 2 task plan](SEAD_IDENTITY_CUTOVER_PHASE_2_TASK_PLAN.md) for the commands and results.
 
 **Readiness**
 
-Requires a named decision: which database is built as S, and each project's provider code (phase 1).
+Done. Gate 2 passed on 2026-12-19.
 
 ### Phase 3: Software
 
@@ -139,19 +148,21 @@ Release every software change that the backfill and the lifecycle need, checked 
 
 **Focus**
 
-- backfill: the entity set generated from the target model and schema reference, the preconditions, the all-or-nothing run, allocator initialization and the read-only coverage check
+- backfill: the entity set generated from the target model and schema reference, the preconditions, the all-or-nothing run, allocator initialization and the read-only coverage check; all in `sead_authority_service`, with the entity set as a committed file that names the target model version
 - Authority Service: accept `approved_aggregate_id = 0`; accept an approved ID whose identity is not `invalidated`, without requiring `materialized`; rename the policy entry `taxa_tree_master` to `taxa`
-- Shape Shifter: accept ID `0` in the SIMS client model; write the SIMS `tracked_identity_uuid` into new tracked rows, including `submission_uuid`; add guards for an `UPDATE` that matches no row and for references in columns without a foreign key; write a `tbl_submission_tracked_entities` row for each added tracked row
-- change the writers outside change control, and the change requests, that phase 1 found relying on ID or UUID defaults
+- Shape Shifter: accept ID `0` in the SIMS client model; write the SIMS `tracked_identity_uuid` into new tracked rows, including `submission_uuid`; add guards for an `UPDATE` that matches no row and for references in columns without a foreign key; write a `tbl_submission_tracked_entities` row for each added tracked row; read each UUID column from a `public_uuid` property in the target model (`D10`)
+- Authority Service: add an identity policy entry for every entity type in the [SIMS entity set](SIMS_ENTITY_SET.md) that has none, with both operations off until phase 7; new shared types keep manual confirmation (`auto_confirm: false`)
+- an identity policy check against the target model, using the generated entity set: every policy name is a model entity, every tracked type has an entry and child types have both operations off; it reads the policy file or `GET /identity/capabilities`
+- change any change request that relies on ID or UUID defaults; writers outside change control are not allowed (`D12`)
 
 **Depends On**
 
-- phase 1: approval of the lifecycle proposal, the backfill repository, the hand-written change request question
+- phase 1: the backfill repository
 - phase 2 is not required to start; the backfill tests need UUID columns, which a disposable database can add
 
 **Outputs**
 
-- released versions of the backfill procedure, the coverage check, the Authority Service and Shape Shifter
+- released versions of the backfill procedure, the coverage check, the identity policy check, the Authority Service and Shape Shifter
 
 **Acceptance Criteria**
 
@@ -165,23 +176,32 @@ Release every software change that the backfill and the lifecycle need, checked 
 - `PH3-AC-8` (from `LC P-AC-7`) A deployed generated change request leaves one `tbl_submission_tracked_entities` row for each tracked row it added, with the same UUID, in every deploy strategy.
 - `PH3-AC-9` (from `LC P-AC-8`) The coverage check reports a recorded UUID that is missing from the table its entity type names.
 - `PH3-AC-10` (from `LC P-AC-9`) The coverage check reports any difference between `tbl_tracked_entity_types` and the entity set.
+- `PH3-AC-11` (from `CUT P-AC-6`) The identity policy check reports a name that is not a target model entity, a tracked type without an entry and a child type with an operation on, and passes on the released repository file.
 
 **Validation Milestones**
 
 - `VM-4` Backfill and coverage check runs on a disposable SEAD database and a disposable identity database. Covers `PH3-AC-1`, `PH3-AC-2`, `PH3-AC-3`, `PH3-AC-9`, `PH3-AC-10`.
 - `VM-5` Generated change requests deployed on a disposable database built from empty at v1.24.0 or later, in every deploy strategy, including the two disposable-database tests from the sequence-step removal. Covers `PH3-AC-4`, `PH3-AC-5`, `PH3-AC-6`, `PH3-AC-8`.
 - `VM-6` Two deliveries against a disposable SIMS and SEAD database. Covers `PH3-AC-7`.
+- `VM-15` The identity policy check run on deliberately wrong policy files and on the released repository file. Covers `PH3-AC-11`.
 
 **Task-Plan Handoff**
 
-- Make one task plan per repository. The backfill part comes from the approved proposal and can be planned once its repository is named.
+- Make one task plan per repository. The backfill part comes from the approved proposal and is planned for `sead_authority_service`.
 - Preserve: SIMS does not read SEAD at runtime; no cross-schema foreign keys; allocation never issues ID `0`.
 - The SIMS rule for approved IDs is also defined in the Authority Service [reconciliation contract](https://github.com/humlab-sead/sead_authority_service/blob/dev/docs/proposals/RECONCILIATION_IDENTITY_CONTRACT/RECONCILIATION_IDENTITY_CONTRACT.md); keep the two aligned.
-- Blocking: lifecycle approval, the backfill repository, and how hand-written change requests get IDs and UUIDs.
+- The target model decides entity names. Where a policy or project name differs, change the policy or the project, not the model.
+- Preliminary findings, checked 2026-12-19 against the repository policy file, the target model and the two deployed project files. The running service was not checked.
+  - `taxa_tree_master` is the only policy name that is not a target model entity. The other 11 are, and the child entries, `abundance` and `sample_dimension`, have both operations off.
+  - 62 of the 71 tracked types have no policy entry.
+  - The [SIMS entity set](SIMS_ENTITY_SET.md) matches the model.
+  - Shape Shifter sends the project's entity name as the SIMS entity type, so a project name that differs from the model is refused. `arbodat-taxa` uses `taxa_tree_master` for `taxa`.
+  - `rebecka-arbodat-2` has 25 entity names that are not in the model, and `arbodat-taxa` has `arbodat_taxa_auth` besides `taxa_tree_master`. Which of these reach a change request, or should use a model name, was not checked.
+- No open decision blocks a task plan.
 
 **Readiness**
 
-Requires a named decision: approval of the lifecycle proposal and the repository for the backfill (phase 1).
+Ready for a task plan.
 
 ### Phase 4: Freeze
 
@@ -192,7 +212,7 @@ Stop all inserts into tracked tables in staging and production.
 **Focus**
 
 - no pending change request inserts tracked rows
-- a record of the state at the start of the freeze, so phase 6 can check that it held
+- a record of the state at the start of the freeze, for staging and production, with the date: the row count and highest ID of each tracked table and the last change request deployed according to the Sqitch registry, so phase 6 can check that the freeze held
 
 **Depends On**
 
@@ -213,11 +233,12 @@ Stop all inserts into tracked tables in staging and production.
 **Task-Plan Handoff**
 
 - The freeze lasts until phase 6 passes. From then on, only change requests that use SIMS-issued IDs and UUIDs may insert tracked rows.
-- Blocking: how the freeze is enforced and what the start state records. The proposal does not say.
+- The freeze is enforced by the hold on data entry, decided in the cutover proposal under "Staging and production" (`D13`).
+- The start state is decided in the same place (`D13`).
 
 **Readiness**
 
-Requires a named decision: how the freeze is enforced and checked.
+Ready for a task plan.
 
 ### Phase 5: Starting Point
 
@@ -234,7 +255,7 @@ Create state S, make its dump the new starting point, and give production its va
 **Depends On**
 
 - phase 4 in effect
-- phase 1: whether the deploy scripts and Sqitch's record of deployed changes work with a starting point taken partway through the plan
+- phase 2: the starting point check passed (`PH2-AC-8`)
 
 **Outputs**
 
@@ -258,11 +279,15 @@ Create state S, make its dump the new starting point, and give production its va
 
 - The sequence reset is not a step in the Sqitch plan.
 - Older starting points no longer give databases that match SIMS.
-- Blocking: whether a starting point partway through the plan works with the deploy scripts and the Sqitch registry. Not checked.
+- Make the S dump the way the phase 2 starting point check proved, with `bin/deploy-staging` from v1.26.1 or later. Older versions can destroy the source database on restore.
+  - Create: `./bin/deploy-staging --host <host> --port <port> --user <user> --create-snapshot --source <database>`. It writes `starting_point/<database>_<YYYYMMDD>.sql.gz`.
+  - Restore: `./bin/deploy-staging --host <host> --port <port> --user <user> --create-database --source-type dump --source <dump file> --target-db-name <name>`, with `--deploy-to-tag <tag>` to deploy later changes or `--deploy-starting-point` to restore only.
+  - Roles must already exist on the target server, and database-level grants are not in the dump. Some `facet` changes refuse a database whose name does not start with `sead_staging`.
+- Replacing production loses any data that only production holds. Before it is replaced, check whether production holds data that change control does not produce, and move that data into change requests (cutover open question on S).
 
 **Readiness**
 
-Requires a named decision: whether a starting point partway through the plan works with the deploy scripts and the Sqitch registry.
+Ready for a task plan. The starting point check in phase 2 passed (`PH2-AC-8`).
 
 ### Phase 6: Backfill
 
@@ -273,6 +298,7 @@ Copy every identity in S into the identity database in one run, and initialize t
 **Focus**
 
 - before the run: record the identity database contents and the enabled identity policy operations; compare the installed identity schema with the release
+- before the run: regenerate the entity set from the current target model and schema reference, and compare it with the committed file
 - run the backfill on S and the real identity database
 - end the freeze
 
@@ -291,10 +317,12 @@ Copy every identity in S into the identity database in one run, and initialize t
 - `PH6-AC-2` (from `BF P-AC-3`) Every entity type in the set has an allocator whose next ID is above its table IDs, sequence value and SIMS IDs.
 - `PH6-AC-3` (from `BF P-AC-6`) The coverage check is clean.
 - `PH6-AC-4` (from `CUT P-AC-2`) No tracked row was inserted in staging or production between the start of the freeze and the end of the backfill.
+- `PH6-AC-5` (from `BF P-AC-1`) Before the run, the committed entity set matches one regenerated from the current target model and schema reference.
 
 **Validation Milestones**
 
 - `VM-11` Coverage check after the run, and comparison of the freeze start state with staging and production. Covers `PH6-AC-1` to `PH6-AC-4`.
+- `VM-17` Comparison of the regenerated entity set with the committed file. Covers `PH6-AC-5`.
 
 **Task-Plan Handoff**
 
@@ -314,7 +342,8 @@ Let SIMS allocate tracked IDs for real change requests.
 
 **Focus**
 
-- enable the required operations in the Authority Service identity policy
+- turn on the operations decided in `D15` in the Authority Service identity policy, including the file on the host: both operations for every tracked type, except `sample_group`, `sample`, `dataset` and `submission`, which allow only `allocate_new`
+- run the identity policy check against the running service before the test change request, including the decided operations
 - deploy one test change request that uses live SIMS allocation and can be released, since it reaches production with the next copy of staging
 
 **Depends On**
@@ -330,19 +359,21 @@ Let SIMS allocate tracked IDs for real change requests.
 
 - `PH7-AC-1` (from `CUT P-AC-3`) A test change request that used live SIMS allocation is deployed, and the coverage check is clean afterwards.
 - `PH7-AC-2` (from `LC P-AC-1`) The test change request inserts no tracked row with an ID or UUID that SIMS did not issue.
+- `PH7-AC-3` (from `CUT P-AC-6`) Before the test change request is deployed, the identity policy check against `GET /identity/capabilities` on the running service reports no difference from the target model or `D15`.
 
 **Validation Milestones**
 
 - `VM-12` Deployment of the test change request followed by the coverage check. Covers `PH7-AC-1`, `PH7-AC-2`.
+- `VM-16` The identity policy check against the running service. Covers `PH7-AC-3`.
 
 **Task-Plan Handoff**
 
 - `LC P-AC-1` holds for every change request from here on, not only the test.
-- Blocking: which entity types and operations are enabled. Neither the backfill nor the lifecycle proposal decides this.
+- The entity types and operations are decided in the cutover proposal's open questions (`D15`).
 
 **Readiness**
 
-Requires a named decision: which entity types and operations the identity policy enables.
+Ready for a task plan.
 
 ### Phase 8: Projects
 
@@ -359,7 +390,7 @@ Enable projects one at a time with the [project checklist](PROJECT_PROVIDER_SCOP
 **Depends On**
 
 - phase 7 passed for checklist steps 6 and 7; steps 1 to 5 may start earlier
-- approval of the project checklist proposal, and its open questions
+- the open questions of the project checklist
 - before `arbodat-taxa` delivers, the [taxa changes](PROJECT_PROVIDER_SCOPE_CUTOVER.md#taxa-changes-prerequisite) ([#977](https://github.com/humlab-sead/sead_shape_shifter/issues/977))
 - before checklist step 6 for a project on the standard target model, a fix or decision for [#830](https://github.com/humlab-sead/sead_shape_shifter/issues/830)
 - before checklist step 6 for a delivery that adds child rows, `SHAPE_SHIFTER_INGEST_STAGING_TARGET_SCHEMA` set on the server, so that `inline_staging` can be selected ([#980](https://github.com/humlab-sead/sead_shape_shifter/issues/980))
@@ -384,7 +415,8 @@ Enable projects one at a time with the [project checklist](PROJECT_PROVIDER_SCOP
 
 - One checklist per project; no automated suite is added.
 - To stop a project, remove or invalidate its saved pair. Do not rename the scope or schema code.
-- Blocking: how step 6 applies to a taxa-only delivery; the projects after the first two.
+- Before the first delivery, check whether new datasets get a `master_set_id` (cutover open question on the old tables).
+- Blocking: how step 6 applies to a taxa-only delivery; the projects after the first two (`D16`).
 
 **Readiness**
 
@@ -392,7 +424,7 @@ Requires a named decision: the step 6 rule for a taxa-only delivery.
 
 ## Cross-Phase Rules
 
-- A phase starts only when the previous one has passed, with its result, owner and date recorded (`CUT P-AC-1`). Work inside phases 1 to 3 may overlap.
+- Work on phases 1 to 3 may overlap. Phase 4 starts only when phases 1 to 3 have passed, and each later phase only when the previous one has passed, with the result, owner and date recorded (`CUT P-AC-1`).
 - Rehearse phases 2 to 7 on disposable copies of the SEAD database and the identity database before running them on the real ones.
 - If a phase fails, stop there. Before phase 6, nothing in SIMS needs to be undone. After phase 7, stop a project as its checklist describes.
 - The rule for regenerated change requests in the cutover proposal applies throughout.
@@ -407,4 +439,4 @@ Requires a named decision: the step 6 rule for a taxa-only delivery.
 
 ## Final Recommendation
 
-Start phase 1 now. Phase 3 is the longest and can begin as soon as the lifecycle proposal is approved and the backfill has a repository. Phase 2 can run alongside it.
+Phases 1 and 2 passed on 2026-12-19. Phase 3 is next; it is the longest. Phase 4 starts only after phase 3 has passed.

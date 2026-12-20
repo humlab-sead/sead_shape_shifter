@@ -578,7 +578,7 @@ class ReconciliationClient:
         return parsed
 
     async def get_record_details(self, record_type: str, target_id: int) -> ReconciliationRecord:
-        """Return one exact record for the fixed type and positive target ID."""
+        """Return one exact record for the fixed type and target ID."""
         client: httpx.AsyncClient = await self._get_client()
         try:
             response = await client.get(

@@ -17,6 +17,7 @@ from ingesters.sead_change_request.contracts import (
 )
 from ingesters.sead_change_request.input_resolution import (
     DeployStrategyError,
+    IdentityAssignmentError,
     ReconciliationApprovalError,
     SourceBundleError,
     SubmissionContextError,
@@ -24,6 +25,7 @@ from ingesters.sead_change_request.input_resolution import (
     _build_source_bundle,
     _resolve_deploy_strategy,
     _resolve_foreign_key_value_sources,
+    _resolve_identity_assignments,
     _resolve_run_id,
     _resolve_source_bundle,
     _resolve_staging_target_schema,
@@ -554,3 +556,29 @@ def test_resolve_inputs_copies_verified_aliases():
     inputs = resolve_inputs(config, {"feature_type": pd.DataFrame({"feature_type_id": [None]})})
 
     assert inputs.local_only_aliases == {"feature_type": {"C": "P"}}
+
+
+class TestResolveTrackedIdentityUuid:
+    """The optional UUID of a supplied identity assignment."""
+
+    @staticmethod
+    def _config(**assignment: object) -> IngesterConfig:
+        return IngesterConfig(
+            host="localhost",
+            port=5432,
+            dbname="test_db",
+            user="test_user",
+            extra={"identity_assignments": {"site": {0: {"state": "newly_allocated_entity", "target_id": 501, **assignment}}}},
+        )
+
+    def test_accepts_a_uuid(self):
+        config = self._config(tracked_identity_uuid="11111111-2222-5333-8444-555555555555")
+
+        assert _resolve_identity_assignments(config)["site"][0].tracked_identity_uuid == "11111111-2222-5333-8444-555555555555"
+
+    def test_uuid_is_optional(self):
+        assert _resolve_identity_assignments(self._config())["site"][0].tracked_identity_uuid is None
+
+    def test_refuses_a_value_that_is_not_a_uuid(self):
+        with pytest.raises(IdentityAssignmentError, match="tracked_identity_uuid must be a UUID"):
+            _resolve_identity_assignments(self._config(tracked_identity_uuid="not-a-uuid"))
