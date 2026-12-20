@@ -334,6 +334,17 @@ class TestInlineStagingDeployment:
         assert not bridge_rows
 
     @pytest.mark.asyncio
+    async def test_float_column_deploys_as_a_number(self, disposable_schema: str, tmp_path):
+        """A foreign key column that had missing values in the source is held as floats."""
+        parameters = _connection_parameters()
+        tables = _source_tables()
+        tables["analysis_entity"]["taxon_id"] = tables["analysis_entity"]["taxon_id"].astype(float)
+
+        _run_statements(parameters, await _deploy(tables, disposable_schema, tmp_path, sims=_SimsClient({"dataset": 900})))
+
+        assert _scalar(parameters, f'SELECT taxon_id FROM "{disposable_schema}".tbl_analysis_entities') == 11
+
+    @pytest.mark.asyncio
     async def test_reference_only_reconciled_root_supplies_a_known_id(self, disposable_schema: str, tmp_path):
         parameters = _connection_parameters()
         with psycopg.connect(**parameters, autocommit=True) as connection:
