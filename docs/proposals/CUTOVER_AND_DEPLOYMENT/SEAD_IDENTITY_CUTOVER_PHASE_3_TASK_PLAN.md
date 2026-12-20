@@ -426,6 +426,12 @@ Deviations:
 | `V-2`, `V-3` | Pass: 598 passed, 43 skipped; 359 passed |
 | `make test`, `check-layer-imports` | Pass: 6565 passed, 62 skipped |
 | `V-9`, run at `299bd449` | `make test`: 6565 passed, 62 skipped. `make frontend-test`: 1511 passed. `make frontend-lint`: exit 0. `make lint`: **exit 2**, only for five pylint `C1803` messages in two test files that this phase did not change; its other checks pass. |
+| [#1010](https://github.com/humlab-sead/sead_shape_shifter/pull/1010), after `V-9` | It fixes a fault that `V-7` did not catch: a NumPy number was written as `np.float64(2.0)` in the generated SQL. `make test`: 6572 passed, 63 skipped. The inline staging and deploy guard tests on a disposable database: 30 passed. `V-7` and `V-8` were not rerun. |
+| `V-10` | Pass: the release contains Areas 1 to 4, #929 is closed, and the documents in `T5.4` are updated to say that the release exists. |
+
+**Release, 2026-12-20:** [v2.14.0](https://github.com/humlab-sead/sead_shape_shifter/releases/tag/v2.14.0), from the `staging` to `main` promotion [#1012](https://github.com/humlab-sead/sead_shape_shifter/pull/1012) (merge `fc8439f5`, release commit `153c2036`). The release workflow passed. The upgrade notes on #1012 state that deployment needs `sead_change_control` v1.26.0 and that the new software must run before the new target model files are copied. The release is not deployed: `shape-shifter.sead.se` reports 2.13.0 (checked 2026-12-20).
+
+`T5.4` stays open for its step 4: the container and the dump file are kept until the user agrees to remove them.
 
 Deviations:
 
@@ -473,11 +479,11 @@ Run `V-1` to `V-4` side by side; they do not depend on each other.
 
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
-| Area 1 | Done | None | [#995](https://github.com/humlab-sead/sead_shape_shifter/pull/995) is merged into `dev`, not released. The Authority Service `T1.2` can now use `public_uuid`. See the results under Area 1. |
-| Area 2 | Done | `T1.2` | See the results under Area 2. Not released. |
-| Area 3 | Done | `T1.2`, `T2.2` | Closes #929. See the results under Area 3. Not released. |
-| Area 4 | Done | None | See the results under Area 4. Not released. |
-| Area 5 | In progress | Areas 1 to 4 | `T5.1` to `T5.3` are done. `T5.4`, the release, is in progress: `V-9` has run; the promotion to `main` and the release remain. See the results under Area 5. |
+| Area 1 | Done | None | [#995](https://github.com/humlab-sead/sead_shape_shifter/pull/995) is released in v2.14.0. The Authority Service `T1.2` can now use `public_uuid`. See the results under Area 1. |
+| Area 2 | Done | `T1.2` | Released in v2.14.0. See the results under Area 2. |
+| Area 3 | Done | `T1.2`, `T2.2` | Closes #929. Released in v2.14.0. See the results under Area 3. |
+| Area 4 | Done | None | Released in v2.14.0. See the results under Area 4. |
+| Area 5 | In progress | Areas 1 to 4 | `T5.1` to `T5.3` are done. In `T5.4`, v2.14.0 is released and recorded; removing the container and the dump file remains. See the results under Area 5. |
 
 ## Definition Of Done
 
