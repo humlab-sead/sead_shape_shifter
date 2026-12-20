@@ -12,6 +12,7 @@ from backend.app.authorization.dependencies import (
     require_project,
 )
 from backend.app.authorization.models import Action, AuthorizedResource, Principal
+from backend.app.exceptions import ResourceNotFoundError
 from backend.app.models.ingester import (
     DryRunResponse,
     IngesterMetadataResponse,
@@ -64,8 +65,10 @@ async def validate_project_ingester(
         )
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resource not found") from exc
-    except ValueError as exc:
+    except ResourceNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     except Exception:
         logger.exception("Project ingester validation failed")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Validation failed")
@@ -86,8 +89,10 @@ async def ingest_project_ingester(
         )
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resource not found") from exc
-    except ValueError as exc:
+    except ResourceNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     except Exception:
         logger.exception("Project ingester ingestion failed")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Ingestion failed")
@@ -108,8 +113,10 @@ async def dry_run_project_ingester(
         )
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resource not found") from exc
-    except ValueError as exc:
+    except ResourceNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     except Exception:
         logger.exception("Project ingester dry run failed")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Dry run failed")
