@@ -425,6 +425,7 @@ Deviations:
 | `V-6` | Pass: 31 passed, none skipped. The temporary container was removed afterwards. |
 | `V-2`, `V-3` | Pass: 598 passed, 43 skipped; 359 passed |
 | `make test`, `check-layer-imports` | Pass: 6565 passed, 62 skipped |
+| `V-9`, run at `299bd449` | `make test`: 6565 passed, 62 skipped. `make frontend-test`: 1511 passed. `make frontend-lint`: exit 0. `make lint`: **exit 2**, only for five pylint `C1803` messages in two test files that this phase did not change; its other checks pass. |
 
 Deviations:
 
@@ -476,7 +477,7 @@ Run `V-1` to `V-4` side by side; they do not depend on each other.
 | Area 2 | Done | `T1.2` | See the results under Area 2. Not released. |
 | Area 3 | Done | `T1.2`, `T2.2` | Closes #929. See the results under Area 3. Not released. |
 | Area 4 | Done | None | See the results under Area 4. Not released. |
-| Area 5 | In progress | Areas 1 to 4 | `T5.1` to `T5.3` are done. `T5.4`, the release, is not started. See the results under Area 5. |
+| Area 5 | In progress | Areas 1 to 4 | `T5.1` to `T5.3` are done. `T5.4`, the release, is in progress: `V-9` has run; the promotion to `main` and the release remain. See the results under Area 5. |
 
 ## Definition Of Done
 
