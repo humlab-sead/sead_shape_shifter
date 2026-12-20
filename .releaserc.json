@@ -38,14 +38,14 @@
       "@semantic-release/exec",
       {
         "verifyConditionsCmd": "echo 'Python project - no package.json needed'",
-        "prepareCmd": "sed -i 's/^version = \".*\"/version = \"${nextRelease.version}\"/' pyproject.toml && sed -i 's/^__version__ = \".*\"/__version__ = \"${nextRelease.version}\"/' backend/app/__init__.py && python3 -m scripts.workflow.generate_whats_new --version ${nextRelease.version}",
+        "prepareCmd": "sed -i 's/^version = \".*\"/version = \"${nextRelease.version}\"/' pyproject.toml && sed -i '/^name = \"shape-shifter\"$/{n;s/^version = \".*\"/version = \"${nextRelease.version}\"/;}' uv.lock && sed -i 's/^__version__ = \".*\"/__version__ = \"${nextRelease.version}\"/' backend/app/__init__.py && python3 -m scripts.workflow.generate_whats_new --version ${nextRelease.version}",
         "successCmd": "gh release edit v${nextRelease.version} --notes-file docs/whats-new/v${nextRelease.version}.md"
       }
     ],
     [
       "@semantic-release/git",
       {
-        "assets": ["CHANGELOG.md", "pyproject.toml", "backend/app/__init__.py", "docs/whats-new/v*.md", "docs/whats-new/PENDING.md"],
+        "assets": ["CHANGELOG.md", "pyproject.toml", "uv.lock", "backend/app/__init__.py", "docs/whats-new/v*.md", "docs/whats-new/PENDING.md"],
         "message": "chore(release): ${nextRelease.version} [skip ci]\n\n${nextRelease.notes}"
       }
     ],
