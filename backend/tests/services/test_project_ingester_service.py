@@ -19,6 +19,7 @@ from backend.app.models.project import Project, ProjectMetadata
 from backend.app.services import project_ingester_service as project_ingester_module
 from backend.app.services.project_data_provider_service import ProjectDataProviderError
 from backend.app.services.project_ingester_service import ProjectIngesterConfigurationError, ProjectIngesterService
+from backend.tests.ingesters.tracked_model_helpers import tracked_uuid, with_tracked_rows
 from ingesters.sead_change_request.contracts import TrustedProjectContext
 from ingesters.sead_change_request.ingester import SeadChangeRequestIngester
 from ingesters.sead_change_request.input_resolution import TRUSTED_PROJECT_CONTEXT_KEY
@@ -1108,10 +1109,12 @@ async def test_saved_direct_fk_map_reaches_validation_and_ingestion_through_real
 
     def inject_runtime(key, extra, configured_settings):  # pylint: disable=unused-argument
         seen_maps.append(extra["foreign_key_value_sources"])
-        return {
-            **extra,
-            "identity_assignments": {"location": {0: {"state": "newly_allocated_entity", "target_id": 601}}},
-        }
+        return with_tracked_rows(
+            {
+                **extra,
+                "identity_assignments": {"location": {0: {"state": "newly_allocated_entity", "target_id": 601}}},
+            }
+        )
 
     monkeypatch.setattr(project_ingester_module, "inject_ingester_runtime_dependencies", inject_runtime)
 
@@ -1741,7 +1744,7 @@ class _AllocatingSimsClient:
     """Allocate one SIMS ID per requested row in a confirmed Binding Set."""
 
     async def resolve_batch(self, items, submission_context) -> dict[str, Any]:  # pylint: disable=unused-argument
-        outcomes = [{"target_id": 900, "tracked_identity_uuid": None} for _ in items]
+        outcomes = [{"target_id": 900, "tracked_identity_uuid": tracked_uuid(item.entity_name, 900)} for item in items]
         return {"outcomes": outcomes, "binding_set_uuid": "binding-staging", "binding_set_state": "confirmed"}
 
     async def get_binding_set_state(self, binding_set_uuid: str) -> str:  # pylint: disable=unused-argument
@@ -1788,7 +1791,7 @@ async def test_saved_project_writes_a_new_child_row_with_inline_staging(monkeypa
     monkeypatch.setattr(
         project_ingester_module,
         "inject_ingester_runtime_dependencies",
-        lambda key, extra, configured_settings: {**extra, "sims_client": _AllocatingSimsClient()},
+        lambda key, extra, configured_settings: with_tracked_rows({**extra, "sims_client": _AllocatingSimsClient()}),
     )
     monkeypatch.setattr(project_ingester_module, "inject_ingester_database_dependencies", lambda key, extra, db_config: extra)
     service = project_ingester_service(

@@ -88,6 +88,7 @@ class InlineInsertDeployStrategy:
                             entity_spec.public_id,
                             package_table.mutable_fields,
                             column_types,
+                            public_uuid_column=entity_spec.public_uuid,
                         )
                     )
                 else:
@@ -171,6 +172,7 @@ class CopyCsvDeployStrategy:
                             entity_spec.public_id,
                             package_table.mutable_fields,
                             column_types,
+                            public_uuid_column=entity_spec.public_uuid,
                         )
                     )
 
@@ -547,8 +549,9 @@ def _render_update_statement(
     public_id_column: str | None,
     mutable_fields: list[str] | None,
     column_types: dict[str, str | None] | None = None,
+    public_uuid_column: str | None = None,
 ) -> str:
-    """Render a single UPDATE statement for an accepted existing-row update."""
+    """Render a single UPDATE statement for an accepted existing-row update; never sets the UUID column."""
     if not public_id_column:
         raise ValueError(f"Cannot render update statement for '{table_name}' without public_id metadata")
     if public_id_column not in row.index:
@@ -557,7 +560,7 @@ def _render_update_statement(
         )
 
     declared_types = column_types or {}
-    set_columns = update_assignment_columns(row, public_id_column, mutable_fields)
+    set_columns = [column for column in update_assignment_columns(row, public_id_column, mutable_fields) if column != public_uuid_column]
     if not set_columns:
         raise ValueError(f"Cannot render update statement for '{table_name}' because no mutable columns were available")
 

@@ -253,6 +253,8 @@ class IdentityAssignment:
     state: ChangeRowState
     target_id: int | None = None
     note: str | None = None
+    tracked_identity_uuid: str | None = None
+    """UUID that SIMS issued for the row's identity; written to the ``public_uuid`` column of a new tracked row."""
 
 
 @dataclass(slots=True)
@@ -287,6 +289,7 @@ class ResolvedIdentityTable:
     row_states: pd.Series
     resolved_target_ids: pd.Series
     diagnostics: list[str] = field(default_factory=list)
+    tracked_identity_uuids: pd.Series | None = None
 
 
 @dataclass(slots=True)
@@ -419,6 +422,8 @@ class ChangeRequestPackage:
     known_id_mappings: list[KnownIdMapping] = field(default_factory=list)
     direct_foreign_keys: list[DirectForeignKey] = field(default_factory=list)
     target_schema: str | None = None
+    submission_id: int | None = None
+    """Target ID of the submission that the package's new tracked rows belong to."""
 
     @property
     def is_staging(self) -> bool:
