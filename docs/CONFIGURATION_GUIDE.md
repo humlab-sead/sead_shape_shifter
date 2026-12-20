@@ -1077,9 +1077,12 @@ When the result is used for a foreign-key link, the existing FK linker still cre
   - `columns` also lists the `public_id`
   - the entity has type `fixed` or `merged`, or has `append`
   - the entity has `unnest` and `id_vars` does not list the `public_id`
-  - the value is a constant, or names a column that the entity does not have
+  - the `public_id` is also `system_id`, or the unnest `var_name` or `value_name`
+  - the value is a constant
+  - the value is plain text that does not name a column read from the source, for example a misspelled name, another extra column, or a column added by a foreign key or by unnest
+  - the entity has `unnest` and the formula or `{column}` text needs a column that does not exist before unnest, such as an unnest output or a foreign key column
 
-  If the entity lists no `columns`, the name of the source column cannot be checked, and validation gives a warning.
+  If the entity lists no `columns`, the name of the source column cannot be checked, and validation gives a warning. Another extra column or an unnest output is still an error.
 - **DSL Formula Syntax** (formula expressions starting with `=`):
   - **Grammar**: `=function(arg1, arg2, ...)` where args can be column names, literals, or nested function calls
   - **Escaping**: Use `==literal` to store a string constant that must start with `=`; it is unescaped to `=literal`

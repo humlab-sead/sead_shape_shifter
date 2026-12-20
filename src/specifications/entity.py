@@ -8,7 +8,7 @@ import pandas as pd
 from src.business_keys import is_missing_key_value, is_provider_bound
 from src.model import TableConfig
 from src.transforms.dsl import FormulaEngine, extract_column_references
-from src.transforms.extra_columns import EscapedEqualsStrategy, FormulaStrategy, InterpolationStrategy
+from src.transforms.extra_columns import EscapedEqualsStrategy, ExtraColumnEvaluator, FormulaStrategy, InterpolationStrategy
 from src.transforms.filter import Filters, normalize_filter_stage
 from src.types.fixed_entity_types import (
     FixedEntityColumnTypeDeclarationError,
@@ -1123,7 +1123,8 @@ class ExtraColumnsConflictsSpecification(ProjectSpecification):
 
     An extra_column may fill the entity's "public_id" column, which is otherwise
     added empty. This is an error when the value could be skipped, lost or wrong;
-    see ``_public_id_problem``.
+    see ``_public_id_problem``. A public_id that is also "system_id" or an unnest
+    output is a conflict like any other name.
 
     Business keys from the "keys" field are not checked. A key only marks an
     existing column, so an extra_column name may also be used as a key.
@@ -1154,10 +1155,12 @@ class ExtraColumnsConflictsSpecification(ProjectSpecification):
         existing_columns.add(table_cfg.system_id)
         existing_columns.update(table_cfg.unnest_columns)
 
-        if table_cfg.public_id in table_cfg.extra_columns:
-            self._check_public_id(table_cfg)
+        conflicts: set[str] = set(table_cfg.extra_columns.keys()) & existing_columns
 
-        conflicts: set[str] = (set(table_cfg.extra_columns.keys()) & existing_columns) - {table_cfg.public_id}
+        reserved_names: set[str] = {table_cfg.system_id} | table_cfg.unnest_columns
+        if table_cfg.public_id in table_cfg.extra_columns and table_cfg.public_id not in reserved_names:
+            conflicts.discard(table_cfg.public_id)
+            self._check_public_id(table_cfg)
 
         if conflicts:
             for conflict in sorted(conflicts):
@@ -1210,8 +1213,16 @@ class ExtraColumnsConflictsSpecification(ProjectSpecification):
             return None
         if not isinstance(value, str) or EscapedEqualsStrategy.is_escaped_equals_literal(value):
             return "a constant would give every row the same ID. Use a source column or a formula."
-        if self._is_plain_text(value) and table_cfg.safe_columns and value.lower() not in self._copy_sources(table_cfg):
-            return f"the entity has no column '{value}', so every row would get that text as its ID. Add the column to 'columns'."
+        if self._is_plain_text(value):
+            # Extra columns are never copied by name, and unnest outputs do not exist yet when the copy is made.
+            never_copied: set[str] = {name.lower() for name in [*table_cfg.extra_columns, *table_cfg.unnest_columns]}
+            if value.lower() in never_copied or (table_cfg.safe_columns and value.lower() not in self._copy_sources(table_cfg)):
+                return (
+                    f"'{value}' is not a source column that can be copied, so every row would get that text as its ID. "
+                    "Use a column listed in 'columns', or a formula."
+                )
+        elif table_cfg.unnest and (later := self._columns_added_after_unnest(table_cfg, value)):
+            return f"unnest needs this column, but the value depends on {sorted(later)}, which cannot be read before unnest has run."
         return None
 
     @staticmethod
@@ -1225,13 +1236,44 @@ class ExtraColumnsConflictsSpecification(ProjectSpecification):
         )
 
     def _copy_sources(self, table_cfg: TableConfig) -> set[str]:
-        """Return the lowercase names of columns that the public_id can be copied from.
+        """Return the lowercase names of columns that are read from the source, so the public_id can be copied from them.
 
+        These are the configured columns, and the foreign key inputs and unnest 'id_vars' that no foreign key adds.
         Column names are matched without regard to case, as they are when the copy is made.
         """
-        columns: set[str] = self.get_entity_columns(table_cfg.entity_name, include_types={"columns", "foreign_keys", "unnest"})
-        columns.update(table_cfg.extra_columns)
-        return {column.lower() for column in columns - {table_cfg.public_id}}
+        inputs: set[str] = set(table_cfg.fk_columns)
+        if table_cfg.unnest:
+            inputs.update(table_cfg.unnest.id_vars)
+        added_by_links: set[str] = self.get_entity_columns(table_cfg.entity_name, include_types={"foreign_keys"})
+        return {column.lower() for column in set(table_cfg.safe_columns) | (inputs - added_by_links)}
+
+    def _columns_added_after_unnest(self, table_cfg: TableConfig, value: Any) -> set[str]:
+        """Return the columns a formula or interpolation needs that do not exist before unnest.
+
+        No foreign key is linked before unnest, so these are unnest outputs, foreign key results and system_id,
+        unless 'columns' lists them. References through other extra columns are followed.
+        """
+        added_later: set[str] = self.get_entity_columns(table_cfg.entity_name, include_types={"foreign_keys"})
+        added_later |= table_cfg.unnest_columns
+        added_later -= set(table_cfg.safe_columns) | {table_cfg.public_id}
+
+        evaluator = ExtraColumnEvaluator()
+        candidates: list[str] = list(added_later | set(table_cfg.extra_columns))
+        pending: list[Any] = [value]
+        followed: set[str] = set()
+        found: set[str] = set()
+
+        while pending:
+            expression: Any = pending.pop()
+            if self._is_plain_text(expression):
+                continue
+            references: set[str] = evaluator.collect_source_dependencies(candidates, {table_cfg.public_id: expression})
+            found |= references & added_later
+            for name in (references & set(table_cfg.extra_columns)) - followed:
+                followed.add(name)
+                pending.append(table_cfg.extra_columns[name])
+
+        return found
 
 
 @ENTITY_SPECIFICATION.register(key="append")

@@ -1761,7 +1761,8 @@ class TestExtraColumnFillsPublicId:
             "extra_columns": {"genus_id": "sead_genus_id"},
         }
         entity.update(overrides)
-        spec = ExtraColumnsConflictsSpecification({"entities": {"genus": entity}})
+        family: dict[str, Any] = {"type": "openpyxl", "public_id": "family_id", "columns": ["family_name", "code"]}
+        spec = ExtraColumnsConflictsSpecification({"entities": {"genus": entity, "family": family}})
         spec.is_satisfied_by(entity_name="genus")
         return spec
 
@@ -1776,8 +1777,78 @@ class TestExtraColumnFillsPublicId:
         assert not spec.errors
         assert not spec.warnings
 
-    def test_copy_of_another_extra_column_is_allowed(self):
-        spec = self._check(extra_columns={"clean_id": "=to_int(sead_genus_id)", "genus_id": "clean_id"})
+    UNNEST = {"id_vars": ["genus_id"], "value_vars": ["genus_name"], "var_name": "kind", "value_name": "reading"}
+    FOREIGN_KEY = {"entity": "family", "local_keys": ["family_name"], "remote_keys": ["family_name"]}
+
+    @pytest.mark.parametrize("columns", [["sead_genus_id", "genus_name"], []], ids=["columns-listed", "no-columns"])
+    def test_copy_of_another_extra_column_is_an_error(self, columns: list[str]):
+        """Extra columns are never copied by name, so the name would become the ID of every row."""
+        spec = self._check(columns=columns, extra_columns={"clean_id": "=to_int(sead_genus_id)", "genus_id": "clean_id"})
+
+        assert len(spec.errors) == 1
+        assert "'clean_id'" in spec.errors[0].message
+
+    @pytest.mark.parametrize("value", ["family_id", "family_code"], ids=["parent-public-id", "fk-extra-column"])
+    def test_copy_of_a_column_added_by_a_foreign_key_is_an_error(self, value: str):
+        foreign_key = {**self.FOREIGN_KEY, "extra_columns": {"family_code": "code"}}
+        spec = self._check(foreign_keys=[foreign_key], extra_columns={"genus_id": value})
+
+        assert len(spec.errors) == 1
+        assert f"'{value}'" in spec.errors[0].message
+
+    @pytest.mark.parametrize("value", ["kind", "reading"], ids=["var-name", "value-name"])
+    def test_copy_of_an_unnest_output_is_an_error(self, value: str):
+        spec = self._check(unnest=self.UNNEST, extra_columns={"genus_id": value})
+
+        assert len(spec.errors) == 1
+        assert f"'{value}'" in spec.errors[0].message
+
+    def test_copy_of_a_foreign_key_input_column_is_allowed(self):
+        foreign_key = {**self.FOREIGN_KEY, "local_keys": ["sead_genus_id"]}
+
+        assert not self._check(columns=["genus_name"], foreign_keys=[foreign_key]).errors
+
+    @pytest.mark.parametrize("output", ["var_name", "value_name"])
+    def test_public_id_that_is_an_unnest_output_is_a_conflict(self, output: str):
+        spec = self._check(unnest={**self.UNNEST, output: "genus_id"})
+
+        assert len(spec.errors) == 1
+        assert "conflicts with an existing result column" in spec.errors[0].message
+
+    def test_public_id_named_system_id_is_a_conflict(self):
+        spec = self._check(public_id="system_id", extra_columns={"system_id": "sead_genus_id"})
+
+        assert len(spec.errors) == 1
+        assert "conflicts with an existing result column" in spec.errors[0].message
+
+    @pytest.mark.parametrize(
+        "extra_columns",
+        [
+            {"genus_id": "=to_int(reading)"},
+            {"genus_id": "{kind}"},
+            {"clean_id": "=to_int(reading)", "genus_id": "=to_int(clean_id)"},
+            {"genus_id": "=to_int(family_id)"},
+            {"genus_id": "=to_int(system_id)"},
+        ],
+        ids=["value-name", "var-name", "through-another-extra-column", "foreign-key-column", "system-id"],
+    )
+    def test_formula_that_needs_a_column_added_after_unnest_is_an_error(self, extra_columns: dict[str, str]):
+        """Unnest needs the public_id, and no unnest output or foreign key column exists before it runs."""
+        spec = self._check(unnest=self.UNNEST, foreign_keys=[self.FOREIGN_KEY], extra_columns=extra_columns)
+
+        assert len(spec.errors) == 1
+        assert "unnest" in spec.errors[0].message
+
+    def test_formula_on_a_foreign_key_column_is_allowed_without_unnest(self):
+        assert not self._check(foreign_keys=[self.FOREIGN_KEY], extra_columns={"genus_id": "=to_int(family_id)"}).errors
+
+    def test_formula_on_a_source_column_that_a_foreign_key_also_adds_is_allowed_with_unnest(self):
+        spec = self._check(
+            columns=["family_id", "genus_name"],
+            unnest=self.UNNEST,
+            foreign_keys=[self.FOREIGN_KEY],
+            extra_columns={"genus_id": "=to_int(family_id)"},
+        )
 
         assert not spec.errors
 
