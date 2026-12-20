@@ -107,6 +107,14 @@ describe('GroupUnderDialog', () => {
     expect(options()).toEqual(['Q label'])
   })
 
+  it('shows target ID 0, and no target ID when there is none', async () => {
+    await open([row('A'), row('Z', { status: 'accepted', target_id: 0 }), row('N', { status: 'accepted' })])
+
+    expect(document.body.textContent).toContain('Accepted · target ID 0')
+    expect(document.body.textContent).not.toContain('target ID null')
+    expect(document.body.textContent).not.toContain('target ID undefined')
+  })
+
   it('chooses a parent from the keyboard and groups at once when nothing is removed', async () => {
     const wrapper = await open([row('A'), row('P'), row('Q')])
 

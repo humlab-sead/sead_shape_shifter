@@ -118,7 +118,7 @@ function isStagedDecision(value: unknown): boolean {
     typeof value.id === 'string' &&
     value.id.length > 0 &&
     Number.isInteger(value.target_id) &&
-    (value.target_id as number) > 0 &&
+    (value.target_id as number) >= 0 &&
     typeof value.name === 'string'
   )
 }

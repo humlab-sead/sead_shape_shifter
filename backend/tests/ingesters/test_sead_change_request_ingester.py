@@ -4137,6 +4137,26 @@ class TestGroupChangeRequests:
         assert [item.approved_aggregate_id for item in sims_client.resolve_items[0] if item.entity_name == "feature_type"] == [42, 42]
 
     @pytest.mark.asyncio
+    async def test_verified_link_to_id_zero_is_bound_and_used_as_foreign_key(self, tmp_path: Path):
+        ingester, sims_client = self._ingester(
+            tmp_path,
+            names=("A",),
+            public_ids=(0,),
+            context=self._context(approved=(), aliases={}, links={"A": 0}),
+            collision_checker=FakeCollisionChecker(target_ids={("tbl_feature_types", "feature_type_id", 0)}),
+        )
+
+        result = await ingest_bundle(ingester)
+
+        assert result.success is True, result.error_details
+        assert result.deploy_artifact is not None
+        deploy_sql = result.deploy_artifact["deploy_sql"]
+        assert [item.approved_aggregate_id for item in sims_client.resolve_items[0] if item.entity_name == "feature_type"] == [0]
+        assert not self._inserts(deploy_sql, "tbl_feature_types")
+        (feature_insert,) = self._inserts(deploy_sql, "tbl_features")
+        assert '("feature_id", "feature_type_id", "feature_name", "feature_uuid") VALUES (901, 0, \'feature 1\', ' in feature_insert
+
+    @pytest.mark.asyncio
     async def test_group_binding_conflict_blocks_and_names_keys(self, tmp_path: Path):
         class ConflictingSimsClient(FakeSimsClient):
             async def resolve_batch(self, items, submission_context):

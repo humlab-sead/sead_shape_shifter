@@ -406,7 +406,9 @@
             <strong>Reconciliation catalog (`shapeshifter.reconciliation.yml`)</strong>
             <div v-if="removeDecisionExists">
               {{ removeSavedEntryRow.status
-              }}<span v-if="removeSavedEntryRow.target_id"> · Target ID {{ removeSavedEntryRow.target_id }}</span>
+              }}<span v-if="removeSavedEntryRow.target_id != null">
+                · Target ID {{ removeSavedEntryRow.target_id }}</span
+              >
               <span v-if="removeSavedEntryRow.candidate_id"> · {{ removeSavedEntryRow.candidate_id }}</span>
             </div>
             <div v-else>No decision is saved for this key.</div>
@@ -1065,8 +1067,8 @@ async function saveManualLink() {
     return
   }
   const targetText = manualTargetId.value.trim()
-  if (!/^[1-9]\d*$/.test(targetText)) {
-    manualLinkError.value = 'Enter a positive whole-number target ID.'
+  if (!/^(0|[1-9]\d*)$/.test(targetText)) {
+    manualLinkError.value = 'Enter a whole-number target ID, 0 or higher.'
     return
   }
   const targetId = Number(targetText)

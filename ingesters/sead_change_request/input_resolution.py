@@ -484,9 +484,9 @@ def _resolve_verified_reconciliation_links(raw_links: Any) -> dict[str, dict[str
         for encoded_key, target_id in raw_entity_links.items():
             if not isinstance(encoded_key, str) or not encoded_key:
                 raise ReconciliationApprovalError(f"Verified reconciliation links for '{entity_name}' require non-empty encoded keys")
-            if not isinstance(target_id, int) or isinstance(target_id, bool) or target_id <= 0:
+            if not isinstance(target_id, int) or isinstance(target_id, bool) or target_id < 0:
                 raise ReconciliationApprovalError(
-                    f"Verified reconciliation link for '{entity_name}' key '{encoded_key}' requires a positive integer target ID"
+                    f"Verified reconciliation link for '{entity_name}' key '{encoded_key}' requires a non-negative integer target ID"
                 )
             links[encoded_key] = target_id
         if links:

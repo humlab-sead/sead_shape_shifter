@@ -91,10 +91,13 @@ def make_catalog() -> MappingCatalog:
     )
 
 
-@pytest.mark.parametrize("target_id", [0, -1])
-def test_link_rejects_non_positive_target_ids(target_id: int) -> None:
+def test_link_rejects_negative_target_ids() -> None:
     with pytest.raises(ValueError):
-        make_link(target_id=target_id, source=LinkSource.MANUAL)
+        make_link(target_id=-1, source=LinkSource.MANUAL)
+
+
+def test_link_accepts_target_id_zero() -> None:
+    assert make_link(target_id=0, source=LinkSource.MANUAL).target_id == 0
 
 
 def test_mapping_catalog_parses_valid_yaml_fixture() -> None:

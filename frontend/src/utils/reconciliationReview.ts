@@ -28,12 +28,12 @@ export function isHiddenWhenReviewed(row: ReconciliationPreviewRow, staged: bool
   return row.status === 'accepted' || row.status === 'rejected'
 }
 
-/** The target ID at the end of a candidate URI, or null when the URI does not end in a positive number. */
+/** The target ID at the end of a candidate URI, or null when the URI does not end in a number. */
 export function targetIdFromCandidateId(id: string): number | null {
   const match = id.match(/\/(\d+)\/?$/)
   if (!match?.[1]) return null
   const targetId = Number(match[1])
-  return Number.isSafeInteger(targetId) && targetId > 0 ? targetId : null
+  return Number.isSafeInteger(targetId) ? targetId : null
 }
 
 /** The highest numeric score among the row's cached candidates, or null when none has a score. */

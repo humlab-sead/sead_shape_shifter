@@ -553,8 +553,8 @@ class TestReconciliationExportApi:
                 "local_key_value": encoded_key,
                 "source_value": "A/B",
                 "status": "accepted",
-                "target_id": 0,
-                "candidate_id": "https://w3id.org/sead/id/site/0",
+                "target_id": -1,
+                "candidate_id": "https://w3id.org/sead/id/site/-1",
             }
         ]
         _write_reconciliation_catalog_data(tmp_path, catalog)

@@ -399,6 +399,31 @@ describe('reconciliation store', () => {
     if (expected === 'restored') expect(loaded.draft?.rows.A?.decision).toEqual({ status: 'rejected' })
   })
 
+  it.each([
+    [0, 'restored'],
+    [-1, 'invalid'],
+  ])('reads a stored accepted decision with target ID %s as %s', (targetId, expected) => {
+    const store = useReconciliationStore()
+    const decision = {
+      status: 'accepted' as const,
+      id: 'https://w3id.org/sead/id/site/0',
+      target_id: targetId,
+      name: 'Zero',
+    }
+    store.saveWorkspaceDraft('project', 'site', 'site_name', {
+      focusedKey: 'A',
+      mode: 'search',
+      searchQuery: '',
+      browseText: '',
+      browseFieldFilters: {},
+      sortField: 'name',
+      sortDirection: 'asc',
+      rows: { A: { query: '', notes: '', decision: decision as never, displayedValues: {} } },
+    })
+
+    expect(store.loadWorkspaceDraft('project', 'site', 'site_name').status).toBe(expected)
+  })
+
   it('clears an outdated or malformed draft instead of applying it', () => {
     const store = useReconciliationStore()
     localStorage.setItem(

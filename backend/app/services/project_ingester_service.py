@@ -379,7 +379,7 @@ class ProjectIngesterService:
                 and link.owner is not None
                 and link.verified_at is not None
                 and link.target_id is not None
-                and link.target_id > 0
+                and link.target_id >= 0
             }
             if eligible_links:
                 candidate_reconciliation_links[entity_name] = eligible_links

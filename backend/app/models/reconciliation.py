@@ -253,7 +253,7 @@ class CandidateVerificationResult(BaseModel):
     id: str
     outcome: Literal["exists", "not_found", "invalid_candidate", "unsupported_type"]
     entity_type: str | None = None
-    aggregate_id: int | None = Field(default=None, gt=0)
+    aggregate_id: int | None = Field(default=None, ge=0)
 
     @model_validator(mode="after")
     def validate_aggregate_id(self) -> "CandidateVerificationResult":
@@ -464,7 +464,7 @@ class ReconciliationRecord(BaseModel):
     """One selectable target record shared by search and browse results."""
 
     id: str = Field(..., min_length=1, description="Complete reconciliation URI for the record")
-    target_id: int | None = Field(default=None, gt=0, description="Positive numeric target ID when the service supplies one")
+    target_id: int | None = Field(default=None, ge=0, description="Non-negative numeric target ID when the service supplies one")
     type: str = Field(..., min_length=1, description="Record type the URI was validated against")
     name: str = Field(..., description="Record label; never used as an identifier")
     description: str | None = None
@@ -478,7 +478,7 @@ class ReconciliationRecord(BaseModel):
 class ReconciliationRecordDetails(BaseModel):
     """The values of one target record, for comparing it with a source row."""
 
-    target_id: int = Field(..., gt=0, description="Numeric target ID of the record")
+    target_id: int = Field(..., ge=0, description="Numeric target ID of the record")
     type: str = Field(..., min_length=1, description="Record type of the specification")
     name: str | None = None
     description: str | None = None
@@ -488,7 +488,7 @@ class ReconciliationRecordDetails(BaseModel):
 class RecordSelectionSearchRequest(BaseModel):
     """Operator search text plus optional declared property context."""
 
-    query: str = Field(..., description="Operator text, or 'id: <positive integer>' for an exact lookup")
+    query: str = Field(..., description="Operator text, or 'id: <target ID>' for an exact lookup")
     limit: int | None = Field(default=None, description="Requested result limit; capped by the advertised maximum")
     context: dict[str, str] = Field(default_factory=dict, description="Declared property IDs used as ranking hints")
 

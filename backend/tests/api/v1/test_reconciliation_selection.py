@@ -374,7 +374,7 @@ class TestSelectionRecordRoute:
 
         assert response.status_code == 400, response.text
 
-    @pytest.mark.parametrize("target_id", ["0", "-1", "abc", "2147483648"])
+    @pytest.mark.parametrize("target_id", ["-1", "abc", "2147483648"])
     async def test_rejects_an_invalid_target_id(self, authorized_client, tmp_path, monkeypatch, target_id) -> None:
         fake = FakeSelectionClient()
 
@@ -495,7 +495,19 @@ class TestSelectionSearchRoute:
         assert response.json() == {"mode": "exact", "items": []}
         assert not fake.search_calls
 
-    @pytest.mark.parametrize("query", ["id:", "id: abc", "id: 1.5", "id: 0", "id: -3", "id: 9999999999999"])
+    async def test_looks_up_target_id_zero(self, authorized_client, tmp_path, monkeypatch) -> None:
+        await _create_project(authorized_client, tmp_path, monkeypatch)
+        _write_catalog(tmp_path)
+        fake = FakeSelectionClient(details=_record(0))
+        _install_service(monkeypatch, fake, tmp_path)
+
+        response = await authorized_client.post(f"{BASE}/search", json={"query": "id: 0"})
+
+        assert response.status_code == 200, response.text
+        assert [item["target_id"] for item in response.json()["items"]] == [0]
+        assert not fake.search_calls
+
+    @pytest.mark.parametrize("query", ["id:", "id: abc", "id: 1.5", "id: -1", "id: 9999999999999"])
     async def test_malformed_identifier_is_an_input_error_without_fuzzy_fallback(
         self, authorized_client, tmp_path, monkeypatch, query
     ) -> None:
