@@ -509,11 +509,12 @@ podman stop sead-identity-backfill
 
 * [x] Each criterion covered here has a passing validation result recorded in this plan.
 * [ ] `V-1` to `V-9` pass, and no test written for this plan was skipped.
-* [ ] The behavior listed under "Must keep working" still has passing tests.
-* [ ] The entity set, the policy file and the documentation agree with the target model version that the entity set names.
-* [ ] All deliverables are complete and released.
-* [ ] Deviations from this plan are recorded under the task they belong to.
-* [ ] No open question affects the result.
+  Open because `V-7` has one failing test, `test_phase1_record_selection_read_only`, and one skipped test. Unchanged `72449a9` has both.
+* [x] The behavior listed under "Must keep working" still has passing tests.
+* [x] The entity set, the policy file and the documentation agree with the target model version that the entity set names.
+* [x] All deliverables are complete and released.
+* [x] Deviations from this plan are recorded under the task they belong to.
+* [x] No open question affects the result.
 
 ## Risks And Open Questions
 
