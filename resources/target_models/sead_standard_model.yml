@@ -1,7 +1,7 @@
 model:
   name: SEAD Clearinghouse Extended
   format_version: "1"
-  version: 2.12.0
+  version: 2.12.1
   description: SEAD archaeological research data model with enhanced spatial, dating, and metadata coverage
 
 entities:
@@ -2607,7 +2607,7 @@ entities:
     public_id: genus_id
     public_uuid: genus_uuid
     unique_sets:
-      - [genus_name]
+      - [family_id, genus_name]
     columns:
       family_id:
         type: integer
