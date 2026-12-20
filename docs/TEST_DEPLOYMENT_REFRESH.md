@@ -30,7 +30,8 @@ Verified state on 2026-10-16 (host `humlabsead`):
 `deployment/container-host/deploy/sync-to-deploy`, which rsyncs
 `deployment/container/` into the deployment user's `~/container`, fixes
 ownership, installs the new systemd unit, and reloads the daemon — while never
-touching `~/config` or `~/container-data`. (The administrator-managed release
+touching `~/config`, or anything in `~/container-data` except the provider
+registry and target models in `shared/`. (The administrator-managed release
 path under `/opt/shape-shifter` with `shape-shifter-container-release` installs
 only from `container-vX.Y.Z` tags, and no tag matches `dev` yet, so it cannot
 track `dev` today. Keep it for the future production path.)
@@ -61,8 +62,8 @@ which should print nothing):
 ```bash
 cd /data/roger/source/sead_shape_shifter
 git checkout dev && git pull
-deployment/container-host/deploy/sync-to-deploy --dry-run   # review the change list
-deployment/container-host/deploy/sync-to-deploy
+deployment/container-host/deploy/sync-to-deploy test-shape-shifter.sead.se --dry-run   # review the change list
+deployment/container-host/deploy/sync-to-deploy test-shape-shifter.sead.se
 ```
 
 What this does:
@@ -75,8 +76,10 @@ What this does:
 - Copies `service/shape-shifter.service` (now pointing at
   `scripts/container.sh`) into `~/.config/systemd/user/`.
 - Runs `systemctl --user daemon-reload`.
+- Synchronizes the provider registry, and the target models if the running application
+  can read them, to `~/container-data/shared`.
 - Excludes `.env` and `deployment-verification`; never touches `~/config` or
-  `~/container-data`.
+  anything else in `~/container-data`.
 
 ## Step 4 — Run setup as the deployment user
 

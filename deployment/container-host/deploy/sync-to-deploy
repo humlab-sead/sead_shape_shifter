@@ -11,7 +11,9 @@ g_deploy_user="${DEPLOY_USER:-}"
 g_deploy_host="${DEPLOY_HOST:-}"
 g_deploy_ssh_user="${DEPLOY_SSH_USER:-${USER:-}}"
 g_remote_dir="${REMOTE_DIR:-container}"
+g_data_dir="${REMOTE_DATA_DIR:-}"
 g_dry_run=false
+g_force=false
 g_verbose=false
 
 usage() {
@@ -20,7 +22,7 @@ usage() {
     echo "error: $message" >&2
   fi
   cat <<'EOF'
-Usage: deployment/container-host/deploy/sync-to-deploy TARGET_USER [--deploy-host HOST] [--deploy-ssh-user USER] [--remote-dir DIR] [--dry-run] [--verbose]
+Usage: deployment/container-host/deploy/sync-to-deploy TARGET_USER [--deploy-host HOST] [--deploy-ssh-user USER] [--remote-dir DIR] [--data-dir DIR] [--force] [--dry-run] [--verbose]
 
 Synchronize the local container/ directory to the deployment user's
 container directory and install/reload its systemd user unit. With no DEPLOY_HOST, synchronize on the current host.
@@ -32,12 +34,31 @@ content is compared by checksum. A lib/ directory is never copied and any
 earlier copy on the target is removed: the Containerfile downloads UCanAccess
 at build time.
 
+The data provider registry (container/resources/data-providers) is not copied to
+the container directory. It is synchronized to shared/data-providers in the
+user's data directory, which is where the application reads it. Files that are
+not in the repository are removed there too. The application reads the registry
+on every request, so registry changes take effect at once, without a restart.
+Nothing else in the data directory is changed. The whole command is refused if it
+would remove a provider or schema that a project uses, or if that cannot be
+checked; --force overrides this. The check needs python3 with PyYAML. If the data directory has no
+shared/ directory, the registry is skipped with a warning.
+
+The shared target models (resources/target_models) are synchronized to
+shared/target-models in the data directory, but only if the application in the
+running container can read all of them. Otherwise none is copied and a warning is
+printed. Whether projects conform to the new models is not checked. Copied models
+take effect at once. Models that exist only on the target are kept.
+
 Defaults:
   owner: no default, must be specified as TARGET_USER
   group: primary group of DEPLOY_USER (from the passwd entry)
   host: DEPLOY_HOST (empty means the current host)
   SSH user: DEPLOY_SSH_USER=$USER (remote mode only)
   path: REMOTE_DIR=container (relative to the remote user's home)
+  data: REMOTE_DATA_DIR=container-data (relative to the remote user's home, or
+        absolute). Has no default when REMOTE_DIR is not "container", so an
+        isolated development sync does not change the registry in use.
 
 The production release path is not synchronized from a working tree. A managed
 ~/container selection is refused, and this command is for isolated development
@@ -52,6 +73,10 @@ Options:
   --deploy-host HOST       SSH host; empty means the current host
   --deploy-ssh-user USER   SSH transport account for remote mode
   --remote-dir DIR         Target directory relative to the owner's home
+  --data-dir DIR           Data directory that receives the provider registry;
+                           use the DATA_DIR value from deployment.env if it is set
+  --force                  Synchronize even if projects use a provider or schema
+                           that will be removed; those projects are listed
   --dry-run                Show changes without modifying the target
   --verbose                Show detailed output during synchronization
   -h, --help               Show this help message
@@ -83,9 +108,16 @@ while [[ $# -gt 0 ]]; do
       g_remote_dir="$2"
       shift 2
       ;;
+    --data-dir)
+      [[ $# -ge 2 ]] || { echo "--data-dir requires a value." >&2; exit 1; }
+      g_data_dir="$2"
+      shift 2
+      ;;
+    --force) g_force=true; shift ;;
     --dry-run) g_dry_run=true; shift ;;
     --verbose) g_verbose=true; shift ;;
     -h|--help) usage; exit 0 ;;
+    -*) usage "unknown option: $1" >&2; exit 1 ;;
     *) POSITIONAL+=("$1"); shift ;;
   esac
 done
@@ -102,11 +134,16 @@ if [[ -z "$g_deploy_user" ]]; then
   exit 1
 fi
 
+if [[ -z "$g_data_dir" && "${g_remote_dir%/}" == "container" ]]; then
+  g_data_dir="container-data"
+fi
+
 if [[ "$g_verbose" = true ]]; then
   echo "g_deploy_user=$g_deploy_user"
   echo "g_deploy_host=$g_deploy_host"
   echo "g_deploy_ssh_user=$g_deploy_ssh_user"
   echo "g_remote_dir=$g_remote_dir"
+  echo "g_data_dir=$g_data_dir"
   echo "g_dry_run=$g_dry_run"
 fi
 
@@ -131,17 +168,168 @@ refuse_managed_target() {
   esac
 }
 
+# Prints the full path of the data directory. A relative data directory names a
+# path under the deployment user's home ($1), as DATA_DIR does.
+resolve_data_dir() {
+  case "$g_data_dir" in
+  /*) printf '%s\n' "${g_data_dir%/}" ;;
+  *) printf '%s/%s\n' "$1" "${g_data_dir%/}" ;;
+  esac
+}
+
+# Runs a command as root on the target host, which is this host or $TARGET.
+run_on_target() {
+  if [[ -z "$g_deploy_host" ]]; then
+    sudo "$@"
+  else
+    # The quoted command must be expanded here, before it is sent to the host.
+    # shellcheck disable=SC2029
+    ssh "$TARGET" "sudo -n $(printf '%q ' "$@")"
+  fi
+}
+
+# Prints the first Python that can read YAML.
+find_python() {
+  local python
+  for python in python3 /usr/bin/python3 "$g_script_dir/../../../.venv/bin/python"; do
+    if "$python" -c 'import yaml' 2>/dev/null; then
+      printf '%s\n' "$python"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Copies the registry and the project files from data directory $1 on the target to
+# a temporary directory here, and prints the projects that use a provider or schema
+# the repository no longer has. Fails if there are any, or if it cannot check. The
+# parentheses run the body in a subshell, so its EXIT trap removes the copy.
+check_provider_usage() (
+  python="$(find_python)" || { echo "  - cannot check: python3 with PyYAML is required."; exit 1; }
+  copy="$(mktemp -d)"
+  trap 'rm -rf "$copy"' EXIT
+  mkdir -p "$copy/shared/data-providers" "$copy/projects"
+  # shellcheck disable=SC2016
+  if ! run_on_target bash -c 'set -o pipefail; cd "$1" && dirs=() && for d in shared/data-providers projects; do if [ -d "$d" ]; then dirs+=("$d/"); fi; done && if [ ${#dirs[@]} -eq 0 ]; then dirs=(shared/); fi && find "${dirs[@]}" -type f \( -path "shared/data-providers/*.yml" -o -name shapeshifter.yml \) -print0 | tar --null --files-from=- -cf -' _ "$1" |
+    tar -xf - -C "$copy"; then
+    echo "  - cannot check: reading the provider registry and projects in $1 failed."
+    exit 1
+  fi
+  "$python" "$g_script_dir/check_provider_usage.py" \
+    --current "$copy/shared/data-providers" --new "$g_registry_dir" --projects "$copy/projects"
+)
+
+# Stops the command before anything is changed if the sync would remove a provider
+# or schema that a project in data directory $1 uses. --force and --dry-run only
+# print the projects.
+guard_provider_usage() {
+  local findings
+  if findings="$(check_provider_usage "$1")"; then
+    return 0
+  fi
+  echo "The provider registry sync would remove providers or schemas in use, or this could not be checked:" >&2
+  printf '%s\n' "$findings" >&2
+  if [[ "$g_force" = true ]]; then
+    echo "warning: continuing because of --force." >&2
+  elif [[ "$g_dry_run" = true ]]; then
+    echo "warning: without --dry-run this command will be refused. Nothing is changed now." >&2
+  else
+    echo "error: nothing was synchronized. Restore the provider in the repository, change the projects, or use --force." >&2
+    exit 1
+  fi
+}
+
+# Explains why the provider registry was not synchronized. $1 is the missing
+# shared directory.
+warn_registry_skipped() {
+  echo "warning: data provider registry not synchronized: $1 does not exist." >&2
+  echo "         Run 'make setup' as $g_deploy_user and repeat this command, or name the data directory with --data-dir." >&2
+}
+
+# Runs a command in the deployment user's container. $1 is that user's home. The
+# container name comes from deployment.env, as it does for the container scripts.
+run_in_container() {
+  local home="$1" uid name
+  shift
+  uid="$(run_on_target id -u "$g_deploy_user")"
+  name="$(run_on_target sed -n 's/^CONTAINER_NAME=//p' "$home/config/deployment.env" 2>/dev/null | tail -n 1 | tr -d '\r')" || name=""
+  run_on_target sudo -u "$g_deploy_user" -H env -C "$home" "XDG_RUNTIME_DIR=/run/user/$uid" \
+    podman exec -i "${name:-shape-shifter}" "$@"
+}
+
+# Copies the target models in this checkout to data directory $1, or with --dry-run
+# only lists the changes, and prints one rsync line for each changed file. Models
+# that exist only on the target are kept, and so are existing file permissions.
+rsync_target_models() {
+  local destination="$1/shared/target-models/"
+  shift
+  local args=(--recursive --checksum --copy-links --out-format='%i %n' --include='/*.yml' --exclude='*' "$@")
+  if [[ -z "$g_deploy_host" ]]; then
+    sudo rsync "${args[@]}" "$g_target_model_dir/" "$destination"
+  else
+    rsync "${args[@]}" --rsync-path="sudo -n rsync" "$g_target_model_dir/" "$TARGET:$destination"
+  fi
+}
+
+# Synchronizes the shared target models if the application in the running container
+# can read them. Otherwise nothing is copied and a warning is printed: a model that
+# the application cannot read makes validation fail for every project that uses it.
+# $1 is the data directory and $2 the deployment user's home.
+sync_target_models() {
+  local destination="$1/shared/target-models" changes names name findings status=0
+  if ! changes="$(rsync_target_models "$1" --dry-run)"; then
+    echo "warning: target models could not be compared with $destination; they were not copied." >&2
+    return 0
+  fi
+  # Keep the lines for files, without the rsync change flags.
+  changes="$(sed -nE 's/^[<>]f/&/p' <<<"$changes")"
+  if [[ -z "$changes" ]]; then return 0; fi
+  mapfile -t names < <(cut -d' ' -f2- <<<"$changes")
+
+  findings="$(cd "$g_target_model_dir" && tar -chf - -- *.yml | run_in_container "$2" python -c "$(<"$g_script_dir/check_target_models.py")")" || status=$?
+  if (( status != 0 )); then
+    echo "warning: these target models differ from the ones in $destination and were not copied:" >&2
+    for name in "${names[@]}"; do echo "  - $name" >&2; done
+    if (( status == 3 )); then
+      echo "         The running application cannot read:" >&2
+      printf '%s\n' "$findings" >&2
+      echo "         Deploy an application version that supports them, then repeat this command." >&2
+    else
+      echo "         Could not check whether the application can read them. Is the container running?" >&2
+    fi
+    return 0
+  fi
+
+  printf 'Synchronizing %s/\n' "$g_target_model_dir"
+  printf '     to %s/\n' "${g_deploy_host:+$TARGET:}$destination"
+  printf '%s\n' "$changes"
+  if [[ "$g_dry_run" = false ]]; then
+    rsync_target_models "$1" >/dev/null
+    run_on_target chown "$g_deploy_user:$g_deploy_user" "$destination" "${names[@]/#/$destination/}"
+  fi
+}
+
 # --no-group keeps the source group off the target; the deployment user's own
 # group is applied after the transfer. The /lib exclude keeps a locally staged
 # UCanAccess copy off the target: the Containerfile downloads and pins the JARs
 # at build time, so the build context no longer needs them. Because --delete
 # skips excluded paths, the stale target directory is removed explicitly below.
+# The hide filter keeps the provider registry out of the transfer and lets
+# --delete remove an earlier copy, because the registry goes to the data directory.
 # The post-sync chown sets target ownership. Checksums detect content changes
 # without using source timestamps to decide whether files need updating.
-RSYNC_ARGS=(--archive --no-owner --no-group --no-times --checksum --delete --delete-delay --itemize-changes --human-readable --exclude=/.env --exclude=/lib --exclude="deployment-verification")
+RSYNC_ARGS=(--archive --no-owner --no-group --no-times --checksum --delete --delete-delay --itemize-changes --human-readable --exclude=/.env --exclude=/lib --exclude="deployment-verification" --filter="hide /resources/data-providers")
+
+# Existing permissions on the registry are kept. Old files are deleted before new
+# ones are written, because the application rejects the whole registry when two
+# files have the same provider code, as they would halfway through a file rename.
+REGISTRY_RSYNC_ARGS=(--archive --no-owner --no-group --no-perms --omit-dir-times --no-times --checksum --delete --delete-before --itemize-changes --human-readable)
 if [[ "$g_dry_run" = true ]]; then
   RSYNC_ARGS+=(--dry-run)
+  REGISTRY_RSYNC_ARGS+=(--dry-run)
 fi
+g_registry_dir="$g_container_dir/resources/data-providers"
+g_target_model_dir="$(CDPATH='' cd -- "$g_script_dir/../../../resources/target_models" && pwd)"
 
 if [[ -z "$g_deploy_host" ]]; then
 
@@ -158,9 +346,29 @@ if [[ -z "$g_deploy_host" ]]; then
   destination="$deploy_home/${g_remote_dir%/}/"
 
   refuse_managed_target "$destination"
+  if [[ -n "$g_data_dir" ]]; then
+    data_dir="$(resolve_data_dir "$deploy_home")"
+    if run_on_target test -d "$data_dir/shared"; then guard_provider_usage "$data_dir"; fi
+  fi
+
   printf 'Synchronizing %s/\n' "$g_container_dir"
   printf '     to local %s\n' "$destination"
   sudo rsync "${RSYNC_ARGS[@]}" "$g_container_dir/" "$destination"
+
+  if [[ -n "$g_data_dir" ]]; then
+    shared_dir="$data_dir/shared"
+    if sudo test -d "$shared_dir"; then
+      printf 'Synchronizing %s/\n' "$g_registry_dir"
+      printf '     to local %s/data-providers/\n' "$shared_dir"
+      sudo rsync "${REGISTRY_RSYNC_ARGS[@]}" "$g_registry_dir/" "$shared_dir/data-providers/"
+      if [[ "$g_dry_run" = false ]]; then
+        sudo chown -R "$g_deploy_user:$g_deploy_user" "$shared_dir/data-providers"
+      fi
+      sync_target_models "$data_dir" "$deploy_home"
+    else
+      warn_registry_skipped "$shared_dir"
+    fi
+  fi
 
   if [[ "$g_dry_run" = false ]]; then
     sudo rm -rf "${destination%/}/lib"
@@ -201,8 +409,27 @@ else
     ;;
   esac
 
+  if [[ -n "$g_data_dir" ]]; then
+    data_dir="$(resolve_data_dir "$deploy_home")"
+    if run_on_target test -d "$data_dir/shared"; then guard_provider_usage "$data_dir"; fi
+  fi
+
   printf 'Synchronizing %s/ to %s:%s\n' "$g_container_dir" "$TARGET" "$destination"
   rsync "${RSYNC_ARGS[@]}" --rsync-path="sudo -n rsync" "$g_container_dir/" "$TARGET:$destination"
+
+  if [[ -n "$g_data_dir" ]]; then
+    shared_dir="$data_dir/shared"
+    if ssh "$TARGET" "sudo -n test -d '$shared_dir'"; then
+      printf 'Synchronizing %s/ to %s:%s/data-providers/\n' "$g_registry_dir" "$TARGET" "$shared_dir"
+      rsync "${REGISTRY_RSYNC_ARGS[@]}" --rsync-path="sudo -n rsync" "$g_registry_dir/" "$TARGET:$shared_dir/data-providers/"
+      if [[ "$g_dry_run" = false ]]; then
+        ssh "$TARGET" "sudo -n chown -R '$g_deploy_user:$g_deploy_user' '$shared_dir/data-providers'"
+      fi
+      sync_target_models "$data_dir" "$deploy_home"
+    else
+      warn_registry_skipped "$shared_dir"
+    fi
+  fi
 
   if [[ "$g_dry_run" = false ]]; then
     ssh "$TARGET" "sudo -n rm -rf '${destination%/}/lib'"
