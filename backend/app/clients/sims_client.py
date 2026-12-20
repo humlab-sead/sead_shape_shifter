@@ -43,6 +43,7 @@ class SimsClient:
         *,
         contract_caller: str | None = None,
         contract_registration_token: str | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
     ):
         """
         Initialise SIMS client.
@@ -56,11 +57,14 @@ class SimsClient:
             contract_registration_token: Shared secret sent as
                       ``X-SIMS-Caller-Token``. SIMS rejects registration when the
                       caller is not configured or the token does not match.
+            transport: Object that answers the requests instead of the network. None
+                      sends them to ``base_url``.
         """
         self.base_url: str = base_url.rstrip("/")
         self.timeout: float = timeout
         self._contract_caller: str | None = contract_caller
         self._contract_registration_token: str | None = contract_registration_token
+        self._transport: httpx.AsyncBaseTransport | None = transport
         self._client: httpx.AsyncClient | None = None
 
     # ------------------------------------------------------------------
@@ -71,7 +75,7 @@ class SimsClient:
         """Return the shared httpx client, creating it on first use."""
         if self._client is None:
             logger.debug(f"[SIMS] Creating httpx.AsyncClient timeout={self.timeout}s base={self.base_url}")
-            self._client = httpx.AsyncClient(timeout=self.timeout)
+            self._client = httpx.AsyncClient(timeout=self.timeout, transport=self._transport)
         return self._client
 
     async def close(self) -> None:

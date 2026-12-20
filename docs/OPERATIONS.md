@@ -153,6 +153,19 @@ yourself, once per SIMS instance.
 
 A change request also needs the `SHAPE_SHIFTER_INGEST_*` settings listed above.
 
+### Change Request Dry Runs
+
+A dry run writes its files to `output/dry-runs/<UTC time>/` in the project folder, under
+`SHAPE_SHIFTER_PROJECTS_DIR`. It does not contact SIMS and does not need
+`SHAPE_SHIFTER_INGEST_OUTPUT_DIR`. It needs the `SHAPE_SHIFTER_INGEST_TARGET_*` settings, because it
+reads SEAD for the checks that do not involve new IDs.
+
+The application does not delete dry runs, and copying a project also copies them. Delete old folders under
+`output/dry-runs/` by hand when they are no longer needed.
+
+Never deploy a Change Request from a dry run. Its deploy file stops with the error `This change request is
+from a dry run`, and its `manifest.json` contains `"dry_run": true`.
+
 ### Provider-Scope Key Contract Conflicts
 
 A SEAD Change Request run registers the saved project's ordered `entities.*.keys`

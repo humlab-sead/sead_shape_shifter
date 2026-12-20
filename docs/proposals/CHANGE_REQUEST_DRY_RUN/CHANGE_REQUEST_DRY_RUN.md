@@ -2,7 +2,7 @@
 
 ## Status
 
-- Approved 2026-12-20; not implemented
+- Approved and implemented 2026-12-20
 - Scope: the SEAD change request ingester, its project service and route, and the ingester form
 - Goal: create a complete Change Request for inspection, and see what Shape Shifter would have asked SIMS, without contacting SIMS
 - Implementation: [task plan](CHANGE_REQUEST_DRY_RUN_TASK_PLAN.md)

@@ -13,6 +13,7 @@ from backend.app.authorization.dependencies import (
 )
 from backend.app.authorization.models import Action, AuthorizedResource, Principal
 from backend.app.models.ingester import (
+    DryRunResponse,
     IngesterMetadataResponse,
     IngestRequest,
     IngestResponse,
@@ -90,6 +91,28 @@ async def ingest_project_ingester(
     except Exception:
         logger.exception("Project ingester ingestion failed")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Ingestion failed")
+
+
+@router.post("/sead_change_request/from-project/dry-run", response_model=DryRunResponse)
+async def dry_run_project_ingester(
+    request: ProjectIngesterRequest,
+    authorized_project: Annotated[AuthorizedResource, Depends(project_ingester_project_dependency)],
+    project_ingester_service: Annotated[ProjectIngesterService, Depends(get_project_ingester_service)],
+) -> DryRunResponse:
+    """Create a Change Request with placeholder IDs in the project folder, without contacting SIMS."""
+    try:
+        return await project_ingester_service.dry_run_project_tables(
+            CHANGE_REQUEST_INGESTER_KEY,
+            authorized_project,
+            request,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resource not found") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except Exception:
+        logger.exception("Project ingester dry run failed")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Dry run failed")
 
 
 @router.post("/{key}/validate", response_model=ValidateResponse)

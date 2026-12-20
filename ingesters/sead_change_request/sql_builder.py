@@ -340,6 +340,25 @@ def _build_verify_placeholder_sql() -> str:
     )
 
 
+def _block_dry_run_deploy(deploy_sql_body: str) -> str:
+    """Return the deploy body with an error as the first statement after ``BEGIN;``.
+
+    PostgreSQL then rejects the rest of the transaction, so no row or sequence changes. Raises
+    ValueError when the body does not start a transaction.
+    """
+    begin = "BEGIN;\n"
+    if not deploy_sql_body.startswith(begin):
+        raise ValueError("The deploy SQL of a dry run must start with 'BEGIN;'")
+    block = [
+        "DO $dry_run$",
+        "BEGIN",
+        "    RAISE EXCEPTION 'This change request is from a dry run. It has placeholder IDs and must not be deployed.';",
+        "END",
+        "$dry_run$;",
+    ]
+    return begin + "\n".join(block) + "\n" + deploy_sql_body.removeprefix(begin)
+
+
 def _build_deploy_artifact_payload(
     *,
     strategy_name: str,
@@ -360,6 +379,10 @@ def _build_deploy_artifact_payload(
     payload_artifact_metadata = _base_deploy_artifact_metadata(submission_context, strategy_name)
     if artifact_metadata:
         payload_artifact_metadata.update(artifact_metadata)
+
+    if submission_context.dry_run:
+        deploy_sql_body = _block_dry_run_deploy(deploy_sql_body)
+        payload_artifact_metadata["dry_run"] = True
 
     return DeployArtifact(
         deploy_sql=_render_sql_file("deploy", submission_context, deploy_sql_body),

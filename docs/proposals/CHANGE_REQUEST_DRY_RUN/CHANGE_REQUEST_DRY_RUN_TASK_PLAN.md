@@ -12,16 +12,16 @@ Task plan for the approved proposal [Add A Dry Run For Change Request Creation](
 
 Acceptance criteria are the proposal's own, with the same IDs. The proposal has the full text.
 
-1. [ ] `P-AC-1` No network request to SIMS, no writes to SEAD, no `nextval`.
-2. [ ] `P-AC-2` Recorded paths and bodies equal those of a normal run with the same SIMS answers; no headers in the file; an unknown request stops the run.
-3. [ ] `P-AC-3` Unique placeholder IDs from one counter; children refer to their parent's placeholder; approved existing IDs are kept.
-4. [ ] `P-AC-4` `identities.csv` has one row per identity in the resolve request.
-5. [ ] `P-AC-5` Each dry run has its own folder in the project, without `INGEST_OUTPUT_DIR`; a failed run that recorded a request keeps its request files and returns the path.
-6. [ ] `P-AC-6` The deploy file fails without changing rows or sequences, for every strategy; the response contains no SQL.
-7. [ ] `P-AC-7` Works for entity types not enabled in SIMS, including grouped rows.
-8. [ ] `P-AC-8` The result shows the path, simulated new identities per entity, that SIMS was not contacted, and which SIMS checks were not made.
-9. [ ] `P-AC-9` Validate and Dispatch behave as before.
-10. [ ] `P-AC-10` No SEAD lookup contains a placeholder; other lookups still run; skipped ones are reported.
+1. [x] `P-AC-1` No network request to SIMS, no writes to SEAD, no `nextval`.
+2. [x] `P-AC-2` Recorded paths and bodies equal those of a normal run with the same SIMS answers; no headers in the file; an unknown request stops the run.
+3. [x] `P-AC-3` Unique placeholder IDs from one counter; children refer to their parent's placeholder; approved existing IDs are kept.
+4. [x] `P-AC-4` `identities.csv` has one row per identity in the resolve request.
+5. [x] `P-AC-5` Each dry run has its own folder in the project, without `INGEST_OUTPUT_DIR`; a failed run that recorded a request keeps its request files and returns the path.
+6. [x] `P-AC-6` The deploy file fails without changing rows or sequences, for every strategy; the response contains no SQL.
+7. [x] `P-AC-7` Works for entity types not enabled in SIMS, including grouped rows.
+8. [x] `P-AC-8` The result shows the path, simulated new identities per entity, that SIMS was not contacted, and which SIMS checks were not made.
+9. [x] `P-AC-9` Validate and Dispatch behave as before.
+10. [x] `P-AC-10` No SEAD lookup contains a placeholder; other lookups still run; skipped ones are reported.
 
 ## Repository Findings
 
@@ -61,16 +61,16 @@ Acceptance criteria are the proposal's own, with the same IDs. The proposal has 
 
 **Dependencies:** None.
 
-- [ ] `T1.1` **Change:** Let `SimsClient` accept a transport.
+- [x] `T1.1` **Change:** Let `SimsClient` accept a transport.
   - **Target:** `SimsClient.__init__`, `SimsClient._get_client`.
   - **Current → required:** Always uses the default transport → accepts keyword `transport: httpx.AsyncBaseTransport | None = None` and passes it to `httpx.AsyncClient`.
   - **Constraints:** `None` keeps today's behavior.
   - **Validation:** `V-1`.
-- [ ] `T1.2` **Change:** Add the placeholder counter.
+- [x] `T1.2` **Change:** Add the placeholder counter.
   - **Target:** `change_request_dry_run.py::PlaceholderIds` (`NEW`).
   - **Implementation:** `next_id()` returns `-1000000001`, then counts down. `is_placeholder(value)` is true only for an integer this object has issued, including NumPy integers; it is false for nulls, booleans and text.
   - **Validation:** `V-1`.
-- [ ] `T1.3` **Change:** Add the recording transport.
+- [x] `T1.3` **Change:** Add the recording transport.
   - **Target:** `change_request_dry_run.py::SimsDryRunTransport` (`NEW`, an `httpx.AsyncBaseTransport`).
   - **Implementation:** Takes the target model's entity names and a `PlaceholderIds`. Reads the request body, picks the answer by method and path, builds it with the models in `backend/app/models/sims.py`, and appends method, path, body and answer to `exchanges`. Answers:
     - `GET /identity/capabilities`: one entry per entity name with `allocate_new`, `bind_existing` and `auto_confirm` true, and `shared_identity_requests` true.
@@ -91,11 +91,11 @@ Acceptance criteria are the proposal's own, with the same IDs. The proposal has 
 
 **Dependencies:** Area 1.
 
-- [ ] `T2.1` **Change:** Add the checker wrapper.
+- [x] `T2.1` **Change:** Add the checker wrapper.
   - **Target:** `change_request_dry_run.py::DryRunTargetChecker` (`NEW`).
   - **Implementation:** Wraps the real checker and shares the `PlaceholderIds`. `target_id_exists` and `row_exists` return `False` and add one to `skipped_checks[table_name]` when the ID or any filter value is a placeholder; otherwise they call the real checker. `target_id_column_type` is passed through. `reserve_database_id` returns `next_id()`.
   - **Validation:** `V-1`.
-- [ ] `T2.2` **Change:** Add the dependency swap.
+- [x] `T2.2` **Change:** Add the dependency swap.
   - **Target:** `ingester_runtime.py::use_dry_run_dependencies` (`NEW`) and a shared private function that builds the adapter.
   - **Current → required:** `inject_ingester_runtime_dependencies` builds the adapter inline → both functions use the shared one. The new function returns a copy of `extra` with `sims_client` built on the stand-in transport, `collision_checker` wrapped, and `dry_run` set to true.
   - **Constraints:** Do not change the signatures or results of the two existing inject functions. Do not mutate the input.
@@ -111,11 +111,11 @@ Acceptance criteria are the proposal's own, with the same IDs. The proposal has 
 
 **Dependencies:** None.
 
-- [ ] `T3.1` **Change:** Carry the dry-run flag to the SQL builder.
+- [x] `T3.1` **Change:** Carry the dry-run flag to the SQL builder.
   - **Target:** `contracts.py::SubmissionContext` (`dry_run: bool = False`) and `input_resolution.py::resolve_inputs`.
   - **Implementation:** Set the field only from `IngesterConfig.extra["dry_run"]`, not from the submission context data.
   - **Validation:** `V-1`.
-- [ ] `T3.2` **Change:** Block the deploy file and mark the manifest.
+- [x] `T3.2` **Change:** Block the deploy file and mark the manifest.
   - **Target:** `sql_builder.py::_build_deploy_artifact_payload`.
   - **Current → required:** The body is rendered as given → for a dry run, a `DO` block with `RAISE EXCEPTION` follows the first `BEGIN;`, saying that this is a dry run with placeholder IDs and must not be deployed. `metadata_artifact` gets `"dry_run": True`.
   - **Constraints:** Raise `ValueError` if a dry-run body does not start with `BEGIN;`. Output of a normal run stays identical, with no `dry_run` key.
@@ -131,16 +131,16 @@ Acceptance criteria are the proposal's own, with the same IDs. The proposal has 
 
 **Dependencies:** Areas 1 to 3.
 
-- [ ] `T4.1` **Change:** Add the folder and file functions.
+- [x] `T4.1` **Change:** Add the folder and file functions.
   - **Target:** `change_request_dry_run.py::reserve_dry_run_folder`, `write_request_files` (`NEW`).
   - **Implementation:** Create `<project folder>/output/dry-runs/<YYYYMMDDTHHMMSSZ>` with `exist_ok=False`; if it exists, try `-2`, `-3` and so on. Write `sims-requests.json` from `exchanges`, and `identities.csv` with columns `entity`, `business_key`, `id`, `kind` from the resolve requests. `kind` is `shared`, `existing` or `new`.
   - **Validation:** `V-1`.
-- [ ] `T4.2` **Change:** Add `DryRunResponse`.
+- [x] `T4.2` **Change:** Add `DryRunResponse`.
   - **Target:** `backend/app/models/ingester.py` (`NEW` class).
   - **Implementation:** Fields: `success`, `message`, `output_path`, `error_details`, `scope_name`, `run_id`, `simulated_new_identities: dict[str, int]`, `skipped_sead_checks: dict[str, int]`, `sims_checks_not_made: list[str]`, `output_expectation_results`. There is no deploy artifact field.
   - **Constraints:** `simulated_new_identities` counts distinct SIMS identities of kind `new`. It leaves out IDs that would come from a SEAD sequence.
   - **Validation:** `V-1`.
-- [ ] `T4.3` **Change:** Add `ProjectIngesterService.dry_run_project_tables`.
+- [x] `T4.3` **Change:** Add `ProjectIngesterService.dry_run_project_tables`.
   - **Target:** `project_ingester_service.py`.
   - **Current → required:** `ingest_project_tables` contains every step → move the steps before the ingester call to a private method used by both. `_create_trusted_config` gets an optional `output_folder`; `INGEST_OUTPUT_DIR` is required only without it.
   - **Implementation:**
@@ -152,7 +152,7 @@ Acceptance criteria are the proposal's own, with the same IDs. The proposal has 
   - **Error behavior:** An unexpected exception from the ingester is logged with `logger.exception` and returned as a failed result with a general message and the path. Do not return the exception text.
   - **Constraints:** Existing `ingest_project_tables` tests pass unchanged.
   - **Validation:** `V-1`, `V-2`.
-- [ ] `T4.4` **Change:** Add the route.
+- [x] `T4.4` **Change:** Add the route.
   - **Target:** `endpoints/ingesters.py`, `POST /sead_change_request/from-project/dry-run`, placed before the `/{key}/...` routes; `docs/AUTHORIZATION_ROUTE_INVENTORY.md`.
   - **Implementation:** Same request model, `project_ingester_project_dependency` and error mapping as the ingest route. Add the row and name the route in the paragraph about the project routes.
   - **Validation:** `V-1`, `V-2`.
@@ -167,11 +167,11 @@ Acceptance criteria are the proposal's own, with the same IDs. The proposal has 
 
 **Dependencies:** `T4.2`, `T4.4`.
 
-- [ ] `T5.1` **Change:** Add the type, API call and store action.
+- [x] `T5.1` **Change:** Add the type, API call and store action.
   - **Target:** `DryRunResponse`, `ingesterApi.dryRunProject`, store `dryRunResult`, `dryRunProject`, `clearDryRun` (all `NEW`).
   - **Implementation:** Follow `ingestProject`, but do not call `resetProjectAttempt()`.
   - **Validation:** `V-4`.
-- [ ] `T5.2` **Change:** Add the button and the result.
+- [x] `T5.2` **Change:** Add the button and the result.
   - **Target:** `IngesterForm.vue`, between Validate and Dispatch, only when `isSeadChangeRequest`.
   - **Implementation:** Same disabled rule and form check as `handleIngest`. Show "SIMS was not contacted", **Simulated new identities** per entity, the checks not made, skipped SEAD checks per table and the folder path. On failure, show the error and the path when there is one. Dispatch and Reset clear the dry-run result.
   - **Constraints:** Do not show the deploy handoff text.
@@ -185,9 +185,9 @@ Acceptance criteria are the proposal's own, with the same IDs. The proposal has 
 
 **Dependencies:** Areas 1 to 5.
 
-- [ ] `T6.1` **Change:** Add a "Dry Run" section to `ingesters/sead_change_request/README.md`: the stand-in, placeholder IDs, skipped checks, files and the deploy error. **Validation:** `V-5`.
-- [ ] `T6.2` **Change:** Update Step 6 in `docs/USER_GUIDE.md` (when to use it and its limits) and `docs/OPERATIONS.md` (folder, manual cleanup, `INGEST_OUTPUT_DIR` not needed). **Validation:** `V-5`.
-- [ ] `T6.3` **Change:** Set the proposal and index status to implemented, with the date, and complete this plan's tracker. **Validation:** `V-5`.
+- [x] `T6.1` **Change:** Add a "Dry Run" section to `ingesters/sead_change_request/README.md`: the stand-in, placeholder IDs, skipped checks, files and the deploy error. **Validation:** `V-5`.
+- [x] `T6.2` **Change:** Update Step 6 in `docs/USER_GUIDE.md` (when to use it and its limits) and `docs/OPERATIONS.md` (folder, manual cleanup, `INGEST_OUTPUT_DIR` not needed). **Validation:** `V-5`.
+- [x] `T6.3` **Change:** Set the proposal and index status to implemented, with the date, and complete this plan's tracker. **Validation:** `V-5`.
 
 ## Acceptance-Criteria Coverage
 
@@ -244,20 +244,39 @@ Recommended manual check, when a SEAD database is available: run a dry run of `a
 
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
-| Area 1: Stand-in for SIMS | Not started | None | |
-| Area 2: SEAD checks | Not started | Area 1 | |
-| Area 3: Protection against deployment | Not started | None | |
-| Area 4: Service, files and route | Not started | Areas 1 to 3 | |
-| Area 5: Button and result | Not started | `T4.2`, `T4.4` | |
-| Area 6: Documentation | Not started | Areas 1 to 5 | |
+| Area 1: Stand-in for SIMS | Done 2026-12-20 | None | |
+| Area 2: SEAD checks | Done 2026-12-20 | Area 1 | |
+| Area 3: Protection against deployment | Done 2026-12-20 | None | |
+| Area 4: Service, files and route | Done 2026-12-20 | Areas 1 to 3 | |
+| Area 5: Button and result | Done 2026-12-20 | `T4.2`, `T4.4` | |
+| Area 6: Documentation | Done 2026-12-20 | Areas 1 to 5 | |
+
+### Validation Results
+
+Run 2026-12-20 on branch `feat/change-request-dry-run`.
+
+| ID | Result |
+|---|---|
+| `V-1`, `V-2` | Pass: 976 passed, 50 skipped (need a disposable database or SIMS) |
+| `V-3` | Pass: 22 passed, none skipped. PostgreSQL 17 in a rootless podman container instead of Docker, with the `psql` 18 client |
+| `V-4` | Pass: 33 tests; type check and lint clean |
+| `V-5` | Tests pass: 2834 core, 3866 backend, 1537 frontend. `make lint` fails on five pylint `C1803` messages in `tests/validators/test_data_validators.py` and `tests/process/test_business_key_values.py`, which this work does not change. The changed files are clean, and the other lint steps pass when run separately |
+
+The recommended manual check with a SEAD database was not made.
+
+### Differences From The Plan
+
+- `PlaceholderIds.is_placeholder` also recognizes whole floats. pandas stores integers as floats in a row with only numeric columns, so a placeholder could otherwise reach a SEAD lookup (`P-AC-10`).
+- `use_dry_run_dependencies` takes the stand-in and the placeholder counter as arguments, so the service can read the recorded requests afterwards.
+- An unknown SIMS request is saved in `sims-requests.json` with a null answer, so the file shows what stopped the run.
 
 ## Definition Of Done
 
-- [ ] Every acceptance criterion has passing validation.
-- [ ] `V-1` to `V-5` pass. `V-3` ran against a real PostgreSQL with no skipped tests.
-- [ ] Existing Validate and Dispatch tests pass without changed expectations.
-- [ ] The route inventory, README, guides, proposal status and index match the result.
-- [ ] Differences from this plan and follow-up work are written down.
+- [x] Every acceptance criterion has passing validation.
+- [ ] `V-1` to `V-5` pass. `V-3` ran against a real PostgreSQL with no skipped tests. *Open: `make lint`, see `V-5` above.*
+- [x] Existing Validate and Dispatch tests pass without changed expectations.
+- [x] The route inventory, README, guides, proposal status and index match the result.
+- [x] Differences from this plan and follow-up work are written down.
 
 ## Risks
 
