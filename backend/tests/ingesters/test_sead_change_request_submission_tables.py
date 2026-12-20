@@ -71,3 +71,34 @@ def test_emits_exactly_one_lookup_only_provider_row_and_one_submission_row() -> 
     assert provider_row["data_provider_id"] == 4242
     assert provider_row["data_provider_code"] == "SEAD"
     assert result.tables["submission"].iloc[0]["data_provider_id"] == 1
+
+
+def _provider_table(provider_id: object = 51, code: str = "SEAD") -> pd.DataFrame:
+    """Return the fixed provider table that a saved project declares."""
+    return pd.DataFrame({"system_id": [1], "data_provider_id": [provider_id], "data_provider_code": [code]})
+
+
+def test_replaces_the_fixed_provider_row_of_the_saved_project() -> None:
+    bundle = SourceTableBundle(tables={"data_provider": _provider_table()})
+
+    result = build_submission_source_bundle(bundle, submission_context(), data_provider_id=51)
+
+    assert list(result.tables) == ["submission_state", "data_provider", "submission"]
+    assert result.tables["data_provider"].to_dict("records") == [{"system_id": 1, "data_provider_id": 51, "data_provider_code": "SEAD"}]
+
+
+@pytest.mark.parametrize(
+    "provider_table",
+    [
+        _provider_table(provider_id=52),
+        _provider_table(code="OTHER"),
+        pd.concat([_provider_table(), _provider_table()], ignore_index=True),
+        pd.DataFrame({"system_id": [1]}),
+    ],
+    ids=["other-id", "other-code", "two-rows", "no-id-columns"],
+)
+def test_rejects_a_provider_table_that_is_not_the_trusted_row(provider_table: pd.DataFrame) -> None:
+    bundle = SourceTableBundle(tables={"data_provider": provider_table})
+
+    with pytest.raises(ValueError, match="reserved submission table"):
+        build_submission_source_bundle(bundle, submission_context(), data_provider_id=51)

@@ -5,7 +5,11 @@ import pandas as pd
 from ingesters.sead_change_request.contracts import SourceTableBundle, SubmissionContext
 
 PENDING_SUBMISSION_STATE_ID = 1
-DERIVED_SUBMISSION_TABLES = frozenset({"submission_state", "data_provider", "submission"})
+DERIVED_REFERENCE_TABLES = frozenset({"submission_state", "data_provider"})
+"""Derived tables whose rows only give an existing target ID. No row is written for them."""
+DERIVED_SUBMISSION_TABLES = DERIVED_REFERENCE_TABLES | {"submission"}
+SUBMISSION_BUSINESS_KEYS: tuple[str, ...] = ("submission_name",)
+"""Key that identifies a submission in SIMS. A project cannot declare one, because it cannot supply the table."""
 
 
 def build_submission_source_bundle(
@@ -13,8 +17,15 @@ def build_submission_source_bundle(
     submission_context: SubmissionContext,
     data_provider_id: int,
 ) -> SourceTableBundle:
-    """Prepend derived submission tables and link new datasets to the submission."""
-    reserved_tables = sorted(DERIVED_SUBMISSION_TABLES.intersection(bundle.tables))
+    """Prepend derived submission tables and link new datasets to the submission.
+
+    A ``data_provider`` table that holds only the trusted provider row is replaced by the derived one, because a
+    saved project has to declare that row. Raises ValueError for any other table with a derived table's name.
+    """
+    reserved_names = set(DERIVED_SUBMISSION_TABLES.intersection(bundle.tables))
+    if _is_trusted_provider_table(bundle.tables.get("data_provider"), data_provider_id, submission_context.data_provider_code):
+        reserved_names.remove("data_provider")
+    reserved_tables = sorted(reserved_names)
     if reserved_tables:
         raise ValueError("Source bundle contains reserved submission table(s): " + ", ".join(reserved_tables))
     if not submission_context.data_provider_code:
@@ -58,6 +69,8 @@ def build_submission_source_bundle(
 
     source_tables: dict[str, pd.DataFrame] = {}
     for entity_name, source_frame in bundle.tables.items():
+        if entity_name in DERIVED_SUBMISSION_TABLES:
+            continue
         frame = source_frame.copy()
         if entity_name == "dataset":
             if "dataset_id" not in frame.columns:
@@ -73,3 +86,11 @@ def build_submission_source_bundle(
         source_name=bundle.source_name,
         warnings=list(bundle.warnings),
     )
+
+
+def _is_trusted_provider_table(table: pd.DataFrame | None, data_provider_id: int, data_provider_code: str | None) -> bool:
+    """Return whether the table holds exactly one row with the trusted provider ID and code."""
+    if table is None or len(table.index) != 1 or not {"data_provider_id", "data_provider_code"}.issubset(table.columns):
+        return False
+    row = table.iloc[0]
+    return str(row["data_provider_id"]) == str(data_provider_id) and str(row["data_provider_code"]).strip() == data_provider_code
