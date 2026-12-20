@@ -1121,6 +1121,16 @@ The project needs:
 4. **A target database connection.** The provider row check reads SEAD, so a run without target
    database details stops before SIMS.
 
+**Entities and columns outside the target model.** A project may contain entities and columns that the target model does
+not have, such as intermediate tables, source codes and helper columns used for links. You do not need to remove them:
+the run does not write them to SEAD. Validation names them in warnings. Read the names before you deploy, because a
+misspelled entity or column also ends up there. If SEAD has the table or column and the target model does not, the model
+must be corrected before the values can be written. The run stops if none of the project's entities are in the target
+model, not counting `data_provider`.
+
+**Rows that already exist in SEAD.** A row that only refers to an existing SEAD record does not need values in the
+required columns, because the run does not write it. New rows and updates of existing records do.
+
 Project saves no longer lock the `keys` declarations or compare them with other projects on
 disk. SIMS is the enforcement point for the provider-scope key contract, so a conflicting key
 edit is reported by the next Change Request run rather than at save time. When that happens,

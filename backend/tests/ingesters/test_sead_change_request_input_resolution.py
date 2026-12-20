@@ -541,7 +541,11 @@ def test_resolve_inputs_copies_verified_aliases():
         dbname="d",
         user="u",
         extra={
-            "target_model": {"model": {"name": "SEAD Test Model", "version": "2.0.0"}, "entities": {}, "constraints": []},
+            "target_model": {
+                "model": {"name": "SEAD Test Model", "version": "2.0.0"},
+                "entities": {"feature_type": {"role": "classifier", "public_id": "feature_type_id"}},
+                "constraints": [],
+            },
             "submission_context": {
                 "submission_name": "run",
                 "project_name": "pilot",

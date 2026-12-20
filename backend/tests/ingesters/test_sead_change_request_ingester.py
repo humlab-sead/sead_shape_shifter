@@ -886,8 +886,8 @@ class TestSeadChangeRequestIngesterValidation:
         assert result.errors == ["Identity assignment for 'sample' row '0' has invalid state 'not-a-state'"]
 
     @pytest.mark.asyncio
-    async def test_validate_fails_for_unknown_target_model_table(self):
-        """Validation should fail when the bundle includes a table not declared in the target model."""
+    async def test_validate_fails_when_no_table_is_in_the_target_model(self):
+        """A project whose entities all have other names than the model's has nothing to deliver."""
         ingester = SeadChangeRequestIngester(
             IngesterConfig(
                 host="localhost",
@@ -905,7 +905,7 @@ class TestSeadChangeRequestIngesterValidation:
         result = await validate_bundle(ingester)
 
         assert result.is_valid is False
-        assert result.errors == ["Source table 'sample' is not present in the target model"]
+        assert result.errors == ["None of the project's entities are in the target model: sample"]
 
     @pytest.mark.asyncio
     async def test_validate_surfaces_bridge_planning_diagnostics_as_warnings(self):
@@ -918,7 +918,7 @@ class TestSeadChangeRequestIngesterValidation:
                 user="test_user",
                 extra={
                     "tables": {"sample_taxon": pd.DataFrame({"sample_id": [1], "taxon_id": [2]})},
-                    "target_model": minimal_target_model(sample_taxon={"role": "bridge"}),
+                    "target_model": minimal_target_model(sample_taxon={"role": "bridge", "columns": {"sample_id": {}, "taxon_id": {}}}),
                     "submission_context": minimal_submission_context(),
                     "identity_assignments": {
                         "sample_taxon": {
@@ -1492,6 +1492,145 @@ class TestSeadChangeRequestIngesterIngest:
             assert '"_local_location_type_id"' not in result.deploy_artifact["deploy_sql"]
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("deploy_strategy", ["inline_insert", "copy_csv", "inline_staging"])
+    async def test_columns_outside_the_target_model_are_reported_and_not_written(self, tmp_path, deploy_strategy):
+        tables = {"location": pd.DataFrame({"location_id": [None], "location_type_id": ["42"], "pcode": ["SECRET-CODE"]})}
+        extra: dict[str, Any] = {
+            "deploy_strategy": deploy_strategy,
+            "identity_assignments": {"location": {0: {"state": ChangeRowState.NEWLY_ALLOCATED_ENTITY, "target_id": 601}}},
+        }
+        if deploy_strategy == "inline_staging":
+            extra["staging_target_schema"] = "public"
+        ingester = make_direct_fk_ingester(
+            tables,
+            collision_checker=FakeCollisionChecker(target_ids={("tbl_location_types", "location_type_id", 42)}),
+            extra=extra,
+            output_folder=str(tmp_path),
+        )
+
+        validation = await ingester.validate_tables(tables)
+        result = await ingester.ingest_tables(tables)
+
+        assert validation.is_valid is True, validation.errors
+        assert validation.warnings == [
+            "Entity 'location': the target model does not list these columns, so they are not written to SEAD: pcode"
+        ]
+        assert result.success is True, result.error_details
+        assert result.deploy_artifact is not None
+        written = result.deploy_artifact["deploy_sql"] + "".join(result.deploy_artifact["bundle_files"].values())
+        assert "pcode" not in written
+        assert "SECRET-CODE" not in written
+        manifest = json.loads((emitted_bundle_dir(tmp_path, expected_bundle_name()) / "manifest.json").read_text(encoding="utf-8"))
+        assert manifest["skipped_columns"] == {"location": ["pcode"]}
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("deploy_strategy", ["inline_insert", "copy_csv", "inline_staging"])
+    async def test_helper_tables_outside_the_target_model_are_reported_and_not_written(self, tmp_path, deploy_strategy):
+        tables = {
+            "helper_codes": pd.DataFrame({"system_id": [1, 2], "helper_codes_id": [None, None], "code": ["HELPER-A", "HELPER-B"]}),
+            "location": pd.DataFrame({"location_id": [None], "location_type_id": ["42"]}),
+            "lookup_sheet": pd.DataFrame({"code": ["HELPER-C"]}),
+        }
+        extra: dict[str, Any] = {
+            "deploy_strategy": deploy_strategy,
+            "identity_assignments": {"location": {0: {"state": ChangeRowState.NEWLY_ALLOCATED_ENTITY, "target_id": 601}}},
+        }
+        if deploy_strategy == "inline_staging":
+            extra["staging_target_schema"] = "public"
+        ingester = make_direct_fk_ingester(
+            tables,
+            collision_checker=FakeCollisionChecker(target_ids={("tbl_location_types", "location_type_id", 42)}),
+            extra=extra,
+            output_folder=str(tmp_path),
+        )
+
+        validation = await ingester.validate_tables(tables)
+        result = await ingester.ingest_tables(tables)
+
+        assert validation.is_valid is True, validation.errors
+        assert validation.warnings == [
+            "The target model does not have these project entities, so they are not written to SEAD: helper_codes, lookup_sheet"
+        ]
+        assert result.success is True, result.error_details
+        assert result.tables_processed == 1
+        assert result.deploy_artifact is not None
+        written = result.deploy_artifact["deploy_sql"] + "".join(result.deploy_artifact["bundle_files"].values())
+        assert "HELPER" not in written
+        assert "helper_codes" not in written
+        manifest = json.loads((emitted_bundle_dir(tmp_path, expected_bundle_name()) / "manifest.json").read_text(encoding="utf-8"))
+        assert manifest["skipped_entities"] == ["helper_codes", "lookup_sheet"]
+
+    @pytest.mark.asyncio
+    async def test_existing_rows_may_lack_required_values(self):
+        """An existing family is only referred to, so its order is not needed. A new family still needs one."""
+        target_model = minimal_target_model(
+            order={"role": "lookup", "public_id": "order_id", "target_table": "tbl_orders"},
+            family={
+                "role": "fact",
+                "public_id": "family_id",
+                "target_table": "tbl_families",
+                "columns": {
+                    "family_name": {"type": "string"},
+                    "order_id": {"type": "integer", "required": True, "nullable": False},
+                },
+                "foreign_keys": [{"entity": "order", "required": True}],
+            },
+        )
+
+        async def validate(new_family_order: int | None):
+            tables = {
+                "order": pd.DataFrame({"system_id": [1], "order_id": [71]}),
+                "family": pd.DataFrame(
+                    {
+                        "system_id": [1, 2],
+                        "family_id": [501, None],
+                        "family_name": ["Existing", "New"],
+                        "order_id": pd.Series([None, new_family_order], dtype="Int64"),
+                    }
+                ),
+            }
+            extra = {
+                "target_model": target_model,
+                "foreign_key_value_sources": {},
+                "identity_assignments": {"family": {1: {"state": ChangeRowState.NEWLY_ALLOCATED_ENTITY, "target_id": 601}}},
+            }
+            return await make_direct_fk_ingester(tables, collision_checker=FakeCollisionChecker(), extra=extra).validate_tables(tables)
+
+        complete = await validate(1)
+        incomplete = await validate(None)
+
+        assert complete.is_valid is True, complete.errors
+        assert incomplete.is_valid is False
+        assert incomplete.errors == ["Entity 'family' has 1 missing required FK value(s) for 'order_id'"]
+
+    @pytest.mark.asyncio
+    async def test_a_provider_row_alone_is_not_a_delivery(self):
+        """The provider row only identifies the delivery, so misnamed entities must not give an empty change request."""
+        tables = {
+            "data_provider": pd.DataFrame({"system_id": [1], "data_provider_id": [51], "data_provider_code": ["SEAD"]}),
+            "misnamed_dataset": pd.DataFrame({"system_id": [1], "dataset_id": [None]}),
+        }
+        ingester = SeadChangeRequestIngester(
+            IngesterConfig(
+                host="localhost",
+                port=5432,
+                dbname="test_db",
+                user="test_user",
+                extra={
+                    "target_model": submission_target_model(),
+                    "submission_context": minimal_submission_context(),
+                    "trusted_project_context": minimal_trusted_project_context(),
+                    "collision_checker": verified_provider_row(),
+                },
+            )
+        )
+
+        validation = await ingester.validate_tables(tables)
+
+        assert validation.is_valid is False
+        assert validation.errors == ["None of the project's entities are in the target model: misnamed_dataset"]
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize(
         ("validate_first", "expected_message"),
         [(True, "Validation failed"), (False, "Direct foreign-key validation failed")],
@@ -1937,7 +2076,9 @@ class TestSeadChangeRequestIngesterIngest:
                             }
                         )
                     },
-                    "target_model": minimal_target_model(sample={"role": "fact", "public_id": "sample_id", "target_table": "tbl_sample"}),
+                    "target_model": minimal_target_model(
+                        sample={"role": "fact", "public_id": "sample_id", "target_table": "tbl_sample", "columns": {"sample_name": {}}}
+                    ),
                     "submission_context": minimal_submission_context(),
                     "mutable_fields_by_entity": {"sample": ["sample_name"]},
                     "existing_row_update_entities": ["sample"],
@@ -2086,7 +2227,7 @@ class TestSeadChangeRequestIngesterIngest:
                 output_folder=str(tmp_path),
                 extra={
                     "tables": {"sample": pd.DataFrame({"sample_id": [None], "sample_date": [pd.Timestamp("2026-05-23")]})},
-                    "target_model": minimal_target_model(sample={"role": "fact", "public_id": "sample_id"}),
+                    "target_model": minimal_target_model(sample={"role": "fact", "public_id": "sample_id", "columns": {"sample_date": {}}}),
                     "submission_context": minimal_submission_context(),
                     "deploy_strategy": "copy_csv",
                     "identity_assignments": {
@@ -2340,8 +2481,8 @@ class TestSeadChangeRequestIngesterIngest:
                             ),
                         },
                         "target_model": minimal_target_model(
-                            sample={"role": "fact", "public_id": "sample_id", "target_table": "tbl_sample"},
-                            site={"role": "fact", "public_id": "site_id", "target_table": "tbl_site"},
+                            sample={"role": "fact", "public_id": "sample_id", "target_table": "tbl_sample", "columns": {"sample_note": {}}},
+                            site={"role": "fact", "public_id": "site_id", "target_table": "tbl_site", "columns": {"site_name": {}}},
                         ),
                         "submission_context": minimal_submission_context(),
                         "deploy_strategy": "copy_csv",
@@ -2558,16 +2699,18 @@ class TestSeadChangeRequestIngesterIngest:
                             ),
                         },
                         "target_model": minimal_target_model(
-                            sample={"role": "fact", "public_id": "sample_id", "target_table": "tbl_sample"},
+                            sample={"role": "fact", "public_id": "sample_id", "target_table": "tbl_sample", "columns": {"sample_name": {}}},
                             taxon={
                                 "role": "classifier",
                                 "public_id": "taxon_id",
                                 "target_table": "tbl_taxon",
+                                "columns": {"taxon_name": {}},
                                 "reconciliation": "reconcile-exact",
                             },
                             sample_taxon={
                                 "role": "bridge",
                                 "target_table": "tbl_sample_taxon",
+                                "columns": {"abundance": {}},
                                 "unique_sets": [["sample_id", "taxon_id"]],
                                 "foreign_keys": [{"entity": "sample"}, {"entity": "taxon"}],
                             },
@@ -2652,16 +2795,18 @@ class TestSeadChangeRequestIngesterIngest:
                             ),
                         },
                         "target_model": minimal_target_model(
-                            sample={"role": "fact", "public_id": "sample_id", "target_table": "tbl_sample"},
+                            sample={"role": "fact", "public_id": "sample_id", "target_table": "tbl_sample", "columns": {"sample_name": {}}},
                             taxon={
                                 "role": "classifier",
                                 "public_id": "taxon_id",
                                 "target_table": "tbl_taxon",
+                                "columns": {"taxon_name": {}},
                                 "reconciliation": "reconcile-exact",
                             },
                             sample_taxon={
                                 "role": "bridge",
                                 "target_table": "tbl_sample_taxon",
+                                "columns": {"abundance": {}},
                                 "unique_sets": [["sample_id", "taxon_id"]],
                                 "foreign_keys": [{"entity": "sample"}, {"entity": "taxon"}],
                             },
@@ -2772,7 +2917,7 @@ class TestSeadChangeRequestIngesterIngest:
         assert (emitted_bundle_dir(tmp_path, bundle_name) / "deploy" / f"{bundle_name}.sql").exists()
 
     @pytest.mark.asyncio
-    async def test_ingest_returns_validation_failure_for_unknown_target_model_table(self):
+    async def test_ingest_returns_validation_failure_when_no_table_is_in_the_target_model(self):
         """Ingest should stop when the source bundle and target model do not align."""
         ingester = SeadChangeRequestIngester(
             IngesterConfig(
@@ -2792,7 +2937,7 @@ class TestSeadChangeRequestIngesterIngest:
 
         assert result.success is False
         assert result.message == "Validation failed"
-        assert result.error_details == "Source table 'sample' is not present in the target model"
+        assert result.error_details == "None of the project's entities are in the target model: sample"
 
 
 def staging_target_model() -> dict:
@@ -3389,7 +3534,14 @@ class TestDeclaredBusinessKeys:
     ):
         extra = {
             "tables": {"sample": frame},
-            "target_model": minimal_target_model(sample={"role": "fact", "public_id": "sample_id", "target_table": "tbl_samples"}),
+            "target_model": minimal_target_model(
+                sample={
+                    "role": "fact",
+                    "public_id": "sample_id",
+                    "target_table": "tbl_samples",
+                    "columns": {key: {} for key in keys},
+                }
+            ),
             "submission_context": minimal_submission_context(),
             "trusted_project_context": minimal_trusted_project_context(
                 business_keys={"sample": keys}, nullable_keys={"sample": nullable_keys} if nullable_keys else {}
