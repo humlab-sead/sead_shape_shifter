@@ -2,9 +2,10 @@
 
 ## Status
 
-- Proposed feature — draft for review
+- Approved 2026-12-20; not implemented
 - Scope: the SEAD change request ingester, its project service and route, and the ingester form
 - Goal: create a complete Change Request for inspection, and see what Shape Shifter would have asked SIMS, without contacting SIMS
+- Implementation: [task plan](CHANGE_REQUEST_DRY_RUN_TASK_PLAN.md)
 
 ## Summary
 
@@ -90,7 +91,7 @@ Placeholder IDs must never reach SEAD. In a dry run:
 - Add `POST /ingesters/sead_change_request/from-project/dry-run`. It takes the same request and needs the same permission as ingest.
 - Add a **Dry run** button beside Validate and Dispatch.
 - The result shows the folder path and **Simulated new identities** per entity. It does not show the deployment instructions.
-- The result states that SIMS was not contacted and lists what was not checked: whether the entity types are enabled, whether SIMS accepts the registered business keys, whether an identity already exists, whether the batch is accepted, and whether the Binding Set needs confirmation. It also gives the number of skipped SEAD checks per entity.
+- The result states that SIMS was not contacted and lists what was not checked: whether the entity types are enabled, whether SIMS accepts the registered business keys, whether an identity already exists, whether the batch is accepted, and whether the Binding Set needs confirmation. It also gives the number of skipped SEAD checks per SEAD table.
 
 Opening the files needs access to the project folder on the server. A download button can follow later.
 
