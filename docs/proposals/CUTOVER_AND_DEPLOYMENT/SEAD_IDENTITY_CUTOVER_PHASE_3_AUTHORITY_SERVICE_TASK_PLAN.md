@@ -427,6 +427,8 @@ Deviations from `T5.2`:
 
 The upgrade warning about the host policy file and `taxa_tree_master` is in [sead_authority_service#162](https://github.com/humlab-sead/sead_authority_service/pull/162). The container and the dump file are kept. Gate 3 is not passed: the Shape Shifter plan is not done.
 
+**`V-7`, 2026-12-20,** with the changes of [sead_authority_service#167](https://github.com/humlab-sead/sead_authority_service/pull/167), merged into `dev`: 48 passed, none failed or skipped. The earlier failure and skip had causes in the tests and the helper database, not in the released code: the test session did not register the classifiers, the helper database had an `authority` schema from before `label_ambiguous`, and nothing created the `sample_group` allocator. The schema was installed again in the helper database, and `docs/DEVELOPMENT.md` now says how.
+
 Outside the files that `T5.1` names, the row for the reconciliation contract proposal in the proposals index now says that it is implemented. The documented database roles of the backfill and coverage check were also tried on the container, with only those grants.
 
 ## Acceptance-Criteria Coverage
@@ -508,8 +510,7 @@ podman stop sead-identity-backfill
 ## Definition Of Done
 
 * [x] Each criterion covered here has a passing validation result recorded in this plan.
-* [ ] `V-1` to `V-9` pass, and no test written for this plan was skipped.
-  Open because `V-7` has one failing test, `test_phase1_record_selection_read_only`, and one skipped test. Unchanged `72449a9` has both.
+* [x] `V-1` to `V-9` pass, and no test written for this plan was skipped.
 * [x] The behavior listed under "Must keep working" still has passing tests.
 * [x] The entity set, the policy file and the documentation agree with the target model version that the entity set names.
 * [x] All deliverables are complete and released.
