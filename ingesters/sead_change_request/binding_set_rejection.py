@@ -21,14 +21,15 @@ def is_rejectable_binding_set(sims_client: Any | None, binding_set_uuid: str | N
     return sims_client is not None and bool(binding_set_uuid) and binding_set_state == "proposed"
 
 
-def confirming_cannot_fix(direct_fk_diagnostics: list[str], projection_if_confirmed: TargetProjectionResult) -> bool:
+def confirming_cannot_fix(package_diagnostics: list[str], projection_if_confirmed: TargetProjectionResult) -> bool:
     """Returns True when the run would still fail after the Binding Set is confirmed.
 
-    A direct foreign key diagnostic never comes from a row that waits for confirmation. A projection
+    A package diagnostic (direct foreign key or tracked row) is about a packaged row, and a row that
+    waits for confirmation is not packaged. A projection
     diagnostic that remains when projection is run with the assignments from before the rows were
     blocked would also appear on the rerun after a confirm.
     """
-    return bool(direct_fk_diagnostics) or bool(projection_if_confirmed.diagnostics)
+    return bool(package_diagnostics) or bool(projection_if_confirmed.diagnostics)
 
 
 async def reject_binding_set(sims_client: Any, binding_set_uuid: str) -> str:

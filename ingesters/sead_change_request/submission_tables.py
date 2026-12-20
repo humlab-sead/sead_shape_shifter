@@ -1,7 +1,5 @@
 """Build submission metadata tables for SEAD change requests."""
 
-from uuid import uuid4
-
 import pandas as pd
 
 from ingesters.sead_change_request.contracts import SourceTableBundle, SubmissionContext
@@ -54,7 +52,6 @@ def build_submission_source_bundle(
                 "submission_name": [submission_context.submission_name],
                 "source_name": [submission_context.project_name],
                 "data_types": [submission_context.datatype],
-                "submission_uuid": [str(uuid4())],
             }
         ),
     }

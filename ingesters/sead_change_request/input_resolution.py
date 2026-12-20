@@ -5,7 +5,7 @@ from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pandas as pd
 from pydantic import ValidationError as PydanticValidationError
@@ -780,7 +780,16 @@ def _resolve_identity_assignment(entity_name: str, row_index: object, assignment
     if note is not None and not isinstance(note, str):
         raise IdentityAssignmentError(f"Identity assignment for '{entity_name}' row '{row_index}' note must be a string")
 
-    return IdentityAssignment(state=normalized_state, target_id=target_id, note=note)
+    tracked_identity_uuid = assignment.get("tracked_identity_uuid")
+    if tracked_identity_uuid is not None:
+        try:
+            tracked_identity_uuid = str(UUID(str(tracked_identity_uuid)))
+        except ValueError as exc:
+            raise IdentityAssignmentError(
+                f"Identity assignment for '{entity_name}' row '{row_index}' tracked_identity_uuid must be a UUID"
+            ) from exc
+
+    return IdentityAssignment(state=normalized_state, target_id=target_id, note=note, tracked_identity_uuid=tracked_identity_uuid)
 
 
 def _resolve_staging_target_schema(config: IngesterConfig) -> str | None:

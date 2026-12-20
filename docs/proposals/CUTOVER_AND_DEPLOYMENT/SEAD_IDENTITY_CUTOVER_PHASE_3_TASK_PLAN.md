@@ -199,7 +199,7 @@ Deviation in `T1.1`: the refreshed reference has one change that the task does n
 
 **Tasks:**
 
-* [ ] `T2.1` **Change:** Keep the UUID from the SIMS answer.
+* [x] `T2.1` **Change:** Keep the UUID from the SIMS answer.
   * **Target:** `contracts.py::IdentityAssignment` and `ResolvedIdentityTable`; `orchestration.py::orchestrate_identity_assignments`; `identity_resolution.py::_resolve_table`; `input_resolution.py::_resolve_identity_assignment`.
   * **Implementation:**
     1. Add `tracked_identity_uuid: str | None` to `IdentityAssignment`. Set it from the outcome wherever the state becomes `NEWLY_ALLOCATED_ENTITY` through SIMS, including a `matched` outcome whose row is not yet in SEAD.
@@ -207,7 +207,7 @@ Deviation in `T1.1`: the refreshed reference has one change that the task does n
     3. Add a `tracked_identity_uuids` series to `ResolvedIdentityTable`, filled like `resolved_target_ids`.
     4. Accept an optional `tracked_identity_uuid` in the `identity_assignments` input. Refuse a value that is not a UUID.
   * **Validation:** `V-2`. Cases in `test_sead_change_request_orchestration.py`, `test_sead_change_request_identity_resolution.py` and `test_sead_change_request_input_resolution.py`: new outcome, matched but absent row, missing UUID, invalid input.
-* [ ] `T2.2` **Change:** Put the UUID in the package, and report rows that cannot be written correctly.
+* [x] `T2.2` **Change:** Put the UUID in the package, and report rows that cannot be written correctly.
   * **Target:** `package_builder.py::build_change_request_package` and `build_staging_package`; `contracts.py::ChangeRequestPackage`; `tracked_rows.py` `NEW`; `preparation.py::prepare_change_request`; `result_builders.py`; `binding_set_rejection.py::confirming_cannot_fix`.
   * **Implementation:**
     1. A *tracked insert* is a packaged row in state `NEWLY_ALLOCATED_ENTITY` whose entity has effective identity `tracked` or `reconciled` and a `target_table`. Define this once, in `tracked_rows.py`.
@@ -217,17 +217,31 @@ Deviation in `T1.1`: the refreshed reference has one change that the task does n
     5. After the package is built, report tracked inserts without a UUID, or without a submission ID in the package. Store the messages in a new `PreparationResult.tracked_row_diagnostics`. Handle it like `direct_fk_diagnostics` in validation, in `check_ingestion_preconditions` and in the decision to reject a Binding Set.
   * **Constraints:** Rows that only wait for a Binding Set to be confirmed are not in the package, so they must not produce these messages. Existing and child rows need no UUID.
   * **Validation:** `V-2`. Cases in `test_sead_change_request_package_builder.py` and `test_sead_change_request_ingester.py`: UUID written for both builders; a project-supplied UUID replaced; an update leaves the UUID out; no `public_uuid`, or no `submission` entity, stops before SIMS with no call made; an unconfirmed Binding Set gives only the pending confirmation report; an entity with a UUID still gets its curated values.
-* [ ] `T2.3` **Change:** Stop generating `submission_uuid`.
+* [x] `T2.3` **Change:** Stop generating `submission_uuid`.
   * **Target:** `submission_tables.py::build_submission_source_bundle`.
   * **Current → required:** `str(uuid4())` → the column is left out, and `T2.2` adds the SIMS value.
   * **Validation:** `V-2`. Change the UUID assertion in `test_sead_change_request_submission_tables.py`, and assert the SIMS value in an ingester test.
-* [ ] `T2.4` **Change:** Update the existing tests.
+* [x] `T2.4` **Change:** Update the existing tests.
   * **Target:** `backend/tests/ingesters/tracked_model_helpers.py` `NEW`, and the tests in `backend/tests/ingesters/` that insert tracked rows.
   * **Implementation:** The helper adds `public_uuid` and the submission entities to a small target model and gives fixed UUIDs to the SIMS doubles. Use it in the failing tests.
   * **Constraints:** Change the test data only. If a test fails for another reason, stop and find out why.
   * **Validation:** `V-2`.
 
 **Completion evidence:** `V-2` passes, and `uuid4` is no longer used in `submission_tables.py`. The uses in `ingester.py` and `input_resolution.py` create run IDs and stay.
+
+**Results, 2026-12-20,** on `7b009aff` with the Area 2 changes:
+
+| Check | Result |
+|---|---|
+| `V-2` | Pass: 575 passed, 23 skipped (17 new tests) |
+| `make check-layer-imports` | Pass |
+| Lint, changed Python files | Black, isort, Ruff and pylint pass |
+
+Deviations:
+
+- `T2.2`: the check before SIMS reports a missing `submission` entity only when tracked rows are planned for allocation, so a run that only updates or refers to rows still works with `sead_taxa_tree_model.yml`.
+- `T2.4`: a model with a `submission` entity also makes the ingester require a trusted project context and a confirmed provider row, so the helper supplies both. It states that the submission already exists, so the tests that are not about the submission get no extra rows.
+- `T2.4`: besides test data, some expectations changed. Expected SQL and payloads now include the UUID. The direct foreign key test without a lookup now expects "cannot verify", because a run that adds tracked rows always has a target connection. One test picks the `site` table by name instead of by position. One SIMS double now lists `submission` in its capabilities.
 
 ### Area 3: Guard deployments and record the added rows
 
@@ -416,7 +430,7 @@ Run `V-1` to `V-4` side by side; they do not depend on each other.
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
 | Area 1 | Done | None | [#995](https://github.com/humlab-sead/sead_shape_shifter/pull/995) is merged into `dev`, not released. The Authority Service `T1.2` can now use `public_uuid`. See the results under Area 1. |
-| Area 2 | Not started | `T1.2` | |
+| Area 2 | Done | `T1.2` | See the results under Area 2. Not released. |
 | Area 3 | Not started | `T1.2`, `T2.2` | Closes #929 |
 | Area 4 | Not started | None | Can run alongside Areas 1 to 3 |
 | Area 5 | Not started | Areas 1 to 4 | `T5.3` waits for the Authority Service |

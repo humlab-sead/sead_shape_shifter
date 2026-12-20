@@ -3,6 +3,7 @@
 import pandas as pd
 import pytest
 
+from backend.tests.ingesters.tracked_model_helpers import tracked_uuid
 from ingesters.sead_change_request import ChangeRowState, SubmissionContext, orchestrate_identity_assignments, plan_table
 from ingesters.sead_change_request.contracts import (
     DatabaseSequenceReservationError,
@@ -92,7 +93,7 @@ class FakeSimsClient:
                 outcomes.append({"target_id": item.approved_aggregate_id, "tracked_identity_uuid": None})
             else:
                 self.allocated_entities.append(item.entity_name)
-                outcome = {"target_id": self.target_id, "tracked_identity_uuid": None}
+                outcome = {"target_id": self.target_id, "tracked_identity_uuid": tracked_uuid(item.entity_name, self.target_id)}
                 if self.outcome is not None:
                     outcome["outcome"] = self.outcome
                 outcomes.append(outcome)
@@ -550,8 +551,8 @@ class TestOrchestrateIdentityAssignments:
             sims_client.batch_calls.append(list(items))
             return {
                 "outcomes": [
-                    {"target_id": 1001, "tracked_identity_uuid": None},
-                    {"target_id": 1002, "tracked_identity_uuid": None},
+                    {"target_id": 1001, "tracked_identity_uuid": tracked_uuid("sample", 1001)},
+                    {"target_id": 1002, "tracked_identity_uuid": tracked_uuid("sample", 1002)},
                 ],
                 "binding_set_uuid": sims_client.binding_set_uuid,
                 "binding_set_state": sims_client.binding_set_state,
@@ -993,3 +994,45 @@ class TestAssignmentsIfConfirmed:
 
         assert raised.value.binding_set_uuid == "binding-123"
         assert isinstance(raised.value.__cause__, RuntimeError)
+
+
+class TestTrackedIdentityUuid:
+    """The UUID that SIMS issued is kept with the assignment of a new row."""
+
+    @staticmethod
+    def _planned_sample() -> PlannedTable:
+        return plan_table("sample", pd.DataFrame({"sample_id": [None]}), EntitySpec(role="fact", public_id="sample_id"))
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("outcome", ["new", "matched"])
+    async def test_new_entity_keeps_the_sims_uuid(self, outcome: str):
+        """A new outcome, and a matched outcome whose row is not in SEAD, both keep the UUID."""
+        entity_spec = EntitySpec(role="fact", public_id="sample_id", target_table="tbl_samples")
+
+        result = await orchestrate_identity_assignments(
+            [self._planned_sample()],
+            minimal_submission_context(),
+            sims_client=FakeSimsClient(outcome=outcome),
+            target_row_lookup=FakeTargetRowLookup(set()),
+            target_model_entities={"sample": entity_spec},
+        )
+
+        assignment = result.assignments["sample"][0]
+        assert assignment.state == ChangeRowState.NEWLY_ALLOCATED_ENTITY
+        assert assignment.tracked_identity_uuid == tracked_uuid("sample", 501)
+
+    @pytest.mark.asyncio
+    async def test_new_entity_without_a_uuid_is_blocked(self):
+        class NoUuidSimsClient(FakeSimsClient):
+            async def resolve_batch(self, items, submission_context):
+                batch = await super().resolve_batch(items, submission_context)
+                batch["outcomes"][0]["tracked_identity_uuid"] = None
+                return batch
+
+        result = await orchestrate_identity_assignments(
+            [self._planned_sample()], minimal_submission_context(), sims_client=NoUuidSimsClient()
+        )
+
+        assignment = result.assignments["sample"][0]
+        assert assignment.state == ChangeRowState.BLOCKED_UNRESOLVED
+        assert assignment.note == "SIMS returned no tracked identity UUID for 'sample' row '0' with target ID 501"

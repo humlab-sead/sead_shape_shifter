@@ -1,7 +1,6 @@
 """Tests for derived SEAD submission metadata tables."""
 
 from datetime import datetime
-from uuid import UUID
 
 import pandas as pd
 import pytest
@@ -49,7 +48,7 @@ def test_builds_submission_metadata_and_links_only_new_datasets() -> None:
     assert submission["submission_identifier"] == "PILOT_BUGS"
     assert submission["data_provider_id"] == 1
     assert submission["submission_state_id"] == 1
-    assert UUID(submission["submission_uuid"])
+    assert "submission_uuid" not in result.tables["submission"].columns
     assert result.tables["dataset"]["submission_id"].isna().tolist() == [False, True]
     assert result.tables["dataset"].iloc[0]["submission_id"] == 1
 

@@ -14,6 +14,7 @@ from ingesters.sead_change_request.contracts import (
     ResolvedIdentityTable,
     TargetProjectionResult,
 )
+from ingesters.sead_change_request.tracked_rows import resolve_submission_id, write_tracked_uuids
 from src.reconciliation.mapping_model import LocalOnlyApproval, encode_local_key
 from src.target_model.models import TargetModel
 
@@ -85,6 +86,11 @@ def build_change_request_package(
             (local_only_approvals or {}).get(entity_name, {}),
             {ChangeRowState.NEWLY_ALLOCATED_ENTITY},
         )
+        entity_spec = target_model.entities.get(entity_name) if target_model is not None else None
+        if entity_spec is not None:
+            row_column_presence = write_tracked_uuids(
+                entity_spec, package_frame, package_row_states, resolved_table.tracked_identity_uuids, row_column_presence
+            )
 
         tables[entity_name] = ChangeRequestTable(
             name=entity_name,
@@ -107,6 +113,7 @@ def build_change_request_package(
         warnings=list(projection_result.diagnostics),
         infos=infos,
         direct_foreign_keys=_select_direct_foreign_keys(tables, foreign_key_value_sources, target_model),
+        submission_id=resolve_submission_id(identity_result),
     )
 
 
@@ -163,6 +170,10 @@ def build_staging_package(
             (local_only_approvals or {}).get(planned_table.entity_name, {}),
             {ChangeRowState.NEWLY_ALLOCATED_ENTITY, ChangeRowState.PENDING_DEPLOYMENT_ID},
         )
+        if entity_spec is not None:
+            row_column_presence = write_tracked_uuids(
+                entity_spec, staged_frame, staged_row_states, resolved_table.tracked_identity_uuids, row_column_presence
+            )
         tables[planned_table.entity_name] = ChangeRequestTable(
             name=planned_table.entity_name,
             frame=staged_frame,
@@ -181,6 +192,7 @@ def build_staging_package(
         known_id_mappings=known_id_mappings,
         direct_foreign_keys=direct_foreign_keys,
         target_schema=target_schema,
+        submission_id=resolve_submission_id(identity_result),
     )
 
 
