@@ -257,12 +257,12 @@ All three tasks add `DO` blocks. Put the SQL rendering in `deploy_guards.py` wit
 
 **Tasks:**
 
-* [ ] `T3.1` **Change:** Fail when an update matches no row.
+* [x] `T3.1` **Change:** Fail when an update matches no row.
   * **Target:** `sql_builder.py::_render_update_statement`, used by `inline_insert` and `copy_csv`.
   * **Implementation:** Wrap the existing `UPDATE` in a block that runs it and raises an exception when `NOT FOUND`. The message names the table, the ID column and the ID.
   * **Constraints:** Keep the `UPDATE` text itself unchanged. `inline_staging` keeps refusing updates.
   * **Validation:** `V-2`, `V-6`. Update the exact-text assertions in `test_sead_change_request_sql_builder.py`. Add a value that contains `$$`.
-* [ ] `T3.2` **Change:** Fail when an unconstrained reference points to a missing row.
+* [x] `T3.2` **Change:** Fail when an unconstrained reference points to a missing row.
   * **Target:** all three strategies in `sql_builder.py`; `inline_staging_sql.py::render_inline_staging_deploy`.
   * **Implementation:**
     1. For each packaged entity and each column with `reference_entity`, emit one block after all inserts and updates and before `COMMIT`. It raises an exception that names the source table, the column and the first missing ID.
@@ -270,7 +270,7 @@ All three tasks add `DO` blocks. Put the SQL rendering in `deploy_guards.py` wit
     3. `inline_staging`: check the column in the entity's staging table, because its values may be resolved during deployment. Use the target schema for the referenced table.
   * **Constraints:** The check runs last, so a row may refer to a parent inserted by the same change request. Null references are allowed.
   * **Validation:** `V-2`, `V-6`.
-* [ ] `T3.3` **Change:** Record each tracked insert in `tbl_submission_tracked_entities`.
+* [x] `T3.3` **Change:** Record each tracked insert in `tbl_submission_tracked_entities`.
   * **Target:** the same three strategies, after `T3.2`'s blocks.
   * **Implementation:**
     1. Emit one block per entity with tracked inserts. Insert `submission_id`, `tracked_entity_type_id` and `entity_uuid`, looking up the type in `tbl_tracked_entity_types` by entity name.
@@ -278,7 +278,7 @@ All three tasks add `DO` blocks. Put the SQL rendering in `deploy_guards.py` wit
     3. Leave out the primary key, so SEAD assigns it. `inline_staging` uses the target schema.
   * **Constraints:** Include the new submission row itself. Leave out existing rows, updates, grouped child labels, and rows of `child` and `derived` entities.
   * **Validation:** `V-2`, `V-6`, `V-7`.
-* [ ] `T3.4` **Change:** Test the SQL on a small disposable schema, and document it.
+* [x] `T3.4` **Change:** Test the SQL on a small disposable schema, and document it.
   * **Target:** `backend/tests/ingesters/test_sead_change_request_deploy_guards_postgres.py` `NEW`; the schema in `test_sead_change_request_inline_staging.py`; the model and schema in `test_sead_change_request_direct_fk_postgres.py`; `README.md`; `DIAGRAMS.md`.
   * **Implementation:** Create a schema with the two record tables, one tracked parent, one tracked table with an unconstrained reference, and one child table with a sequence. Run each case for every strategy that supports it; `copy_csv` needs `psql`. After a failure, assert that no table has a new row. Cases:
     1. An update of a missing row fails; an update of an existing row succeeds (`inline_insert`, `copy_csv`).
@@ -289,6 +289,23 @@ All three tasks add `DO` blocks. Put the SQL rendering in `deploy_guards.py` wit
   * **Validation:** `V-6`. Cases 1 and 2 must fail on the code before `T3.1` and `T3.2`.
 
 **Completion evidence:** `V-6` passes with no skipped tests.
+
+**Results, 2026-12-20,** on `39a4d7eb` with the Area 3 changes:
+
+| Check | Result |
+|---|---|
+| `V-6` | Pass: 31 passed, none skipped. The temporary container was removed afterwards. |
+| `V-6` cases 1 and 2 on the code before this area | Fail, as required: all 5 tests of the two cases |
+| `V-2` | Pass: 590 passed, 39 skipped (15 new tests and 16 more disposable-database tests) |
+| `make test` | 6552 passed, 58 skipped |
+| `make check-layer-imports` | Pass |
+| Lint, changed Python files | Black, isort, Ruff and pylint pass |
+
+Deviations:
+
+- `T3.3`: tracked-row records are written only for entities that declare `public_uuid`. A run that adds tracked rows of an entity without one fails in preparation, so only the SQL builder's own tests reach that case. Rendering fails if a covered row has no UUID or the package has no submission ID.
+- `T3.4`: child rows are added only in the `inline_staging` case, because the other strategies do not add rows that get their ID from a sequence.
+- `T3.4`: the inline staging test tables also needed `tbl_datasets.submission_id`, which the ingester fills once the model has a `submission` entity. The direct foreign key test states that the provider row exists instead of reading it from the database.
 
 ### Area 4: Accept ID `0`
 
@@ -433,7 +450,7 @@ Run `V-1` to `V-4` side by side; they do not depend on each other.
 |---|---|---|---|
 | Area 1 | Done | None | [#995](https://github.com/humlab-sead/sead_shape_shifter/pull/995) is merged into `dev`, not released. The Authority Service `T1.2` can now use `public_uuid`. See the results under Area 1. |
 | Area 2 | Done | `T1.2` | See the results under Area 2. Not released. |
-| Area 3 | Not started | `T1.2`, `T2.2` | Closes #929 |
+| Area 3 | Done | `T1.2`, `T2.2` | Closes #929. See the results under Area 3. Not released. |
 | Area 4 | Not started | None | Can run alongside Areas 1 to 3 |
 | Area 5 | Not started | Areas 1 to 4 | `T5.3` waits for the Authority Service |
 
