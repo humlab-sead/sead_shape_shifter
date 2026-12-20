@@ -2600,7 +2600,7 @@ class TestSeadChangeRequestIngesterIngest:
         assert result.deploy_artifact["metadata"]["change_request_associated"] is True
         assert result.deploy_artifact["metadata"]["deploy_strategy"] == "inline_insert"
         assert result.deploy_artifact["metadata"]["verify_placeholder"] is True
-        assert result.deploy_artifact["metadata_artifact"]["deploy_statement_count"] == 3
+        assert result.deploy_artifact["metadata_artifact"]["deploy_statement_count"] == 5  # 3 inserts, 2 tracked-row records
         assert result.deploy_artifact["metadata_artifact"]["deploy_strategy"] == "inline_insert"
         assert result.deploy_artifact["metadata_artifact"]["verify_placeholder"] is True
         assert 'INSERT INTO "tbl_sample" ("sample_id", "sample_name", "sample_uuid") VALUES (501, ' in result.deploy_artifact["deploy_sql"]
