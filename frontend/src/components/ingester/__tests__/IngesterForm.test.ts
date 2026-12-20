@@ -138,6 +138,7 @@ const stubs = {
   VBtn: { name: 'VBtn', props: ['disabled'], template: '<button><slot /></button>' },
   VIcon: true,
   VSpacer: true,
+  IngesterMessages: false, // render the real component
 }
 
 function mountForm(props: { excludedIngesterKeys?: string[]; projectName?: string; projectLoading?: boolean } = {}) {
@@ -390,6 +391,37 @@ describe('IngesterForm', () => {
     expect(result()).not.toContain('Files')
   })
 
+  it('groups many row errors per entity for a dry run, Dispatch and Validate', async () => {
+    const errors = [
+      "Entity 'taxa' has 1200 row(s) without a resolved target ID for 'taxon_id'",
+      ...Array.from({ length: 1200 }, (_, row) => `Entity 'taxa' row '${row}': No approval for this business key`),
+    ]
+    ingesterStore.dryRunResult = {
+      ...dryRunResult,
+      success: false,
+      message: 'Validation failed',
+      error_details: errors.join('\n'),
+    }
+    ingesterStore.ingestionResult = {
+      success: false,
+      records_processed: 0,
+      message: 'Validation failed',
+      error_details: errors.join('\n'),
+      output_expectation_results: [],
+    }
+    ingesterStore.validationResult = { is_valid: false, errors, warnings: [], infos: [] }
+
+    const lists = mountForm({ projectName: 'pilot_bugs' }).findAll('[data-testid="ingester-messages"]')
+
+    expect(lists).toHaveLength(3)
+    for (const list of lists) {
+      expect(list.findAll('li')).toHaveLength(2)
+      expect(list.text()).toContain('taxa (1201 messages)')
+      expect(list.text()).toContain('No approval for this business key')
+      expect(list.text()).toContain('1200 rows: 0–1199')
+    }
+  })
+
   it('clears the dry-run result on Dispatch and Reset', async () => {
     const wrapper = mountForm({ projectName: 'pilot_bugs' })
     const vm = wrapper.vm as unknown as { formValid: boolean; handleIngest: () => Promise<void>; resetForm: () => void }
@@ -415,7 +447,8 @@ describe('IngesterForm', () => {
 
     const wrapper = mountForm()
 
-    expect(wrapper.text()).toContain("Entity 'sample' has duplicate values for declared business key 'sample_code'.")
+    expect(wrapper.text()).toContain('sample (1 message)')
+    expect(wrapper.text()).toContain("has duplicate values for declared business key 'sample_code'.")
   })
 
   it('prefills project-derived submission context fields and exposes backend-matched validation rules', async () => {
