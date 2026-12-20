@@ -1,3 +1,19 @@
+# [2.14.0](https://github.com/humlab-sead/sead_shape_shifter/compare/v2.13.1...v2.14.0) (2026-12-20)
+
+
+### Bug Fixes
+
+* **ingester:** generate change requests with the standard target model ([72792c9](https://github.com/humlab-sead/sead_shape_shifter/commit/72792c941384714a8d9f3414bff5e9e2e9563ee8))
+* **ingester:** write NumPy numbers as plain SQL numbers ([28c6914](https://github.com/humlab-sead/sead_shape_shifter/commit/28c69149c888132cc66236d37584f425397397c8))
+
+
+### Features
+
+* **reconciliation:** accept 0 as a target ID ([45bedb2](https://github.com/humlab-sead/sead_shape_shifter/commit/45bedb263a04e988831eace49547594dbba20004))
+* **ingester:** check deployments and record added tracked rows ([7190b98](https://github.com/humlab-sead/sead_shape_shifter/commit/7190b988b9212905f52dbcca27c64572ffdfdced)), closes [#929](https://github.com/humlab-sead/sead_shape_shifter/issues/929)
+* **target-model:** declare uuid columns in the sead target models ([33fcaae](https://github.com/humlab-sead/sead_shape_shifter/commit/33fcaaeb33a7d6bbb3c3b5082f97cf3ceae9ab9b))
+* **ingester:** write SIMS UUIDs into new tracked rows ([e1c2b6c](https://github.com/humlab-sead/sead_shape_shifter/commit/e1c2b6c294caf59f84ae3ccb9f1875fbca019b5e))
+
 ## [2.13.1](https://github.com/humlab-sead/sead_shape_shifter/compare/v2.13.0...v2.13.1) (2026-12-19)
 
 
