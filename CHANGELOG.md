@@ -1,3 +1,19 @@
+# [2.15.0](https://github.com/humlab-sead/sead_shape_shifter/compare/v2.14.0...v2.15.0) (2026-12-20)
+
+
+### Bug Fixes
+
+* **target-model:** check required values only in new rows ([eabcf72](https://github.com/humlab-sead/sead_shape_shifter/commit/eabcf72f0c6b82fd5f68131842f543e6a3a6afda))
+* **validation:** reject public_id fills that give wrong IDs ([9d46b7c](https://github.com/humlab-sead/sead_shape_shifter/commit/9d46b7cbde819c5c96f502709dd800d6e7dfea1f))
+* **ingesters:** write only what the target model lists ([d5453e7](https://github.com/humlab-sead/sead_shape_shifter/commit/d5453e78a0f3232bb4ea584c31906975e08de2f3)), closes [#829](https://github.com/humlab-sead/sead_shape_shifter/issues/829) [#1021](https://github.com/humlab-sead/sead_shape_shifter/issues/1021)
+
+
+### Features
+
+* **validation:** let an extra column fill public_id ([ebf85df](https://github.com/humlab-sead/sead_shape_shifter/commit/ebf85df2570eb8c9dcadf2c9f2897d42778a06e4)), closes [#1023](https://github.com/humlab-sead/sead_shape_shifter/issues/1023)
+* **target-models:** support change requests from taxa-only projects ([d0f80e4](https://github.com/humlab-sead/sead_shape_shifter/commit/d0f80e43d3b72943bb597d23f2b79296629a0f1f))
+* **deployment:** sync provider registry and target models to hosts ([7c001a6](https://github.com/humlab-sead/sead_shape_shifter/commit/7c001a63252aa160fa172e93206fcb06fb9dab95))
+
 # [2.14.0](https://github.com/humlab-sead/sead_shape_shifter/compare/v2.13.1...v2.14.0) (2026-12-20)
 
 
