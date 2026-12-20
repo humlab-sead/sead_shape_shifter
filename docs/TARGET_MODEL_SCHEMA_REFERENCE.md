@@ -24,6 +24,7 @@ Unknown keys in these sections are rejected because each model uses `extra="forb
 - `entities.<entity_name>.domains[]`: string (list item)
 - `entities.<entity_name>.target_table`: string | null (optional)
 - `entities.<entity_name>.public_id`: string | null (optional)
+- `entities.<entity_name>.public_uuid`: string | null (optional)
 - `entities.<entity_name>.public_id_generation`: string | null (optional)
 - `entities.<entity_name>.columns`: map[string, ColumnSpec] (optional)
 - `entities.<entity_name>.columns.<column_name>`: ColumnSpec (map value)
@@ -34,6 +35,7 @@ Unknown keys in these sections are rejected because each model uses `extra="forb
 - `entities.<entity_name>.columns.<column_name>.type`: string | null (optional)
 - `entities.<entity_name>.columns.<column_name>.nullable`: boolean | null (optional)
 - `entities.<entity_name>.columns.<column_name>.description`: string | null (optional)
+- `entities.<entity_name>.columns.<column_name>.reference_entity`: string | null (optional)
 - `entities.<entity_name>.unique_sets`: list[list[string]] (optional)
 - `entities.<entity_name>.unique_sets[]`: list[string] (list item)
 - `entities.<entity_name>.foreign_keys`: list[ForeignKeySpec] (optional)
@@ -91,6 +93,7 @@ Values under `entities.<entity_name>` for each target entity.
 | domains | list[string] | No | [] | - |
 | target_table | string \| null | No | null | null |
 | public_id | string \| null | No | null | null |
+| public_uuid | string \| null | No | null | null |
 | public_id_generation | string \| null | No | null | null |
 | columns | map[string, ColumnSpec] | No | {} | - |
 | unique_sets | list[list[string]] | No | [] | - |
@@ -113,6 +116,7 @@ Values under `entities.<entity_name>.columns.<column_name>` for each declared co
 | type | string \| null | No | null | null |
 | nullable | boolean \| null | No | null | null |
 | description | string \| null | No | null | null |
+| reference_entity | string \| null | No | null | null |
 
 Additional keys allowed: No
 

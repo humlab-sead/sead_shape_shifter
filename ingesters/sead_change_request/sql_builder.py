@@ -19,6 +19,7 @@ from ingesters.sead_change_request.contracts import (
     SubmissionContext,
     resolve_bundle_name,
 )
+from ingesters.sead_change_request.deploy_guards import render_guarded_update, render_reference_check, render_tracked_records
 from ingesters.sead_change_request.inline_staging_sql import render_inline_staging_deploy
 from ingesters.sead_change_request.sql_rendering import (
     drop_timezone,
@@ -88,6 +89,7 @@ class InlineInsertDeployStrategy:
                             entity_spec.public_id,
                             package_table.mutable_fields,
                             column_types,
+                            public_uuid_column=entity_spec.public_uuid,
                         )
                     )
                 else:
@@ -95,6 +97,7 @@ class InlineInsertDeployStrategy:
                     insert_row = row.loc[[column for column in row.index if column in present_columns]]
                     statements.append(_render_insert_statement(table_name, insert_row, generated_columns, column_types))
 
+        statements.extend(_render_final_checks(change_package, target_model))
         deploy_sql_lines = ["BEGIN;", "SET CONSTRAINTS ALL DEFERRED;"]
         deploy_sql_lines.extend(statements)
         deploy_sql_lines.append("COMMIT;")
@@ -171,9 +174,11 @@ class CopyCsvDeployStrategy:
                             entity_spec.public_id,
                             package_table.mutable_fields,
                             column_types,
+                            public_uuid_column=entity_spec.public_uuid,
                         )
                     )
 
+        statements.extend(_render_final_checks(change_package, target_model))
         deploy_sql_lines = ["BEGIN;", "SET CONSTRAINTS ALL DEFERRED;"]
         deploy_sql_lines.extend(statements)
         deploy_sql_lines.append("COMMIT;")
@@ -547,8 +552,12 @@ def _render_update_statement(
     public_id_column: str | None,
     mutable_fields: list[str] | None,
     column_types: dict[str, str | None] | None = None,
+    public_uuid_column: str | None = None,
 ) -> str:
-    """Render a single UPDATE statement for an accepted existing-row update."""
+    """Render an UPDATE for an accepted existing-row update that fails when it matches no row.
+
+    Never sets the UUID column.
+    """
     if not public_id_column:
         raise ValueError(f"Cannot render update statement for '{table_name}' without public_id metadata")
     if public_id_column not in row.index:
@@ -557,15 +566,71 @@ def _render_update_statement(
         )
 
     declared_types = column_types or {}
-    set_columns = update_assignment_columns(row, public_id_column, mutable_fields)
+    set_columns = [column for column in update_assignment_columns(row, public_id_column, mutable_fields) if column != public_uuid_column]
     if not set_columns:
         raise ValueError(f"Cannot render update statement for '{table_name}' because no mutable columns were available")
 
     assignments = ", ".join(
         f"{_quote_identifier(column)} = {_render_literal(row[column], declared_types.get(column))}" for column in set_columns
     )
-    where_clause = f"{_quote_identifier(public_id_column)} = {_render_literal(row[public_id_column], declared_types.get(public_id_column))}"
-    return f"UPDATE {_quote_identifier(table_name)} SET {assignments} WHERE {where_clause};"
+    id_literal = _render_literal(row[public_id_column], declared_types.get(public_id_column))
+    update_sql = f"UPDATE {_quote_identifier(table_name)} SET {assignments} WHERE {_quote_identifier(public_id_column)} = {id_literal};"
+    return render_guarded_update(update_sql, table_name, public_id_column, id_literal)
+
+
+def _render_final_checks(change_package: ChangeRequestPackage, target_model: TargetModel) -> list[str]:
+    """Return the blocks that run after all inserts and updates: reference checks, then tracked-row records."""
+    return _render_written_reference_checks(change_package, target_model) + render_tracked_records(change_package, target_model)
+
+
+def _render_written_reference_checks(change_package: ChangeRequestPackage, target_model: TargetModel) -> list[str]:
+    """Return one check per column with ``reference_entity`` for which the package writes an ID."""
+    statements: list[str] = []
+    for entity_name, package_table in change_package.tables.items():
+        entity_spec = target_model.entities[entity_name]
+        for column, column_spec in entity_spec.columns.items():
+            if column_spec.reference_entity is None or column not in package_table.frame.columns:
+                continue
+            ids = _written_reference_ids(package_table, entity_spec, column)
+            if not ids:
+                continue
+            referenced_spec = target_model.entities[column_spec.reference_entity]
+            values = ", ".join(f"({value})" for value in ids)
+            statements.append(
+                render_reference_check(
+                    source_table=entity_spec.target_table or entity_name,
+                    column=column,
+                    referenced_rows=f"(VALUES {values}) AS referenced({_quote_identifier(column)})",
+                    target_relation=_quote_identifier(str(referenced_spec.target_table)),
+                    target_id_column=str(referenced_spec.public_id),
+                )
+            )
+    return statements
+
+
+def _written_reference_ids(package_table: ChangeRequestTable, entity_spec: EntitySpec, column: str) -> list[str]:
+    """Return the distinct non-null IDs that the package writes to one column, as SQL literals.
+
+    An updated row counts only when the update sets the column.
+    """
+    generated_columns = {name for name, column_spec in entity_spec.columns.items() if column_spec.generated}
+    ids: dict[str, None] = {}
+    for row_index, row in package_table.frame.iterrows():
+        if _is_update_row(package_table, row_index):
+            written = column in update_assignment_columns(row, entity_spec.public_id or "", package_table.mutable_fields)
+        else:
+            written = column in _insert_row_columns(package_table, row_index, generated_columns)
+        value = cast(Any, package_table.frame.at[row_index, column])
+        if written and pd.notna(value):
+            ids[_render_id_literal(value)] = None
+    return list(ids)
+
+
+def _render_id_literal(value: object) -> str:
+    """Render one referenced ID so that the values of a column compare as integers."""
+    if isinstance(value, Real) and not isinstance(value, bool) and float(value).is_integer():
+        return str(int(value))
+    return f"{_render_literal(value)}::bigint"
 
 
 def _render_copy_statement(table_name: str, columns: list[str], relative_path: str) -> str:

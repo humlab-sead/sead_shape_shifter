@@ -3,7 +3,9 @@
 import gzip
 from datetime import datetime
 from hashlib import sha256
+from typing import Any
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -26,6 +28,7 @@ from ingesters.sead_change_request import (
 from ingesters.sead_change_request.contracts import resolve_bundle_name
 from ingesters.sead_change_request.inline_staging_sql import _remote_entity_for_column
 from ingesters.sead_change_request.sql_builder import InlineStagingDeployStrategy
+from ingesters.sead_change_request.sql_rendering import render_literal
 from src.target_model.models import EntitySpec, TargetModel
 
 # pylint: disable=unused-argument, line-too-long
@@ -45,6 +48,23 @@ def minimal_target_model(**extra_entities: dict) -> TargetModel:
 def bundle_name(submission_context: SubmissionContext) -> str:
     """Build the expected CR bundle name for tests."""
     return resolve_bundle_name(submission_context)
+
+
+def guarded_sample_update(sample_name: str, sample_id: int) -> str:
+    """Return the block that updates one ``tbl_sample`` name and fails when no row matches."""
+    return "\n".join(
+        [
+            "DO $shape_shifter_update$",
+            "BEGIN",
+            f'    UPDATE "tbl_sample" SET "sample_name" = \'{sample_name}\' WHERE "sample_id" = {sample_id};',
+            "    IF NOT FOUND THEN",
+            "        RAISE EXCEPTION 'Update of % matched no row with % = %',",
+            f"            'tbl_sample', 'sample_id', {sample_id};",
+            "    END IF;",
+            "END",
+            "$shape_shifter_update$;",
+        ]
+    )
 
 
 class TestBuildDeployArtifact:
@@ -727,7 +747,7 @@ class TestBuildDeployArtifact:
 
         artifact = build_deploy_artifact(package, target_model, submission_context)
 
-        assert artifact.statements == ['UPDATE "tbl_sample" SET "sample_name" = \'changed\' WHERE "sample_id" = 101;']
+        assert artifact.statements == [guarded_sample_update("changed", 101)]
         assert 'UPDATE "tbl_sample" SET "sample_name" = \'changed\' WHERE "sample_id" = 101;' in artifact.deploy_sql
 
     def test_builds_update_statement_using_only_configured_mutable_fields(self):
@@ -764,7 +784,7 @@ class TestBuildDeployArtifact:
 
         artifact = build_deploy_artifact(package, target_model, submission_context)
 
-        assert artifact.statements == ['UPDATE "tbl_sample" SET "sample_name" = \'changed\' WHERE "sample_id" = 101;']
+        assert artifact.statements == [guarded_sample_update("changed", 101)]
 
     def test_copy_csv_renders_update_statements_inline_for_existing_rows(self):
         """CSV deploy rendering should keep insert sidecars and emit accepted existing-row updates inline."""
@@ -812,8 +832,56 @@ class TestBuildDeployArtifact:
         assert artifact.statements == [
             f'\\copy "tbl_sample" ("sample_id", "sample_name") '
             f"FROM program 'zcat -qac {expected_bundle_name}/tbl_sample.gz' WITH (FORMAT csv, DELIMITER E'\\t', ENCODING 'utf-8');",
-            'UPDATE "tbl_sample" SET "sample_name" = \'changed row\' WHERE "sample_id" = 102;',
+            guarded_sample_update("changed row", 102),
         ]
+
+
+class TestNumericLiteralRendering:
+    """NumPy numbers come from DataFrame cells and must render as plain SQL numbers."""
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            (np.float64(2.0), "2.0"),
+            (np.float32(0.1), "0.1"),
+            (0.1234567890123456, "0.1234567890123456"),
+            (np.int64(7), "7"),
+            (np.float64("nan"), "NULL"),
+        ],
+    )
+    def test_renders_number_without_python_type_name(self, value: object, expected: str):
+        assert render_literal(value) == expected
+
+    def test_inline_insert_renders_rows_of_numeric_columns(self):
+        """A row whose columns are all numeric yields NumPy values from ``iterrows``."""
+        frame = pd.DataFrame({"sample_id": [101], "depth": [2.5]})
+        package = ChangeRequestPackage(
+            tables={
+                "sample": ChangeRequestTable(
+                    name="sample",
+                    frame=frame,
+                    row_states=pd.Series([ChangeRowState.NEWLY_ALLOCATED_ENTITY], index=frame.index),
+                )
+            }
+        )
+        target_model = minimal_target_model(sample={"role": "fact", "public_id": "sample_id", "target_table": "tbl_sample"})
+
+        deploy_sql = build_deploy_artifact(package, target_model, _staging_submission_context(), strategy="inline_insert").deploy_sql
+
+        assert 'INSERT INTO "tbl_sample" ("sample_id", "depth") VALUES (101.0, 2.5);' in deploy_sql
+
+    def test_inline_staging_renders_partly_empty_float_column(self):
+        """A foreign key column with a missing value is held as floats."""
+        package = _staging_package()
+        package.tables["abundance"].frame["taxon_id"] = [5.0, np.nan]
+
+        deploy_sql = build_deploy_artifact(
+            package, _staging_model(), _staging_submission_context(), strategy=INLINE_STAGING_DEPLOY_ARTIFACT_STRATEGY
+        ).deploy_sql
+
+        assert "np.float" not in deploy_sql
+        assert "(5.0, 1000, 100)" in deploy_sql
+        assert "(NULL, 1001, 100)" in deploy_sql
 
 
 class TestTemporalLiteralRendering:
@@ -1456,3 +1524,150 @@ def test_inline_staging_groups_target_inserts_after_fk_and_unique_checks():
     assert fk_resolution_index < unique_check_index < first_insert_index
     assert any('"optional_note"' in statement and "IN (10, 11)" in statement for statement in insert_statements)
     assert any('"optional_note"' not in statement and "IN (12)" in statement for statement in insert_statements)
+
+
+STRATEGIES = [("inline_insert", None), ("copy_csv", None), ("inline_staging", "public")]
+
+
+def _guard_model(**site_overrides: Any) -> TargetModel:
+    """Build a tracked site with a reference that SEAD does not constrain, and the entities it involves."""
+    site = {
+        "role": "fact",
+        "public_id": "site_id",
+        "public_uuid": "site_uuid",
+        "target_table": "tbl_sites",
+        "columns": {"contact_id": {"type": "integer", "reference_entity": "contact"}, "site_name": {"type": "string"}},
+    }
+    site.update(site_overrides)
+    return minimal_target_model(
+        site=site,
+        contact={"role": "lookup", "public_id": "contact_id", "target_table": "tbl_contacts"},
+    )
+
+
+def _guard_package(
+    frame: pd.DataFrame,
+    *,
+    state: ChangeRowState = ChangeRowState.NEWLY_ALLOCATED_ENTITY,
+    action: PlannedRowAction = PlannedRowAction.ALLOCATE,
+    mutable_fields: list[str] | None = None,
+    target_schema: str | None = None,
+    submission_id: int | None = 77,
+) -> ChangeRequestPackage:
+    """Build a package with one ``site`` table whose rows all share a state and action."""
+    return ChangeRequestPackage(
+        tables={
+            "site": ChangeRequestTable(
+                name="site",
+                frame=frame,
+                row_states=pd.Series([state] * len(frame.index), index=frame.index),
+                planned_actions=pd.Series([action] * len(frame.index), index=frame.index),
+                mutable_fields=mutable_fields,
+            )
+        },
+        target_schema=target_schema,
+        submission_id=submission_id,
+    )
+
+
+def _guard_artifact(package: ChangeRequestPackage, strategy: str, model: TargetModel | None = None) -> DeployArtifact:
+    context = SubmissionContext("test-submission", "test-project", datetime(2026, 5, 23, 23, 0, 0))
+    return build_deploy_artifact(package, model or _guard_model(), context, strategy=strategy)
+
+
+def _blocks(artifact: DeployArtifact, tag: str) -> list[str]:
+    return [statement for statement in artifact.statements if statement.startswith(f"DO ${tag}")]
+
+
+class TestDeploymentGuards:
+    """Checks and records that run when a change request is deployed."""
+
+    @staticmethod
+    def _frame(**columns: list) -> pd.DataFrame:
+        frame = {"system_id": [1], "site_id": [501], "site_name": ["A"], "contact_id": [9], "site_uuid": ["uuid-1"]}
+        frame.update(columns)
+        rows = len(next(iter(columns.values()))) if columns else 1
+        return pd.DataFrame({name: values if len(values) == rows else values * rows for name, values in frame.items()})
+
+    @pytest.mark.parametrize("project_value", ["a$$b", "$shape_shifter_update$"])
+    def test_update_block_uses_a_quote_tag_that_the_values_do_not_contain(self, project_value: str):
+        frame = self._frame(site_name=[project_value])
+        frame["site_name__existing"] = ["old"]
+        package = _guard_package(
+            frame,
+            state=ChangeRowState.EXISTING_ENTITY,
+            action=PlannedRowAction.UPDATE_EXISTING_CANDIDATE,
+            mutable_fields=["site_name"],
+        )
+
+        statement = _blocks(_guard_artifact(package, "inline_insert"), "shape_shifter_update")[0]
+
+        tag = statement.split("\n", 1)[0].removeprefix("DO ")
+        assert statement.count(tag) == 2
+        assert statement.endswith(f"{tag};")
+        assert f"'{project_value}'" in statement
+
+    @pytest.mark.parametrize(("strategy", "schema"), STRATEGIES)
+    def test_reference_check_and_record_follow_the_inserts(self, strategy: str, schema: str | None):
+        package = _guard_package(self._frame(site_id=[501, 502], site_uuid=["uuid-1", "uuid-2"]), target_schema=schema)
+
+        artifact = _guard_artifact(package, strategy)
+
+        prefix = '"public".' if schema else ""
+        reference, record = artifact.statements[-2:]
+        assert reference.startswith("DO $shape_shifter_reference$")
+        assert f'FROM {prefix}"tbl_contacts" AS target WHERE target."contact_id" = referenced."contact_id"' in reference
+        assert "'tbl_sites', 'contact_id', missing_id" in reference
+        assert f'INSERT INTO {prefix}"tbl_submission_tracked_entities"' in record
+        assert f'FROM {prefix}"tbl_tracked_entity_types" AS entity_type' in record
+        assert "SELECT 77, " in record
+        assert "(VALUES ('uuid-1'), ('uuid-2')) AS added(entity_uuid)" in record
+        assert "WHERE entity_type.\"entity_type\" = 'site';" in record
+        assert "IF recorded_count <> 2 THEN" in record
+
+    def test_reference_check_lists_each_written_id_once_and_skips_nulls(self):
+        package = _guard_package(self._frame(contact_id=[9.0, None, 9.0, 11.0]))
+
+        check = _blocks(_guard_artifact(package, "inline_insert"), "shape_shifter_reference")[0]
+
+        assert 'FROM (VALUES (9), (11)) AS referenced("contact_id")' in check
+
+    def test_no_reference_check_when_only_null_is_written(self):
+        package = _guard_package(self._frame(contact_id=[None]))
+
+        assert not _blocks(_guard_artifact(package, "inline_insert"), "shape_shifter_reference")
+
+    @pytest.mark.parametrize("strategy", ["inline_insert", "copy_csv"])
+    @pytest.mark.parametrize(("mutable_field", "checked"), [("contact_id", True), ("site_name", False)])
+    def test_updated_rows_are_checked_only_for_the_columns_the_update_sets(self, strategy: str, mutable_field: str, checked: bool):
+        frame = self._frame()
+        frame["contact_id__existing"] = [8]
+        frame["site_name__existing"] = ["old"]
+        package = _guard_package(
+            frame,
+            state=ChangeRowState.EXISTING_ENTITY,
+            action=PlannedRowAction.UPDATE_EXISTING_CANDIDATE,
+            mutable_fields=[mutable_field],
+        )
+
+        artifact = _guard_artifact(package, strategy)
+
+        assert bool(_blocks(artifact, "shape_shifter_reference")) is checked
+        assert not _blocks(artifact, "shape_shifter_record")
+
+    @pytest.mark.parametrize(
+        "overrides",
+        [{"identity_tracking": "child", "public_uuid": None}, {"role": "bridge", "public_uuid": None}],
+        ids=["child", "derived"],
+    )
+    def test_child_and_derived_rows_are_not_recorded(self, overrides: dict):
+        artifact = _guard_artifact(_guard_package(self._frame()), "inline_insert", _guard_model(**overrides))
+
+        assert not _blocks(artifact, "shape_shifter_record")
+
+    @pytest.mark.parametrize(("submission_id", "uuid"), [(None, "uuid-1"), (77, None)])
+    def test_rendering_refuses_a_tracked_row_that_cannot_be_recorded(self, submission_id: int | None, uuid: str | None):
+        package = _guard_package(self._frame(site_uuid=[uuid]), submission_id=submission_id)
+
+        with pytest.raises(ValueError, match="Cannot record the tracked rows of 'site'"):
+            _guard_artifact(package, "inline_insert")

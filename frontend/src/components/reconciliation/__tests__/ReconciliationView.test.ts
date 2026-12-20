@@ -462,7 +462,7 @@ describe('ReconciliationView', () => {
     expect(wrapper.text()).not.toContain('link(s) exported')
   })
 
-  it.each(['0', '-1'])('rejects non-positive manual target ID %s', async (targetId) => {
+  it.each(['', '-1', '007'])('rejects invalid manual target ID "%s"', async (targetId) => {
     const wrapper = await mountView()
 
     await wrapper.get('[data-testid="open-reconcile"]').trigger('click')
@@ -476,10 +476,10 @@ describe('ReconciliationView', () => {
     await nextTick()
 
     expect(reconciliationStore.putManualMapping).not.toHaveBeenCalled()
-    expect(wrapper.get('[data-testid="manual-link-error"]').text()).toContain('positive whole-number target ID')
+    expect(wrapper.get('[data-testid="manual-link-error"]').text()).toContain('whole-number target ID, 0 or higher')
   })
 
-  it('saves a manual sidecar link for an explicit encoded key and positive target ID', async () => {
+  it.each(['0', '12'])('saves a manual sidecar link for an explicit encoded key and target ID %s', async (targetId) => {
     const wrapper = await mountView()
 
     await wrapper.get('[data-testid="open-reconcile"]').trigger('click')
@@ -488,7 +488,7 @@ describe('ReconciliationView', () => {
     await nextTick()
 
     await wrapper.get('[data-testid="manual-link-key"] input').setValue('A/B')
-    await wrapper.get('[data-testid="manual-link-target-id"] input').setValue('12')
+    await wrapper.get('[data-testid="manual-link-target-id"] input').setValue(targetId)
     await wrapper.get('[data-testid="manual-link-submit"]').trigger('click')
     await flushPromises()
 
@@ -496,7 +496,7 @@ describe('ReconciliationView', () => {
       'test_project',
       'site',
       'A/B',
-      12,
+      Number(targetId),
       undefined,
       'site_code'
     )
@@ -564,6 +564,21 @@ describe('ReconciliationView', () => {
 
     expect(reconciliationStore.deleteMappingEntry).toHaveBeenCalledWith('test_project', 'site', 'A', 'site_code', true)
     expect(wrapper.text()).toContain('sidecar mapping deleted')
+  })
+
+  it('shows target ID 0 of a saved decision that is being removed', async () => {
+    reconciliationStore.previewData = {
+      test_project: {
+        site: { site_code: [{ local_key_value: 'A', site_code: 'Same', status: 'accepted', target_id: 0 }] },
+      },
+    }
+    const wrapper = await mountView()
+
+    await wrapper.get('[data-testid="open-reconcile"]').trigger('click')
+    await wrapper.get('[data-testid="open-remove-saved-entry"]').trigger('click')
+    await nextTick()
+
+    expect(wrapper.get('[data-testid="remove-decision-details"]').text()).toContain('Target ID 0')
   })
 
   it('shows the saved records and clears only the selected review decision', async () => {

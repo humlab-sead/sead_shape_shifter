@@ -760,7 +760,7 @@ const MAX_TARGET_ID = 2147483647
 
 function isTargetId(value: unknown): boolean {
   const id = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value
-  return typeof id === 'number' && Number.isInteger(id) && id > 0 && id <= MAX_TARGET_ID
+  return typeof id === 'number' && Number.isInteger(id) && id >= 0 && id <= MAX_TARGET_ID
 }
 
 interface InfoTarget {
@@ -789,15 +789,19 @@ const infoTarget = computed<InfoTarget>(() => {
   }
   const decision = draft.value.decision
   if (decision?.status === 'accepted') {
-    return target(decision.target_id, 'staged', `The staged target ID is not a positive integer: ${decision.target_id}`)
+    return target(
+      decision.target_id,
+      'staged',
+      `The staged target ID is not a non-negative integer: ${decision.target_id}`
+    )
   }
   const savedId = props.row?.target_id
   if (savedId !== null && savedId !== undefined) {
-    return target(savedId, 'saved', `The saved target ID is not a positive integer: ${savedId}`)
+    return target(savedId, 'saved', `The saved target ID is not a non-negative integer: ${savedId}`)
   }
   const current = props.currentId?.id
   if (current !== null && current !== undefined && String(current).trim() !== '') {
-    return target(current, 'current', `The active ID is not a positive integer: ${String(current)}`)
+    return target(current, 'current', `The active ID is not a non-negative integer: ${String(current)}`)
   }
   return { targetId: null, origin: null, reason: '' }
 })

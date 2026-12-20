@@ -17,6 +17,7 @@ from backend.app.ingesters import IngesterConfig
 from backend.app.ingesters.protocol import IngestionResult, ValidationResult
 from backend.app.models.sims import CapabilitiesResponse, EntityCapabilityResponse, ResolveRequest
 from backend.app.services.ingester_runtime import SeadChangeRequestSimsAdapter
+from backend.tests.ingesters.tracked_model_helpers import tracked_uuid, with_tracked_rows
 from ingesters.sead_change_request import ChangeRowState, DeployArtifact, SourceTableBundle
 from ingesters.sead_change_request.contracts import (
     CHANGE_REQUEST_FILE_INPUT_RETIRED_MESSAGE,
@@ -76,10 +77,8 @@ class FakeSimsClient:
                 self.approved_aggregate_ids.append(item.approved_aggregate_id)
                 outcomes.append({"target_id": item.approved_aggregate_id, "tracked_identity_uuid": None})
             else:
-                outcome = {
-                    "target_id": self.target_ids.get(item.entity_name, self.target_id),
-                    "tracked_identity_uuid": None,
-                }
+                target_id = self.target_ids.get(item.entity_name, self.target_id)
+                outcome = {"target_id": target_id, "tracked_identity_uuid": tracked_uuid(item.entity_name, target_id)}
                 if self.outcome is not None:
                     outcome["outcome"] = self.outcome
                 outcomes.append(outcome)
@@ -184,7 +183,11 @@ class FakeBackendSimsClient:
                 type(
                     "Outcome",
                     (),
-                    {"tracked_identity_uuid": None, "target_id": target_id, "outcome": self.outcome},
+                    {
+                        "tracked_identity_uuid": tracked_uuid(resolution_request.entity_type, target_id),
+                        "target_id": target_id,
+                        "outcome": self.outcome,
+                    },
                 )()
             )
         return cast(
@@ -360,7 +363,7 @@ def make_direct_fk_ingester(
         "port": 5432,
         "dbname": "test_db",
         "user": "test_user",
-        "extra": config_extra,
+        "extra": with_tracked_rows(config_extra),
     }
     if output_folder is not None:
         config_values["output_folder"] = output_folder
@@ -1107,7 +1110,7 @@ class TestSeadChangeRequestIngesterValidation:
         unavailable_result = await unavailable_ingester.validate_tables(tables)
         assert unavailable_result.is_valid is False
         assert "value 42" in unavailable_result.errors[0]
-        assert "unavailable" in unavailable_result.errors[0]
+        assert "cannot verify" in unavailable_result.errors[0]
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
@@ -1279,16 +1282,18 @@ class TestSeadChangeRequestIngesterValidation:
                 port=5432,
                 dbname="test_db",
                 user="test_user",
-                extra={
-                    "tables": {"sample": pd.DataFrame({"sample_id": [None]})},
-                    "target_model": minimal_target_model(sample={"role": "fact", "public_id": "sample_id"}),
-                    "submission_context": minimal_submission_context(),
-                    "sims_client": FakeSimsClient(
-                        binding_set_state="confirmed",
-                        target_id=501,
-                        target_ids={"submission": 1, "dataset": 91924},
-                    ),
-                },
+                extra=with_tracked_rows(
+                    {
+                        "tables": {"sample": pd.DataFrame({"sample_id": [None]})},
+                        "target_model": minimal_target_model(sample={"role": "fact", "public_id": "sample_id"}),
+                        "submission_context": minimal_submission_context(),
+                        "sims_client": FakeSimsClient(
+                            binding_set_state="confirmed",
+                            target_id=501,
+                            target_ids={"submission": 1, "dataset": 91924},
+                        ),
+                    }
+                ),
             )
         )
 
@@ -1309,12 +1314,14 @@ class TestSeadChangeRequestIngesterValidation:
                 port=5432,
                 dbname="test_db",
                 user="test_user",
-                extra={
-                    "tables": {"sample": pd.DataFrame({"sample_id": [None]})},
-                    "target_model": minimal_target_model(sample={"role": "fact", "public_id": "sample_id"}),
-                    "submission_context": minimal_submission_context(),
-                    "sims_client": sims_client,
-                },
+                extra=with_tracked_rows(
+                    {
+                        "tables": {"sample": pd.DataFrame({"sample_id": [None]})},
+                        "target_model": minimal_target_model(sample={"role": "fact", "public_id": "sample_id"}),
+                        "submission_context": minimal_submission_context(),
+                        "sims_client": sims_client,
+                    }
+                ),
             )
         )
 
@@ -1544,27 +1551,29 @@ class TestSeadChangeRequestIngesterIngest:
                 dbname="test_db",
                 user="test_user",
                 output_folder=str(tmp_path),
-                extra={
-                    "tables": {
-                        "dataset": pd.DataFrame(
-                            {
-                                "system_id": [10],
-                                "dataset_id": [None],
-                                "dataset_name": ["Pilot dataset"],
-                                "data_type_id": [8],
-                            }
-                        )
-                    },
-                    "target_model": submission_target_model(),
-                    "submission_context": minimal_submission_context(),
-                    "trusted_project_context": minimal_trusted_project_context(),
-                    "collision_checker": verified_provider_row(),
-                    "sims_client": FakeSimsClient(
-                        binding_set_state="confirmed",
-                        target_id=501,
-                        target_ids={"submission": 1, "dataset": 91924},
-                    ),
-                },
+                extra=with_tracked_rows(
+                    {
+                        "tables": {
+                            "dataset": pd.DataFrame(
+                                {
+                                    "system_id": [10],
+                                    "dataset_id": [None],
+                                    "dataset_name": ["Pilot dataset"],
+                                    "data_type_id": [8],
+                                }
+                            )
+                        },
+                        "target_model": submission_target_model(),
+                        "submission_context": minimal_submission_context(),
+                        "trusted_project_context": minimal_trusted_project_context(),
+                        "collision_checker": verified_provider_row(),
+                        "sims_client": FakeSimsClient(
+                            binding_set_state="confirmed",
+                            target_id=501,
+                            target_ids={"submission": 1, "dataset": 91924},
+                        ),
+                    }
+                ),
             )
         )
 
@@ -1577,6 +1586,8 @@ class TestSeadChangeRequestIngesterIngest:
         assert 'INSERT INTO "tbl_datasets"' in deploy_sql
         assert '"submission_id"' in deploy_sql
         assert '"data_type_id"' in deploy_sql
+        assert f"'{tracked_uuid('submission', 1)}'" in deploy_sql
+        assert f"'{tracked_uuid('dataset', 91924)}'" in deploy_sql
         assert "tbl_submission_tasks" not in deploy_sql
 
     @pytest.mark.asyncio
@@ -1589,28 +1600,30 @@ class TestSeadChangeRequestIngesterIngest:
                 dbname="test_db",
                 user="test_user",
                 output_folder=str(tmp_path),
-                extra={
-                    "tables": {
-                        "dataset": pd.DataFrame(
-                            {
-                                "system_id": [10],
-                                "dataset_id": [None],
-                                "dataset_name": ["Pilot dataset"],
-                                "data_type_id": [8],
-                            }
-                        )
-                    },
-                    "target_model": submission_target_model(),
-                    "submission_context": minimal_submission_context(),
-                    "deploy_strategy": "copy_csv",
-                    "trusted_project_context": minimal_trusted_project_context(),
-                    "collision_checker": verified_provider_row(),
-                    "sims_client": FakeSimsClient(
-                        binding_set_state="confirmed",
-                        target_id=501,
-                        target_ids={"submission": 1, "dataset": 91924},
-                    ),
-                },
+                extra=with_tracked_rows(
+                    {
+                        "tables": {
+                            "dataset": pd.DataFrame(
+                                {
+                                    "system_id": [10],
+                                    "dataset_id": [None],
+                                    "dataset_name": ["Pilot dataset"],
+                                    "data_type_id": [8],
+                                }
+                            )
+                        },
+                        "target_model": submission_target_model(),
+                        "submission_context": minimal_submission_context(),
+                        "deploy_strategy": "copy_csv",
+                        "trusted_project_context": minimal_trusted_project_context(),
+                        "collision_checker": verified_provider_row(),
+                        "sims_client": FakeSimsClient(
+                            binding_set_state="confirmed",
+                            target_id=501,
+                            target_ids={"submission": 1, "dataset": 91924},
+                        ),
+                    }
+                ),
             )
         )
 
@@ -1741,28 +1754,30 @@ class TestSeadChangeRequestIngesterIngest:
                 dbname="test_db",
                 user="test_user",
                 output_folder=str(tmp_path),
-                extra={
-                    "tables": {
-                        "sample": pd.DataFrame(
-                            {
-                                "physical_sample_id": [None],
-                                "sample_group_id": [None],
-                                "sample_type_id": [None],
-                                "sample_name": [None],
+                extra=with_tracked_rows(
+                    {
+                        "tables": {
+                            "sample": pd.DataFrame(
+                                {
+                                    "physical_sample_id": [None],
+                                    "sample_group_id": [None],
+                                    "sample_type_id": [None],
+                                    "sample_name": [None],
+                                }
+                            )
+                        },
+                        "target_model": target_model,
+                        "submission_context": minimal_submission_context(),
+                        "identity_assignments": {
+                            "sample": {
+                                0: {
+                                    "state": ChangeRowState.NEWLY_ALLOCATED_ENTITY,
+                                    "target_id": 501,
+                                }
                             }
-                        )
-                    },
-                    "target_model": target_model,
-                    "submission_context": minimal_submission_context(),
-                    "identity_assignments": {
-                        "sample": {
-                            0: {
-                                "state": ChangeRowState.NEWLY_ALLOCATED_ENTITY,
-                                "target_id": 501,
-                            }
-                        }
-                    },
-                },
+                        },
+                    }
+                ),
             )
         )
 
@@ -1871,20 +1886,24 @@ class TestSeadChangeRequestIngesterIngest:
                 dbname="test_db",
                 user="test_user",
                 output_folder=str(tmp_path),
-                extra={
-                    "tables": {"sample": pd.DataFrame({"sample_id": [None]})},
-                    "target_model": minimal_target_model(sample={"role": "fact", "public_id": "sample_id", "target_table": "tbl_sample"}),
-                    "submission_context": minimal_submission_context(),
-                    "deploy_strategy": "inline_insert",
-                    "identity_assignments": {
-                        "sample": {
-                            0: {
-                                "state": ChangeRowState.NEWLY_ALLOCATED_ENTITY,
-                                "target_id": 501,
+                extra=with_tracked_rows(
+                    {
+                        "tables": {"sample": pd.DataFrame({"sample_id": [None]})},
+                        "target_model": minimal_target_model(
+                            sample={"role": "fact", "public_id": "sample_id", "target_table": "tbl_sample"}
+                        ),
+                        "submission_context": minimal_submission_context(),
+                        "deploy_strategy": "inline_insert",
+                        "identity_assignments": {
+                            "sample": {
+                                0: {
+                                    "state": ChangeRowState.NEWLY_ALLOCATED_ENTITY,
+                                    "target_id": 501,
+                                }
                             }
-                        }
-                    },
-                },
+                        },
+                    }
+                ),
             )
         )
 
@@ -1893,7 +1912,10 @@ class TestSeadChangeRequestIngesterIngest:
         assert result.success is True
         assert result.deploy_artifact is not None
         assert result.deploy_artifact["metadata"]["deploy_strategy"] == "inline_insert"
-        assert 'INSERT INTO "tbl_sample" ("sample_id") VALUES (501);' in result.deploy_artifact["deploy_sql"]
+        assert (
+            f'INSERT INTO "tbl_sample" ("sample_id", "sample_uuid") VALUES (501, \'{tracked_uuid("sample", 501)}\');'
+            in result.deploy_artifact["deploy_sql"]
+        )
 
     @pytest.mark.asyncio
     async def test_ingest_emits_update_statement_for_accepted_existing_row(self, tmp_path):
@@ -2142,22 +2164,24 @@ class TestSeadChangeRequestIngesterIngest:
                 dbname="test_db",
                 user="test_user",
                 output_folder=str(tmp_path),
-                extra={
-                    "tables": {"sample": pd.DataFrame({"sample_id": [None]})},
-                    "target_model": minimal_target_model(
-                        sample={"role": "fact", "public_id": "sample_id", "target_table": "../tbl_sample"}
-                    ),
-                    "submission_context": minimal_submission_context(),
-                    "deploy_strategy": "copy_csv",
-                    "identity_assignments": {
-                        "sample": {
-                            0: {
-                                "state": ChangeRowState.NEWLY_ALLOCATED_ENTITY,
-                                "target_id": 501,
+                extra=with_tracked_rows(
+                    {
+                        "tables": {"sample": pd.DataFrame({"sample_id": [None]})},
+                        "target_model": minimal_target_model(
+                            sample={"role": "fact", "public_id": "sample_id", "target_table": "../tbl_sample"}
+                        ),
+                        "submission_context": minimal_submission_context(),
+                        "deploy_strategy": "copy_csv",
+                        "identity_assignments": {
+                            "sample": {
+                                0: {
+                                    "state": ChangeRowState.NEWLY_ALLOCATED_ENTITY,
+                                    "target_id": 501,
+                                }
                             }
-                        }
-                    },
-                },
+                        },
+                    }
+                ),
             )
         )
 
@@ -2299,42 +2323,44 @@ class TestSeadChangeRequestIngesterIngest:
                 dbname="test_db",
                 user="test_user",
                 output_folder=str(tmp_path),
-                extra={
-                    "tables": {
-                        "sample": pd.DataFrame(
-                            {
-                                "sample_id": [None],
-                                "sample_note": ['tab\tquote"slash\\line\nend'],
-                            }
-                        ),
-                        "site": pd.DataFrame(
-                            {
-                                "site_id": [None],
-                                "site_name": ["North Ridge"],
-                            }
-                        ),
-                    },
-                    "target_model": minimal_target_model(
-                        sample={"role": "fact", "public_id": "sample_id", "target_table": "tbl_sample"},
-                        site={"role": "fact", "public_id": "site_id", "target_table": "tbl_site"},
-                    ),
-                    "submission_context": minimal_submission_context(),
-                    "deploy_strategy": "copy_csv",
-                    "identity_assignments": {
-                        "sample": {
-                            0: {
-                                "state": ChangeRowState.NEWLY_ALLOCATED_ENTITY,
-                                "target_id": 501,
-                            }
+                extra=with_tracked_rows(
+                    {
+                        "tables": {
+                            "sample": pd.DataFrame(
+                                {
+                                    "sample_id": [None],
+                                    "sample_note": ['tab\tquote"slash\\line\nend'],
+                                }
+                            ),
+                            "site": pd.DataFrame(
+                                {
+                                    "site_id": [None],
+                                    "site_name": ["North Ridge"],
+                                }
+                            ),
                         },
-                        "site": {
-                            0: {
-                                "state": ChangeRowState.NEWLY_ALLOCATED_ENTITY,
-                                "target_id": 601,
-                            }
+                        "target_model": minimal_target_model(
+                            sample={"role": "fact", "public_id": "sample_id", "target_table": "tbl_sample"},
+                            site={"role": "fact", "public_id": "site_id", "target_table": "tbl_site"},
+                        ),
+                        "submission_context": minimal_submission_context(),
+                        "deploy_strategy": "copy_csv",
+                        "identity_assignments": {
+                            "sample": {
+                                0: {
+                                    "state": ChangeRowState.NEWLY_ALLOCATED_ENTITY,
+                                    "target_id": 501,
+                                }
+                            },
+                            "site": {
+                                0: {
+                                    "state": ChangeRowState.NEWLY_ALLOCATED_ENTITY,
+                                    "target_id": 601,
+                                }
+                            },
                         },
-                    },
-                },
+                    }
+                ),
             )
         )
 
@@ -2354,9 +2380,12 @@ class TestSeadChangeRequestIngesterIngest:
             assert manifest["checksums"][relative_path] == sha256(file_path.read_bytes()).hexdigest()
 
         assert gzip.decompress((bundle_root / "deploy" / bundle_name / "tbl_sample.gz").read_bytes()).decode("utf-8") == (
-            '501\t"tab\tquote""slash\\line\nend"\n'
+            f'501\t"tab\tquote""slash\\line\nend"\t{tracked_uuid("sample", 501)}\n'
         )
-        assert gzip.decompress((bundle_root / "deploy" / bundle_name / "tbl_site.gz").read_bytes()).decode("utf-8") == "601\tNorth Ridge\n"
+        assert (
+            gzip.decompress((bundle_root / "deploy" / bundle_name / "tbl_site.gz").read_bytes()).decode("utf-8")
+            == f"601\tNorth Ridge\t{tracked_uuid('site', 601)}\n"
+        )
 
     @pytest.mark.asyncio
     async def test_ingest_stops_when_target_id_collision_detected(self):
@@ -2367,20 +2396,24 @@ class TestSeadChangeRequestIngesterIngest:
                 port=5432,
                 dbname="test_db",
                 user="test_user",
-                extra={
-                    "tables": {"sample": pd.DataFrame({"sample_id": [None]})},
-                    "target_model": minimal_target_model(sample={"role": "fact", "public_id": "sample_id", "target_table": "tbl_sample"}),
-                    "submission_context": minimal_submission_context(),
-                    "collision_checker": FakeCollisionChecker(target_ids={("tbl_sample", "sample_id", 501)}),
-                    "identity_assignments": {
-                        "sample": {
-                            0: {
-                                "state": ChangeRowState.NEWLY_ALLOCATED_ENTITY,
-                                "target_id": 501,
+                extra=with_tracked_rows(
+                    {
+                        "tables": {"sample": pd.DataFrame({"sample_id": [None]})},
+                        "target_model": minimal_target_model(
+                            sample={"role": "fact", "public_id": "sample_id", "target_table": "tbl_sample"}
+                        ),
+                        "submission_context": minimal_submission_context(),
+                        "collision_checker": FakeCollisionChecker(target_ids={("tbl_sample", "sample_id", 501)}),
+                        "identity_assignments": {
+                            "sample": {
+                                0: {
+                                    "state": ChangeRowState.NEWLY_ALLOCATED_ENTITY,
+                                    "target_id": 501,
+                                }
                             }
-                        }
-                    },
-                },
+                        },
+                    }
+                ),
             )
         )
 
@@ -2434,13 +2467,15 @@ class TestSeadChangeRequestIngesterIngest:
                 port=5432,
                 dbname="test_db",
                 user="test_user",
-                extra={
-                    "tables": {"sample": pd.DataFrame({"sample_id": [None]})},
-                    "target_model": minimal_target_model(sample={"role": "fact", "public_id": "sample_id"}),
-                    "submission_context": minimal_submission_context(),
-                    "deploy_strategy": deploy_strategy,
-                    "sims_client": sims_client,
-                },
+                extra=with_tracked_rows(
+                    {
+                        "tables": {"sample": pd.DataFrame({"sample_id": [None]})},
+                        "target_model": minimal_target_model(sample={"role": "fact", "public_id": "sample_id"}),
+                        "submission_context": minimal_submission_context(),
+                        "deploy_strategy": deploy_strategy,
+                        "sims_client": sims_client,
+                    }
+                ),
             )
         )
 
@@ -2497,55 +2532,57 @@ class TestSeadChangeRequestIngesterIngest:
                 dbname="test_db",
                 user="test_user",
                 output_folder=str(tmp_path),
-                extra={
-                    "tables": {
-                        "sample": pd.DataFrame(
-                            {
-                                "system_id": [1, 2],
-                                "sample_id": [101, None],
-                                "sample_name": ["Existing Sample", "New Sample"],
-                            }
-                        ),
-                        "taxon": pd.DataFrame(
-                            {
-                                "system_id": [10, 11],
-                                "taxon_id": [9001, None],
-                                "taxon_name": ["Existing Taxon", "Approved Taxon"],
-                            }
-                        ),
-                        "sample_taxon": pd.DataFrame(
-                            {
-                                "sample_id": [2],
-                                "taxon_id": [11],
-                                "abundance": [3],
-                            }
-                        ),
-                    },
-                    "target_model": minimal_target_model(
-                        sample={"role": "fact", "public_id": "sample_id", "target_table": "tbl_sample"},
-                        taxon={
-                            "role": "classifier",
-                            "public_id": "taxon_id",
-                            "target_table": "tbl_taxon",
-                            "reconciliation": "reconcile-exact",
+                extra=with_tracked_rows(
+                    {
+                        "tables": {
+                            "sample": pd.DataFrame(
+                                {
+                                    "system_id": [1, 2],
+                                    "sample_id": [101, None],
+                                    "sample_name": ["Existing Sample", "New Sample"],
+                                }
+                            ),
+                            "taxon": pd.DataFrame(
+                                {
+                                    "system_id": [10, 11],
+                                    "taxon_id": [9001, None],
+                                    "taxon_name": ["Existing Taxon", "Approved Taxon"],
+                                }
+                            ),
+                            "sample_taxon": pd.DataFrame(
+                                {
+                                    "sample_id": [2],
+                                    "taxon_id": [11],
+                                    "abundance": [3],
+                                }
+                            ),
                         },
-                        sample_taxon={
-                            "role": "bridge",
-                            "target_table": "tbl_sample_taxon",
-                            "unique_sets": [["sample_id", "taxon_id"]],
-                            "foreign_keys": [{"entity": "sample"}, {"entity": "taxon"}],
-                        },
-                    ),
-                    "submission_context": minimal_submission_context(change_request_name="deploy/mixed-pilot"),
-                    "trusted_project_context": trusted_context_with_local_only_approval(
-                        "taxon",
-                        ("taxon_name",),
-                        ("Approved Taxon",),
-                        owner_target_field="taxon_name",
-                    ),
-                    "sims_client": sims_client,
-                    "collision_checker": FakeCollisionChecker(),
-                },
+                        "target_model": minimal_target_model(
+                            sample={"role": "fact", "public_id": "sample_id", "target_table": "tbl_sample"},
+                            taxon={
+                                "role": "classifier",
+                                "public_id": "taxon_id",
+                                "target_table": "tbl_taxon",
+                                "reconciliation": "reconcile-exact",
+                            },
+                            sample_taxon={
+                                "role": "bridge",
+                                "target_table": "tbl_sample_taxon",
+                                "unique_sets": [["sample_id", "taxon_id"]],
+                                "foreign_keys": [{"entity": "sample"}, {"entity": "taxon"}],
+                            },
+                        ),
+                        "submission_context": minimal_submission_context(change_request_name="deploy/mixed-pilot"),
+                        "trusted_project_context": trusted_context_with_local_only_approval(
+                            "taxon",
+                            ("taxon_name",),
+                            ("Approved Taxon",),
+                            owner_target_field="taxon_name",
+                        ),
+                        "sims_client": sims_client,
+                        "collision_checker": FakeCollisionChecker(),
+                    }
+                ),
             )
         )
 
@@ -2563,11 +2600,11 @@ class TestSeadChangeRequestIngesterIngest:
         assert result.deploy_artifact["metadata"]["change_request_associated"] is True
         assert result.deploy_artifact["metadata"]["deploy_strategy"] == "inline_insert"
         assert result.deploy_artifact["metadata"]["verify_placeholder"] is True
-        assert result.deploy_artifact["metadata_artifact"]["deploy_statement_count"] == 3
+        assert result.deploy_artifact["metadata_artifact"]["deploy_statement_count"] == 5  # 3 inserts, 2 tracked-row records
         assert result.deploy_artifact["metadata_artifact"]["deploy_strategy"] == "inline_insert"
         assert result.deploy_artifact["metadata_artifact"]["verify_placeholder"] is True
-        assert 'INSERT INTO "tbl_sample" ("sample_id", "sample_name") VALUES (501, ' in result.deploy_artifact["deploy_sql"]
-        assert 'INSERT INTO "tbl_taxon" ("taxon_id", "taxon_name") VALUES (501, ' in result.deploy_artifact["deploy_sql"]
+        assert 'INSERT INTO "tbl_sample" ("sample_id", "sample_name", "sample_uuid") VALUES (501, ' in result.deploy_artifact["deploy_sql"]
+        assert 'INSERT INTO "tbl_taxon" ("taxon_id", "taxon_name", "taxon_uuid") VALUES (501, ' in result.deploy_artifact["deploy_sql"]
         assert (
             'INSERT INTO "tbl_sample_taxon" ("sample_id", "taxon_id", "abundance") VALUES (501, 501, 3);'
             in result.deploy_artifact["deploy_sql"]
@@ -2589,55 +2626,57 @@ class TestSeadChangeRequestIngesterIngest:
                 dbname="test_db",
                 user="test_user",
                 output_folder=str(tmp_path),
-                extra={
-                    "tables": {
-                        "sample": pd.DataFrame(
-                            {
-                                "system_id": [1, 2],
-                                "sample_id": [101, None],
-                                "sample_name": ["Existing Sample", "New Sample"],
-                            }
-                        ),
-                        "taxon": pd.DataFrame(
-                            {
-                                "system_id": [10, 11],
-                                "taxon_id": [9001, None],
-                                "taxon_name": ["Existing Taxon", "Approved Taxon"],
-                            }
-                        ),
-                        "sample_taxon": pd.DataFrame(
-                            {
-                                "sample_id": [2],
-                                "taxon_id": [11],
-                                "abundance": [3],
-                            }
-                        ),
-                    },
-                    "target_model": minimal_target_model(
-                        sample={"role": "fact", "public_id": "sample_id", "target_table": "tbl_sample"},
-                        taxon={
-                            "role": "classifier",
-                            "public_id": "taxon_id",
-                            "target_table": "tbl_taxon",
-                            "reconciliation": "reconcile-exact",
+                extra=with_tracked_rows(
+                    {
+                        "tables": {
+                            "sample": pd.DataFrame(
+                                {
+                                    "system_id": [1, 2],
+                                    "sample_id": [101, None],
+                                    "sample_name": ["Existing Sample", "New Sample"],
+                                }
+                            ),
+                            "taxon": pd.DataFrame(
+                                {
+                                    "system_id": [10, 11],
+                                    "taxon_id": [9001, None],
+                                    "taxon_name": ["Existing Taxon", "Approved Taxon"],
+                                }
+                            ),
+                            "sample_taxon": pd.DataFrame(
+                                {
+                                    "sample_id": [2],
+                                    "taxon_id": [11],
+                                    "abundance": [3],
+                                }
+                            ),
                         },
-                        sample_taxon={
-                            "role": "bridge",
-                            "target_table": "tbl_sample_taxon",
-                            "unique_sets": [["sample_id", "taxon_id"]],
-                            "foreign_keys": [{"entity": "sample"}, {"entity": "taxon"}],
-                        },
-                    ),
-                    "submission_context": minimal_submission_context(change_request_name="deploy/backend-bridge"),
-                    "trusted_project_context": trusted_context_with_local_only_approval(
-                        "taxon",
-                        ("taxon_name",),
-                        ("Approved Taxon",),
-                        owner_target_field="taxon_name",
-                    ),
-                    "sims_client": adapter,
-                    "collision_checker": FakeCollisionChecker(),
-                },
+                        "target_model": minimal_target_model(
+                            sample={"role": "fact", "public_id": "sample_id", "target_table": "tbl_sample"},
+                            taxon={
+                                "role": "classifier",
+                                "public_id": "taxon_id",
+                                "target_table": "tbl_taxon",
+                                "reconciliation": "reconcile-exact",
+                            },
+                            sample_taxon={
+                                "role": "bridge",
+                                "target_table": "tbl_sample_taxon",
+                                "unique_sets": [["sample_id", "taxon_id"]],
+                                "foreign_keys": [{"entity": "sample"}, {"entity": "taxon"}],
+                            },
+                        ),
+                        "submission_context": minimal_submission_context(change_request_name="deploy/backend-bridge"),
+                        "trusted_project_context": trusted_context_with_local_only_approval(
+                            "taxon",
+                            ("taxon_name",),
+                            ("Approved Taxon",),
+                            owner_target_field="taxon_name",
+                        ),
+                        "sims_client": adapter,
+                        "collision_checker": FakeCollisionChecker(),
+                    }
+                ),
             )
         )
 
@@ -2646,7 +2685,7 @@ class TestSeadChangeRequestIngesterIngest:
         assert result.success is True
         assert result.records_inserted == 3
         assert result.deploy_artifact is not None
-        assert 'INSERT INTO "tbl_taxon" ("taxon_id", "taxon_name") VALUES (501, ' in result.deploy_artifact["deploy_sql"]
+        assert 'INSERT INTO "tbl_taxon" ("taxon_id", "taxon_name", "taxon_uuid") VALUES (501, ' in result.deploy_artifact["deploy_sql"]
         assert (
             'INSERT INTO "tbl_sample_taxon" ("sample_id", "taxon_id", "abundance") VALUES (501, 501, 3);'
             in result.deploy_artifact["deploy_sql"]
@@ -2667,25 +2706,27 @@ class TestSeadChangeRequestIngesterIngest:
                 dbname="test_db",
                 user="test_user",
                 output_folder=str(tmp_path),
-                extra={
-                    "tables": {"taxon": pd.DataFrame({"taxon_id": [None], "taxon_name": ["Approved taxon"]})},
-                    "target_model": minimal_target_model(
-                        taxon={
-                            "role": "classifier",
-                            "public_id": "taxon_id",
-                            "target_table": "tbl_taxa",
-                            "reconciliation": "reconcile-exact",
-                        }
-                    ),
-                    "submission_context": minimal_submission_context(),
-                    "trusted_project_context": trusted_context_with_local_only_approval(
-                        "taxon",
-                        ("taxon_name",),
-                        ("Approved taxon",),
-                        owner_target_field="taxon_name",
-                    ),
-                    "sims_client": adapter,
-                },
+                extra=with_tracked_rows(
+                    {
+                        "tables": {"taxon": pd.DataFrame({"taxon_id": [None], "taxon_name": ["Approved taxon"]})},
+                        "target_model": minimal_target_model(
+                            taxon={
+                                "role": "classifier",
+                                "public_id": "taxon_id",
+                                "target_table": "tbl_taxa",
+                                "reconciliation": "reconcile-exact",
+                            }
+                        ),
+                        "submission_context": minimal_submission_context(),
+                        "trusted_project_context": trusted_context_with_local_only_approval(
+                            "taxon",
+                            ("taxon_name",),
+                            ("Approved taxon",),
+                            owner_target_field="taxon_name",
+                        ),
+                        "sims_client": adapter,
+                    }
+                ),
             )
         )
 
@@ -2709,12 +2750,14 @@ class TestSeadChangeRequestIngesterIngest:
                 dbname="test_db",
                 user="test_user",
                 output_folder=str(tmp_path),
-                extra={
-                    "tables": {"sample": pd.DataFrame({"sample_id": [None]})},
-                    "target_model": minimal_target_model(sample={"role": "fact", "public_id": "sample_id"}),
-                    "submission_context": minimal_submission_context(change_request_name="deploy/test-change"),
-                    "sims_client": sims_client,
-                },
+                extra=with_tracked_rows(
+                    {
+                        "tables": {"sample": pd.DataFrame({"sample_id": [None]})},
+                        "target_model": minimal_target_model(sample={"role": "fact", "public_id": "sample_id"}),
+                        "submission_context": minimal_submission_context(change_request_name="deploy/test-change"),
+                        "sims_client": sims_client,
+                    }
+                ),
             )
         )
 
@@ -2790,18 +2833,20 @@ class TestSeadChangeRequestIngesterStaging:
                 dbname="test_db",
                 user="test_user",
                 output_folder=str(tmp_path),
-                extra={
-                    "tables": {
-                        "site": pd.DataFrame({"system_id": [1], "site_id": [7001]}),
-                        "dataset": pd.DataFrame({"system_id": [10], "dataset_id": [None], "site_id": [1], "dataset_name": ["D1"]}),
-                        "analysis_entity": pd.DataFrame({"system_id": [100], "analysis_entity_id": [None], "dataset_id": [10]}),
-                    },
-                    "target_model": staging_target_model(),
-                    "submission_context": minimal_submission_context(),
-                    "sims_client": sims_client,
-                    "deploy_strategy": "inline_staging",
-                    "staging_target_schema": "public",
-                },
+                extra=with_tracked_rows(
+                    {
+                        "tables": {
+                            "site": pd.DataFrame({"system_id": [1], "site_id": [7001]}),
+                            "dataset": pd.DataFrame({"system_id": [10], "dataset_id": [None], "site_id": [1], "dataset_name": ["D1"]}),
+                            "analysis_entity": pd.DataFrame({"system_id": [100], "analysis_entity_id": [None], "dataset_id": [10]}),
+                        },
+                        "target_model": staging_target_model(),
+                        "submission_context": minimal_submission_context(),
+                        "sims_client": sims_client,
+                        "deploy_strategy": "inline_staging",
+                        "staging_target_schema": "public",
+                    }
+                ),
             )
         )
         result = await ingest_bundle(ingester)
@@ -2886,7 +2931,7 @@ class CallRecordingSimsClient(FakeSimsClient):
                     auto_confirm=True,
                     accept_uuid=False,
                 )
-                for entity_type in ("sample", "sample_group", "location", "location_type")
+                for entity_type in ("sample", "sample_group", "location", "location_type", "submission")
             ],
         )
 
@@ -2948,7 +2993,9 @@ class TestRequiredValuesBeforeSims:
         if collision_checker is not None:
             extra["collision_checker"] = collision_checker
         return SeadChangeRequestIngester(
-            IngesterConfig(host="localhost", port=5432, dbname="test_db", user="test_user", output_folder=str(tmp_path), extra=extra)
+            IngesterConfig(
+                host="localhost", port=5432, dbname="test_db", user="test_user", output_folder=str(tmp_path), extra=with_tracked_rows(extra)
+            )
         )
 
     @pytest.mark.asyncio
@@ -3046,12 +3093,14 @@ class TestRequiredValuesBeforeSims:
                 dbname="test_db",
                 user="test_user",
                 output_folder=str(tmp_path),
-                extra={
-                    "tables": tables,
-                    "target_model": conditional_location_target_model(),
-                    "submission_context": minimal_submission_context(),
-                    "sims_client": sims_client,
-                },
+                extra=with_tracked_rows(
+                    {
+                        "tables": tables,
+                        "target_model": conditional_location_target_model(),
+                        "submission_context": minimal_submission_context(),
+                        "sims_client": sims_client,
+                    }
+                ),
             )
         )
 
@@ -3103,7 +3152,14 @@ class TestRejectAbandonedBindingSet:
             config_extra["foreign_key_value_sources"] = {"location": {"location_type": "public_id"}}
         config_extra.update(extra)
         return SeadChangeRequestIngester(
-            IngesterConfig(host="localhost", port=5432, dbname="test_db", user="test_user", output_folder=str(tmp_path), extra=config_extra)
+            IngesterConfig(
+                host="localhost",
+                port=5432,
+                dbname="test_db",
+                user="test_user",
+                output_folder=str(tmp_path),
+                extra=with_tracked_rows(config_extra),
+            )
         )
 
     @staticmethod
@@ -3351,7 +3407,7 @@ class TestDeclaredBusinessKeys:
                 dbname="test_db",
                 user="test_user",
                 output_folder=str(tmp_path),
-                extra=extra,
+                extra=with_tracked_rows(extra),
             )
         )
 
@@ -3574,13 +3630,15 @@ class TestLocalOnlyApprovals:
                 dbname="test_db",
                 user="test_user",
                 output_folder=str(tmp_path),
-                extra={
-                    "tables": {"site": frame},
-                    "target_model": minimal_target_model(site={"role": "lookup", "public_id": "site_id", "target_table": "tbl_sites"}),
-                    "submission_context": minimal_submission_context(),
-                    "trusted_project_context": context,
-                    "sims_client": sims_client,
-                },
+                extra=with_tracked_rows(
+                    {
+                        "tables": {"site": frame},
+                        "target_model": minimal_target_model(site={"role": "lookup", "public_id": "site_id", "target_table": "tbl_sites"}),
+                        "submission_context": minimal_submission_context(),
+                        "trusted_project_context": context,
+                        "sims_client": sims_client,
+                    }
+                ),
             )
         )
 
@@ -3599,7 +3657,8 @@ class TestLocalOnlyApprovals:
         preparation = await ingester._prepare_change_request(SourceTableBundle(tables={"site": frame}))
 
         assignments = preparation.orchestration_result.assignments["site"]
-        assert preparation.planned.tables[0].planned_actions.tolist() == [
+        site_table = next(table for table in preparation.planned.tables if table.entity_name == "site")
+        assert site_table.planned_actions.tolist() == [
             PlannedRowAction.ALLOCATE,
             PlannedRowAction.BLOCK_RECONCILIATION,
         ]
@@ -3672,12 +3731,14 @@ class TestRetiredFileInput:
                 dbname="test_db",
                 user="test_user",
                 output_folder=str(tmp_path),
-                extra={
-                    "tables": {"sample": pd.DataFrame({"sample_id": [None]})},
-                    "target_model": minimal_target_model(sample={"role": "fact", "public_id": "sample_id"}),
-                    "submission_context": minimal_submission_context(),
-                    "sims_client": sims_client,
-                },
+                extra=with_tracked_rows(
+                    {
+                        "tables": {"sample": pd.DataFrame({"sample_id": [None]})},
+                        "target_model": minimal_target_model(sample={"role": "fact", "public_id": "sample_id"}),
+                        "submission_context": minimal_submission_context(),
+                        "sims_client": sims_client,
+                    }
+                ),
             )
         )
         return ingester, sims_client
@@ -3722,32 +3783,34 @@ async def test_curated_new_value_changes_only_the_insert_copy(tmp_path: Path):
             dbname="test_db",
             user="test_user",
             output_folder=str(tmp_path),
-            extra={
-                "tables": {"taxon": source_frame},
-                "target_model": minimal_target_model(
-                    taxon={
-                        "role": "classifier",
-                        "public_id": "taxon_id",
-                        "target_table": "tbl_taxa",
-                        "reconciliation": "reconcile-exact",
-                        "unique_sets": [["taxon_name"]],
-                        "columns": {
-                            "taxon_id": {"type": "integer"},
-                            "taxon_name": {"type": "string", "required": True, "nullable": False},
-                        },
-                    }
-                ),
-                "submission_context": minimal_submission_context(),
-                "trusted_project_context": trusted_context_with_local_only_approval(
-                    "taxon",
-                    ("taxon_name",),
-                    ("Source Name",),
-                    owner_target_field="taxon_name",
-                    curated_values={"taxon_name": "Curated Name"},
-                ),
-                "sims_client": sims_client,
-                "collision_checker": FakeCollisionChecker(),
-            },
+            extra=with_tracked_rows(
+                {
+                    "tables": {"taxon": source_frame},
+                    "target_model": minimal_target_model(
+                        taxon={
+                            "role": "classifier",
+                            "public_id": "taxon_id",
+                            "target_table": "tbl_taxa",
+                            "reconciliation": "reconcile-exact",
+                            "unique_sets": [["taxon_name"]],
+                            "columns": {
+                                "taxon_id": {"type": "integer"},
+                                "taxon_name": {"type": "string", "required": True, "nullable": False},
+                            },
+                        }
+                    ),
+                    "submission_context": minimal_submission_context(),
+                    "trusted_project_context": trusted_context_with_local_only_approval(
+                        "taxon",
+                        ("taxon_name",),
+                        ("Source Name",),
+                        owner_target_field="taxon_name",
+                        curated_values={"taxon_name": "Curated Name"},
+                    ),
+                    "sims_client": sims_client,
+                    "collision_checker": FakeCollisionChecker(),
+                }
+            ),
         )
     )
 
@@ -3757,7 +3820,10 @@ async def test_curated_new_value_changes_only_the_insert_copy(tmp_path: Path):
     assert sims_client.resolve_items[0][0].row["taxon_name"] == "Source Name"
     assert source_frame["taxon_name"].tolist() == ["Source Name"]
     assert result.deploy_artifact is not None
-    assert 'INSERT INTO "tbl_taxa" ("taxon_id", "taxon_name") VALUES (501, \'Curated Name\');' in result.deploy_artifact["deploy_sql"]
+    assert (
+        f'INSERT INTO "tbl_taxa" ("taxon_id", "taxon_name", "taxon_uuid") VALUES (501, \'Curated Name\', \'{tracked_uuid("taxon", 501)}\');'
+        in result.deploy_artifact["deploy_sql"]
+    )
 
 
 class TestSubmissionAfterEarlierAttempt:
@@ -3780,32 +3846,34 @@ class TestSubmissionAfterEarlierAttempt:
                 dbname="test_db",
                 user="test_user",
                 output_folder=str(tmp_path),
-                extra={
-                    "tables": {"taxon": pd.DataFrame({"system_id": [1], "taxon_id": [None], "taxon_name": ["Approved taxon"]})},
-                    "target_model": minimal_target_model(
-                        taxon={
-                            "role": "classifier",
-                            "public_id": "taxon_id",
-                            "target_table": "tbl_taxa",
-                            "reconciliation": "reconcile-exact",
-                            "unique_sets": [["taxon_name"]],
-                            "columns": {
-                                "taxon_id": {"type": "integer"},
-                                "taxon_name": {"type": "string", "required": True, "nullable": False},
-                            },
-                        }
-                    ),
-                    "submission_context": minimal_submission_context(),
-                    "trusted_project_context": trusted_context_with_local_only_approval(
-                        "taxon",
-                        ("taxon_name",),
-                        ("Approved taxon",),
-                        owner_target_field="taxon_name",
-                        curated_values=curated_values,
-                    ),
-                    "sims_client": sims_client,
-                    "collision_checker": collision_checker,
-                },
+                extra=with_tracked_rows(
+                    {
+                        "tables": {"taxon": pd.DataFrame({"system_id": [1], "taxon_id": [None], "taxon_name": ["Approved taxon"]})},
+                        "target_model": minimal_target_model(
+                            taxon={
+                                "role": "classifier",
+                                "public_id": "taxon_id",
+                                "target_table": "tbl_taxa",
+                                "reconciliation": "reconcile-exact",
+                                "unique_sets": [["taxon_name"]],
+                                "columns": {
+                                    "taxon_id": {"type": "integer"},
+                                    "taxon_name": {"type": "string", "required": True, "nullable": False},
+                                },
+                            }
+                        ),
+                        "submission_context": minimal_submission_context(),
+                        "trusted_project_context": trusted_context_with_local_only_approval(
+                            "taxon",
+                            ("taxon_name",),
+                            ("Approved taxon",),
+                            owner_target_field="taxon_name",
+                            curated_values=curated_values,
+                        ),
+                        "sims_client": sims_client,
+                        "collision_checker": collision_checker,
+                    }
+                ),
             )
         )
         return ingester, sims_client, collision_checker
@@ -3844,7 +3912,10 @@ class TestSubmissionAfterEarlierAttempt:
         assert result.success is True
         assert result.records_inserted == 1
         assert result.deploy_artifact is not None
-        assert 'INSERT INTO "tbl_taxa" ("taxon_id", "taxon_name") VALUES (501, \'Approved taxon\');' in result.deploy_artifact["deploy_sql"]
+        assert (
+            f'INSERT INTO "tbl_taxa" ("taxon_id", "taxon_name", "taxon_uuid") '
+            f'VALUES (501, \'Approved taxon\', \'{tracked_uuid("taxon", 501)}\');'
+        ) in result.deploy_artifact["deploy_sql"]
         assert len(sims_client.resolve_items) == 1
         assert len(sims_client.resolve_items[0]) == 1
         assert collision_checker.checked_ids == [("tbl_taxa", "taxon_id", 501)]
@@ -3980,37 +4051,39 @@ class TestGroupChangeRequests:
                 dbname="test_db",
                 user="test_user",
                 output_folder=str(tmp_path),
-                extra={
-                    "tables": tables,
-                    "target_model": minimal_target_model(
-                        feature_type={
-                            "role": "classifier",
-                            "public_id": "feature_type_id",
-                            "target_table": "tbl_feature_types",
-                            "reconciliation": "reconcile-exact",
-                            "unique_sets": [["feature_type_name"]],
-                            "columns": {
-                                "feature_type_id": {"type": "integer"},
-                                "feature_type_name": {"type": "string", "required": True, "nullable": False},
+                extra=with_tracked_rows(
+                    {
+                        "tables": tables,
+                        "target_model": minimal_target_model(
+                            feature_type={
+                                "role": "classifier",
+                                "public_id": "feature_type_id",
+                                "target_table": "tbl_feature_types",
+                                "reconciliation": "reconcile-exact",
+                                "unique_sets": [["feature_type_name"]],
+                                "columns": {
+                                    "feature_type_id": {"type": "integer"},
+                                    "feature_type_name": {"type": "string", "required": True, "nullable": False},
+                                },
                             },
-                        },
-                        feature={
-                            "role": "fact",
-                            "public_id": "feature_id",
-                            "target_table": "tbl_features",
-                            "foreign_keys": [{"entity": "feature_type", "required": True}],
-                            "columns": {
-                                "feature_id": {"type": "integer"},
-                                "feature_type_id": {"type": "integer", "required": True, "nullable": False},
-                                "feature_name": {"type": "string"},
+                            feature={
+                                "role": "fact",
+                                "public_id": "feature_id",
+                                "target_table": "tbl_features",
+                                "foreign_keys": [{"entity": "feature_type", "required": True}],
+                                "columns": {
+                                    "feature_id": {"type": "integer"},
+                                    "feature_type_id": {"type": "integer", "required": True, "nullable": False},
+                                    "feature_name": {"type": "string"},
+                                },
                             },
-                        },
-                    ),
-                    "submission_context": minimal_submission_context(),
-                    "trusted_project_context": context or cls._context(curated_values={"feature_type_name": cls.CURATED}),
-                    "sims_client": sims_client,
-                    "collision_checker": collision_checker or FakeCollisionChecker(),
-                },
+                        ),
+                        "submission_context": minimal_submission_context(),
+                        "trusted_project_context": context or cls._context(curated_values={"feature_type_name": cls.CURATED}),
+                        "sims_client": sims_client,
+                        "collision_checker": collision_checker or FakeCollisionChecker(),
+                    }
+                ),
             )
         )
         return ingester, sims_client
@@ -4029,7 +4102,8 @@ class TestGroupChangeRequests:
         assert result.deploy_artifact is not None
         deploy_sql = result.deploy_artifact["deploy_sql"]
         assert self._inserts(deploy_sql, "tbl_feature_types") == [
-            f'INSERT INTO "tbl_feature_types" ("feature_type_id", "feature_type_name") VALUES (501, \'{self.CURATED}\');'
+            f'INSERT INTO "tbl_feature_types" ("feature_type_id", "feature_type_name", "feature_type_uuid") '
+            f'VALUES (501, \'{self.CURATED}\', \'{tracked_uuid("feature_type", 501)}\');'
         ]
         feature_inserts = self._inserts(deploy_sql, "tbl_features")
         assert len(feature_inserts) == 3
@@ -4061,6 +4135,26 @@ class TestGroupChangeRequests:
         assert not self._inserts(result.deploy_artifact["deploy_sql"], "tbl_feature_types")
         assert len(sims_client.resolve_items) == 1
         assert [item.approved_aggregate_id for item in sims_client.resolve_items[0] if item.entity_name == "feature_type"] == [42, 42]
+
+    @pytest.mark.asyncio
+    async def test_verified_link_to_id_zero_is_bound_and_used_as_foreign_key(self, tmp_path: Path):
+        ingester, sims_client = self._ingester(
+            tmp_path,
+            names=("A",),
+            public_ids=(0,),
+            context=self._context(approved=(), aliases={}, links={"A": 0}),
+            collision_checker=FakeCollisionChecker(target_ids={("tbl_feature_types", "feature_type_id", 0)}),
+        )
+
+        result = await ingest_bundle(ingester)
+
+        assert result.success is True, result.error_details
+        assert result.deploy_artifact is not None
+        deploy_sql = result.deploy_artifact["deploy_sql"]
+        assert [item.approved_aggregate_id for item in sims_client.resolve_items[0] if item.entity_name == "feature_type"] == [0]
+        assert not self._inserts(deploy_sql, "tbl_feature_types")
+        (feature_insert,) = self._inserts(deploy_sql, "tbl_features")
+        assert '("feature_id", "feature_type_id", "feature_name", "feature_uuid") VALUES (901, 0, \'feature 1\', ' in feature_insert
 
     @pytest.mark.asyncio
     async def test_group_binding_conflict_blocks_and_names_keys(self, tmp_path: Path):
@@ -4157,7 +4251,8 @@ class TestGroupChangeRequests:
         assert result.deploy_artifact is not None
         deploy_sql = result.deploy_artifact["deploy_sql"]
         assert self._inserts(deploy_sql, "tbl_feature_types") == [
-            f'INSERT INTO "tbl_feature_types" ("feature_type_id", "feature_type_name") VALUES (501, \'{self.CURATED}\');'
+            f'INSERT INTO "tbl_feature_types" ("feature_type_id", "feature_type_name", "feature_type_uuid") '
+            f'VALUES (501, \'{self.CURATED}\', \'{tracked_uuid("feature_type", 501)}\');'
         ]
         assert len(self._inserts(deploy_sql, "tbl_features")) == 1
         assert len(sims_client.resolve_items) == 1
@@ -4165,3 +4260,95 @@ class TestGroupChangeRequests:
         assert sorted(item.entity_name for item in items) == ["feature", "feature_type"]
         assert all(item.shares_identity_with is None and item.approved_aggregate_id is None for item in items)
         assert "referenced_existing_rows" not in result.deploy_artifact["metadata"]
+
+
+class TestTrackedRowUuids:
+    """A run that cannot give a new tracked row its UUID and submission fails."""
+
+    @staticmethod
+    def _ingester(tmp_path: Path, model: dict, sims_client: FakeSimsClient) -> SeadChangeRequestIngester:
+        return SeadChangeRequestIngester(
+            IngesterConfig(
+                host="localhost",
+                port=5432,
+                dbname="test_db",
+                user="test_user",
+                output_folder=str(tmp_path),
+                extra={
+                    "tables": {"sample": pd.DataFrame({"sample_id": [None]})},
+                    "target_model": model,
+                    "submission_context": minimal_submission_context(),
+                    "trusted_project_context": minimal_trusted_project_context(),
+                    "collision_checker": verified_provider_row(),
+                    "sims_client": sims_client,
+                },
+            )
+        )
+
+    @pytest.mark.asyncio
+    async def test_model_without_public_uuid_stops_before_sims(self, tmp_path):
+        model = submission_target_model()
+        model["entities"]["sample"] = {"role": "fact", "public_id": "sample_id", "target_table": "tbl_samples"}
+        model["entities"]["submission"]["public_uuid"] = "submission_uuid"
+        sims_client = CallRecordingSimsClient()
+        ingester = self._ingester(tmp_path, model, sims_client)
+
+        validation = await validate_bundle(ingester)
+        dispatch = await ingest_bundle(ingester, validate_first=False)
+
+        expected = "Entity 'sample' adds tracked rows but the target model gives it no public_uuid"
+        assert validation.errors == [expected]
+        assert dispatch.success is False
+        assert dispatch.error_details == expected
+        assert not sims_client.calls
+
+    @pytest.mark.asyncio
+    async def test_model_without_submission_entity_stops_before_sims(self, tmp_path):
+        model = minimal_target_model(
+            sample={"role": "fact", "public_id": "sample_id", "public_uuid": "sample_uuid", "target_table": "tbl_samples"}
+        )
+        sims_client = CallRecordingSimsClient()
+        ingester = self._ingester(tmp_path, model, sims_client)
+
+        validation = await validate_bundle(ingester)
+
+        assert validation.errors == [
+            "The target model has no 'submission' entity, so SEAD cannot record which submission adds the tracked rows"
+        ]
+        assert not sims_client.calls
+
+    @pytest.mark.asyncio
+    async def test_unconfirmed_binding_set_reports_only_the_pending_confirmation(self, tmp_path):
+        sims_client = FakeSimsClient(binding_set_state="proposed")
+        model = minimal_target_model(sample={"role": "fact", "public_id": "sample_id", "target_table": "tbl_samples"})
+        ingester = TestRejectAbandonedBindingSet._ingester({"sample": pd.DataFrame({"sample_id": [None]})}, model, sims_client, tmp_path)
+
+        validation = await validate_bundle(ingester)
+
+        assert validation.pending_confirmation_report is not None
+        assert not any("tracked" in error for error in validation.errors)
+        assert not sims_client.reject_calls
+
+    @pytest.mark.asyncio
+    async def test_tracked_row_without_uuid_fails_and_rejects_the_binding_set(self, tmp_path):
+        model = minimal_target_model(
+            sample={"role": "fact", "public_id": "sample_id", "target_table": "tbl_samples"},
+            site={"role": "fact", "public_id": "site_id", "target_table": "tbl_sites"},
+        )
+        sims_client = FakeSimsClient(binding_set_state="proposed")
+        ingester = TestRejectAbandonedBindingSet._ingester(
+            {"sample": pd.DataFrame({"sample_id": [None]}), "site": pd.DataFrame({"site_id": [None]})},
+            model,
+            sims_client,
+            tmp_path,
+            identity_assignments={
+                "site": {0: {"state": ChangeRowState.NEWLY_ALLOCATED_ENTITY, "target_id": 601, "tracked_identity_uuid": None}}
+            },
+        )
+
+        dispatch = await ingest_bundle(ingester, validate_first=False)
+
+        assert dispatch.success is False
+        assert dispatch.message == "Tracked rows cannot be written"
+        assert "Entity 'site' row '0' is a new tracked row without a SIMS UUID" in (dispatch.error_details or "")
+        assert sims_client.reject_calls == ["binding-123"]

@@ -45,6 +45,7 @@ from ingesters.sead_change_request.staging_eligibility import (
     resolve_staged_children,
 )
 from ingesters.sead_change_request.target_projection import known_required_value_diagnostics, project_target_ids
+from ingesters.sead_change_request.tracked_rows import tracked_model_diagnostics, tracked_row_diagnostics
 from src.reconciliation.mapping_model import encode_local_key
 from src.target_model.models import TargetModel
 
@@ -102,6 +103,7 @@ class PreparationResult:
     pending_deployment: PendingDeploymentMap = field(default_factory=PendingDeploymentMap)
     change_package: ChangeRequestPackage | None = None
     direct_fk_diagnostics: list[str] = field(default_factory=list)
+    tracked_row_diagnostics: list[str] = field(default_factory=list)
     stopped_before_sims: bool = False
     binding_set_diagnostics: list[str] = field(default_factory=list)
     rejected_binding_set_uuid: str | None = None
@@ -122,9 +124,9 @@ async def prepare_change_request(
             planned.tables,
             inputs.target_model,
             foreign_key_value_sources=inputs.foreign_key_value_sources,
-        )
+        ) + tracked_model_diagnostics(planned.tables, inputs.target_model)
         if early_diagnostics:
-            logger.info(f"Stopped before SIMS: {len(early_diagnostics)} required-value diagnostic(s); SIMS was not called")
+            logger.info(f"Stopped before SIMS: {len(early_diagnostics)} diagnostic(s); SIMS was not called")
             return _stopped_before_sims_result(inputs, planned, early_diagnostics)
     preflight_result: CapabilityPreflightResult | None = None
     orchestration_result: IdentityOrchestrationResult
@@ -213,6 +215,7 @@ async def prepare_change_request(
             inputs.target_model,
             collision_checker,
         )
+        row_diagnostics = tracked_row_diagnostics(change_package, inputs.target_model)
         pending_confirmation_report = _build_pending_confirmation_report(
             inputs.submission_context,
             orchestration_result,
@@ -223,7 +226,7 @@ async def prepare_change_request(
         if is_rejectable_binding_set(sims_client, orchestration_result.binding_set_uuid, orchestration_result.binding_set_state):
             binding_set_uuid = str(orchestration_result.binding_set_uuid)
             projection_if_confirmed = _project_as_if_confirmed(inputs, planned, orchestration_result, approved_existing_target_ids)
-            if confirming_cannot_fix(direct_fk_diagnostics, projection_if_confirmed):
+            if confirming_cannot_fix(direct_fk_diagnostics + row_diagnostics, projection_if_confirmed):
                 logger.warning(
                     f"Rejecting Binding Set '{binding_set_uuid}': the run fails for a reason that confirming the set would not fix"
                 )
@@ -254,6 +257,7 @@ async def prepare_change_request(
             pending_deployment=pending_deployment,
             change_package=change_package,
             direct_fk_diagnostics=direct_fk_diagnostics,
+            tracked_row_diagnostics=row_diagnostics,
             binding_set_diagnostics=binding_set_diagnostics,
             rejected_binding_set_uuid=rejected_binding_set_uuid,
         )

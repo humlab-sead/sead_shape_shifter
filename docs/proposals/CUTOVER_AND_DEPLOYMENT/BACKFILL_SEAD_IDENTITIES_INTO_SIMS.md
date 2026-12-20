@@ -49,15 +49,16 @@ The backfill makes the IDs and UUIDs in S permanent. ID corrections, currently t
 Checked on 2026-12-04 against the standard target model, [docs/sead/columns.csv](../../sead/columns.csv) and a SEAD snapshot dumped on 2026-11-19 into the disposable database:
 
 - 71 entities with effective `identity_tracking` of `tracked` or `reconciled` map to a table. Each has its own table and a single integer primary key equal to its `public_id`. `abundance_element_group` has no table.
-- Those 71 tables hold roughly 165,000 rows.
-- 17 of the tables have a required UUID column, and 54 have none, among them `tbl_physical_samples`. All 79,626 existing values are unique, also across tables.
+- Those 71 tables hold roughly 165,000 rows. The rebuilt `sead_staging` has 269,524 (checked 2026-12-19).
+- 17 of the tables have a required UUID column, and 54 have none, among them `tbl_physical_samples`. All 79,626 existing values are unique, also across tables. Since v1.26.0 of `sead_change_control`, all 71 tables have a required UUID column; a build from empty and the rebuilt staging have no missing or shared value (checked 2026-12-19).
 - SEAD builds can start from a database dump; `bin/deploy-staging` in `sead_change_control` uses `starting_point/sead_master_9_public.sql.gz` by default.
-- Five tables contain ID `0`: `project`, `project_stage`, `project_type`, `record_type` and `value_type`. The resolve request requires `approved_aggregate_id > 0`.
+- Five tables contain ID `0`: `project`, `project_stage`, `project_type`, `record_type` and `value_type`. The resolve request accepts `0` from Authority Service v2.2.0; v2.1.0 requires `approved_aggregate_id > 0`.
 - Some change control payloads supply UUID values, for example for value types, value classes and the datasets of the Lund living trees submission. No other UUIDs have been published from SEAD.
 - Six tables are empty: `chronology`, `colour`, `data_provider`, `dating_material`, `submission` and `submission_task`.
 - Sequences do not reliably follow the data. Of 68 tables with a sequence, 23 sequences are behind the highest ID, and 3 are past it (all on empty tables). Sequences of tables outside the entity set were not checked.
 - Since v1.24.0 of `sead_change_control` ([fixed IDs](https://github.com/humlab-sead/sead_change_control/blob/dev/docs/proposals/done/FIXED_IDS_FOR_TRACKED_TABLES/FIXED_IDS_FOR_TRACKED_TABLES.md), checked 2026-12-17), a build from empty to `@2026.10` gives the ID column of every table in the set no default and no sequence, and every change writes tracked IDs as literal values. UUID defaults are unchanged. Existing databases, including the snapshot, keep their ID defaults and sequences until they are rebuilt. Staging, rebuilt on 2026-12-17, has none on any of the 75 tables (checked 2026-12-17).
-- The identity policy lists 9 of the 71 entities, and names the taxon entity `taxa_tree_master` where the target model says `taxa`.
+- The identity policy in Authority Service v2.2.0 lists all 71 entities and uses the target model name `taxa`. A deployment keeps its own copy of the file (2026-12-20).
+- The backfill and coverage check are released in Authority Service v2.2.0. On a local copy of `sead_staging` prepared as state S, the backfill registered 269,524 rows and the coverage check reported nothing (2026-12-19).
 - Backfilled identities have no content hash. SIMS answers the first change detection for such an identity with `insert` and stores the hash. The Shape Shifter ingester was not seen to call change detection.
 
 ### Site ID correction
@@ -164,7 +165,7 @@ Accept `approved_aggregate_id = 0` in the resolve request. Allocation still neve
 - Anything that relies on the dropped defaults fails until it supplies values.
 - A sequence outside the entity set can fall behind again if a later change request inserts explicit IDs.
 - Dropping defaults does not stop a writer that calls `nextval` or chooses its own IDs.
-- The effect of the new UUID columns on SEAD views, Clearinghouse functions and other consumers has not been checked.
+- Decided 2026-12-19 by Roger Mähler: no consumer is affected by the new UUID columns. A deviation is handled as a bug.
 - Verification detects later drift but does not prevent it.
 - Backfilled identities are normal SIMS records. Removing them means deleting or invalidating them and resetting allocators.
 - The backfill needs a realigned database. A build from empty, such as staging since 2026-12-17, is realigned. Production was not checked.
@@ -210,6 +211,7 @@ On a disposable database in state S:
 - `sead_identity` is in its own identity database, shared by staging and production. The backfill reads SEAD and writes the identity database over two connections; only the identity writes are one transaction.
 - SIMS-only identities are allowed; no cross-schema foreign keys.
 - ID corrections are part of S. Sites are the only entity whose IDs need correction. The site correction and the fixed tracked IDs are released in `sead_change_control` v1.24.0.
+- Decided 2026-12-19 by Roger Mähler: the backfill procedure and coverage check are in `sead_authority_service`.
 
 **Preserve**
 

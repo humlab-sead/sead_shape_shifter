@@ -14,9 +14,12 @@ executed statement by statement. The deploy body runs in one transaction that:
 5. resolves foreign keys and checks complete ``unique_sets`` against staged and
    target rows;
 6. inserts target rows in dependency order and advances SIMS-synchronized
-   sequences.
+   sequences;
+7. checks the staged values of columns that SEAD does not constrain, and records
+   the added tracked rows under the submission.
 
-No target row is written before the checks succeed.
+No target row is written before the checks in steps 1 to 5 succeed. A failure in
+step 7 rolls back the whole transaction.
 """
 
 from __future__ import annotations
@@ -26,6 +29,7 @@ from dataclasses import dataclass
 import pandas as pd
 
 from ingesters.sead_change_request.contracts import ChangeRequestPackage, ChangeRequestTable, ChangeRowState, DirectForeignKey
+from ingesters.sead_change_request.deploy_guards import render_reference_check, render_tracked_records
 from ingesters.sead_change_request.sql_rendering import (
     quote_identifier,
     quote_qualified_relation,
@@ -135,6 +139,30 @@ def render_inline_staging_deploy(
         statements.extend(_render_unique_set_checks(plan))
     for plan in insert_order:
         statements.extend(_render_target_inserts(plan))
+    for plan in plans:
+        statements.extend(_render_staged_reference_checks(plan, target_model, target_schema))
+    statements.extend(
+        render_tracked_records(change_package, target_model, lambda table_name: quote_qualified_relation(target_schema, table_name))
+    )
+    return statements
+
+
+def _render_staged_reference_checks(plan: StagedEntityPlan, target_model: TargetModel, target_schema: str) -> list[str]:
+    """Return one check per staged column with ``reference_entity``, run on the values resolved at deployment."""
+    statements: list[str] = []
+    for column, column_spec in plan.spec.columns.items():
+        if column_spec.reference_entity is None or column not in plan.available_columns:
+            continue
+        referenced_spec = target_model.entities[column_spec.reference_entity]
+        statements.append(
+            render_reference_check(
+                source_table=str(plan.spec.target_table),
+                column=column,
+                referenced_rows=f"{plan.staging_relation} AS referenced",
+                target_relation=quote_qualified_relation(target_schema, str(referenced_spec.target_table)),
+                target_id_column=str(referenced_spec.public_id),
+            )
+        )
     return statements
 
 

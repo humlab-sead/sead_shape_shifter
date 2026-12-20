@@ -204,3 +204,18 @@ sequenceDiagram
 - a `date` target renders the normalized calendar date only
 - a timezone-naive timestamp target keeps the normalized calendar and clock fields and drops timezone metadata without conversion
 - an explicitly timezone-aware target type fails with `ValueError` before the bundle writer runs
+
+A deploy file runs in one transaction. The checks and records come after the writes they cover:
+
+```mermaid
+flowchart TD
+    Begin[BEGIN] --> Writes["Inserts, and updates of existing rows<br/>(each update fails if it matches no row)"]
+    Writes --> References[Check written references]
+    References --> Records[Record tracked rows]
+    Records --> Commit[COMMIT]
+    Writes -. error .-> Rollback[Nothing is written]
+    References -. missing row .-> Rollback
+    Records -. row not recorded .-> Rollback
+```
+
+`inline_staging` refuses runs that update existing rows. It checks references against the staged rows after inserting them into the target tables.

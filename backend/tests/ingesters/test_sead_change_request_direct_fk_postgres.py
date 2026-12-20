@@ -15,6 +15,8 @@ from psycopg import sql
 
 from backend.app.ingesters.protocol import IngesterConfig
 from backend.app.services.ingester_runtime import SeadChangeRequestTargetCollisionChecker
+from backend.tests.ingesters.tracked_model_helpers import PROVIDER_ID, with_tracked_rows
+from ingesters.sead_change_request.contracts import FIXED_PROVIDER_TARGET_TABLE
 from ingesters.sead_change_request.ingester import SeadChangeRequestIngester
 
 pytestmark = pytest.mark.integration
@@ -50,7 +52,9 @@ def _create_disposable_schema(parameters: dict[str, Any], schema_name: str) -> N
             cursor.execute(sql.SQL("CREATE SCHEMA {}").format(schema))
             cursor.execute(sql.SQL("CREATE TABLE {} (location_type_id integer PRIMARY KEY)").format(target_types))
             cursor.execute(
-                sql.SQL("CREATE TABLE {} (location_id integer PRIMARY KEY, location_type_id integer NOT NULL)").format(target_locations)
+                sql.SQL(
+                    "CREATE TABLE {} (location_id integer PRIMARY KEY, location_uuid uuid NOT NULL, location_type_id integer NOT NULL)"
+                ).format(target_locations)
             )
             cursor.execute(
                 sql.SQL("INSERT INTO {} (location_type_id) VALUES (%s)").format(target_types),
@@ -100,31 +104,53 @@ def _ingester(
         dbname="disposable",
         user="disposable",
         output_folder=str(output_folder),
-        extra={
-            "target_model": _target_model(schema_name, conditional=conditional),
-            "foreign_key_value_sources": {"location": {"location_type": "public_id"}},
-            "submission_context": {
-                "submission_name": "phase3-direct-fk",
-                "project_name": "direct-fk-test",
-                "timestamp": "2026-10-23T12:00:00",
-                "datatype": "mal",
-                "identifier": "PHASE3_DIRECT_FK",
-                "scope_name": "provider://direct-fk-test",
-            },
-            "identity_assignments": {
-                "location": {0: {"state": "newly_allocated_entity", "target_id": 601}},
-            },
-            "collision_checker": checker,
-        },
+        extra=with_tracked_rows(
+            {
+                "target_model": _target_model(schema_name, conditional=conditional),
+                "foreign_key_value_sources": {"location": {"location_type": "public_id"}},
+                "submission_context": {
+                    "submission_name": "phase3-direct-fk",
+                    "project_name": "direct-fk-test",
+                    "timestamp": "2026-10-23T12:00:00",
+                    "datatype": "mal",
+                    "identifier": "PHASE3_DIRECT_FK",
+                    "scope_name": "provider://direct-fk-test",
+                },
+                "identity_assignments": {
+                    "location": {0: {"state": "newly_allocated_entity", "target_id": 601}},
+                },
+                "collision_checker": checker,
+            }
+        ),
     )
     return SeadChangeRequestIngester(config), tables
+
+
+class _WithProviderRow:
+    """Use the real lookups and state that the trusted provider row exists."""
+
+    def __init__(self, checker: SeadChangeRequestTargetCollisionChecker) -> None:
+        self._checker = checker
+        self.rows: set[tuple[str, tuple]] = set()
+
+    async def target_id_column_type(self, table_name: str, public_id_column: str) -> str | None:
+        return await self._checker.target_id_column_type(table_name, public_id_column)
+
+    async def target_id_exists(self, table_name: str, public_id_column: str, target_id: int) -> bool:
+        return await self._checker.target_id_exists(table_name, public_id_column, target_id)
+
+    async def row_exists(self, table_name: str, filters: dict[str, object]) -> bool:
+        if table_name == FIXED_PROVIDER_TARGET_TABLE:
+            return filters.get("data_provider_id") == PROVIDER_ID
+        return await self._checker.row_exists(table_name, filters)
 
 
 class _UnavailableTargetLookup:
     """Use the real type check and fail when the row lookup is requested."""
 
-    def __init__(self, checker: SeadChangeRequestTargetCollisionChecker) -> None:
+    def __init__(self, checker: _WithProviderRow) -> None:
         self._checker = checker
+        self.rows = checker.rows
 
     async def target_id_column_type(self, table_name: str, public_id_column: str) -> str | None:
         return await self._checker.target_id_column_type(table_name, public_id_column)
@@ -143,13 +169,14 @@ async def test_direct_fk_uses_real_postgres_lookup_before_package_acceptance(tmp
     schema_name = f"shifter_direct_fk_{uuid4().hex[:12]}"
     schema = sql.Identifier(schema_name)
     checker = SeadChangeRequestTargetCollisionChecker(**parameters)
+    provider_checker = _WithProviderRow(checker)
 
     try:
         _create_disposable_schema(parameters, schema_name)
         assert await checker.target_id_column_type(f"{schema_name}.tbl_location_types", "location_type_id") == "integer"
         assert await checker.target_id_exists(f"{schema_name}.tbl_location_types", "location_type_id", 42)
 
-        accepted, accepted_tables = _ingester(schema_name, 42, tmp_path / "accepted", checker)
+        accepted, accepted_tables = _ingester(schema_name, 42, tmp_path / "accepted", provider_checker)
         accepted_validation = await accepted.validate_tables(accepted_tables)
         accepted_result = await accepted.ingest_tables(accepted_tables)
 
@@ -163,7 +190,7 @@ async def test_direct_fk_uses_real_postgres_lookup_before_package_acceptance(tmp
         manifest = json.loads((Path(accepted_result.output_path) / "manifest.json").read_text(encoding="utf-8"))
         assert manifest["direct_target_id_foreign_keys"] == expected_fk
 
-        absent, absent_tables = _ingester(schema_name, 99999, tmp_path / "absent", checker)
+        absent, absent_tables = _ingester(schema_name, 99999, tmp_path / "absent", provider_checker)
         absent_validation = await absent.validate_tables(absent_tables)
         absent_result = await absent.ingest_tables(absent_tables)
         assert absent_validation.is_valid is False
@@ -176,7 +203,7 @@ async def test_direct_fk_uses_real_postgres_lookup_before_package_acceptance(tmp
             schema_name,
             42,
             tmp_path / "unavailable",
-            _UnavailableTargetLookup(checker),
+            _UnavailableTargetLookup(provider_checker),
         )
         unavailable_validation = await unavailable.validate_tables(unavailable_tables)
         unavailable_result = await unavailable.ingest_tables(unavailable_tables)
@@ -198,17 +225,18 @@ async def test_conditional_direct_fk_requires_value_on_selected_insert_and_check
     schema_name = f"shifter_cond_fk_{uuid4().hex[:12]}"
     schema = sql.Identifier(schema_name)
     checker = SeadChangeRequestTargetCollisionChecker(**parameters)
+    provider_checker = _WithProviderRow(checker)
 
     try:
         _create_disposable_schema(parameters, schema_name)
 
-        valid, valid_tables = _ingester(schema_name, 42, tmp_path / "conditional-valid", checker, conditional=True)
+        valid, valid_tables = _ingester(schema_name, 42, tmp_path / "conditional-valid", provider_checker, conditional=True)
         valid_validation = await valid.validate_tables(valid_tables)
         valid_result = await valid.ingest_tables(valid_tables)
         assert valid_validation.is_valid is True
         assert valid_result.success is True
 
-        absent, absent_tables = _ingester(schema_name, 99999, tmp_path / "conditional-absent", checker, conditional=True)
+        absent, absent_tables = _ingester(schema_name, 99999, tmp_path / "conditional-absent", provider_checker, conditional=True)
         absent_validation = await absent.validate_tables(absent_tables)
         absent_result = await absent.ingest_tables(absent_tables)
         assert absent_validation.is_valid is False
@@ -217,7 +245,7 @@ async def test_conditional_direct_fk_requires_value_on_selected_insert_and_check
         assert "value 99999" in (absent_result.error_details or "")
 
         missing_frame = pd.DataFrame({"location_id": [None], "location_type_id": [None]})
-        missing, missing_tables = _ingester(schema_name, 42, tmp_path / "conditional-missing", checker, conditional=True)
+        missing, missing_tables = _ingester(schema_name, 42, tmp_path / "conditional-missing", provider_checker, conditional=True)
         missing_tables["location"] = missing_frame
         missing_validation = await missing.validate_tables(missing_tables)
         assert missing_validation.is_valid is False

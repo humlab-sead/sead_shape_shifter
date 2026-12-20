@@ -104,6 +104,8 @@ class TargetModelSpecValidator:
             issues.extend(aggregate_parent_issues)
             issues.extend(self._validate_aggregate_chain(target_model, entity_name, entity_spec, aggregate_parent_issues, reported_cycles))
             issues.extend(self._validate_identity_rules(entity_name, entity_spec))
+            issues.extend(self._validate_public_uuid(entity_name, entity_spec))
+            issues.extend(self._validate_reference_entities(target_model, entity_name, entity_spec))
 
         return issues
 
@@ -165,6 +167,72 @@ class TargetModelSpecValidator:
                     entity=entity_name,
                 )
             )
+
+        return issues
+
+    def _validate_public_uuid(self, entity_name: str, entity_spec: EntitySpec) -> list[SpecValidationIssue]:
+        """Validate the name and placement of an entity's ``public_uuid`` column."""
+        public_uuid = entity_spec.public_uuid
+        if public_uuid is None:
+            return []
+
+        issues: list[SpecValidationIssue] = []
+        identity_tracking, _ = self._resolve_effective_sims(entity_spec)
+
+        if not public_uuid.endswith("_uuid"):
+            issues.append(
+                SpecValidationIssue(
+                    code="INVALID_PUBLIC_UUID_SUFFIX",
+                    message=f"Entity '{entity_name}' has public_uuid '{public_uuid}' which does not end with '_uuid'",
+                    entity=entity_name,
+                )
+            )
+
+        if identity_tracking not in {"tracked", "reconciled"}:
+            issues.append(
+                SpecValidationIssue(
+                    code="PUBLIC_UUID_ON_UNTRACKED_ENTITY",
+                    message=(
+                        f"Entity '{entity_name}' declares public_uuid but its identity_tracking is '{identity_tracking}'; "
+                        "only tracked and reconciled entities have a SIMS UUID"
+                    ),
+                    entity=entity_name,
+                )
+            )
+
+        if public_uuid in entity_spec.columns:
+            issues.append(
+                SpecValidationIssue(
+                    code="PUBLIC_UUID_DECLARED_AS_COLUMN",
+                    message=f"Entity '{entity_name}' lists its public_uuid '{public_uuid}' under columns; remove the column entry",
+                    entity=entity_name,
+                    field=public_uuid,
+                )
+            )
+
+        return issues
+
+    @staticmethod
+    def _validate_reference_entities(target_model: TargetModel, entity_name: str, entity_spec: EntitySpec) -> list[SpecValidationIssue]:
+        """Validate that each ``reference_entity`` names an entity with a target table and a public ID."""
+        issues: list[SpecValidationIssue] = []
+
+        for column_name, column_spec in entity_spec.columns.items():
+            if column_spec.reference_entity is None:
+                continue
+            target_spec = target_model.entities.get(column_spec.reference_entity)
+            if target_spec is None or not target_spec.target_table or not target_spec.public_id:
+                issues.append(
+                    SpecValidationIssue(
+                        code="UNKNOWN_REFERENCE_ENTITY",
+                        message=(
+                            f"Entity '{entity_name}' column '{column_name}' has reference_entity '{column_spec.reference_entity}', "
+                            "which is not an entity with target_table and public_id"
+                        ),
+                        entity=entity_name,
+                        field=column_name,
+                    )
+                )
 
         return issues
 

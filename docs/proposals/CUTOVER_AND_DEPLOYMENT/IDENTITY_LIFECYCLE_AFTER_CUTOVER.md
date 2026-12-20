@@ -2,7 +2,7 @@
 
 ## Status
 
-- Proposed change — draft for review
+- Approved 2026-12-19 by Roger Mähler; not implemented
 - Scope: rules and software changes for identities created after the [backfill](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md)
 - Goal: every SEAD row added after cutover has a matching SIMS identity, and later deliveries can link to it
 
@@ -113,8 +113,8 @@ On a disposable database: deploy a generated change request, then run a second d
 ## Planning Handoff
 
 - Confirmed: generated change requests do not touch the sequences of tracked tables (decided and implemented 2026-12-17); SIMS issues IDs and UUIDs for tracked entities; every tracked table has a UUID column; SIMS does not read SEAD at runtime; SEAD owns its database integrity; the `materialized` requirement is dropped; dependencies between change requests are the responsibility of whoever schedules them.
-- To decide on approval: the guards in generated change requests and the choice not to rely on sequences.
-- Resolve the open questions before the task plan.
+- Decided on approval, 2026-12-19: generated change requests get the guards described above, and sequences are not relied on for protection.
+- The open questions were answered on 2026-12-18.
 
 ## Open Questions
 

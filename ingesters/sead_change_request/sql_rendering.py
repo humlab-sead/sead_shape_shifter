@@ -11,7 +11,7 @@ from __future__ import annotations
 import gzip
 from collections.abc import Iterable, Mapping
 from datetime import datetime
-from numbers import Integral, Real
+from numbers import Real
 from typing import Any, cast
 
 import pandas as pd
@@ -111,10 +111,9 @@ def render_literal(value: object, column_type: str | None = None) -> str:
         return "NULL"
     if isinstance(value, bool):
         return "TRUE" if value else "FALSE"
-    if isinstance(value, Integral):
-        return str(value)
     if isinstance(value, Real):
-        return repr(value)
+        # str(), not repr(): repr(np.float64(2.0)) is "np.float64(2.0)", which PostgreSQL cannot read.
+        return str(value)
     if isinstance(value, (datetime, pd.Timestamp)):
         return quote_string(render_temporal_text(value, column_type))
     return quote_string(str(value))

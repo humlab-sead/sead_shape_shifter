@@ -2606,7 +2606,7 @@ class ReconciliationService:
 
     @staticmethod
     def _exact_identifier(text: str) -> int | None:
-        """Return the positive ID of an ``id:`` query, or ``None`` when the text is not one.
+        """Return the target ID of an ``id:`` query, or ``None`` when the text is not one.
 
         Text that starts with ``id:`` is always treated as an exact-identifier query,
         so malformed values are rejected instead of falling back to ranked search.
@@ -2617,13 +2617,13 @@ class ReconciliationService:
         digits = match.group(1).strip()
         if not digits.isascii() or not digits.isdecimal():
             raise ValidationError(
-                "Enter 'id:' followed by a positive whole-number target ID, for example 'id: 42'.",
+                "Enter 'id:' followed by a whole-number target ID, for example 'id: 42'.",
                 error_code="RECORD_SELECTION_INVALID_INPUT",
             )
         identifier = int(digits)
-        if identifier <= 0 or identifier > POSTGRES_INTEGER_MAX:
+        if identifier < 0 or identifier > POSTGRES_INTEGER_MAX:
             raise ValidationError(
-                "The target ID after 'id:' must be a positive whole number within the supported integer range.",
+                "The target ID after 'id:' must be a non-negative whole number within the supported integer range.",
                 error_code="RECORD_SELECTION_INVALID_INPUT",
             )
         return identifier
@@ -2646,7 +2646,7 @@ class ReconciliationService:
         text = request.query.strip()
         if not text:
             raise ValidationError(
-                "Enter search text or 'id: <positive integer>' before searching.",
+                "Enter search text or 'id: <target ID>' before searching.",
                 error_code="RECORD_SELECTION_INVALID_INPUT",
             )
 
