@@ -2,7 +2,7 @@
 
 ## Status
 
-- Approved 2026-12-19 by Roger Mähler. The software changes planned in cutover phase 3 are released in Authority Service v2.2.0 and [Shape Shifter v2.14.0](https://github.com/humlab-sead/sead_shape_shifter/releases/tag/v2.14.0) (2026-12-20). v2.14.0 is not deployed.
+- Approved 2026-12-19 by Roger Mähler. The software changes planned in cutover phase 3 are released in Authority Service v2.2.0 and [Shape Shifter v2.14.0](https://github.com/humlab-sead/sead_shape_shifter/releases/tag/v2.14.0) (2026-12-20). `shape-shifter.sead.se` runs v2.14.0 (checked 2026-12-20).
 - Scope: rules and software changes for identities created after the [backfill](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md)
 - Goal: every SEAD row added after cutover has a matching SIMS identity, and later deliveries can link to it
 
