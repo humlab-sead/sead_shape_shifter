@@ -45,7 +45,7 @@ Backend settings use the `SHAPE_SHIFTER_` prefix and are loaded from
 | `SHAPE_SHIFTER_PROJECTS_DIR` | `projects` | Project YAML and project-managed files. |
 | `SHAPE_SHIFTER_GLOBAL_DATA_DIR` | `shared/shared-data` | Shared reference data. |
 | `SHAPE_SHIFTER_GLOBAL_DATA_SOURCE_DIR` | `shared/data-sources` | Shared uploaded data sources. |
-| `SHAPE_SHIFTER_GLOBAL_DATA_PROVIDER_DIR` | `shared/data-providers` | Curated provider-schema registry. Point it at `deployment/container/resources/data-providers` for local development; the container mounts that directory read-only. |
+| `SHAPE_SHIFTER_GLOBAL_DATA_PROVIDER_DIR` | `shared/data-providers` | Curated provider-schema registry. Point it at `deployment/container/resources/data-providers` for local development; on a host, `sync-to-deploy` copies that directory to `~/container-data/shared/data-providers`. |
 | `SHAPE_SHIFTER_LOG_DIR` | `logs` | Application logs. |
 | `SHAPE_SHIFTER_LOG_LEVEL` | `INFO` | Loguru log level. |
 | `SHAPE_SHIFTER_TRUSTED_PROXY_AUTH_ENABLED` | `false` | Require the identity forwarded by NGINX. |
@@ -378,11 +378,11 @@ procedures established by SEAD operations for each environment.
 To update an environment's deployment files, sync the reviewed tree from a repository checkout and restart the service:
 
 ```bash
-deployment/container-host/deploy/sync-to-deploy --deploy-user USER
+deployment/container-host/deploy/sync-to-deploy USER
 systemctl --user -M USER@ restart shape-shifter
 ```
 
-`sync-to-deploy` replaces only the files under `~/container` and reinstalls the systemd unit; it does not change `GIT_REF` or `IMAGE_NAME`, so rebuild or select the application image separately with `make build` and `make restart` when the update also requires a different image. Because the manual layout keeps no previous version on the host, roll back by syncing a checkout at an earlier commit. Keep the current authorization database unless a rollback explicitly requires restoring its recorded state. Re-run health, UI, authorization, and project-read checks after any update, and see [Place the deployment files](../deployment/container/DEPLOYMENT.md#place-the-deployment-files) for the full workflow.
+`sync-to-deploy` replaces only the files under `~/container` and the provider registry and shared target models in `~/container-data/shared`, and reinstalls the systemd unit. Registry changes take effect at once, without a restart. The command is refused if it would remove a provider or schema that a project uses, unless you add `--force`. It also copies the shared target models, but only if the running application can read them; see [Shared target models](../deployment/container/DEPLOYMENT.md#shared-target-models). The command does not change `GIT_REF` or `IMAGE_NAME`, so rebuild or select the application image separately with `make build` and `make restart` when the update also requires a different image. Because the manual layout keeps no previous version on the host, roll back by syncing a checkout at an earlier commit. Keep the current authorization database unless a rollback explicitly requires restoring its recorded state. Re-run health, UI, authorization, and project-read checks after any update, and see [Place the deployment files](../deployment/container/DEPLOYMENT.md#place-the-deployment-files) for the full workflow.
 
 ## Observability And References
 

@@ -1,14 +1,18 @@
 # Curated Data Provider Registry
 
-This directory holds the reviewed provider-schema registry that Shape Shifter reads at
-startup. Each file describes one data provider and the provider schemas it delivers.
+This directory holds the reviewed provider-schema registry that Shape Shifter reads on
+every request that needs it. Each file describes one data provider and the provider schemas it delivers.
 
 These files are reviewed data, not runtime data:
 
-- `podman-compose.yml` mounts this directory read-only at `/app/shared/data-providers`.
+- `sync-to-deploy` copies this directory from the repository to
+  `~/container-data/shared/data-providers`, which the container sees as
+  `/app/shared/data-providers`. It removes files there that are not in the repository.
 - The application exposes a read interface only. It never writes provider records.
-- Change a record by editing the file, reviewing the change, and syncing the deployment
-  tree. Do not edit files inside a running container.
+- Change a record by editing the file, reviewing the change, and running
+  `sync-to-deploy`. The change takes effect at once, without a restart. Do not edit the
+  files on the host: the next sync replaces them. The sync is refused if it would remove a
+  provider or schema that a project uses, unless `--force` is given.
 
 ## File format
 
