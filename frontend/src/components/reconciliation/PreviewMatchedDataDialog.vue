@@ -9,8 +9,8 @@
       </v-card-title>
 
       <v-card-subtitle class="py-3">
-        Preview of reconciliation results. Accepting a candidate does not change the active ID until its mapping link
-        is exported.
+        Preview of reconciliation results. Accepting a candidate does not change the active ID until its mapping link is
+        exported.
       </v-card-subtitle>
 
       <v-divider />

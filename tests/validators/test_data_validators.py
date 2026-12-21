@@ -208,7 +208,7 @@ class TestBusinessKeyProducedValidator:
         assert issue.column == "missing_key"
         assert "missing_key" in issue.message
         assert "'keys' do not create output columns" in issue.message
-        assert "'columns'" in issue.suggestion
+        assert "'columns'" in (issue.suggestion or "")
 
     def test_reports_only_the_missing_keys(self):
         """Composite keys report only the keys the data does not contain."""
@@ -241,7 +241,7 @@ class TestBusinessKeyValuesValidator:
     def test_passes_when_every_key_value_is_present(self):
         df = pd.DataFrame({"a": ["x", "y"], "b": [0, 1]})
 
-        assert BusinessKeyValuesValidator.validate(df, ["a", "b"], "test_entity", bound=True) == []
+        assert not BusinessKeyValuesValidator.validate(df, ["a", "b"], "test_entity", bound=True)
 
     def test_reports_each_key_column_with_missing_values(self):
         df = pd.DataFrame({"a": ["x", None, ""], "b": [1, 2, None]}, index=[5, 6, 7])
@@ -266,11 +266,11 @@ class TestBusinessKeyValuesValidator:
     def test_leaves_keys_that_are_not_produced_to_the_produced_check(self):
         df = pd.DataFrame({"a": [None]})
 
-        assert BusinessKeyValuesValidator.validate(df, ["absent"], "e", bound=True) == []
+        assert not BusinessKeyValuesValidator.validate(df, ["absent"], "e", bound=True)
 
     def test_ignores_an_empty_table_and_empty_keys(self):
-        assert BusinessKeyValuesValidator.validate(pd.DataFrame({"a": []}), ["a"], "e", bound=True) == []
-        assert BusinessKeyValuesValidator.validate(pd.DataFrame({"a": [None]}), [], "e", bound=True) == []
+        assert not BusinessKeyValuesValidator.validate(pd.DataFrame({"a": []}), ["a"], "e", bound=True)
+        assert not BusinessKeyValuesValidator.validate(pd.DataFrame({"a": [None]}), [], "e", bound=True)
 
 
 class TestNaturalKeyUniquenessValidator:
@@ -475,8 +475,8 @@ class TestForeignKeyIntegrityValidator:
         assert "'pk'" in issue.message
         assert "2 row(s)" in issue.message
         # The suggestion must point at the system_id convention.
-        assert "system_id" in issue.suggestion
-        assert "public_id" in issue.suggestion
+        assert "system_id" in (issue.suggestion or "")
+        assert "public_id" in (issue.suggestion or "")
 
     def test_partially_null_remote_key_is_not_remote_empty(self):
         """A remote key with at least one value should proceed to normal integrity checks."""
@@ -731,7 +731,7 @@ class TestNullableKeyValidators:
 
         assert [(i.code, i.severity, i.column) for i in issues] == [("MISSING_KEY_VALUE", "warning", "b")]
         assert "has a missing value in 2 row(s)" in issues[0].message
-        assert "not dispatched" in issues[0].suggestion
+        assert "not dispatched" in (issues[0].suggestion or "")
 
     def test_undeclared_column_keeps_the_error_in_a_bound_project(self):
         df = pd.DataFrame({"a": [None, "B"], "b": [None, "x"]})
