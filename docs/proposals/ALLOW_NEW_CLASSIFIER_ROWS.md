@@ -8,7 +8,7 @@
 
 ## Summary
 
-A reviewer can mark a `feature_type` row as New, but the SEAD change request cannot insert it. Five system requirements stand in the way. This proposal meets them for `feature_type` with a generated SIMS target model and two identity policy settings. The identity data comes from the [SEAD identity backfill](CUTOVER_AND_DEPLOYMENT/BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md).
+A reviewer can mark a `feature_type` row as New, but the SEAD change request cannot insert it. Five system requirements stand in the way. This proposal meets them for `feature_type` with a generated SIMS target model and one identity policy setting. The identity data comes from the [SEAD identity backfill](CUTOVER_AND_DEPLOYMENT/BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), and binding set confirmation from [Confirm Change Request Identities After Dispatch Checks](ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION.md).
 
 [Label grouping](done/RECONCILIATION_LABEL_GROUPING/RECONCILIATION_LABEL_GROUPING.md) depends on this for New groups: `PH6-AC-1` and `PH6-AC-2` in its [phase plan](done/RECONCILIATION_LABEL_GROUPING/RECONCILIATION_LABEL_GROUPING_PHASE_PLAN.md) cannot be met for classifiers without it.
 
@@ -41,7 +41,7 @@ Passing both is not enough. SIMS also needs identity data for `feature_type`, an
 | 1 | The project's target model allows allocation for the entity | `lookup-only` |
 | 2 | SIMS allows `allocate_new` for the entity type | `false` |
 | 3 | SIMS holds identity data for the entity type: an ID allocator, and an identity for each existing SEAD row | The deployed instance's schema is reported empty |
-| 4 | The binding set is confirmed before the change request is generated | `auto_confirm: false`, so the set stays `proposed` |
+| 4 | The binding set is confirmed before the change request is made available | `auto_confirm: false`, so the set stays `proposed` |
 | 5 | The project declares business keys for the entity, and the mapping sidecar holds a committed New approval | Supported today |
 
 Details behind requirements 3 and 4:
@@ -80,7 +80,7 @@ Provided by [Backfill Existing SEAD Identities Into SIMS](CUTOVER_AND_DEPLOYMENT
 
 ### 4. Binding set confirmation
 
-Set `auto_confirm: true` for `feature_type`, as `site` has today. SIMS confirms a binding set only when every entity type in the batch has this setting.
+Provided by [Confirm Change Request Identities After Dispatch Checks](ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION.md): Dispatch confirms the binding set itself, for every entity type in the batch. `auto_confirm` stays `false` for `feature_type`.
 
 ### 5. Project preconditions
 
@@ -91,13 +91,12 @@ No change. The project declares business keys for `feature_type`, and the New ap
 - **Change the standard model:** one file, but every project that uses it could then insert classifier rows.
 - **Maintain a full copy of the model by hand:** works today, but duplicates about 4,000 lines that can drift.
 - **Load the identity file on top of the standard model:** avoids a generated file, but needs a new project setting, loader support and validation. It can replace generation later.
-- **Keep `auto_confirm: false` and confirm from the change request:** keeps a separate binding state, but adds a step and its failure handling to the ingester.
+- **Set `auto_confirm: true` for `feature_type`:** no ingester step, but SIMS confirms before the remaining checks have run, and only when every other type in the batch has the setting too.
 
 ## Risks And Tradeoffs
 
 - `identity_policy.yml` applies to every caller of an Authority Service instance. The target model is the only per-project control.
-- With `auto_confirm: true`, SIMS also confirms bindings for accepted `feature_type` links without a separate step.
-- A batch that also contains a type with `auto_confirm: false`, such as `method` or `unit`, stays `proposed` and blocks generation.
+- Until Dispatch confirms binding sets, someone must confirm each set in SIMS by hand and run Dispatch again.
 - If something else assigns `feature_type_id` after the backfill, a SIMS allocation can reuse that ID. The ingester's collision check blocks a row whose ID already exists in SEAD, but not an ID assigned after generation.
 
 ## Testing And Validation
@@ -132,7 +131,7 @@ A one-row test on 2026-12-04, using an in-memory copy of the standard model with
 
 **Order**
 
-The backfill (requirement 3) must be complete before the policy changes (requirements 2 and 4) are used on an instance. The target model (requirement 1) has no visible effect until requirements 2 to 4 are met.
+The backfill (requirement 3) must be complete before the policy change (requirement 2) is used on an instance. Requirement 4 is delivered by its own proposal. The target model (requirement 1) has no visible effect until requirements 2 to 4 are met.
 
 ## Open Questions
 
@@ -141,4 +140,4 @@ The backfill (requirement 3) must be complete before the policy changes (require
 
 ## Final Recommendation
 
-Meet the five requirements for `feature_type`: generate a SIMS target model, depend on the SEAD identity backfill, and enable `allocate_new` and `auto_confirm` for the type. Add further classifiers one at a time with the same steps.
+Meet the five requirements for `feature_type`: generate a SIMS target model, enable `allocate_new` for the type, and depend on the SEAD identity backfill and on Dispatch confirming the binding set. Add further classifiers one at a time with the same steps.
