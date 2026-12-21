@@ -66,7 +66,7 @@ Checked 2026-12-20: change requests were generated from the reworked copy with a
 - [x] **B5. Mark `submission` as `required: false`.** The ingester creates the submission row itself, so the project does not declare one, and the target model check fails while the model requires it. Generation with stand-ins works with this setting.
 - [x] **B6. Bump the model version from 1.1.0 and run `make test`.** The reworked copy's `model.yml` also says 1.1.0, although it differs from the released 1.1.0.
   2026-12-20: Bumped to 1.2.0 and ran `make test`.
-- [x] **B7. Bump the standard model version to 2.12.1** for the genus key change, and regenerate `entity_set.yml` in the Authority Service, which records the version. Done 2026-12-20; the model is merged into `dev` (#1020), and `entity_set.yml` was regenerated again for standard model 2.12.2 (A2). Only the version number changed. It is in [sead_authority_service#168](https://github.com/humlab-sead/sead_authority_service/pull/168), not merged yet.
+- [x] **B7. Bump the standard model version to 2.12.1** for the genus key change, and regenerate `entity_set.yml` in the Authority Service, which records the version. Done 2026-12-20; the model is merged into `dev` (#1020), and `entity_set.yml` was regenerated again for standard model 2.12.2 (A2). Only the version number changed. It is in [sead_authority_service#168](https://github.com/humlab-sead/sead_authority_service/pull/168), merged into `dev` 2026-12-21.
 
 ## C. Questions for the specialist
 
@@ -124,7 +124,7 @@ These are not for the specialist.
   - Rerun from the same open form. Reloading the page starts a new run.
   - Suggestion: keep it off for the first delivery, so the new IDs and keys can be checked before they are permanent. Rehearse this first: only automatic confirmation has been tested with this data.
 - [x] **Q4. When is a Shape Shifter version with the A2 fix released?** v2.15.0, released 2026-12-20 (#1027), and deployed the same day. (E7)
-- [x] **Q5. Should the regenerated `entity_set.yml` be committed** in the Authority Service? Yes, in [sead_authority_service#168](https://github.com/humlab-sead/sead_authority_service/pull/168), not merged yet. (B7) The running service does not read it. The cutover scripts do: identity backfill, coverage check and policy check. Only the recorded model version changed.
+- [x] **Q5. Should the regenerated `entity_set.yml` be committed** in the Authority Service? Yes, in [sead_authority_service#168](https://github.com/humlab-sead/sead_authority_service/pull/168), merged into `dev` 2026-12-21. (B7) The running service does not read it. The cutover scripts do: identity backfill, coverage check and policy check. Only the recorded model version changed.
 
 ## D. Project
 
