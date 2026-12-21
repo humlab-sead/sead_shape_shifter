@@ -375,7 +375,7 @@ No open question changes the work. What `T1.2` finds in the identity database ma
 
 **Risks:**
 
-- **The service can issue real IDs before gate 7.** The policy allows allocation for six types, and the allocators that make it work exist after `T2.2`. IDs issued this way are valid, and at worst leave gaps. No block is added; `T3.2` tells people. Before `T2.2`, such a request fails.
+- **The service can issue real IDs before gate 7.** The policy allows allocation for eleven types, and the allocators that make it work exist after `T2.2`. IDs issued this way are valid, and at worst leave gaps. No block is added; `T3.2` tells people. Before `T2.2`, such a request fails. It was six types when this was planned; the five taxonomy types were added on the host on 2026-12-21.
 - **The start state shows only row counts and highest IDs (`D13`).** An update, or an insert with a lower ID that is matched by a deletion, does not change them. For staging and production, the hash in `V-4` and the coverage check in `V-7` find such a difference in an ID or UUID once phase 5 has replaced them. Before that, it is not found.
 - **A database that is missing from the phase 5 list is not checked.** It keeps other UUIDs than SIMS until someone runs the coverage check on it.
 - **A wrong but consistent S is not found here.** The backfill checks S against its preconditions, not whether its content is right. Phase 5 is the last chance to correct an ID or UUID.

@@ -6,6 +6,7 @@
  * sub-tab means adding an entry here, not editing the help component.
  */
 
+import { dispatchHelp } from '@/components/ingester/dispatchHelp'
 import { reconciliationHelp, type ReconciliationHelpItem } from '@/components/reconciliation/reconciliationHelp'
 
 export interface HelpGroup {
@@ -112,6 +113,7 @@ export const HELP_TOPICS: Record<string, HelpTopic> = {
     tips: reconciliationHelp.quickTips,
     rowActions: reconciliationHelp.rowActions.filter((action) => action.icon),
   },
+  'project-detail-dispatch': dispatchHelp,
   'project-detail-data-sources': {
     title: 'Data Sources',
     description: 'Configure database connections and files.',

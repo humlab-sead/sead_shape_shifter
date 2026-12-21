@@ -652,13 +652,6 @@
                 Dispatch Data to Target System
               </v-card-title>
               <v-card-text>
-                <v-alert type="info" variant="tonal" density="compact" class="mb-4">
-                  <div class="text-caption">
-                    <strong>Dispatch:</strong> Send processed Shape Shifter data to the configured target database.
-                    Configuration is loaded from the project's <code>options.ingesters</code> section.
-                  </div>
-                </v-alert>
-
                 <ingester-form
                   v-if="isTabVisited('dispatch')"
                   :project-name="projectName"
