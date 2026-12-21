@@ -27,12 +27,14 @@ Name each document from the work it covers and its role, so related files sort t
 |---|---|---|
 | Proposal | `<TOPIC>.md` | `docs/proposals/` |
 | Phase plan | `<TOPIC>_PHASE_PLAN.md` | Beside the proposal |
-| Task plan | `<TOPIC>_PHASE_<N>_TASK_PLAN.md` | Beside the phase plan |
+| Task plan based on a phase plan | `<TOPIC>_PHASE_<N>_TASK_PLAN.md` | Beside the phase plan |
+| Direct single-phase task plan | `<TOPIC>_TASK_PLAN.md` | In the proposal's topic folder |
 
 - `<TOPIC>` is the source proposal's file name without its extension and names the work, for example `DECLARATIVE_BUSINESS_KEYS`.
 - `<N>` is the phase number from the phase plan. Omit `_PHASE_<N>` when the plan has a single unnumbered phase.
 - Keep a topic's documents in a folder named `<TOPIC>` when the topic has more than one document; a standalone proposal may sit directly in `docs/proposals/`.
 - Status folders such as `done/`, `future/`, and `onhold/`, and grouping folders that hold several topics, do not follow the single-topic rule.
+- For a direct plan based on a standalone proposal, put the plan in a `<TOPIC>/` subfolder beside the proposal. Leave the proposal at its current path so existing links still work.
 - An explicit target from the user or the current conversation takes precedence. Preserve the path of an existing document when updating it, and confirm the path before writing when a supplied target does not follow these names.
 
 ## Structures
