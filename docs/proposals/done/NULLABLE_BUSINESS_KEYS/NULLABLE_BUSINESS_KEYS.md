@@ -2,10 +2,10 @@
 
 ## Status
 
-- Proposed change request — draft for review
+- **Implemented**.
 - Scope: business-key declaration, key presence and uniqueness checks, business ID encoding, Change Request failure handling around SIMS, and project guidance
 - Goal: let a project keep a data provider's missing values in business keys as `NULL`, with a stable SIMS identity, without editing the delivery
-- Alternative to [Carry Missing Source Values Through As A System Marker](../archive/MISSING_VALUE_MARKER.md), which solves the same problem with a marker string
+- Alternative to [Carry Missing Source Values Through As A System Marker](../../archive/MISSING_VALUE_MARKER.md), which solves the same problem with a marker string
 - Related: SIMS [Reject A Proposed Binding Set](https://github.com/humlab-sead/sead_authority_service/blob/dev/docs/proposals/done/SIMS_REJECT_BINDING_SET/SIMS_REJECT_BINDING_SET.md), implemented and deployed in SIMS release `v2.1.0`
 
 ## Summary
@@ -50,7 +50,7 @@ Once such a project can be dispatched, some dispatches will fail on purpose, for
 
 - Fixed entities. The inline fixed-row check (`src/specifications/entity.py`) and the fixed-entity mapping check (`src/reconciliation/fixed_entity_mapping_changes.py`) keep their current rules, and `nullable_keys` on a fixed entity is a structural error.
 - Deciding what the curator should do with the missing values.
-- A general policy for missing foreign-key join values. See [FK Null-Key Policy Model](../future/FK_NULL_KEY_POLICY_MODEL.md). This proposal uses the existing `allow_null_keys` and `null_keys_equal` options as they are.
+- A general policy for missing foreign-key join values. See [FK Null-Key Policy Model](../../future/FK_NULL_KEY_POLICY_MODEL.md). This proposal uses the existing `allow_null_keys` and `null_keys_equal` options as they are.
 - Changing the target model or the SEAD schema to make columns nullable that SEAD does not allow to be null.
 - New Change Request behavior beyond the key check, the earlier required-value check and the reject on failure. Existing null rendering and diagnostics are used as they are.
 - Rejecting a `confirmed` set, or a set whose only problem is that it waits for confirmation. SIMS refuses the first, and the second must be confirmed, not rejected.
@@ -170,7 +170,7 @@ The reject call is added to `SimsClient`, to the SIMS protocol the ingester uses
 
 ## Alternatives Considered
 
-- **System marker string converted to `NULL` in the Change Request** ([MISSING_VALUE_MARKER.md](../archive/MISSING_VALUE_MARKER.md)). Rejected. It needs several pieces this design avoids:
+- **System marker string converted to `NULL` in the Change Request** ([MISSING_VALUE_MARKER.md](../../archive/MISSING_VALUE_MARKER.md)). Rejected. It needs several pieces this design avoids:
   - a reserved value and a source collision check
   - a conversion step and a nullability check in the Change Request
   - a skip rule for parent rows made only of markers
