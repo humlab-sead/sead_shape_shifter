@@ -5,7 +5,7 @@
 - Proposed change request — draft for review
 - Scope: business-key declaration, key presence and uniqueness checks, business ID encoding, Change Request failure handling around SIMS, and project guidance
 - Goal: let a project keep a data provider's missing values in business keys as `NULL`, with a stable SIMS identity, without editing the delivery
-- Alternative to [Carry Missing Source Values Through As A System Marker](../MISSING_VALUE_MARKER.md), which solves the same problem with a marker string
+- Alternative to [Carry Missing Source Values Through As A System Marker](../archive/MISSING_VALUE_MARKER.md), which solves the same problem with a marker string
 - Related: SIMS [Reject A Proposed Binding Set](https://github.com/humlab-sead/sead_authority_service/blob/dev/docs/proposals/done/SIMS_REJECT_BINDING_SET/SIMS_REJECT_BINDING_SET.md), implemented and deployed in SIMS release `v2.1.0`
 
 ## Summary
@@ -170,7 +170,7 @@ The reject call is added to `SimsClient`, to the SIMS protocol the ingester uses
 
 ## Alternatives Considered
 
-- **System marker string converted to `NULL` in the Change Request** ([MISSING_VALUE_MARKER.md](../MISSING_VALUE_MARKER.md)). Rejected. It needs several pieces this design avoids:
+- **System marker string converted to `NULL` in the Change Request** ([MISSING_VALUE_MARKER.md](../archive/MISSING_VALUE_MARKER.md)). Rejected. It needs several pieces this design avoids:
   - a reserved value and a source collision check
   - a conversion step and a nullability check in the Change Request
   - a skip rule for parent rows made only of markers
