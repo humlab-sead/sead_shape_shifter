@@ -1,6 +1,7 @@
 """Tests for SEAD change request deploy SQL generation."""
 
 import gzip
+from dataclasses import asdict, replace
 from datetime import datetime
 from hashlib import sha256
 from typing import Any
@@ -9,6 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from backend.app.ingesters.protocol import IngesterConfig
 from ingesters.sead_change_request import (
     COPY_CSV_DEPLOY_ARTIFACT_STRATEGY,
     DEFAULT_DEPLOY_ARTIFACT_STRATEGY,
@@ -27,7 +29,8 @@ from ingesters.sead_change_request import (
 )
 from ingesters.sead_change_request.contracts import resolve_bundle_name
 from ingesters.sead_change_request.inline_staging_sql import _remote_entity_for_column
-from ingesters.sead_change_request.sql_builder import InlineStagingDeployStrategy
+from ingesters.sead_change_request.input_resolution import resolve_inputs
+from ingesters.sead_change_request.sql_builder import InlineStagingDeployStrategy, _build_deploy_artifact_payload
 from ingesters.sead_change_request.sql_rendering import render_literal
 from src.target_model.models import EntitySpec, TargetModel
 
@@ -1671,3 +1674,73 @@ class TestDeploymentGuards:
 
         with pytest.raises(ValueError, match="Cannot record the tracked rows of 'site'"):
             _guard_artifact(package, "inline_insert")
+
+
+class TestDryRunDeployBlock:
+    """A dry-run deploy file raises an error before any other statement."""
+
+    @staticmethod
+    def _artifact(strategy: str, *, dry_run: bool) -> DeployArtifact:
+        if strategy == INLINE_STAGING_DEPLOY_ARTIFACT_STRATEGY:
+            package, target_model = _staging_package(), _staging_model()
+        else:
+            frame = pd.DataFrame({"sample_id": [-1000000001], "sample_name": ["A"]})
+            package = ChangeRequestPackage(
+                tables={
+                    "sample": ChangeRequestTable(
+                        name="sample",
+                        frame=frame,
+                        row_states=pd.Series([ChangeRowState.NEWLY_ALLOCATED_ENTITY], index=frame.index, name="_row_state"),
+                    )
+                }
+            )
+            target_model = minimal_target_model(sample={"role": "fact", "public_id": "sample_id", "target_table": "tbl_sample"})
+        return build_deploy_artifact(package, target_model, replace(_staging_submission_context(), dry_run=dry_run), strategy=strategy)
+
+    @pytest.mark.parametrize("strategy", ["inline_insert", "copy_csv", "inline_staging"])
+    def test_only_a_dry_run_is_blocked_and_marked(self, strategy: str):
+        normal = self._artifact(strategy, dry_run=False)
+        dry_run = self._artifact(strategy, dry_run=True)
+
+        header, body = dry_run.deploy_sql.split("BEGIN;\n", maxsplit=1)
+        block, rest = body.split("$dry_run$;\n", maxsplit=1)
+        assert block.startswith("DO $dry_run$\nBEGIN\n    RAISE EXCEPTION '")
+        assert "placeholder IDs" in block
+        assert "must not be deployed" in block
+        # Without the block, the file is the one a normal run writes.
+        assert f"{header}BEGIN;\n{rest}" == normal.deploy_sql
+        assert dry_run.metadata_artifact == {**normal.metadata_artifact, "dry_run": True}
+        assert "dry_run" not in normal.metadata_artifact
+
+    def test_rejects_a_dry_run_body_that_does_not_start_a_transaction(self):
+        with pytest.raises(ValueError, match="must start with 'BEGIN;'"):
+            _build_deploy_artifact_payload(
+                strategy_name="other",
+                submission_context=replace(_staging_submission_context(), dry_run=True),
+                deploy_sql_body="SELECT 1;",
+                statements=[],
+            )
+
+
+class TestDryRunFlag:
+    """The flag comes only from the backend-owned ``dry_run`` setting."""
+
+    @pytest.mark.parametrize(("extra", "expected"), [({"dry_run": True}, True), ({}, False)])
+    @pytest.mark.parametrize("as_object", [True, False])
+    def test_flag_ignores_submission_context_data(self, extra: dict[str, Any], expected: bool, as_object: bool):
+        context = replace(_staging_submission_context(), dry_run=not expected)
+        config = IngesterConfig(
+            host="localhost",
+            port=5432,
+            dbname="test",
+            user="test",
+            extra={
+                "target_model": minimal_target_model(sample={"role": "fact", "public_id": "sample_id"}),
+                "submission_context": context if as_object else asdict(context),
+                **extra,
+            },
+        )
+
+        inputs = resolve_inputs(config, {"sample": pd.DataFrame({"sample_id": [1]})})
+
+        assert inputs.submission_context.dry_run is expected

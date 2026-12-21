@@ -6,6 +6,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { ingesterApi } from '@/api/ingester'
 import type {
+  DryRunResponse,
   IngesterMetadata,
   ValidateRequest,
   ValidateResponse,
@@ -20,6 +21,7 @@ export const useIngesterStore = defineStore('ingester', () => {
   const selectedIngester = ref<IngesterMetadata | null>(null)
   const validationResult = ref<ValidateResponse | null>(null)
   const ingestionResult = ref<IngestResponse | null>(null)
+  const dryRunResult = ref<DryRunResponse | null>(null)
   const loading = ref(false)
   const error = ref<string | null>(null)
   let projectAttemptKey: string | null = null
@@ -174,6 +176,28 @@ export const useIngesterStore = defineStore('ingester', () => {
     }
   }
 
+  async function dryRunProject(request: ProjectIngesterRequest) {
+    if (selectedIngester.value?.key !== 'sead_change_request') {
+      error.value = selectedIngester.value ? 'SEAD Change Request must be selected' : 'No ingester selected'
+      return
+    }
+
+    // The attempt is not reset afterwards: SIMS never saw this run ID, so the next run can use it.
+    const projectRequest = projectRequestForAttempt(request).request
+    loading.value = true
+    error.value = null
+    dryRunResult.value = null
+
+    try {
+      dryRunResult.value = await ingesterApi.dryRunProject(projectRequest)
+    } catch (e: any) {
+      error.value = e.response?.data?.detail || e.message || 'Dry run failed'
+      console.error('Dry run error:', e)
+    } finally {
+      loading.value = false
+    }
+  }
+
   function selectIngester(key: string) {
     selectedIngester.value = ingesters.value.find((i) => i.key === key) ?? null
   }
@@ -186,6 +210,10 @@ export const useIngesterStore = defineStore('ingester', () => {
     ingestionResult.value = null
   }
 
+  function clearDryRun() {
+    dryRunResult.value = null
+  }
+
   function clearError() {
     error.value = null
   }
@@ -196,6 +224,7 @@ export const useIngesterStore = defineStore('ingester', () => {
     selectedIngester,
     validationResult,
     ingestionResult,
+    dryRunResult,
     loading,
     error,
 
@@ -210,10 +239,12 @@ export const useIngesterStore = defineStore('ingester', () => {
     ingest,
     validateProject,
     ingestProject,
+    dryRunProject,
     resetProjectAttempt,
     selectIngester,
     clearValidation,
     clearIngestion,
+    clearDryRun,
     clearError,
   }
 })

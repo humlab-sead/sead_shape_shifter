@@ -38,6 +38,7 @@ declare module 'vue' {
     GroupUnderDialog: typeof import('./components/reconciliation/GroupUnderDialog.vue')['default']
     IngesterForm: typeof import('./components/ingester/IngesterForm.vue')['default']
     IngesterList: typeof import('./components/ingester/IngesterList.vue')['default']
+    IngesterMessages: typeof import('./components/ingester/IngesterMessages.vue')['default']
     IntegrityTroubleshooterBody: typeof import('./components/validation/IntegrityTroubleshooterBody.vue')['default']
     LinkTroubleshooterDialog: typeof import('./components/validation/LinkTroubleshooterDialog.vue')['default']
     LoadingSkeleton: typeof import('./components/common/LoadingSkeleton.vue')['default']
