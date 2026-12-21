@@ -26,7 +26,7 @@ Files:
 
 `model.yml` is a re-serialized copy of the repo model, so edit the repo model by hand (B) instead of copying it over. `build_draft.py` records how the sheets in `taxa.xlsx` were derived; it expects the scratch folder layout and a SEAD database, so it needs adjusting before a rerun.
 
-Suggested order: the questions in C (specialist) → E3–E5 → F → G. A1, A2, A4, B, D, E1, E2 and E6–E8 are done.
+Suggested order: the questions in C (specialist) → E4, E5 → the backfill (gate 6) → F → G. The dry run in F2 does not need the backfill. A1, A2, A4, B, D, E1–E3 and E6–E8 are done.
 
 ## A. Software
 
@@ -117,7 +117,7 @@ All items here except C6 are about the data and need a specialist. The data stay
 These are not for the specialist.
 
 - [x] **Q1. Should the provider's `contact_id` stay empty?** Yes, for this project (2026-12-20). It is empty in SEAD staging (D9). A later change may let the taxa model add contacts; `contact` is `lookup-only` there now (B1).
-- [x] **Q2. When are the operations for the taxonomy types turned on** in the identity service? As soon as possible (2026-12-20), which depends on the [cutover](SEAD_IDENTITY_CUTOVER.md): they are turned on at gate 7, and gates 1 and 2 have passed. `arbodat-taxa` is one of the two first projects. (E3)
+- [x] **Q2. When are the operations for the taxonomy types turned on** in the identity service? As soon as possible (2026-12-20), which depends on the [cutover](SEAD_IDENTITY_CUTOVER.md): the plan was gate 7, but they are on since 2026-12-21 (E3). They work only after the backfill at gate 6. `arbodat-taxa` is one of the two first projects.
 - [ ] **Q3. Should their binding sets be confirmed automatically?** (E4) The alternative is to confirm by hand:
   - The first run stops with "Binding Set Confirmation Required" and shows the set's UUID. Shape Shifter has no button for it.
   - Someone calls `POST /identity/binding-sets/{uuid}/confirm` on the Authority Service, or `.../reject` to discard the set.
@@ -192,9 +192,10 @@ Checked against the live `shapeshifter.yml` in the production project folder `pr
 
 - [x] **E1. Release and deploy a Shape Shifter version with #1004–#1007 and the A1 fix.** v2.14.0, deployed 2026-12-20.
 - [x] **E2. Copy the v2.14.0 target models to production.** Done 2026-12-20. Both files in `shared/target-models/` are identical to the release: standard model 2.12.0 and taxa model 1.1.0. The live project's `@load:` path points to the taxa model there.
-- [ ] **E3. Enable the operations for the five taxonomy types** in the identity service's [identity_policy.yml](https://github.com/humlab-sead/sead_authority_service/blob/dev/config/identity_policy.yml). The deployed copy was identical to the repo file on 2026-12-20, before the change below. A comment in the file said the types with both operations off, which includes the four `taxa_tree_*` types, would be turned on at the cutover, so agree the timing first.
+- [x] **E3. Enable the operations for the five taxonomy types** in the identity service's [identity_policy.yml](https://github.com/humlab-sead/sead_authority_service/blob/dev/config/identity_policy.yml). The deployed copy was identical to the repo file on 2026-12-20, before the change below. A comment in the file said the types with both operations off, which includes the four `taxa_tree_*` types, would be turned on at the cutover, so agree the timing first.
   - **Repository file changed 2026-12-21,** merged into `dev` in [sead_authority_service#169](https://github.com/humlab-sead/sead_authority_service/pull/169) and released in [v2.3.0](https://github.com/humlab-sead/sead_authority_service/releases/tag/v2.3.0): the values in the table are set. `auto_confirm` is unchanged (E4).
-  - **Remaining: the file on the host.** Wait until gate 6 (backfill) has passed, then replace it as in `T4.2` of the [phase 7 plan](SEAD_IDENTITY_CUTOVER_PHASE_7_TASK_PLAN.md). Before the backfill, SIMS has no ID allocators or existing identities for these types, so every request for them fails.
+  - **On the host since 2026-12-21 05:02,** earlier than the planned gate 7. Found the same day during the v2.3.0 deployment; Roger Mähler decided to keep it. The running service reports both operations on for all five types.
+  - **They do not work yet.** Until the backfill (gate 6), SIMS has no ID allocators or existing identities for these types, so every request for them fails. After it, the service can issue real taxonomy IDs, also before gate 7. The project still delivers only at gate 8, after gate 7 has passed.
   - Checked on a disposable identity database: with allocators and existing identities in place, all five types allocate a new ID and bind an existing one, and the binding set stays `proposed`. Without them, both requests fail and nothing is written.
 
   | Type | `bind_existing` | `allocate_new` |
