@@ -136,7 +136,7 @@ On 2026-12-19 gates 1 and 2 had passed.
 
     4. Add a test that binding an existing `sample` is refused with HTTP 422.
   * **Constraints:** The diff of the policy file has 126 changed values and the comments, and nothing else.
-  * **Progress 2026-12-21:** 9 of the 126 values are changed, merged into `dev` in [sead_authority_service#169](https://github.com/humlab-sead/sead_authority_service/pull/169), not released yet: both operations are on for `taxa` and the four `taxa_tree_*` types (E3 of the [`arbodat-taxa` review](ARBODAT_TAXA_REVIEW.md)). 117 values for 60 types remain. In the test table, the first and last rows are done. The last row had listed only the first of its four tests; the other three also failed when `taxa` allocated.
+  * **Progress 2026-12-21:** 9 of the 126 values are changed, merged into `dev` in [sead_authority_service#169](https://github.com/humlab-sead/sead_authority_service/pull/169) and released in [v2.3.0](https://github.com/humlab-sead/sead_authority_service/releases/tag/v2.3.0): both operations are on for `taxa` and the four `taxa_tree_*` types (E3 of the [`arbodat-taxa` review](ARBODAT_TAXA_REVIEW.md)). 117 values for 60 types remain. In the test table, the first and last rows are done. The last row had listed only the first of its four tests; the other three also failed when `taxa` allocated.
   * **Validation:** `V-1`, `V-2`.
 * [ ] `T1.2` **Change:** Document and release.
   * **Target:** `docs/SIMS/OPERATIONS.md`, "Operations in the repository file"; an Authority Service release.
@@ -433,7 +433,7 @@ The last comparison is for staging. In the rehearsal, it can be left out.
 
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
-| Area 1: Policy file | In progress | The phase 3 release | `T1.1`: the five taxonomy types are merged into `dev`; 60 types remain |
+| Area 1: Policy file | In progress | The phase 3 release | `T1.1`: the five taxonomy types are released in v2.3.0; 60 types remain |
 | Area 2: Running services | Not started | Gate 3, Area 1 | |
 | Area 3: Write and rehearse | In progress | `T1.1`; gate 6 and the dump of S for `T3.3` | `T3.2` done 2026-12-19. `T3.1`: #523 is open; the notice to the owner of gate 4 and the reviewer remain |
 | Area 4: Turn on allocation | Not started | Gate 6, Areas 1 to 3 | |
