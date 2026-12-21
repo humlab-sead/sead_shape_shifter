@@ -59,6 +59,8 @@ export interface ValidateResponse {
   warnings: string[]
   infos: string[]
   pending_confirmation_report?: PendingConfirmationReport
+  /** SIMS answered HTTP 409, so a run ID that was used before cannot be used again. */
+  run_id_conflict?: boolean
 }
 
 export interface IngestRequest {
@@ -105,6 +107,8 @@ export interface IngestResponse {
   run_id?: string | null
   deploy_artifact?: DeployArtifact
   pending_confirmation_report?: PendingConfirmationReport
+  /** SIMS answered HTTP 409, so a run ID that was used before cannot be used again. */
+  run_id_conflict?: boolean
   output_expectation_results: OutputExpectationResult[]
 }
 

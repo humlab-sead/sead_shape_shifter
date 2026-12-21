@@ -373,6 +373,14 @@ name, route project, timestamp, datatype, or identifier starts a new attempt; a 
 also ends the attempt. A page reload starts a new attempt. Other API callers may omit `run_id`; the
 server then creates the effective ID before SIMS resolution and output reservation.
 
+SIMS stores the data it received for a run ID. It answers `409` when the same ID returns with other
+data, for example because the project or its source data changed after validation, and when the
+Binding Set of that run was rejected. It also answers `409` when an approved ID cannot be bound. The
+validation and ingest responses then have `run_id_conflict: true`. The client sends the request once
+more with a new run ID, but only when it had sent the refused ID before. Rows that SIMS already knows
+keep their IDs, because it matches them by business key. Other API callers must send the new run ID
+themselves.
+
 ## Dry Run
 
 A dry run creates a complete Change Request without contacting SIMS. Use it to inspect the Change Request and
