@@ -335,7 +335,7 @@ describe('IngesterForm', () => {
     expect(wrapper.text()).toContain('pilot-bugs-001')
     expect(wrapper.text()).toContain('provider://mal/archeobotany/arbodat-pilot')
     expect(wrapper.text()).toContain('run-abc-123')
-    expect(wrapper.text()).toContain('Review the emitted SQL, manifest, and compressed table payload files')
+    expect(wrapper.text()).toContain('The package uses copy-statements to load data.')
   })
 
   const dryRunResult: DryRunResponse = {
