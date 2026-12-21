@@ -1086,6 +1086,12 @@ Workflow:
 4. For **SEAD Change Request**, enter the submission details and selected deploy output, then run **Validate**.
 5. If validation passes, run **Dispatch** and review the generated deploy bundle.
 
+To see what a field is for, point at it or move to it with the Tab key. **Context Help** in the left sidebar lists the
+SEAD Change Request requirements and describes each deploy output.
+
+Enter **Dispatch Timestamp** as `YYYY-MM-DD HH:MM:SS`, for example `2026-12-21 14:30:00`. Keep the same value when you
+rerun after Binding Set confirmation.
+
 SEAD Change Request uses normalized tables from the saved project and does not need a workbook path or a previous
 **Execute** run. The operator needs **Execute** access to the saved project. The application-level permission to run
 ingesters is not required for this route; file-based ingesters still require it.
