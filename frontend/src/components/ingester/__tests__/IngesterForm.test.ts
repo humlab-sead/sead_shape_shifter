@@ -138,6 +138,8 @@ const stubs = {
   VBtn: { name: 'VBtn', props: ['disabled'], template: '<button><slot /></button>' },
   VIcon: true,
   VSpacer: true,
+  VTooltip: { name: 'VTooltip', props: ['text'], template: '<span />' },
+  FieldTooltip: false, // render the real component
   IngesterMessages: false, // render the real component
 }
 
@@ -153,6 +155,18 @@ function mountForm(props: { excludedIngesterKeys?: string[]; projectName?: strin
 
 function findTextField(wrapper: ReturnType<typeof mountForm>, label: string) {
   return wrapper.findAllComponents({ name: 'VTextField' }).find((node) => node.props('label') === label)
+}
+
+/** Returns the tooltip text of the field with the given label. */
+function tooltipOf(wrapper: ReturnType<typeof mountForm>, label: string): string | undefined {
+  return wrapper
+    .findAllComponents({ name: 'FieldTooltip' })
+    .find((tooltip) =>
+      ['VTextField', 'VTextarea', 'VSelect'].some(
+        (name) => tooltip.findComponent({ name }).exists() && tooltip.findComponent({ name }).props('label') === label
+      )
+    )
+    ?.props('text')
 }
 
 function findTextarea(wrapper: ReturnType<typeof mountForm>, label: string) {
@@ -259,13 +273,11 @@ describe('IngesterForm', () => {
     ingesterStore.validateProject.mockClear()
     ingesterStore.ingestProject.mockClear()
 
-    expect(wrapper.text()).toContain('Change Request uses the normalized tables from this saved project.')
     expect(wrapper.text()).toContain('Binding Set Confirmation Required')
     expect(wrapper.text()).toContain('binding-123')
     expect(wrapper.text()).toContain('Confirm the Binding Set in SIMS')
     expect(wrapper.find('[data-test="validation-pending-confirmation"]').text()).toContain('run-abc-123')
     expect(wrapper.find('[data-test="ingestion-pending-confirmation"]').text()).toContain('run-abc-123')
-    expect(wrapper.text()).toContain('Every tracked entity needs declared business keys')
     expect(findTextField(wrapper, 'Source File Path *')).toBeUndefined()
     expect(wrapper.text()).not.toContain('Ignore Columns')
     expect(wrapper.text()).not.toContain('Target Database:')
@@ -465,13 +477,11 @@ describe('IngesterForm', () => {
     expect(submissionNameField?.props('modelValue')).toBe('pilot_bugs_mal')
     expect(findTextField(wrapper, 'Submission Identifier *')?.props('modelValue')).toBe('PILOT_BUGS')
     expect(descriptionField?.props('modelValue')).toBe('Pilot bugs change package')
-    expect(wrapper.text()).toContain(
-      'Auto-derived from the active project and selected datatype until you override it.'
+    expect(tooltipOf(wrapper, 'Submission Name *')).toContain(
+      'Auto-derived from the active project and selected datatype'
     )
-    expect(wrapper.text()).toContain('Auto-derived from the active project name until you override it.')
-    expect(wrapper.text()).toContain('Auto-derived from project metadata until you override it.')
-    expect(wrapper.text()).toContain('Operator-entered for this run.')
-    expect(wrapper.text()).toContain('Operator-selected for this run.')
+    expect(tooltipOf(wrapper, 'Submission Identifier *')).toContain('Auto-derived from the active project name')
+    expect(tooltipOf(wrapper, 'Description')).toContain('Auto-derived from project metadata')
 
     const identifierRules = identifierField!.props('rules') as Array<(value: string) => boolean | string>
     const timestampRules = timestampField!.props('rules') as Array<(value: string) => boolean | string>
@@ -479,7 +489,7 @@ describe('IngesterForm', () => {
 
     expect(identifierRules[1]?.('bad-id')).toBe('Use only A-Z, 0-9, and _; max 39 characters')
     expect(identifierRules[1]?.('pilot_bugs')).toBe(true)
-    expect(timestampRules[1]?.('not-a-date')).toBe('Enter a valid ISO-8601 local datetime')
+    expect(timestampRules[1]?.('not-a-date')).toBe('Use the format YYYY-MM-DD HH:MM:SS')
     expect(descriptionRules[0]?.('line one\nline two')).toBe('Use a single line shorter than 80 characters')
 
     const request = (
@@ -502,6 +512,81 @@ describe('IngesterForm', () => {
     expect(request.submission_context).not.toHaveProperty('data_provider_code')
   })
 
+  it('shows field help only in tooltips and leaves the notices to the context help', async () => {
+    const wrapper = mountForm({ projectName: 'pilot_bugs' })
+    await nextTick()
+
+    const fields = ['VTextField', 'VTextarea', 'VSelect'].flatMap((name) => wrapper.findAllComponents({ name }))
+    expect(fields.length).toBeGreaterThan(8)
+    for (const field of fields) {
+      expect(field.props('hint'), field.props('label')).toBeUndefined()
+      expect(tooltipOf(wrapper, field.props('label')), field.props('label')).toBeTruthy()
+    }
+    expect(wrapper.findAllComponents({ name: 'VAlert' })).toHaveLength(0)
+    expect(wrapper.text()).not.toContain('Auto-derived')
+    expect(wrapper.text()).not.toContain('Operator')
+  })
+
+  it('says in the tooltip when a project-derived value has been changed', async () => {
+    const wrapper = mountForm({ projectName: 'pilot_bugs' })
+    await nextTick()
+
+    findTextField(wrapper, 'Submission Identifier *')!.vm.$emit('update:modelValue', 'MY_ID')
+    await nextTick()
+
+    expect(tooltipOf(wrapper, 'Submission Identifier *')).toContain('Changed for this run')
+    expect(tooltipOf(wrapper, 'Submission Identifier *')).not.toContain('Auto-derived')
+  })
+
+  it('does not call a field changed when the project has no value for it', async () => {
+    projectStore.selectedProject.metadata.description = ''
+    const wrapper = mountForm({ projectName: 'pilot_bugs' })
+    await nextTick()
+
+    expect(tooltipOf(wrapper, 'Description')).toBe('Optional package description shown in deploy metadata.')
+  })
+
+  it('shows the timestamp as YYYY-MM-DD HH:MM:SS and sends it as ISO-8601', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date(2026, 0, 2, 3, 4, 5))
+      const wrapper = mountForm({ projectName: 'pilot_bugs' })
+      await nextTick()
+
+      const field = findTextField(wrapper, 'Dispatch Timestamp *')!
+      expect(field.props('modelValue')).toBe('2026-01-02 03:04:05')
+      expect(field.props('type')).toBeUndefined()
+
+      field.vm.$emit('update:modelValue', ' 2026-12-21 05:30:07 ')
+      await nextTick()
+      const vm = wrapper.vm as unknown as { buildProjectRequest: () => ProjectIngesterRequest }
+      expect(vm.buildProjectRequest().submission_context.timestamp).toBe('2026-12-21T05:30:07')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('accepts only real dates and times in the timestamp format', () => {
+    const wrapper = mountForm({ projectName: 'pilot_bugs' })
+    const rules = findTextField(wrapper, 'Dispatch Timestamp *')!.props('rules') as Array<
+      (value: string) => boolean | string
+    >
+    const check = (value: string) => rules[1]?.(value)
+
+    expect(check('2026-12-21 05:30:07')).toBe(true)
+    expect(check('2028-02-29 00:00:00')).toBe(true)
+    for (const value of [
+      '2026-02-29 00:00:00',
+      '2026-13-01 00:00:00',
+      '2026-12-21 24:00:00',
+      '2026-12-21 05:60:00',
+      '2026-12-21 05:30',
+      '12/21/2026 05:30:07',
+    ]) {
+      expect(check(value), value).toBe('Use the format YYYY-MM-DD HH:MM:SS')
+    }
+  })
+
   it('offers inline staging for Change Request runs and sends it with the project request', async () => {
     const wrapper = mountForm({ projectName: 'pilot_bugs' })
     await nextTick()
@@ -509,10 +594,9 @@ describe('IngesterForm', () => {
     const deploySelect = wrapper
       .findAllComponents({ name: 'VSelect' })
       .find((node) => node.props('label') === 'Deploy Output *')
-    expect(deploySelect?.props('items')).toContainEqual({
-      title: 'Inline Staging SQL Package',
-      value: 'inline_staging',
-    })
+    expect(deploySelect?.props('items')).toContainEqual(
+      expect.objectContaining({ title: 'Inline Staging SQL Package', value: 'inline_staging' })
+    )
 
     deploySelect!.vm.$emit('update:modelValue', 'inline_staging')
     await nextTick()
@@ -521,7 +605,6 @@ describe('IngesterForm', () => {
       wrapper.vm as unknown as { buildProjectRequest: () => ProjectIngesterRequest }
     ).buildProjectRequest()
     expect(request.deploy_strategy).toBe('inline_staging')
-    expect(wrapper.text()).toContain('adds child rows')
   })
 
   it('enables Change Request actions only after the route project is loaded and matches', async () => {

@@ -27,6 +27,7 @@ declare module 'vue' {
     ErrorAlert: typeof import('./components/common/ErrorAlert.vue')['default']
     ExecuteDialog: typeof import('./components/execute/ExecuteDialog.vue')['default']
     ExtraColumnsEditor: typeof import('./components/entities/ExtraColumnsEditor.vue')['default']
+    FieldTooltip: typeof import('./components/ingester/FieldTooltip.vue')['default']
     FiltersEditor: typeof import('./components/entities/FiltersEditor.vue')['default']
     FixedValuesGrid: typeof import('./components/entities/FixedValuesGrid.vue')['default']
     FixedValuesGridHeader: typeof import('./components/entities/FixedValuesGridHeader.vue')['default']
