@@ -34,6 +34,16 @@ Before writing or revising a task plan, read:
 - [Proposal document structure](../../../.github/instructions/proposal-document-structure.instructions.md)
 - applicable repository instruction files, including `AGENTS.md`
 
+Skip a file whose current content is already in your context, for example because the tool loaded it automatically.
+
+## Reading Efficiently
+
+Every step processes the whole conversation again, so extra steps and unneeded text add up. These points change how you read, not what you must verify:
+
+- Request independent reads, searches, and read-only checks together in one step. Go one at a time only when one result decides what to read next.
+- Read the source proposal and phase plan in full. For other large files, find the relevant symbol, section, or test first, then read that part with enough surrounding text to understand it.
+- Read more, up to the whole file, whenever a partial read leaves a caller, contract, or behavior unclear. A missed dependency costs more than the extra text.
+
 ## Workflow
 
 1. Read the source proposal and phase plan. Confirm the selected phase is marked ready and identify its `PH*-AC-*` criteria, source `P-AC-*` criteria, fixed decisions, constraints, dependencies, and validation milestones.
