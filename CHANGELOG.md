@@ -1,3 +1,10 @@
+# [2.17.0](https://github.com/humlab-sead/sead_shape_shifter/compare/v2.16.0...v2.17.0) (2026-12-21)
+
+
+### Features
+
+* **frontend:** move dispatch help to tooltips and context help ([d6b669f](https://github.com/humlab-sead/sead_shape_shifter/commit/d6b669f9540ab1c4d6838f62a0b0a0916fb364d4))
+
 # [2.16.0](https://github.com/humlab-sead/sead_shape_shifter/compare/v2.15.0...v2.16.0) (2026-12-21)
 
 
