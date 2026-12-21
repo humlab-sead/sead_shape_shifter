@@ -192,7 +192,10 @@ Checked against the live `shapeshifter.yml` in the production project folder `pr
 
 - [x] **E1. Release and deploy a Shape Shifter version with #1004–#1007 and the A1 fix.** v2.14.0, deployed 2026-12-20.
 - [x] **E2. Copy the v2.14.0 target models to production.** Done 2026-12-20. Both files in `shared/target-models/` are identical to the release: standard model 2.12.0 and taxa model 1.1.0. The live project's `@load:` path points to the taxa model there.
-- [ ] **E3. Enable the operations for the five taxonomy types** in the identity service's [identity_policy.yml](https://github.com/humlab-sead/sead_authority_service/blob/dev/config/identity_policy.yml). The deployed copy is identical to the repo file (checked 2026-12-20). A comment in the file says the types with both operations off, which includes the four `taxa_tree_*` types, are turned on at the cutover, so agree the timing first.
+- [ ] **E3. Enable the operations for the five taxonomy types** in the identity service's [identity_policy.yml](https://github.com/humlab-sead/sead_authority_service/blob/dev/config/identity_policy.yml). The deployed copy was identical to the repo file on 2026-12-20, before the change below. A comment in the file said the types with both operations off, which includes the four `taxa_tree_*` types, would be turned on at the cutover, so agree the timing first.
+  - **Repository file changed 2026-12-21,** merged into `dev` in [sead_authority_service#169](https://github.com/humlab-sead/sead_authority_service/pull/169), not released yet: the values in the table are set. `auto_confirm` is unchanged (E4).
+  - **Remaining: the file on the host.** Wait until gate 6 (backfill) has passed, then replace it as in `T4.2` of the [phase 7 plan](SEAD_IDENTITY_CUTOVER_PHASE_7_TASK_PLAN.md). Before the backfill, SIMS has no ID allocators or existing identities for these types, so every request for them fails.
+  - Checked on a disposable identity database: with allocators and existing identities in place, all five types allocate a new ID and bind an existing one, and the binding set stays `proposed`. Without them, both requests fail and nothing is written.
 
   | Type | `bind_existing` | `allocate_new` |
   |------|-----------------|----------------|
