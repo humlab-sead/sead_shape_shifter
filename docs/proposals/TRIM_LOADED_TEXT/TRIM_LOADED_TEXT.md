@@ -2,7 +2,7 @@
 
 ## Status
 
-- Proposed change request — draft for review
+- Approved 2026-12-20; not implemented
 - Scope: project loading in Core, the reconciliation custom query, and project and entity settings
 - Goal: stop stray whitespace in source files from creating near-duplicate values, without editing the delivery
 
