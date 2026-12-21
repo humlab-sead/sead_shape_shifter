@@ -29,6 +29,7 @@ from ingesters.sead_change_request.contracts import (
     resolve_bundle_name,
 )
 from ingesters.sead_change_request.ingester import SeadChangeRequestIngester
+from ingesters.sead_change_request.submission_tables import SUBMISSION_BUSINESS_KEYS
 from src.reconciliation.mapping_model import LinkOwner, LocalOnlyApproval, encode_local_key
 
 # pylint: disable=unused-argument
@@ -533,6 +534,103 @@ def emitted_bundle_dir(root: Path, bundle_name: str) -> Path:
     run_folders = [path for path in Path(root).iterdir() if path.is_dir() and (path / bundle_name).is_dir()]
     assert len(run_folders) == 1, f"expected one run folder containing bundle {bundle_name}, found {len(run_folders)}"
     return run_folders[0] / bundle_name
+
+
+class RunIdCheckingSimsClient(FakeBackendSimsClient):
+    """Fake SIMS client that answers HTTP 409 when a run ID returns with different data, as SIMS does."""
+
+    def __init__(self) -> None:
+        super().__init__(target_id=501)
+        self.payloads: dict[tuple[str, str], str] = {}
+
+    async def resolve(self, request: ResolveRequest):
+        payload = request.model_dump_json(include={"submission_name", "requests"})
+        if self.payloads.setdefault((request.scope_name, request.run_id), payload) != payload:
+            http_request = httpx.Request("POST", "http://sims.test/identity/resolve")
+            response = httpx.Response(
+                409, request=http_request, text=f"Run '{request.run_id}' was already resolved with a different payload"
+            )
+            raise httpx.HTTPStatusError("409 Conflict", request=http_request, response=response)
+        return await super().resolve(request)
+
+
+class TestValidationThenIngestWithOneRunId:
+    """A validation and the ingest after it send one run ID to SIMS."""
+
+    @staticmethod
+    def _ingester(sims_client: RunIdCheckingSimsClient, output_folder: Path, sample_names: list[str]) -> SeadChangeRequestIngester:
+        """Build an ingester that sends the submission and one new row per sample name to SIMS."""
+        business_keys = {"sample": ("sample_name",), "submission": SUBMISSION_BUSINESS_KEYS}
+        target_model = submission_target_model()
+        target_model["entities"]["sample"] = {
+            "role": "fact",
+            "public_id": "sample_id",
+            "target_table": "tbl_sample",
+            "columns": {"sample_name": {}},
+        }
+        collision_checker = FakeCollisionChecker()
+        collision_checker.rows.add(("tbl_data_providers", (("data_provider_code", "SEAD"), ("data_provider_id", 51))))
+        return SeadChangeRequestIngester(
+            IngesterConfig(
+                host="localhost",
+                port=5432,
+                dbname="test_db",
+                user="test_user",
+                output_folder=str(output_folder),
+                extra=with_tracked_rows(
+                    {
+                        "tables": {
+                            "sample": pd.DataFrame(
+                                {
+                                    "system_id": range(1, len(sample_names) + 1),
+                                    "sample_id": [None] * len(sample_names),
+                                    "sample_name": sample_names,
+                                }
+                            )
+                        },
+                        "target_model": target_model,
+                        "submission_context": minimal_submission_context(run_id="run-1"),
+                        "trusted_project_context": minimal_trusted_project_context(business_keys=business_keys),
+                        "sims_client": SeadChangeRequestSimsAdapter(cast(Any, sims_client), business_keys=business_keys),
+                        "collision_checker": collision_checker,
+                    }
+                ),
+            )
+        )
+
+    @pytest.mark.asyncio
+    async def test_unchanged_project_is_ingested_after_validation(self, tmp_path):
+        sims_client = RunIdCheckingSimsClient()
+
+        validation = await validate_bundle(self._ingester(sims_client, tmp_path, ["A"]))
+        result = await ingest_bundle(self._ingester(sims_client, tmp_path, ["A"]))
+
+        assert validation.is_valid, validation.errors
+        assert validation.run_id_conflict is False
+        assert result.success, result.error_details
+        assert result.run_id_conflict is False
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("validate_first", [True, False])
+    async def test_ingest_reports_a_run_id_conflict_when_rows_changed_after_validation(self, tmp_path, validate_first):
+        sims_client = RunIdCheckingSimsClient()
+        await validate_bundle(self._ingester(sims_client, tmp_path, ["A"]))
+
+        result = await ingest_bundle(self._ingester(sims_client, tmp_path, ["A", "B"]), validate_first=validate_first)
+
+        assert result.success is False
+        assert result.run_id_conflict is True
+        assert not list(tmp_path.iterdir())
+
+    @pytest.mark.asyncio
+    async def test_validation_reports_a_run_id_conflict_when_rows_changed(self, tmp_path):
+        sims_client = RunIdCheckingSimsClient()
+        await validate_bundle(self._ingester(sims_client, tmp_path, ["A"]))
+
+        validation = await validate_bundle(self._ingester(sims_client, tmp_path, ["A", "B"]))
+
+        assert validation.is_valid is False
+        assert validation.run_id_conflict is True
 
 
 class TestSeadChangeRequestIngesterValidation:

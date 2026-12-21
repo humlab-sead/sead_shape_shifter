@@ -125,6 +125,7 @@ class ProjectIngesterService:
             warnings=project_warnings + result.warnings,
             infos=result.infos,
             pending_confirmation_report=result.pending_confirmation_report,
+            run_id_conflict=result.run_id_conflict,
         )
 
     async def ingest_project_tables(
@@ -158,6 +159,7 @@ class ProjectIngesterService:
             run_id=result.run_id,
             deploy_artifact=result.deploy_artifact,
             pending_confirmation_report=result.pending_confirmation_report,
+            run_id_conflict=result.run_id_conflict,
             output_expectation_results=prepared.expectation_results,
         )
 

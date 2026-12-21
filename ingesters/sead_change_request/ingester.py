@@ -434,11 +434,12 @@ class SeadChangeRequestIngester:
                     details=failure_details(validation.errors),
                     scope_name=preparation.inputs.submission_context.scope_name,
                     run_id=preparation.inputs.submission_context.run_id,
+                    run_id_conflict=validation.run_id_conflict,
                 )
 
         precondition_failure = check_ingestion_preconditions(preparation)
         if precondition_failure is not None:
-            return precondition_failure
+            return replace(precondition_failure, run_id_conflict=preparation.orchestration_result.run_id_conflict)
 
         change_package: ChangeRequestPackage = self._build_change_package(preparation)
         collision_checker = self._get_client("collision_checker")

@@ -46,6 +46,7 @@ class ValidationResult:
         errors: List of error messages
         warnings: List of warning messages
         infos: List of informational messages
+        run_id_conflict: Whether SIMS answered HTTP 409, so a run ID that was used before cannot be used again
     """
 
     is_valid: bool
@@ -53,6 +54,7 @@ class ValidationResult:
     warnings: list[str] = field(default_factory=list)
     infos: list[str] = field(default_factory=list)
     pending_confirmation_report: dict[str, Any] | None = None
+    run_id_conflict: bool = False
 
     @property
     def has_errors(self) -> bool:
@@ -76,6 +78,7 @@ class IngestionResult:
         tables_processed: Number of tables processed
         records_inserted: Number of records inserted
         error_details: Detailed error information if failed
+        run_id_conflict: Whether SIMS answered HTTP 409, so a run ID that was used before cannot be used again
     """
 
     success: bool
@@ -89,6 +92,7 @@ class IngestionResult:
     scope_name: str | None = None
     run_id: str | None = None
     output_path: str | None = None
+    run_id_conflict: bool = False
 
     @staticmethod
     def create_success_result(
@@ -125,6 +129,7 @@ class IngestionResult:
         pending_confirmation_report: dict[str, Any] | None = None,
         scope_name: str | None = None,
         run_id: str | None = None,
+        run_id_conflict: bool = False,
     ) -> "IngestionResult":
         """Build a standard failed ingestion result."""
         return IngestionResult(
@@ -138,6 +143,7 @@ class IngestionResult:
             pending_confirmation_report=pending_confirmation_report,
             scope_name=scope_name,
             run_id=run_id,
+            run_id_conflict=run_id_conflict,
         )
 
 

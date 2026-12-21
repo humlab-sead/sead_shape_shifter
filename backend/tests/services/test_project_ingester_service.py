@@ -793,6 +793,26 @@ async def test_project_specification_exception_returns_project_error(monkeypatch
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("run_id_conflict", [True, False])
+async def test_run_id_conflict_is_returned_from_validation_and_ingestion(monkeypatch, tmp_path, run_id_conflict) -> None:
+    """The client needs the conflict to know that the next run must have a new run ID."""
+    project_service, _calls = install_common_mocks(monkeypatch)
+    monkeypatch.setattr(FakeTableIngester, "validation_result", ValidationResult(is_valid=False, run_id_conflict=run_id_conflict))
+    monkeypatch.setattr(
+        FakeTableIngester,
+        "ingestion_result",
+        IngestionResult(success=False, message="Identity resolution incomplete", run_id_conflict=run_id_conflict),
+    )
+    service = project_ingester_service(project_service, runtime_settings=settings(tmp_path))
+
+    validation = await service.validate_project_tables("sead_change_request", authorized_project(), request())
+    ingestion = await service.ingest_project_tables("sead_change_request", authorized_project(), request())
+
+    assert validation.run_id_conflict is run_id_conflict
+    assert ingestion.run_id_conflict is run_id_conflict
+
+
+@pytest.mark.asyncio
 async def test_warning_only_project_continues_and_table_validation_results_are_preserved(monkeypatch, tmp_path) -> None:
     """Project warnings do not block work, and validation result details are returned."""
     project_service, calls = install_common_mocks(

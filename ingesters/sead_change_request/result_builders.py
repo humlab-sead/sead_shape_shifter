@@ -35,6 +35,7 @@ def build_validation_result(preparation: PreparationResult) -> ValidationResult:
         warnings=warnings,
         infos=build_validation_infos(preparation),
         pending_confirmation_report=preparation.pending_confirmation_report,
+        run_id_conflict=preparation.orchestration_result.run_id_conflict,
     )
 
 
