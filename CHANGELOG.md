@@ -1,3 +1,16 @@
+# [2.16.0](https://github.com/humlab-sead/sead_shape_shifter/compare/v2.15.0...v2.16.0) (2026-12-21)
+
+
+### Bug Fixes
+
+* **frontend:** group ingester errors per entity ([a823f8c](https://github.com/humlab-sead/sead_shape_shifter/commit/a823f8c8eccc17df4d2023e3903c48ee05c0d2ee))
+* **ingester:** return 400 for data errors in project routes ([c348bec](https://github.com/humlab-sead/sead_shape_shifter/commit/c348bec700fbe323c50e141a3c930120a2e0989d))
+
+
+### Features
+
+* **ingester:** add a dry run for change requests ([f5b3e5f](https://github.com/humlab-sead/sead_shape_shifter/commit/f5b3e5f73c9fa5c8fbbd11dc6c566ea5305600d5))
+
 # [2.15.0](https://github.com/humlab-sead/sead_shape_shifter/compare/v2.14.0...v2.15.0) (2026-12-20)
 
 
