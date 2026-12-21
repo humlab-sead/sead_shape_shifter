@@ -3,7 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 
 import { ingesterApi } from '@/api/ingester'
 import { useIngesterStore } from '../ingester'
-import type { IngestResponse, ProjectIngesterRequest, ValidateResponse } from '@/types/ingester'
+import type { DryRunResponse, IngestResponse, ProjectIngesterRequest, ValidateResponse } from '@/types/ingester'
 
 vi.mock('@/api/ingester', () => ({
   ingesterApi: {
@@ -12,6 +12,7 @@ vi.mock('@/api/ingester', () => ({
     ingest: vi.fn(),
     validateProject: vi.fn(),
     ingestProject: vi.fn(),
+    dryRunProject: vi.fn(),
   },
 }))
 
@@ -30,6 +31,15 @@ const ingestedResult: IngestResponse = {
   success: true,
   records_processed: 2,
   message: 'Bundle created',
+  output_expectation_results: [],
+}
+const dryRunResult: DryRunResponse = {
+  success: true,
+  message: 'Dry run completed',
+  output_path: '/projects/pilot_bugs/output/dry-runs/20261220T090807Z',
+  simulated_new_identities: { site: 2 },
+  skipped_sead_checks: { tbl_sites: 2 },
+  sims_checks_not_made: ['Whether the entity types are enabled in SIMS'],
   output_expectation_results: [],
 }
 let nextRunId = 0
@@ -200,6 +210,47 @@ describe('useIngesterStore project actions', () => {
     expect(ingesterApi.validateProject).toHaveBeenCalledWith(requestWithRunId('attempt-3'))
   })
 
+  it('stores dry-run results and keeps the run ID for the next run', async () => {
+    const store = useIngesterStore()
+    store.ingesters = [
+      { key: 'sead_change_request', name: 'SEAD Change Request', description: '', version: '', supported_formats: [] },
+    ]
+    store.selectIngester('sead_change_request')
+    store.error = 'Old error'
+    vi.mocked(ingesterApi.dryRunProject).mockResolvedValue(dryRunResult)
+    vi.mocked(ingesterApi.ingestProject).mockResolvedValue(ingestedResult)
+
+    await store.dryRunProject(projectRequest)
+
+    expect(ingesterApi.dryRunProject).toHaveBeenCalledWith(requestWithRunId('attempt-1'))
+    expect(store.dryRunResult).toEqual(dryRunResult)
+    expect(store.error).toBeNull()
+    expect(store.loading).toBe(false)
+
+    await store.ingestProject(projectRequest)
+    expect(ingesterApi.ingestProject).toHaveBeenCalledWith(requestWithRunId('attempt-1'))
+
+    store.clearDryRun()
+    expect(store.dryRunResult).toBeNull()
+  })
+
+  it('stores dry-run API errors and clears the previous result', async () => {
+    const store = useIngesterStore()
+    store.ingesters = [
+      { key: 'sead_change_request', name: 'SEAD Change Request', description: '', version: '', supported_formats: [] },
+    ]
+    store.selectIngester('sead_change_request')
+    store.dryRunResult = dryRunResult
+    vi.mocked(ingesterApi.dryRunProject).mockRejectedValue({ response: { data: { detail: 'Dry run failed' } } })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    await store.dryRunProject(projectRequest)
+
+    expect(store.dryRunResult).toBeNull()
+    expect(store.error).toBe('Dry run failed')
+    expect(store.loading).toBe(false)
+  })
+
   it('starts a new project attempt when explicitly reset', async () => {
     const store = useIngesterStore()
     store.ingesters = [
@@ -247,8 +298,10 @@ describe('useIngesterStore project actions', () => {
 
     await store.validateProject(projectRequest)
     await store.ingestProject(projectRequest)
+    await store.dryRunProject(projectRequest)
 
     expect(store.error).toBe('SEAD Change Request must be selected')
+    expect(ingesterApi.dryRunProject).not.toHaveBeenCalled()
     expect(ingesterApi.validateProject).not.toHaveBeenCalled()
     expect(ingesterApi.ingestProject).not.toHaveBeenCalled()
   })

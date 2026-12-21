@@ -135,6 +135,11 @@ def _row_counts(schema: str) -> dict[str, int]:
     return {table: _query(schema, f"SELECT count(*) FROM {table}")[0][0] for table in TABLES}
 
 
+def _sequence_values(schema: str) -> dict[str, int | None]:
+    """Return the last value of each sequence in the schema; None for a sequence that was never used."""
+    return dict(_query(schema, f"SELECT sequencename::text, last_value FROM pg_sequences WHERE schemaname = '{schema}'"))
+
+
 def _target_model() -> dict[str, Any]:
     """Return a tracked parent, a tracked table with an unconstrained reference and a child table."""
     return {
@@ -247,11 +252,11 @@ async def _generate(tables: dict[str, pd.DataFrame], strategy: str, schema: str,
     return Path(result.output_path) / "deploy"
 
 
-def _deploy(deploy_directory: Path, schema: str) -> subprocess.CompletedProcess[str]:
+def _deploy(deploy_directory: Path, schema: str, *, stop_on_error: bool = True) -> subprocess.CompletedProcess[str]:
     """Run the deploy file with ``psql``, with the test schema as the search path."""
     parameters = _connection_parameters()
     deploy_file = next(deploy_directory.glob("*.sql"))
-    command = ["psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-f", deploy_file.name]
+    command = ["psql", "-X", "-q", "-v", f"ON_ERROR_STOP={int(stop_on_error)}", "-f", deploy_file.name]
     environment = {
         **os.environ,
         "PGHOST": parameters["host"],
@@ -355,3 +360,21 @@ async def test_an_entity_type_missing_from_the_database_fails(schema: str, tmp_p
     directory = await _generate(_tables(), strategy, schema, tmp_path)
 
     _assert_fails_without_writing(directory, schema, "Recorded 0 of 1 tracked row(s) of sample_group")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stop_on_error", [True, False])
+@pytest.mark.parametrize("strategy", ALL_STRATEGIES)
+async def test_a_dry_run_deploy_file_changes_no_rows_or_sequences(schema: str, tmp_path: Path, strategy: str, stop_on_error: bool) -> None:
+    """The error at the start holds even when ``psql`` continues with the remaining statements."""
+    has_child = strategy == "inline_staging"
+    directory = await _generate(_tables((None, None), site_note=has_child), strategy, schema, tmp_path, dry_run=True)
+    rows_before, sequences_before = _row_counts(schema), _sequence_values(schema)
+    assert len(sequences_before) == 3
+
+    completed = _deploy(directory, schema, stop_on_error=stop_on_error)
+
+    assert "This change request is from a dry run" in completed.stderr
+    assert (completed.returncode != 0) is stop_on_error
+    assert _row_counts(schema) == rows_before
+    assert _sequence_values(schema) == sequences_before

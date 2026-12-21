@@ -39,6 +39,9 @@ SIMS_SCOPE_OVERRIDE_KEY = "sims_scope_name"
 FOREIGN_KEY_VALUE_SOURCES_KEY = "foreign_key_value_sources"
 """Config-extra key that carries per-entity target-model FK value sources."""
 
+DRY_RUN_KEY = "dry_run"
+"""Config-extra key for a run with placeholder IDs, whose deploy file must fail."""
+
 
 class InputResolutionError(Exception):
     """Expected user/configuration error while resolving ingester inputs.
@@ -113,7 +116,10 @@ def resolve_inputs(config: IngesterConfig, source: object) -> ResolvedInputs:
         target_model: TargetModel = _resolve_target_model(config)
         foreign_key_value_sources = _resolve_foreign_key_value_sources(config, target_model)
         trusted_project_context: TrustedProjectContext | None = _resolve_trusted_project_context(config)
-        submission_context: SubmissionContext = _resolve_submission_context(config, trusted_project_context)
+        submission_context: SubmissionContext = replace(
+            _resolve_submission_context(config, trusted_project_context),
+            dry_run=bool((config.extra or {}).get(DRY_RUN_KEY)),
+        )
         fallback_assignments: dict[str, dict[object, IdentityAssignment]] = _resolve_identity_assignments(config)
         mutable_fields_by_entity: dict[str, list[str]] = _resolve_mutable_fields_by_entity(config)
         existing_row_update_entities: set[str] | None = _resolve_existing_row_update_entities(config)

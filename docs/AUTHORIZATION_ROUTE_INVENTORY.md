@@ -246,6 +246,7 @@ Every row above except the health check requires an authenticated principal thro
 | `POST` | `/api/v1/ingesters/{key}/ingest`      | `application:run_ingesters`; `project:execute when key=sead_change_request`                      | `project:execute` applies only to the retired `sead_change_request` key and requires `project_name` in the request body. |
 | `POST` | `/api/v1/ingesters/sead_change_request/from-project/validate` | `project:execute` | |
 | `POST` | `/api/v1/ingesters/sead_change_request/from-project/ingest`   | `project:execute` | |
+| `POST` | `/api/v1/ingesters/sead_change_request/from-project/dry-run`  | `project:execute` | |
 | `GET`  | `/api/v1/filters/types`               | `authenticated`                                                                                 |       |
 | `GET`  | `/api/v1/logs/{log_type}`             | `application:read_logs`                                                                          |       |
 | `GET`  | `/api/v1/logs/{log_type}/download`    | `application:read_logs`                                                                          |       |
@@ -264,7 +265,7 @@ Application and error logs are global: no project-scoped log file exists, and th
 
 `POST /api/v1/ingesters/{key}/validate` and `POST /api/v1/ingesters/{key}/ingest` require `application:run_ingesters`, which the `operator` deployment role holds. When `key=sead_change_request`, they also require `project:execute` on the `project_name` in the request body; the handlers then reject this retired file-based path. The other ingesters do not use a project locator. Source and output path containment and destination database selection for generic ingester operations remain tracked in [Security Hardening Follow-up](proposals/SECURITY_HARDENING_FOLLOWUP/SECURITY_HARDENING_FOLLOWUP.md); data registration requires separate authorization classification. The dedicated Change Request target-bundle operation is covered by [Change Request Target Bundle Access](proposals/done/CHANGE_REQUEST_TARGET_BUNDLE_ACCESS/CHANGE_REQUEST_TARGET_BUNDLE_ACCESS.md).
 
-`POST /api/v1/ingesters/sead_change_request/from-project/validate` and `POST /api/v1/ingesters/sead_change_request/from-project/ingest` require `project:execute` for the project named in the request body and no deployment role. They run the Change Request ingester against that authorized project's normalized tables. A principal holding `application:run_ingesters` but no `project:execute` grant on the named project is still denied.
+`POST /api/v1/ingesters/sead_change_request/from-project/validate`, `POST /api/v1/ingesters/sead_change_request/from-project/ingest` and `POST /api/v1/ingesters/sead_change_request/from-project/dry-run` require `project:execute` for the project named in the request body and no deployment role. They run the Change Request ingester against that authorized project's normalized tables. The dry run writes its files to that project's folder and does not contact SIMS. A principal holding `application:run_ingesters` but no `project:execute` grant on the named project is still denied.
 
 ## Maintenance
 

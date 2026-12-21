@@ -11,6 +11,10 @@ Documents for switching SEAD to SIMS-issued identities. Start with the cutover p
 | [Provider-schema scopes](PROJECT_PROVIDER_SCOPE_CUTOVER.md) | Proposal | Checklist for enabling each project (gate 8) |
 | [SIMS entity set](SIMS_ENTITY_SET.md) | Reference list | The entities that get SIMS identities, with their child entities |
 
+Project reviews:
+
+- [`arbodat-taxa`](ARBODAT_TAXA_REVIEW.md), 2026-12-20: what is left before this project can generate a SEAD change request (gate 8)
+
 Background:
 
 - [Review of the proposals](background/CUTOVER_AND_DEPLOYMENT_REVIEW.md), 2026-12-09

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ingesterApi } from '../ingester'
 import type {
+  DryRunResponse,
   IngestRequest,
   IngestResponse,
   ProjectIngesterRequest,
@@ -53,6 +54,21 @@ describe('ingesterApi project routes', () => {
 
     await expect(ingesterApi.ingestProject(projectRequest)).resolves.toEqual(result)
     expect(apiClient.post).toHaveBeenCalledWith('/ingesters/sead_change_request/from-project/ingest', projectRequest)
+  })
+
+  it('posts strict project requests to the fixed dry-run route', async () => {
+    const result: DryRunResponse = {
+      success: true,
+      message: 'Dry run completed',
+      simulated_new_identities: { site: 2 },
+      skipped_sead_checks: {},
+      sims_checks_not_made: [],
+      output_expectation_results: [],
+    }
+    vi.mocked(apiClient.post).mockResolvedValue({ data: result })
+
+    await expect(ingesterApi.dryRunProject(projectRequest)).resolves.toEqual(result)
+    expect(apiClient.post).toHaveBeenCalledWith('/ingesters/sead_change_request/from-project/dry-run', projectRequest)
   })
 
   it('preserves output expectation results on failed project ingestion responses', async () => {
