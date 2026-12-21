@@ -1,6 +1,6 @@
 <template>
   <v-card>
-    <v-card-title>
+    <v-card-title class="text-right">
       {{ selectedIngester?.name || 'Dispatch Workflow' }}
     </v-card-title>
 
@@ -40,36 +40,31 @@
             />
           </FieldTooltip>
 
-          <FieldTooltip text="Fixed to the saved project open in this Dispatch tab.">
-            <v-text-field
-              :model-value="effectiveProjectName"
-              label="Project Name *"
-              :rules="[rules.required]"
-              prepend-icon="mdi-folder-outline"
-              readonly
-            />
-          </FieldTooltip>
-
-          <FieldTooltip
-            text="Local date and time, YYYY-MM-DD HH:MM:SS. Keep it the same when you rerun after Binding Set confirmation."
-          >
-            <v-text-field
-              v-model="seadChangeRequest.timestamp"
-              label="Dispatch Timestamp *"
-              :rules="[rules.required, rules.submissionTimestamp]"
-              prepend-icon="mdi-calendar-clock"
-            />
-          </FieldTooltip>
-
-          <FieldTooltip text="The datatype must match the approved SEAD change-control values">
-            <v-select
-              v-model="seadChangeRequest.datatype"
-              :items="approvedDatatypes"
-              label="Approved Datatype *"
-              :rules="[rules.required]"
-              prepend-icon="mdi-shape"
-            />
-          </FieldTooltip>
+          <v-row class="my-0">
+            <v-col cols="12" sm="4" class="py-0">
+              <FieldTooltip
+                text="Local date and time, YYYY-MM-DD HH:MM:SS. Keep it the same when you rerun after Binding Set confirmation."
+              >
+                <v-text-field
+                  v-model="seadChangeRequest.timestamp"
+                  label="Dispatch Timestamp *"
+                  :rules="[rules.required, rules.submissionTimestamp]"
+                  prepend-icon="mdi-calendar-clock"
+                />
+              </FieldTooltip>
+            </v-col>
+            <v-col cols="12" sm="8" class="py-0">
+              <FieldTooltip text="The datatype must match the approved SEAD change-control values">
+                <v-select
+                  v-model="seadChangeRequest.datatype"
+                  :items="approvedDatatypes"
+                  label="Approved Datatype *"
+                  :rules="[rules.required]"
+                  prepend-icon="mdi-shape"
+                />
+              </FieldTooltip>
+            </v-col>
+          </v-row>
 
           <FieldTooltip :text="identifierHelp">
             <v-text-field
@@ -85,18 +80,24 @@
               v-model="seadChangeRequest.description"
               label="Description"
               :rules="[rules.singleLineDescription]"
+              prepend-icon="mdi-text"
               rows="2"
               auto-grow
             />
           </FieldTooltip>
 
-          <FieldTooltip text="Optional change-control issue ID or URL used in SQL headers and metadata">
-            <v-text-field v-model="seadChangeRequest.issue_identifier" label="Issue ID" prepend-icon="mdi-pound" />
-          </FieldTooltip>
-
-          <FieldTooltip text="Optional author name written into generated package headers">
-            <v-text-field v-model="seadChangeRequest.author" label="Author" prepend-icon="mdi-account" />
-          </FieldTooltip>
+          <v-row class="my-0">
+            <v-col cols="12" sm="4" class="py-0">
+              <FieldTooltip text="Optional change-control issue ID or URL used in SQL headers and metadata">
+                <v-text-field v-model="seadChangeRequest.issue_identifier" label="Issue ID" prepend-icon="mdi-pound" />
+              </FieldTooltip>
+            </v-col>
+            <v-col cols="12" sm="8" class="py-0">
+              <FieldTooltip text="Optional author name written into generated package headers">
+                <v-text-field v-model="seadChangeRequest.author" label="Author" prepend-icon="mdi-account" />
+              </FieldTooltip>
+            </v-col>
+          </v-row>
 
           <FieldTooltip
             text="The files to create after a successful run. Context Help in the left sidebar describes each choice."

@@ -10,8 +10,7 @@ export interface DeployStrategyOption {
 const INLINE_INSERT: DeployStrategyOption = {
   title: 'Inline SQL Insert Package',
   value: 'inline_insert',
-  guidance:
-    'Review the generated deploy, revert, and verify SQL files plus the manifest before handing the package to the operator who will execute it.',
+  guidance: 'The package uses inline SQL insert statements.',
 }
 
 export const DEPLOY_STRATEGIES: DeployStrategyOption[] = [
@@ -19,14 +18,12 @@ export const DEPLOY_STRATEGIES: DeployStrategyOption[] = [
   {
     title: 'COPY CSV Bundle',
     value: 'copy_csv',
-    guidance:
-      'Review the emitted SQL, manifest, and compressed table payload files before handing the bundle to the controlled SCCS runtime.',
+    guidance: 'The package uses copy-statements to load data.',
   },
   {
     title: 'Inline Staging SQL Package',
     value: 'inline_staging',
-    guidance:
-      'Use this when the delivery adds child rows: the database assigns their IDs when the deploy SQL runs. The server needs a staging target schema.',
+    guidance: 'The package loads data into server-side staging tables for resolving of parent-child relationships.',
   },
 ]
 
@@ -38,13 +35,12 @@ export function deployStrategyGuidance(strategy: string): string {
 export const dispatchHelp = {
   title: 'Dispatch',
   description:
-    "Send the processed data of this project to a target system. The settings come from the project's options.ingesters section.",
+    "Dispatches the processed data of this project to disk. The settings come from the project's options.ingesters section.",
   groups: [
     {
       title: 'SEAD Change Request',
       tips: [
-        'The run uses the normalized tables from this saved project, not a workbook.',
-        'The project needs a registered provider-schema pair and one fixed provider row. Both are read from the saved project.',
+        'The project needs a registered provider-schema pair and one fixed provider row.',
         'Every tracked entity needs declared business keys; missing, blank or duplicate keys stop the run.',
         'Run <strong>Validate</strong> first, then <strong>Dispatch</strong>, and review the deploy bundle.',
         'You need <strong>Execute</strong> access to the project.',
