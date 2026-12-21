@@ -39,6 +39,7 @@ Checked on 2026-12-17 unless stated otherwise:
 - [Shape Shifter v2.14.0](https://github.com/humlab-sead/sead_shape_shifter/releases/tag/v2.14.0), released on 2026-12-20, writes the SIMS `tracked_identity_uuid` into new tracked rows, records each in `tbl_submission_tracked_entities`, fails a deployment when a row it updates or refers to is missing, and accepts ID `0`. Its change requests need `sead_change_control` v1.26.0 in the target database. `shape-shifter.sead.se` runs it, with the released target models (deployed and checked 2026-12-20).
 - The backfill, the coverage check and the identity policy check are released in `sead_authority_service` v2.2.0 (`D11`, 2026-12-20). On a local copy of `sead_staging` prepared as the starting point, the backfill registered 269,524 rows and the coverage check reported nothing.
 - Gate 3 passed on 2026-12-21 after both the [Authority Service task plan](SEAD_IDENTITY_CUTOVER_PHASE_3_AUTHORITY_SERVICE_TASK_PLAN.md) and [Shape Shifter task plan](SEAD_IDENTITY_CUTOVER_PHASE_3_TASK_PLAN.md) recorded their areas complete and their release and validation evidence.
+- Gate 4 passed on 2026-12-21 (Roger Mähler). The freeze started at 16:20:41 +01:00; see the [freeze start record](freeze/FREEZE_START_STATE.md).
 - Stated by the user, not rechecked here: one Authority Service instance runs, and it already uses the shared identity database. The identity schema was installed from a `dev` checkout; `schema/sql/identity/` in v2.2.0 does not differ from that commit (checked 2026-12-20). The host `identity_policy.yml` had no local changes against v2.1.0 and was replaced by the v2.2.0 file on 2026-12-20 and by the v2.3.0 file on 2026-12-21. Both operations are therefore on for the five taxonomy types before gate 7, which Roger Mähler decided to keep.
 
 ## Phase Plan
@@ -240,7 +241,7 @@ Stop all inserts into tracked tables in staging and production.
 
 **Readiness**
 
-Ready for a task plan.
+Done. Gate 4 passed on 2026-12-21.
 
 ### Phase 5: Starting Point
 
@@ -286,6 +287,7 @@ Create state S, make its dump the new starting point, and give production its va
   - Restore: `./bin/deploy-staging --host <host> --port <port> --user <user> --create-database --source-type dump --source <dump file> --target-db-name <name>`, with `--deploy-to-tag <tag>` to deploy later changes or `--deploy-starting-point` to restore only.
   - Roles must already exist on the target server, and database-level grants are not in the dump. Some `facet` changes refuse a database whose name does not start with `sead_staging`.
 - Replacing production loses any data that only production holds. Before it is replaced, check whether production holds data that change control does not produce, and move that data into change requests (cutover open question on S).
+- Immediately before replacing production, run the count/highest-ID comparison described in the [phase 4 task plan](SEAD_IDENTITY_CUTOVER_PHASE_4_TASK_PLAN.md), comparing the current production query with `freeze/start_production.csv`.
 
 **Readiness**
 
@@ -330,6 +332,7 @@ Copy every identity in S into the identity database in one run, and initialize t
 
 - Rehearse on copies of S and of the identity database first. A failed run writes nothing.
 - Anything SIMS already issued that overlaps a SEAD row aborts the run, so the pre-run record matters.
+- After the backfill, compare staging with `freeze/start_staging.csv` and production with S using the same count/highest-ID comparison described in the [phase 4 task plan](SEAD_IDENTITY_CUTOVER_PHASE_4_TASK_PLAN.md).
 - Fixed by the approved backfill proposal; no open questions.
 
 **Readiness**

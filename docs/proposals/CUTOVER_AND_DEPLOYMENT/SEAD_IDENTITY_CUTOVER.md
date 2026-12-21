@@ -51,8 +51,8 @@ Work on gates 1 to 3 may overlap (decided 2026-12-19 by Roger Mähler). Gates 1 
 |---|---|---|---|---|
 | 1. Decisions | Record the decisions later gates need, with an owner for each gate | Roger Mähler (by proxy) | 2026-12-18 | Passed 2026-12-19, Roger Mähler |
 | 2. SEAD prerequisites | Make the database that becomes S contain everything the backfill and lifecycle need from SEAD | Roger Mähler (by proxy) | 2026-12-18 | Passed 2026-12-19, Roger Mähler |
-| 3. Software | Release the backfill procedure, the coverage check and the SIMS and Shape Shifter changes of the backfill and lifecycle proposals | Roger Mähler (by proxy) | 2026-12-18 | |
-| 4. Freeze | Stop all inserts into tracked tables, in staging and production | Roger Mähler (by proxy) | 2026-12-18 | |
+| 3. Software | Release the backfill procedure, the coverage check and the SIMS and Shape Shifter changes of the backfill and lifecycle proposals | Roger Mähler (by proxy) | 2026-12-18 | Passed 2026-12-21, Roger Mähler |
+| 4. Freeze | Stop all inserts into tracked tables, in staging and production | Roger Mähler (by proxy) | 2026-12-18 | Passed 2026-12-21, Roger Mähler |
 | 5. Starting point | Create [state S](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md#starting-state-s), make its dump the new starting point, and replace production and every other database that must match SIMS with a copy | Roger Mähler (by proxy) | 2026-12-18 | |
 | 6. Backfill | Backfill and initialize allocators | Roger Mähler (by proxy) | 2026-12-18 | |
 | 7. Enable allocation | Enable the required operations in the Authority Service identity policy | Roger Mähler (by proxy) | 2026-12-18 | |
@@ -64,7 +64,7 @@ Staging and production share one identity database, so the cutover covers both. 
 
 The freeze lasts until gate 6 passes. From then on, only change requests that use SIMS-issued IDs and UUIDs may insert tracked rows. Provider rows belong to the backfill entity set, so they must be part of S. [Allow new classifier rows](../ALLOW_NEW_CLASSIFIER_ROWS.md) follows after gate 7.
 
-Decided 2026-12-19 by Roger Mähler: no new data is entered into SEAD. Data entry is on hold until Shape Shifter delivers change requests, and this hold is how the freeze is enforced. At the start of the freeze, record for both staging and production, with the date, the row count and highest ID of each tracked table and the last change request deployed according to the Sqitch registry.
+Decided 2026-12-19 by Roger Mähler: no new data is entered into SEAD. Data entry is on hold until Shape Shifter delivers change requests, and this hold is how the freeze is enforced. At the start of the freeze, [recorded for both staging and production](freeze/FREEZE_START_STATE.md) the row count and highest ID of each tracked table and the last change request deployed according to the Sqitch registry.
 
 ### Regenerated change requests
 
