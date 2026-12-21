@@ -467,13 +467,12 @@ describe('IngesterForm', () => {
     const wrapper = mountForm({ projectName: 'pilot_bugs' })
     await nextTick()
 
-    const projectField = findTextField(wrapper, 'Project Name *')
     const submissionNameField = findTextField(wrapper, 'Submission Name *')
     const identifierField = findTextField(wrapper, 'Submission Identifier *')
     const timestampField = findTextField(wrapper, 'Dispatch Timestamp *')
     const descriptionField = findTextarea(wrapper, 'Description')
 
-    expect(projectField?.props('modelValue')).toBe('pilot_bugs')
+    expect(findTextField(wrapper, 'Project Name *')).toBeUndefined()
     expect(submissionNameField?.props('modelValue')).toBe('pilot_bugs_mal')
     expect(findTextField(wrapper, 'Submission Identifier *')?.props('modelValue')).toBe('PILOT_BUGS')
     expect(descriptionField?.props('modelValue')).toBe('Pilot bugs change package')
@@ -616,9 +615,6 @@ describe('IngesterForm', () => {
     vm.formValid = true
     await nextTick()
 
-    const projectField = findTextField(wrapper, 'Project Name *')
-    expect(projectField?.props('modelValue')).toBe('route_project')
-    expect(projectField?.props('readonly')).toBe('')
     expect(vm.buildProjectRequest().project_name).toBe('route_project')
     const actionButtons = wrapper
       .findAllComponents({ name: 'VBtn' })
