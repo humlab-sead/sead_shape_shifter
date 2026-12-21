@@ -16,7 +16,7 @@ Reviewed 2026-12-20 against `dev` (`c739e8b9`) and a disposable copy of SEAD sta
 - **The draft is now in the live project and the test copy** (2026-12-20: `shapeshifter.yml` 20:47, workbook 20:53). Both give the validation result above, so the project changes in D are done.
 - **The draft can produce a complete change request** once C3 is answered and its 127 rows are linked or approved. Shown with a dry run and simulated decisions (F2).
 - **Next:** the specialist answers the questions in C.
-- **Server:** both target models are in place (E6), and v2.15.0 with the A2 fix is deployed (E7).
+- **Server:** both target models are in place (E6), and v2.16.0 with the A2 and A4 fixes and the dry run is deployed (E8).
 
 Files:
 
@@ -26,7 +26,7 @@ Files:
 
 `model.yml` is a re-serialized copy of the repo model, so edit the repo model by hand (B) instead of copying it over. `build_draft.py` records how the sheets in `taxa.xlsx` were derived; it expects the scratch folder layout and a SEAD database, so it needs adjusting before a rerun.
 
-Suggested order: the questions in C (specialist) → E3–E5 → F → G. A1, A2, A4, B, D, E1, E2, E6 and E7 are done.
+Suggested order: the questions in C (specialist) → E4, E5 → the backfill (gate 6) → F → G. The dry run in F2 does not need the backfill. A1, A2, A4, B, D, E1–E3 and E6–E8 are done.
 
 ## A. Software
 
@@ -43,7 +43,7 @@ Suggested order: the questions in C (specialist) → E3–E5 → F → G. A1, A2
   - Checked with the current project files: `helper_taxa_to_author` is now only named in the warning.
 - [ ] **A3. Write tables in foreign key order for `inline_insert` and `copy_csv`.** Not blocking; D7 works around it.
 - [x] **A4. Return the right HTTP status when a project has repeated keys.** A dry run of the draft returned 404 ("not found") for the two `indet.` genera (C3), although the problem is in the data. The message itself is clear. The project routes for Validate, Dispatch and dry run all turned every `ValueError` into 404 ([ingesters.py](../../../backend/app/api/v1/endpoints/ingesters.py)).
-  - Fixed 2026-12-20 and merged into `dev` in #1034, not in a release yet: data problems return 400, and only a missing ingester or project returns 404. Checked with a dry run of the draft.
+  - Fixed 2026-12-20 and merged into `dev` in #1034, released in v2.16.0 and deployed (E8): data problems return 400, and only a missing ingester or project returns 404. Checked with a dry run of the draft.
 
 ## B. Target model
 
@@ -117,7 +117,7 @@ All items here except C6 are about the data and need a specialist. The data stay
 These are not for the specialist.
 
 - [x] **Q1. Should the provider's `contact_id` stay empty?** Yes, for this project (2026-12-20). It is empty in SEAD staging (D9). A later change may let the taxa model add contacts; `contact` is `lookup-only` there now (B1).
-- [x] **Q2. When are the operations for the taxonomy types turned on** in the identity service? As soon as possible (2026-12-20), which depends on the [cutover](SEAD_IDENTITY_CUTOVER.md): they are turned on at gate 7, and gates 1 and 2 have passed. `arbodat-taxa` is one of the two first projects. (E3)
+- [x] **Q2. When are the operations for the taxonomy types turned on** in the identity service? As soon as possible (2026-12-20), which depends on the [cutover](SEAD_IDENTITY_CUTOVER.md): the plan was gate 7, but they are on since 2026-12-21 (E3). They work only after the backfill at gate 6. `arbodat-taxa` is one of the two first projects.
 - [ ] **Q3. Should their binding sets be confirmed automatically?** (E4) The alternative is to confirm by hand:
   - The first run stops with "Binding Set Confirmation Required" and shows the set's UUID. Shape Shifter has no button for it.
   - Someone calls `POST /identity/binding-sets/{uuid}/confirm` on the Authority Service, or `.../reject` to discard the set.
@@ -192,9 +192,10 @@ Checked against the live `shapeshifter.yml` in the production project folder `pr
 
 - [x] **E1. Release and deploy a Shape Shifter version with #1004–#1007 and the A1 fix.** v2.14.0, deployed 2026-12-20.
 - [x] **E2. Copy the v2.14.0 target models to production.** Done 2026-12-20. Both files in `shared/target-models/` are identical to the release: standard model 2.12.0 and taxa model 1.1.0. The live project's `@load:` path points to the taxa model there.
-- [ ] **E3. Enable the operations for the five taxonomy types** in the identity service's [identity_policy.yml](https://github.com/humlab-sead/sead_authority_service/blob/dev/config/identity_policy.yml). The deployed copy was identical to the repo file on 2026-12-20, before the change below. A comment in the file said the types with both operations off, which includes the four `taxa_tree_*` types, would be turned on at the cutover, so agree the timing first.
-  - **Repository file changed 2026-12-21,** merged into `dev` in [sead_authority_service#169](https://github.com/humlab-sead/sead_authority_service/pull/169), not released yet: the values in the table are set. `auto_confirm` is unchanged (E4).
-  - **Remaining: the file on the host.** Wait until gate 6 (backfill) has passed, then replace it as in `T4.2` of the [phase 7 plan](SEAD_IDENTITY_CUTOVER_PHASE_7_TASK_PLAN.md). Before the backfill, SIMS has no ID allocators or existing identities for these types, so every request for them fails.
+- [x] **E3. Enable the operations for the five taxonomy types** in the identity service's [identity_policy.yml](https://github.com/humlab-sead/sead_authority_service/blob/dev/config/identity_policy.yml). The deployed copy was identical to the repo file on 2026-12-20, before the change below. A comment in the file said the types with both operations off, which includes the four `taxa_tree_*` types, would be turned on at the cutover, so agree the timing first.
+  - **Repository file changed 2026-12-21,** merged into `dev` in [sead_authority_service#169](https://github.com/humlab-sead/sead_authority_service/pull/169) and released in [v2.3.0](https://github.com/humlab-sead/sead_authority_service/releases/tag/v2.3.0): the values in the table are set. `auto_confirm` is unchanged (E4).
+  - **On the host since 2026-12-21 05:02,** earlier than the planned gate 7. Found the same day during the v2.3.0 deployment; Roger Mähler decided to keep it. The running service reports both operations on for all five types.
+  - **They do not work yet.** Until the backfill (gate 6), SIMS has no ID allocators or existing identities for these types, so every request for them fails. After it, the service can issue real taxonomy IDs, also before gate 7. The project still delivers only at gate 8, after gate 7 has passed.
   - Checked on a disposable identity database: with allocators and existing identities in place, all five types allocate a new ID and bind an existing one, and the binding set stays `proposed`. Without them, both requests fail and nothing is written.
 
   | Type | `bind_existing` | `allocate_new` |
@@ -206,6 +207,7 @@ Checked against the live `shapeshifter.yml` in the production project folder `pr
 - [ ] **E5. Set up reconciliation and approve every new row as "New"** after the questions in C are answered. The draft has 127 rows without a SEAD ID: 1 order, 1 family, 19 genera, 17 authors and 89 species. Seven of the authors already exist in SEAD by exact name (checked 2026-12-20) and need linking. How many of the rest are new depends on the answers in C. Species search is not enabled for `taxa_tree_master` in the Authority Service settings. From the code, a "New" approval does not need it.
 - [x] **E6. Copy both target models to production again.** Done 2026-12-20. Both files in `shared/target-models/` are identical to the ones in `dev`: standard model 2.12.2 and taxa model 1.2.0.
 - [x] **E7. Deploy v2.15.0.** Released and deployed 2026-12-20, with the A2 fix and #1023.
+- [x] **E8. Deploy v2.16.0.** Released and deployed 2026-12-21, with the dry run (#1032, #1033) and the A4 fix (#1034). The target models did not change. The Dry run button has not been tried on the server yet.
 
 ## F. Final check
 
@@ -219,8 +221,8 @@ Checked against the live `shapeshifter.yml` in the production project folder `pr
   All three workflows must pass, and Conformance must not say "Skipped". If it does, the `@load:` path to the model did not resolve. The variable is needed in this checkout because `.env` points to `data/shared/target-models`, which has no taxa model.
 
   Live project of 20:53: Structural and Conformance pass. Data fails with one error, the two `indet.` genera (C3). Repeat this after C3 is answered. These checks do not look for missing IDs or approvals (E5).
-- [ ] **F2. Generate the change request** through the application. v2.14.0 has the A1 fix, so `inline_staging` is no longer ruled out, but its SQL for this data has only been generated with stand-ins, not deployed. It also needs `SHAPE_SHIFTER_INGEST_STAGING_TARGET_SCHEMA=public` on the server. `inline_insert` and `copy_csv` are the tested choices.
-  - **Do a dry run first.** The **Dry run** button in the Dispatch tab creates the change request with placeholder IDs, without contacting the identity service. It does not need E3 or E4, but it does need the approvals in E5. Its SQL cannot be deployed, so it does not replace F3. It is merged into `dev` (#1032, #1033) but is not in v2.15.0, so it needs a new release or a local run.
+- [ ] **F2. Generate the change request** through the application. v2.14.0 has the A1 fix, so `inline_staging` is no longer ruled out, but its SQL for this data has only been generated with stand-ins, not deployed. It also needs `SHAPE_SHIFTER_INGEST_STAGING_TARGET_SCHEMA=public` on the server, which is set (checked 2026-12-21). `inline_insert` and `copy_csv` are the tested choices.
+  - **Do a dry run first.** The **Dry run** button in the Dispatch tab creates the change request with placeholder IDs, without contacting the identity service. It does not need E3 or E4, but it does need the approvals in E5. Its SQL cannot be deployed, so it does not replace F3. It is available on the server since v2.16.0 (E8).
   - Dry run of a copy of the live file of 20:21, with `inline_insert` and read-only lookups in SEAD staging (2026-12-20): it stops in validation and creates no SQL. 1314 rows have no SEAD ID and no approval: 1204 authors, 89 species, 19 genera, 1 family and 1 order. D2 reduces the authors to 17, which leaves the 127 rows in E5.
   - Dry runs of a copy of the draft, with the same settings (2026-12-20). Each run includes the changes from the runs before it. The decisions were made up for the test; they do not answer the questions in C.
 
