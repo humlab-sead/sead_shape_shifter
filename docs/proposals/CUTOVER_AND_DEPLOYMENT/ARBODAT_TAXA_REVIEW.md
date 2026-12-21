@@ -66,7 +66,7 @@ Checked 2026-12-20: change requests were generated from the reworked copy with a
 - [x] **B5. Mark `submission` as `required: false`.** The ingester creates the submission row itself, so the project does not declare one, and the target model check fails while the model requires it. Generation with stand-ins works with this setting.
 - [x] **B6. Bump the model version from 1.1.0 and run `make test`.** The reworked copy's `model.yml` also says 1.1.0, although it differs from the released 1.1.0.
   2026-12-20: Bumped to 1.2.0 and ran `make test`.
-- [x] **B7. Bump the standard model version to 2.12.1** for the genus key change, and regenerate `entity_set.yml` in the Authority Service, which records the version. Done 2026-12-20; the model is merged into `dev` (#1020), and `entity_set.yml` was regenerated again for standard model 2.12.2 (A2). Only the version number changed. It is in [sead_authority_service#168](https://github.com/humlab-sead/sead_authority_service/pull/168), not merged yet.
+- [x] **B7. Bump the standard model version to 2.12.1** for the genus key change, and regenerate `entity_set.yml` in the Authority Service, which records the version. Done 2026-12-20; the model is merged into `dev` (#1020), and `entity_set.yml` was regenerated again for standard model 2.12.2 (A2). Only the version number changed. It is in [sead_authority_service#168](https://github.com/humlab-sead/sead_authority_service/pull/168), merged into `dev` 2026-12-21.
 
 ## C. Questions for the specialist
 
@@ -124,7 +124,7 @@ These are not for the specialist.
   - Rerun from the same open form. Reloading the page starts a new run.
   - Suggestion: keep it off for the first delivery, so the new IDs and keys can be checked before they are permanent. Rehearse this first: only automatic confirmation has been tested with this data.
 - [x] **Q4. When is a Shape Shifter version with the A2 fix released?** v2.15.0, released 2026-12-20 (#1027), and deployed the same day. (E7)
-- [x] **Q5. Should the regenerated `entity_set.yml` be committed** in the Authority Service? Yes, in [sead_authority_service#168](https://github.com/humlab-sead/sead_authority_service/pull/168), not merged yet. (B7) The running service does not read it. The cutover scripts do: identity backfill, coverage check and policy check. Only the recorded model version changed.
+- [x] **Q5. Should the regenerated `entity_set.yml` be committed** in the Authority Service? Yes, in [sead_authority_service#168](https://github.com/humlab-sead/sead_authority_service/pull/168), merged into `dev` 2026-12-21. (B7) The running service does not read it. The cutover scripts do: identity backfill, coverage check and policy check. Only the recorded model version changed.
 
 ## D. Project
 
@@ -192,7 +192,10 @@ Checked against the live `shapeshifter.yml` in the production project folder `pr
 
 - [x] **E1. Release and deploy a Shape Shifter version with #1004–#1007 and the A1 fix.** v2.14.0, deployed 2026-12-20.
 - [x] **E2. Copy the v2.14.0 target models to production.** Done 2026-12-20. Both files in `shared/target-models/` are identical to the release: standard model 2.12.0 and taxa model 1.1.0. The live project's `@load:` path points to the taxa model there.
-- [ ] **E3. Enable the operations for the five taxonomy types** in the identity service's [identity_policy.yml](https://github.com/humlab-sead/sead_authority_service/blob/dev/config/identity_policy.yml). The deployed copy is identical to the repo file (checked 2026-12-20). A comment in the file says the types with both operations off, which includes the four `taxa_tree_*` types, are turned on at the cutover, so agree the timing first.
+- [ ] **E3. Enable the operations for the five taxonomy types** in the identity service's [identity_policy.yml](https://github.com/humlab-sead/sead_authority_service/blob/dev/config/identity_policy.yml). The deployed copy was identical to the repo file on 2026-12-20, before the change below. A comment in the file said the types with both operations off, which includes the four `taxa_tree_*` types, would be turned on at the cutover, so agree the timing first.
+  - **Repository file changed 2026-12-21,** merged into `dev` in [sead_authority_service#169](https://github.com/humlab-sead/sead_authority_service/pull/169), not released yet: the values in the table are set. `auto_confirm` is unchanged (E4).
+  - **Remaining: the file on the host.** Wait until gate 6 (backfill) has passed, then replace it as in `T4.2` of the [phase 7 plan](SEAD_IDENTITY_CUTOVER_PHASE_7_TASK_PLAN.md). Before the backfill, SIMS has no ID allocators or existing identities for these types, so every request for them fails.
+  - Checked on a disposable identity database: with allocators and existing identities in place, all five types allocate a new ID and bind an existing one, and the binding set stays `proposed`. Without them, both requests fail and nothing is written.
 
   | Type | `bind_existing` | `allocate_new` |
   |------|-----------------|----------------|
