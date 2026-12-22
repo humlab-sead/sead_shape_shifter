@@ -51,6 +51,10 @@ class TestProjectMapperNestedModels:
         assert ProjectMapper._api_entity_to_dict(entity)["foreign_key_value_sources"] == {"location_type": "public_id"}
         assert "foreign_key_value_sources" not in ProjectMapper._api_entity_to_dict(Entity(name="sample"))
 
+    def test_entity_model_mapper_preserves_explicit_false_trim_strings(self):
+        assert ProjectMapper._api_entity_to_dict(Entity(name="site", trim_strings=False))["trim_strings"] is False
+        assert "trim_strings" not in ProjectMapper._api_entity_to_dict(Entity(name="site"))
+
     @staticmethod
     def _nullable_keys_config(nullable_keys):
         return {

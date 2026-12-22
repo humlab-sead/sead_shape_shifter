@@ -2496,6 +2496,25 @@ unnest:
 
 The `options` section contains global configuration for translations, data sources, and other project-wide behaviors.
 
+### Loaded Text Trimming
+
+Set `trim_strings: true` to remove leading and trailing whitespace from loaded text values. The default is `false`. An entity-level value overrides the project option; when both are omitted, trimming stays off.
+
+```yaml
+options:
+  trim_strings: true
+
+entities:
+  site:
+    trim_strings: false # override the project setting for this entity
+```
+
+Trimming applies to values returned by loaders before later processing. Directly loaded append items use their parent entity's effective setting. A reference to an already processed entity is not trimmed again, and values created by later transforms are unchanged. SQL queries run before trimming, so trimming does not change their joins or conditions.
+
+Nonempty text containing only whitespace becomes null. Existing empty strings, nulls, non-text values, and spaces inside text stay unchanged.
+
+The feature keeps exact mapping-key lookup. If trimming changes a loaded key, a saved mapping containing surrounding whitespace may no longer match; this setting does not add a whitespace-variant fallback or migrate mapping files. Trimming can also change business-key identity inputs and matching against existing SIMS identities. Reviewing or migrating existing mappings, identities, or SEAD data is separate cutover work and is not part of this feature.
+
 ### Fixed Entity Type Conventions
 
 ```yaml

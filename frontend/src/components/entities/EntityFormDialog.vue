@@ -1524,6 +1524,7 @@ interface FormData {
   source: string | null
   data_source: string
   query: string
+  trim_strings?: boolean
   options: {
     filename: string
     sep: string
@@ -2409,6 +2410,10 @@ function buildEntityConfigFromFormData(options: BuildEntityConfigOptions = {}): 
         : unchangedColumns.unchanged && unchangedColumns.present && unchangedColumns.value !== undefined
           ? unchangedColumns.value
           : serializeKeysField(effectiveColumns),
+  }
+
+  if (typeof formData.value.trim_strings === 'boolean') {
+    entityData.trim_strings = formData.value.trim_strings
   }
 
   // Always include public_id (even if null) to prevent field from being omitted
@@ -4160,6 +4165,7 @@ function buildFormDataFromEntity(entity: EntityResponse): FormData {
     source: (entity.entity_data.source as string) || null,
     data_source: (entity.entity_data.data_source as string) || '',
     query: (entity.entity_data.query as string) || '',
+    ...(typeof entity.entity_data.trim_strings === 'boolean' ? { trim_strings: entity.entity_data.trim_strings } : {}),
     options: {
       filename: (entity.entity_data.options as any)?.filename || '',
       sep: (entity.entity_data.options as any)?.sep || ',',

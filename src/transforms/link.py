@@ -112,7 +112,8 @@ class ForeignKeyLinker:
         cols_to_select: list[str] = [remote_entity.system_id]
         cols_to_select.extend([col for col in link_setup.remote_columns if col != remote_entity.system_id])
 
-        remote_df = cast(pd.DataFrame, remote_df.loc[:, cols_to_select]).rename(columns=cast(Any, link_setup.rename_map))
+        remote_df = cast(pd.DataFrame, remote_df.loc[:, cols_to_select]).copy()
+        remote_df = remote_df.rename(columns=cast(Any, link_setup.rename_map))
 
         opts: dict[str, Any] = self._resolve_link_opts(fk, validator)
 

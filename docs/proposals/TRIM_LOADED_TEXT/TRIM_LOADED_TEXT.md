@@ -2,7 +2,7 @@
 
 ## Status
 
-- Approved 2026-12-20; not implemented
+- Approved 2026-12-20; scope clarified 2026-12-22
 - Scope: project loading in Core, the reconciliation custom query, and project and entity settings
 - Goal: stop stray whitespace in source files from creating near-duplicate values, without editing the delivery
 
@@ -24,16 +24,18 @@ SIMS business IDs retain the contents of string business keys, so changing ` L.`
 
 - All loader types, including `fixed` entities and each append item.
 - The reconciliation custom query, which calls a loader directly.
-- Matching of stored mapping keys.
 - The `trim_strings` setting in Core, the API entity model and the editor's save.
+- Preserve the existing exact lookup behavior for stored mapping keys.
 
 ## Non-Goals
 
+- Assessing or migrating existing project mappings, SIMS identities, or SEAD data as cutover work.
 - Collapsing repeated spaces inside text, or changing case.
 - Trimming values created later by extra columns, replacements or unnesting.
 - Changing how a SQL query behaves. Its joins and conditions run before trimming and still see the stored values.
 - Correcting the source files.
-- Migrating existing SIMS identities or rewriting saved mapping files.
+- Matching whitespace variants of stored mapping keys or rewriting saved mapping files. Handle existing mapping keys in a separate cutover.
+- Migrating existing SIMS identities.
 
 ## Proposed Design
 
@@ -64,11 +66,9 @@ entities:
 
 The entity setting overrides the project setting. It is an entity key, not part of the entity's `options`, because `options` is passed to the loader.
 
-### Stored mapping keys
+### Mapping lookup
 
-Keep exact matching when trimming is off or did not change the loaded key. When trimming changed a loaded key part that was not subsequently changed by a transform, also match stored keys whose corresponding parts become equal under the same trimming rule. Other key parts, including values created by later transforms, still match exactly.
-
-Consider both exact and eligible whitespace-variant matches. If they point to different target IDs, stop with an explicit error rather than choosing one. Multiple eligible matches to the same target ID are allowed. Preserve the distinction between null and empty text in compound keys, including when a whitespace-only part becomes null.
+Keep the existing exact encoded-key lookup. Do not compare whitespace variants or update mapping files. When trimming is enabled, lookup uses the trimmed loaded key; an existing mapping with a padded key may no longer match. Review or update such mappings in a separate cutover.
 
 ## Alternatives Considered
 
@@ -77,6 +77,7 @@ Consider both exact and eligible whitespace-variant matches. If they point to di
 | Trim inside each loader | Each new loader has to remember to do it, and loaders can drift apart |
 | Keep per-column trimming and add a validation warning | No output changes, but each project has to act on the warning, and the duplicates stay until then |
 | Enable trimming by default | Changes existing output, saved-mapping matches and potentially SIMS identities without a project opting in |
+| Match whitespace variants in saved mappings | Adds row-level history tracking to absorb a mapping cutover; keep lookup exact and handle existing mapping keys separately |
 
 ## Risks And Tradeoffs
 
@@ -85,16 +86,16 @@ Opting in can change a project's output and identifiers.
 | Case | Effect | Handling |
 | --- | --- | --- |
 | Replacement rules or filters that expect the whitespace, such as `from: " All."` | The rule stops matching | Edit the rule, or turn trimming off for the entity |
-| An existing SIMS business key contains surrounding whitespace | Its serialized business ID changes and may resolve to a different identity | Leave trimming off until the affected identities have been reviewed and a separate migration is agreed |
+| An existing SIMS business key contains surrounding whitespace | Its serialized business ID changes and may resolve to a different identity | Existing identity migration is outside this proposal; projects can keep trimming off to preserve current business IDs |
 | A business key holds only whitespace | It becomes null; business-key validation already treats the original value as missing | Fix the source or the project's key handling |
-| Saved mapping keys become equal after trimming but have different target IDs | A target cannot be chosen safely | Stop with an error and resolve the mappings before continuing |
-| Values already in SEAD with leading or trailing whitespace (not checked) | An exact comparison with the trimmed value fails, which can add a second row | Check SEAD text columns used for matching before release |
+| An existing saved mapping has a padded key | The trimmed loaded key may not match it | Handle the mapping in a separate cutover; this proposal adds no variant fallback |
+| Values already in SEAD have leading or trailing whitespace | An exact comparison with the trimmed value may fail, which can add a second row | Assessing or changing existing SEAD data is separate cutover work |
 | Fixed-width codes, position-based splitting or meaningful indentation | The content changes | Turn trimming off for the entity |
 
 ## Testing And Validation
 
 - Test the shared rule, settings, loader types, append items and reconciliation queries.
-- Test saved mapping matches, conflicting target IDs, compound keys and values created by later transforms.
+- Test that exact mapping lookup remains unchanged and that whitespace variants are not treated as equivalent or written back.
 - Compare existing project output and provider-bound identity resolution with the setting omitted; explain differences from the current behavior.
 - Compare output with trimming enabled and explain expected changes.
 
@@ -103,7 +104,7 @@ Opting in can change a project's output and identifiers.
 - `P-AC-1` With trimming enabled and deduplication explicitly configured on an author column, `" L."` and `"L. "` both load as `"L."` and one row survives.
 - `P-AC-2` With trimming enabled, whitespace-only text loads as null; existing empty strings, nulls, numbers, dates and inner spaces are unchanged.
 - `P-AC-3` With the setting omitted or `false`, loaded text is unchanged. An entity override wins over the project setting. A directly loaded append item follows its parent, including a project opt-out and an entity override; a reference to a processed entity keeps that entity's values.
-- `P-AC-4` A stored whitespace-variant key matches when loading actually trimmed the corresponding key part. Different target IDs among eligible exact and variant matches produce an explicit error; matching IDs are accepted. Opt-outs, unchanged key parts and transform-created values retain exact matching. A compound-key test distinguishes null from empty text.
+- `P-AC-4` Mapping lookup keeps its existing exact-key behavior. Trimming adds no whitespace-variant fallback and does not rewrite mapping files.
 - `P-AC-5` A custom reconciliation query uses the same effective project and target-entity settings as direct loading. If two distinct raw query keys become equal after trimming, reconciliation reports duplicate keys.
 - `P-AC-6` Saving through the API preserves `trim_strings`. Opening an entity with `trim_strings: false` in the structured editor, changing an unrelated field, saving and reloading preserves the setting.
 - `P-AC-7` When trimming is enabled, the log reports the number of changed values for each entity and column.
@@ -112,4 +113,4 @@ Opting in can change a project's output and identifiers.
 
 ## Final Recommendation
 
-Offer shared trimming after loading, off by default, with project and entity opt-ins. Before enabling it for an existing project, review its saved mappings, SIMS identities and SEAD text used for matching.
+Offer shared trimming after loading, off by default, with project and entity opt-ins. Document that opting in can change mapping matches and identity inputs. Reviewing or migrating existing mappings, identities, or SEAD data is separate cutover work and is not required by this proposal.

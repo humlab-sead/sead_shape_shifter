@@ -158,6 +158,10 @@ class Entity(BaseModel):
     source: str | None = Field(default=None, description="Source entity name")
     data_source: str | None = Field(default=None, description="Data source name for SQL type")
     query: str | None = Field(default=None, description="SQL query for SQL type")
+    trim_strings: bool = Field(
+        default=False,
+        description="Trim leading and trailing whitespace from text loaded for this entity.",
+    )
 
     # Identity fields (three-tier model)
     system_id: str | None = Field(default="system_id", description="Local auto-incrementing identifier (always 'system_id')")

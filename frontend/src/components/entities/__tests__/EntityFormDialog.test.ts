@@ -1454,6 +1454,53 @@ describe('EntityFormDialog', () => {
     expect(reloadedYaml.foreign_key_value_sources).toEqual(mixedValueSources)
   })
 
+  it.each([
+    { label: 'false', trimStrings: false },
+    { label: 'true', trimStrings: true },
+    { label: 'omitted', trimStrings: undefined },
+  ])('preserves trim_strings when it is $label through form save and reload', async ({ trimStrings }) => {
+    mockState.update.mockResolvedValue({ warnings: [] })
+    const entityData = {
+      type: 'entity',
+      public_id: 'location_id',
+      keys: ['location_name'],
+      columns: ['location_name'],
+      ...(trimStrings === undefined ? {} : { trim_strings: trimStrings }),
+    }
+    const wrapper = mountEntityFormDialog({ mode: 'edit', entity: createEntity('location', entityData) })
+
+    await flushPromises()
+    await nextTick()
+    await setTextFieldValue(wrapper, 'Public ID *', 'location_alt_id')
+
+    const saveButton = wrapper.findAll('button').find((button) => button.text().trim() === 'Save')
+    expect(saveButton?.element.disabled).toBe(false)
+    await saveButton!.trigger('click')
+    await flushPromises()
+
+    const savedPayload = mockState.update.mock.calls.at(-1)?.[1] as { entity_data: Record<string, unknown> }
+    if (trimStrings === undefined) {
+      expect(savedPayload.entity_data).not.toHaveProperty('trim_strings')
+    } else {
+      expect(savedPayload.entity_data.trim_strings).toBe(trimStrings)
+    }
+
+    const reloadedWrapper = mountEntityFormDialog({
+      mode: 'edit',
+      entity: createEntity('location', savedPayload.entity_data),
+    })
+    await flushPromises()
+    await nextTick()
+    const reloadedYaml = loadYaml(
+      reloadedWrapper.findComponent({ name: 'YamlEditor' }).props('modelValue') as string
+    ) as Record<string, unknown>
+    if (trimStrings === undefined) {
+      expect(reloadedYaml).not.toHaveProperty('trim_strings')
+    } else {
+      expect(reloadedYaml.trim_strings).toBe(trimStrings)
+    }
+  })
+
   it('keeps a YAML-authored value-source map when the YAML tab is invalid', async () => {
     mockState.update.mockResolvedValue({ warnings: [] })
     const wrapper = mountEntityFormDialog({

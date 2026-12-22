@@ -462,6 +462,29 @@ class TestEntitiesUpdate:
         get_response = await authorized_client.get("/api/v1/projects/test_project/entities/test_entity")
         assert get_response.json()["entity_data"]["columns"] == ["updated", "fields"]
 
+    async def test_update_entity_preserves_explicit_false_trim_strings(self, tmp_path, monkeypatch, reset_services, authorized_client):
+        monkeypatch.setattr(settings, "PROJECTS_DIR", tmp_path)
+        await authorized_client.post(
+            "/api/v1/projects",
+            json={
+                "name": "test_project",
+                "data_provider_code": "test-provider",
+                "provider_schema": "schema-one",
+                "entities": {"site": {"type": "entity", "trim_strings": True}},
+            },
+        )
+
+        update = await authorized_client.put(
+            "/api/v1/projects/test_project/entities/site",
+            json={"entity_data": {"type": "entity", "trim_strings": False}},
+        )
+        assert update.status_code == 200
+        assert update.json()["entity_data"]["trim_strings"] is False
+
+        reloaded = await authorized_client.get("/api/v1/projects/test_project/entities/site")
+        assert reloaded.status_code == 200
+        assert reloaded.json()["entity_data"]["trim_strings"] is False
+
     async def test_rename_entity_updates_project_and_sidecar(
         self, tmp_path, monkeypatch, reset_services, sample_entity_data, authorized_client
     ):
