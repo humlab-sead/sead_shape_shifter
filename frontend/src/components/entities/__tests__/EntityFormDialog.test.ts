@@ -27,6 +27,7 @@ const mockState = vi.hoisted(() => ({
   debouncedPreviewEntity: vi.fn(),
   getSuggestionsForEntity: vi.fn(),
   columnAvailability: null as ColumnAvailabilityResponse | null,
+  columnAvailabilityError: null as { message: string; tips?: string[] } | null,
   refreshColumnAvailability: vi.fn(),
   showError: vi.fn(),
   showWarning: vi.fn(),
@@ -60,7 +61,7 @@ vi.mock('@/composables', async () => {
     useColumnAvailability: () => ({
       availability: vue.ref(mockState.columnAvailability),
       loading: vue.ref(false),
-      error: vue.ref(null),
+      error: vue.ref(mockState.columnAvailabilityError),
       refresh: mockState.refreshColumnAvailability,
     }),
     useEntityPreview: () => ({
@@ -540,6 +541,7 @@ describe('EntityFormDialog', () => {
     mockState.debouncedPreviewEntity.mockClear()
     mockState.getSuggestionsForEntity.mockReset()
     mockState.columnAvailability = null
+    mockState.columnAvailabilityError = null
     mockState.refreshColumnAvailability.mockReset()
     mockState.showError.mockReset()
     mockState.showWarning.mockReset()
@@ -550,6 +552,23 @@ describe('EntityFormDialog', () => {
     mockState.setMappingSyncPending.mockReset()
     mockState.syncCachedEntity.mockReset()
     mockState.focusCombobox.mockReset()
+  })
+
+  it('shows column availability errors outside the entity tabs', async () => {
+    mockState.columnAvailabilityError = {
+      message: 'Invalid unnest configuration for entity child.',
+      tips: ['Enter var_name and value_name.'],
+    }
+
+    const wrapper = mountEntityFormDialog()
+    await flushPromises()
+
+    const alert = wrapper.find('[data-testid="column-availability-error"]')
+    expect(alert.exists()).toBe(true)
+    expect(alert.element.closest('[data-window-value]')).toBeNull()
+    expect(alert.text()).toContain('Invalid unnest configuration for entity child.')
+    expect(alert.text()).toContain('Enter var_name and value_name.')
+    wrapper.unmount()
   })
 
   it('loads target options when create mode opens but not in edit mode', async () => {

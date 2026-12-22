@@ -11,6 +11,7 @@ import xxhash
 from loguru import logger
 
 from src.configuration import find_unresolved_directives, is_yaml_file, load_resolved_yaml, resolve_directives
+from src.exceptions import UnnestConfigurationError
 from src.sidecars import LayoutOptions, TaskList
 from src.types.fixed_entity_types import (
     FixedEntityTypeConvention,
@@ -24,11 +25,12 @@ from src.utility import dotget, unique
 class UnnestConfig:
     """Configuration for unnesting a column. Wraps unnest setting from table config."""
 
-    def __init__(self, *, data: dict[str, Any]) -> None:
+    def __init__(self, *, data: dict[str, Any], entity_name: str | None = None) -> None:
         self.data = data.get("unnest", {})
 
-        if not self.var_name or not self.value_name:
-            raise ValueError(f"Invalid unnest configuration (missing var_name or value_name): {data}")
+        missing_fields = [field for field in ("var_name", "value_name") if not self.data.get(field)]
+        if missing_fields:
+            raise UnnestConfigurationError(entity_name=entity_name, missing_fields=missing_fields)
 
     @property
     def id_vars(self) -> list[str]:
@@ -502,7 +504,7 @@ class TableConfig:
 
     @property
     def unnest(self) -> UnnestConfig | None:
-        return UnnestConfig(data=self.entity_cfg) if self.entity_cfg.get("unnest") else None
+        return UnnestConfig(data=self.entity_cfg, entity_name=self.entity_name) if self.entity_cfg.get("unnest") else None
 
     @cached_property
     def depends_on(self) -> set[str]:

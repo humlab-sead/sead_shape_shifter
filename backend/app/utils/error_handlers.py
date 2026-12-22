@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from loguru import logger
 
 from backend.app.exceptions import (
+    ConfigurationError,
     DataIntegrityError,
     DependencyError,
     DomainException,
@@ -20,6 +21,7 @@ from backend.app.services.project import ProjectServiceError
 from backend.app.services.yaml_service import YamlServiceError
 from backend.app.utils.exceptions import BaseAPIException
 from backend.app.utils.public_errors import public_error_detail
+from src.exceptions import UnnestConfigurationError
 from src.reconciliation.mapping_manager import UnsupportedMappingVersionError
 
 T = TypeVar("T")
@@ -34,7 +36,7 @@ def handle_endpoint_errors(func: Callable[..., T]) -> Callable[..., T]:
 
     Maps domain exceptions to appropriate HTTP status codes with structured responses:
     - 404: ResourceNotFoundError (and legacy exceptions)
-    - 400: DataIntegrityError, ValidationError, UnsupportedMappingVersionError (and legacy exceptions)
+    - 400: DataIntegrityError, ValidationError, UnnestConfigurationError, UnsupportedMappingVersionError (and legacy exceptions)
     - 409: ResourceConflictError (and legacy exceptions)
     - 503: ReconciliationManifestError
     - 500: Other DependencyError instances and unexpected exceptions
@@ -71,6 +73,20 @@ def handle_endpoint_errors(func: Callable[..., T]) -> Callable[..., T]:
         except ResourceNotFoundError as e:
             logger.debug(f"Resource not found in {func.__name__}: {e}")
             raise HTTPException(status_code=404, detail=e.to_dict()) from e
+
+        # Report incomplete Core unnest settings as a client configuration error.
+        except UnnestConfigurationError as e:
+            logger.warning(f"Invalid unnest configuration in {func.__name__}: {e}")
+            context: dict[str, Any] = {"missing_fields": e.missing_fields}
+            if e.entity_name:
+                context["entity"] = e.entity_name
+            error = ConfigurationError(
+                message=e.message,
+                specification="UnnestConfig",
+                context=context,
+                tips=["Enter both var_name and value_name in the Unnest editor before requesting column suggestions."],
+            )
+            raise HTTPException(status_code=400, detail=error.to_dict()) from e
 
         # Handle 400 Bad Request errors (data integrity and validation)
         except (DataIntegrityError, ValidationError) as e:
