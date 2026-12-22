@@ -2513,7 +2513,7 @@ Trimming applies to values returned by loaders before later processing. Directly
 
 Nonempty text containing only whitespace becomes null. Existing empty strings, nulls, non-text values, and spaces inside text stay unchanged.
 
-The feature keeps exact mapping-key lookup. If trimming changes a loaded key, a saved mapping containing surrounding whitespace may no longer match; this setting does not add a whitespace-variant fallback or migrate mapping files. Trimming can also change business-key identity inputs and matching against existing SIMS identities. Reviewing or migrating existing mappings, identities, or SEAD data is separate cutover work and is not part of this feature.
+The feature keeps exact mapping-key lookup. A fixed-row save with trimming enabled stores a new link under the trimmed key, matching the value normalization uses. Existing padded mapping entries are not rewritten and may no longer match; this setting does not add a whitespace-variant fallback or migrate mapping files. Trimming can also change business-key identity inputs and matching against existing SIMS identities. Reviewing or migrating existing mappings, identities, or SEAD data is separate cutover work and is not part of this feature.
 
 ### Fixed Entity Type Conventions
 

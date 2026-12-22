@@ -60,18 +60,19 @@ async def test_fixed_loader_trims_and_deduplicates_before_final_output(tmp_path:
 
 
 @pytest.mark.asyncio
-async def test_csv_loader_trims_loaded_text(tmp_path: Path) -> None:
+async def test_csv_loader_trims_categorical_values_before_deduplication(tmp_path: Path) -> None:
     csv_path = tmp_path / "authors.csv"
-    csv_path.write_text("author\n  CSV name  \n", encoding="utf-8")
+    csv_path.write_text("author\n CSV name\nCSV name \n", encoding="utf-8")
     project = _project(
         tmp_path,
         {
             "author": {
                 "type": "csv",
-                "options": {"filename": str(csv_path)},
+                "options": {"filename": str(csv_path), "dtype": {"author": "category"}},
                 "columns": ["author"],
                 "keys": ["author"],
                 "public_id": "author_id",
+                "drop_duplicates": ["author"],
             }
         },
         trim_strings=True,

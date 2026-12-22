@@ -3608,6 +3608,7 @@ function yamlToFormData(yamlString: string): boolean {
         source: data.source || null,
         data_source: data.data_source || '',
         query: data.query || '',
+        ...(typeof data.trim_strings === 'boolean' ? { trim_strings: data.trim_strings } : {}),
         options: {
           filename: data.options?.filename || '',
           sep: data.options?.sep || ',',

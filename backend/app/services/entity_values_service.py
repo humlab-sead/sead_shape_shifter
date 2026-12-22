@@ -125,11 +125,6 @@ class EntityValuesService:
         except ValueError as exc:
             raise ValueError(f"Values file path is outside project '{project_name}'") from exc
 
-    def _resolve_project_path(self, project_name: str) -> str | None:
-        """Return the project file path used to load the mapping sidecar."""
-        project: Project = self.project_service.load_project(project_name)
-        return project.filename
-
     def _load_previous_fixed_rows(
         self,
         file_path: Path,
@@ -471,7 +466,8 @@ class EntityValuesService:
         # directory is created after a mapping-validation failure.
         change_set = None
         mapping_snapshot = None
-        project_path = self._resolve_project_path(project_name)
+        project = self.project_service.load_project(project_name)
+        project_path = project.filename
         if derive_fixed_schema(entity_data):
             previous_columns, previous_values = self._load_previous_fixed_rows(file_path, entity_name, entity_data)
             if isinstance(project_path, str) and project_path:
@@ -485,6 +481,7 @@ class EntityValuesService:
                 current_columns=normalized_columns,
                 current_values=normalized_values,
                 mapping_catalog=mapping_snapshot.catalog if mapping_snapshot is not None else None,
+                project_options=project.options,
             )
             if not isinstance(project_path, str) or not project_path:
                 raise ValueError(f"Cannot save fixed entity '{entity_name}' because its project file path is missing")

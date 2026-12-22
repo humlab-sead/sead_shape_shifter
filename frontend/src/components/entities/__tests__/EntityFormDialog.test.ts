@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { nextTick, type Component } from 'vue'
+import { nextTick, type Component, type SetupContext } from 'vue'
 import { createVuetify } from 'vuetify'
 import { load as loadYaml } from 'js-yaml'
 import * as components from 'vuetify/components'
@@ -136,7 +136,17 @@ const childStubs = {
       '<div class="v-dialog-stub" :data-location="location" :data-offset="offset" :data-height="height"><slot /></div>',
   },
   VTabs: {
-    template: '<div class="v-tabs-stub"><slot /></div>',
+    props: ['modelValue'],
+    emits: ['update:modelValue'],
+    setup(_props: Record<string, unknown>, { emit }: SetupContext) {
+      return {
+        handleTabClick: (event: MouseEvent) => {
+          const tabValue = (event.target as HTMLElement).closest<HTMLElement>('[data-tab-value]')?.dataset.tabValue
+          if (tabValue) emit('update:modelValue', tabValue)
+        },
+      }
+    },
+    template: '<div class="v-tabs-stub" @click="handleTabClick"><slot /></div>',
   },
   VTab: {
     name: 'VTab',
@@ -1458,7 +1468,7 @@ describe('EntityFormDialog', () => {
     { label: 'false', trimStrings: false },
     { label: 'true', trimStrings: true },
     { label: 'omitted', trimStrings: undefined },
-  ])('preserves trim_strings when it is $label through form save and reload', async ({ trimStrings }) => {
+  ])('preserves trim_strings when it is $label through a YAML tab switch, save and reload', async ({ trimStrings }) => {
     mockState.update.mockResolvedValue({ warnings: [] })
     const entityData = {
       type: 'entity',
@@ -1472,6 +1482,10 @@ describe('EntityFormDialog', () => {
     await flushPromises()
     await nextTick()
     await setTextFieldValue(wrapper, 'Public ID *', 'location_alt_id')
+    await wrapper.get('button[data-tab-value="yaml"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('button[data-tab-value="basic"]').trigger('click')
+    await flushPromises()
 
     const saveButton = wrapper.findAll('button').find((button) => button.text().trim() === 'Save')
     expect(saveButton?.element.disabled).toBe(false)

@@ -25,7 +25,7 @@ SIMS business IDs retain the contents of string business keys, so changing ` L.`
 - All loader types, including `fixed` entities and each append item.
 - The reconciliation custom query, which calls a loader directly.
 - The `trim_strings` setting in Core, the API entity model and the editor's save.
-- Preserve the existing exact lookup behavior for stored mapping keys.
+- Preserve exact mapping lookup and use trimmed key values when saving new fixed-row links with trimming enabled.
 
 ## Non-Goals
 
@@ -68,7 +68,7 @@ The entity setting overrides the project setting. It is an entity key, not part 
 
 ### Mapping lookup
 
-Keep the existing exact encoded-key lookup. Do not compare whitespace variants or update mapping files. When trimming is enabled, lookup uses the trimmed loaded key; an existing mapping with a padded key may no longer match. Review or update such mappings in a separate cutover.
+Keep the existing exact encoded-key lookup. When trimming is enabled, new fixed-row links use trimmed key values so normalization can find them. Do not compare whitespace variants or rewrite existing mapping entries. A previously saved padded key may no longer match; review or update such mappings in a separate cutover.
 
 ## Alternatives Considered
 
@@ -88,25 +88,26 @@ Opting in can change a project's output and identifiers.
 | Replacement rules or filters that expect the whitespace, such as `from: " All."` | The rule stops matching | Edit the rule, or turn trimming off for the entity |
 | An existing SIMS business key contains surrounding whitespace | Its serialized business ID changes and may resolve to a different identity | Existing identity migration is outside this proposal; projects can keep trimming off to preserve current business IDs |
 | A business key holds only whitespace | It becomes null; business-key validation already treats the original value as missing | Fix the source or the project's key handling |
-| An existing saved mapping has a padded key | The trimmed loaded key may not match it | Handle the mapping in a separate cutover; this proposal adds no variant fallback |
+| An existing saved mapping has a padded key | The trimmed loaded key may not match it; a new fixed-row link is saved under the trimmed key | Existing entries are not rewritten; handle them in a separate cutover, with no variant fallback |
 | Values already in SEAD have leading or trailing whitespace | An exact comparison with the trimmed value may fail, which can add a second row | Assessing or changing existing SEAD data is separate cutover work |
 | Fixed-width codes, position-based splitting or meaningful indentation | The content changes | Turn trimming off for the entity |
 
 ## Testing And Validation
 
 - Test the shared rule, settings, loader types, append items and reconciliation queries.
-- Test that exact mapping lookup remains unchanged and that whitespace variants are not treated as equivalent or written back.
+- Test that a categorical CSV column trims and deduplicates values whose categories converge.
+- Test that exact mapping lookup remains unchanged and a fixed-row link saved with trimming enabled resolves after normalization.
 - Compare existing project output and provider-bound identity resolution with the setting omitted; explain differences from the current behavior.
 - Compare output with trimming enabled and explain expected changes.
 
 ## Acceptance Criteria
 
 - `P-AC-1` With trimming enabled and deduplication explicitly configured on an author column, `" L."` and `"L. "` both load as `"L."` and one row survives.
-- `P-AC-2` With trimming enabled, whitespace-only text loads as null; existing empty strings, nulls, numbers, dates and inner spaces are unchanged.
+- `P-AC-2` With trimming enabled, whitespace-only text loads as null; existing empty strings, nulls, numbers, dates and inner spaces are unchanged. A categorical CSV column can trim distinct categories to one value before deduplication.
 - `P-AC-3` With the setting omitted or `false`, loaded text is unchanged. An entity override wins over the project setting. A directly loaded append item follows its parent, including a project opt-out and an entity override; a reference to a processed entity keeps that entity's values.
-- `P-AC-4` Mapping lookup keeps its existing exact-key behavior. Trimming adds no whitespace-variant fallback and does not rewrite mapping files.
+- `P-AC-4` Mapping lookup keeps its existing exact-key behavior. A new fixed-row link saved with trimming enabled uses the trimmed key that normalization will look up. Existing mapping entries are not rewritten, and trimming adds no whitespace-variant fallback.
 - `P-AC-5` A custom reconciliation query uses the same effective project and target-entity settings as direct loading. If two distinct raw query keys become equal after trimming, reconciliation reports duplicate keys.
-- `P-AC-6` Saving through the API preserves `trim_strings`. Opening an entity with `trim_strings: false` in the structured editor, changing an unrelated field, saving and reloading preserves the setting.
+- `P-AC-6` Saving through the API preserves `trim_strings`. Opening an entity with `trim_strings: false` in the structured editor, switching to YAML and back, changing an unrelated field, saving and reloading preserves the setting.
 - `P-AC-7` When trimming is enabled, the log reports the number of changed values for each entity and column.
 - `P-AC-8` `docs/CONFIGURATION_GUIDE.md` describes the setting, inheritance and default, including the identity risk.
 - `P-AC-9` With the setting omitted, a provider-bound project retains its existing string business ID and resolves the same SIMS identity; existing saved mappings continue to match as before.
