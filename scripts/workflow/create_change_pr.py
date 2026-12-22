@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
-"""Open and merge a change pull request from uncommitted work.
+"""Open and merge a change pull request from uncommitted work or a feature branch.
 
 This runs the repeatable part of the repository pull request workflow:
 
-1. create a branch from the current checkout,
+1. create a branch from the base branch, or use the current feature branch,
 2. stage only the paths named on the command line,
-3. commit with a Conventional Commit message,
+3. commit with a Conventional Commit message when there is pending work,
 4. push the branch and open a pull request,
 5. optionally merge the pull request.
+
+On the base branch the script creates a new branch from the pending work. On a
+feature branch it commits the named pending paths to that branch and opens the
+pull request from it, or opens the pull request for commits that already exist
+there when nothing is pending.
 
 The script never runs ``git add .``, so unrelated work stays uncommitted. Pull
 requests into ``staging`` and ``main`` are promotions; this script refuses those
@@ -385,12 +390,16 @@ def ensure_specific_paths(paths: Sequence[str]) -> None:
             raise WorkflowError(f"Refusing blanket path {path!r}; use --all to stage every pending change.")
 
 
-def resolve_paths(*, stage_all: bool, paths: Sequence[str] | None) -> list[str]:
-    """Return the named paths to stage, or an empty list when every pending change is staged."""
+def resolve_paths(*, stage_all: bool, paths: Sequence[str] | None, require_paths: bool = True) -> list[str]:
+    """Return the named paths to stage, or an empty list when every pending change is staged.
+
+    ``require_paths`` is False on a feature branch, where a pull request can be
+    opened for commits that are already ahead of the base branch.
+    """
     named = list(paths or [])
     if stage_all and named:
         raise WorkflowError("Pass either --path or --all, not both.")
-    if not stage_all:
+    if not stage_all and (named or require_paths):
         ensure_specific_paths(named)
     return named
 
@@ -417,6 +426,13 @@ class CommandRunner:
             raise WorkflowError(f"Command failed: {' '.join(command)}\n{detail}")
         return result.stdout
 
+    def read_optional(self, command: Sequence[str]) -> str | None:
+        """Run a read-only command and return its output, or None when the command fails."""
+        result = subprocess.run(list(command), cwd=REPO_ROOT, text=True, capture_output=True, check=False)
+        if result.returncode != 0:
+            return None
+        return result.stdout
+
     def change(self, command: Sequence[str]) -> str:
         """Run a command that changes local or remote state, or print it during a dry run."""
         if self.dry_run:
@@ -435,8 +451,12 @@ class Plan:
     message: str
     subject: str
     files: list[str] = field(default_factory=list)
+    pull_request_files: list[str] = field(default_factory=list)
     paths: list[str] = field(default_factory=list)
     stage_all: bool = False
+    commit_scope: bool = True
+    create_branch: bool = True
+    existing_pr: int | None = None
     body: str = ""
     merge_method: str = "merge"
     merge: bool = True
@@ -499,6 +519,74 @@ def branch_exists(branch: str) -> bool:
     return remote.returncode == 0
 
 
+def resolve_base_ref(runner: CommandRunner, base: str) -> str:
+    """Return the remote-tracking base ref when it exists, otherwise the local branch ref."""
+    for ref in (f"origin/{base}", base):
+        if runner.read_optional(["git", "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"]) is not None:
+            return ref
+    raise WorkflowError(f"Base branch {base!r} was not found locally or on origin.")
+
+
+def commits_ahead_of_base(runner: CommandRunner, ref: str) -> int:
+    """Return how many commits HEAD has that the base ref does not."""
+    output = runner.read(["git", "rev-list", "--count", f"{ref}..HEAD"])
+    return int(output or "0")
+
+
+def files_changed_on_branch(runner: CommandRunner, ref: str) -> list[str]:
+    """Return the files HEAD changes relative to the merge-base with the base ref."""
+    output = runner.read(["git", "diff", "--name-only", f"{ref}...HEAD"])
+    return [line for line in output.splitlines() if line]
+
+
+def find_open_pull_request(runner: CommandRunner, *, base: str, branch: str) -> int | None:
+    """Return the number of the open pull request for the branch and base, when one exists."""
+    output = runner.read(
+        [
+            "gh",
+            "pr",
+            "list",
+            "--head",
+            branch,
+            "--base",
+            base,
+            "--state",
+            "open",
+            "--limit",
+            "1",
+            "--json",
+            "number",
+            "--jq",
+            ".[0].number",
+        ]
+    )
+    lines = output.splitlines()
+    return int(lines[0]) if lines and lines[0].strip().isdigit() else None
+
+
+def resolve_pull_request_title(args: argparse.Namespace, runner: CommandRunner, *, branch: str) -> str:
+    """Return the pull request title for a branch whose work is already committed.
+
+    A plain ``--subject`` is used as the title. With ``--type`` it is composed and
+    validated as a Conventional Commit line, the same as a commit subject. Without
+    ``--subject`` the latest commit subject names the pull request.
+    """
+    if args.generate_subject:
+        raise WorkflowError(
+            "--generate-subject needs pending changes; pass --path or --all to commit them, "
+            "or pass --subject for the pull request title."
+        )
+    written = (args.subject or "").strip()
+    if written:
+        if args.commit_type:
+            return commit_subject_line(args.commit_type, args.scope, written)
+        return written
+    latest = runner.read(["git", "log", "-1", "--format=%s"])
+    if not latest:
+        raise WorkflowError(f"Pass --subject for the pull request title; branch {branch!r} has no commit subject to use.")
+    return latest
+
+
 def resolve_subject(args: argparse.Namespace, runner: CommandRunner, *, paths: Sequence[str]) -> str:
     """Return the commit subject, drafted from the diff when asked, otherwise composed from the arguments."""
     written = (args.subject or "").strip()
@@ -521,7 +609,6 @@ def build_plan(args: argparse.Namespace) -> Plan:
         if shutil.which(command) is None:
             raise WorkflowError(f"Required command not found: {command}")
 
-    paths = resolve_paths(stage_all=args.all_paths, paths=args.paths)
     closing_issues = parse_closing_issues(args.closes)
     base = args.base.strip()
     if base in PROMOTION_BASE_BRANCHES:
@@ -534,29 +621,71 @@ def build_plan(args: argparse.Namespace) -> Plan:
     runner.read(["gh", "auth", "status"])
 
     current = runner.read(["git", "branch", "--show-current"])
-    if current != base:
-        raise WorkflowError(f"Check out {base} first; the current branch is {current or '(detached HEAD)'}.")
+    if not current:
+        raise WorkflowError("The checkout is on a detached HEAD; check out a branch first.")
+    if current in PROMOTION_BASE_BRANCHES:
+        raise WorkflowError(f"The checkout is on {current!r}; check out {base} or a feature branch.")
+    on_feature_branch = current != base
+
+    paths = resolve_paths(stage_all=args.all_paths, paths=args.paths, require_paths=not on_feature_branch)
+    commit_scope = args.all_paths or bool(paths)
 
     staged = runner.read(["git", "diff", "--cached", "--name-only"])
     if staged:
         raise WorkflowError("The index already holds staged changes; commit or unstage them first.")
 
-    files = pending_paths(runner, paths)
-    if not files:
-        scope = "the working tree" if args.all_paths else ", ".join(paths)
-        raise WorkflowError(f"No pending changes in {scope}.")
-
-    message = resolve_subject(args, runner, paths=paths)
-    subject = message
-    breakdown = CONVENTIONAL_SUBJECT_PATTERN.match(message)
-    assert breakdown is not None  # validate_subject_line rejected anything else
-    branch = args.branch or branch_name_for(breakdown.group("type"), breakdown.group("description"))
-    if branch_exists(branch):
-        raise WorkflowError(f"Branch {branch!r} already exists locally or on origin; pass --branch to choose another name.")
+    if on_feature_branch:
+        branch = current
+        if args.branch and args.branch.strip() != branch:
+            raise WorkflowError(
+                f"The checkout is already on feature branch {branch!r}; --branch only names a new branch created from {base!r}."
+            )
+        base_ref = resolve_base_ref(runner, base)
+        ahead = commits_ahead_of_base(runner, base_ref)
+        committed_files = files_changed_on_branch(runner, base_ref)
+        if commit_scope:
+            files = pending_paths(runner, paths)
+        else:
+            files = []
+            pending = pending_paths(runner, [])
+            if pending:
+                raise WorkflowError(f"The working tree has uncommitted changes; pass --path or --all to commit them onto {branch!r}.")
+        if not files and ahead == 0:
+            if commit_scope:
+                scope = "the working tree" if args.all_paths else ", ".join(paths)
+                raise WorkflowError(f"No pending changes in {scope} and no commits ahead of {base_ref!r}.")
+            raise WorkflowError(f"No pending changes and no commits ahead of {base_ref!r}; nothing to open a pull request for.")
+        if commit_scope and not files:
+            scope = "the working tree" if args.all_paths else ", ".join(paths)
+            print(f"No pending changes in {scope}; using the commits already ahead of {base!r}.", file=sys.stderr)
+        if files:
+            message = resolve_subject(args, runner, paths=paths)
+            title = message
+        else:
+            message = ""
+            title = resolve_pull_request_title(args, runner, branch=branch)
+        create_branch = False
+        existing_pr = find_open_pull_request(runner, base=base, branch=branch)
+        body_files = list(dict.fromkeys([*committed_files, *files]))
+    else:
+        files = pending_paths(runner, paths)
+        if not files:
+            scope = "the working tree" if args.all_paths else ", ".join(paths)
+            raise WorkflowError(f"No pending changes in {scope}.")
+        message = resolve_subject(args, runner, paths=paths)
+        title = message
+        breakdown = CONVENTIONAL_SUBJECT_PATTERN.match(message)
+        assert breakdown is not None  # validate_subject_line rejected anything else
+        branch = args.branch or branch_name_for(breakdown.group("type"), breakdown.group("description"))
+        if branch_exists(branch):
+            raise WorkflowError(f"Branch {branch!r} already exists locally or on origin; pass --branch to choose another name.")
+        create_branch = True
+        existing_pr = None
+        body_files = files
 
     body = render_body(
-        summary=args.summary or subject,
-        files=files,
+        summary=args.summary or title,
+        files=body_files,
         release_note=args.release_note,
         upgrade_notes=args.upgrade_notes,
         validation=compose_validation(defaults=args.default_validation, custom=args.validation),
@@ -566,11 +695,15 @@ def build_plan(args: argparse.Namespace) -> Plan:
         runner=runner,
         base=base,
         branch=branch,
-        message=subject,
-        subject=subject,
+        message=message,
+        subject=title,
         files=files,
+        pull_request_files=body_files,
         paths=paths,
         stage_all=args.all_paths,
+        commit_scope=commit_scope,
+        create_branch=create_branch,
+        existing_pr=existing_pr,
         body=body,
         merge_method=args.merge_method,
         merge=not args.no_merge,
@@ -584,13 +717,24 @@ def build_plan(args: argparse.Namespace) -> Plan:
 def print_plan(plan: Plan) -> None:
     """Print the steps the workflow would run."""
     print(f"Base branch : {plan.base}")
-    print(f"New branch  : {plan.branch}")
-    print(f"Commit      : {plan.message}")
+    if plan.create_branch:
+        print(f"New branch  : {plan.branch}")
+    else:
+        print(f"Branch      : {plan.branch}")
+    if plan.files:
+        print(f"Commit      : {plan.message}")
+    else:
+        print("Commit      : none (no pending changes)")
+    if plan.subject != plan.message:
+        print(f"PR title    : {plan.subject}")
     for line in render_closing_lines(plan.closing_issues).splitlines():
         print(f"  {line}")
-    print(f"Files       : {len(plan.files)}")
-    for name in plan.files:
+    listed = plan.pull_request_files or plan.files
+    print(f"Files       : {len(listed)}")
+    for name in listed:
         print(f"  {name}")
+    if plan.existing_pr is not None:
+        print(f"Pull request: existing #{plan.existing_pr}")
     print(f"Merge       : {plan.merge_method if plan.merge else 'no'}")
     print()
     print("Pull request body:")
@@ -598,18 +742,24 @@ def print_plan(plan: Plan) -> None:
     print(plan.body)
     print("-" * 60)
     print("Planned commands:")
-    print(f"  git switch -c {plan.branch}")
-    print(f"  git add {'-A' if plan.stage_all else '-- ' + ' '.join(plan.paths)}")
-    print(f"  git commit -m {plan.message!r}" + (" -m 'Closes #...'" if plan.closing_issues else ""))
+    if plan.create_branch:
+        print(f"  git switch -c {plan.branch}")
+    if plan.files:
+        print(f"  git add {'-A' if plan.stage_all else '-- ' + ' '.join(plan.paths)}")
+        print(f"  git commit -m {plan.message!r}" + (" -m 'Closes #...'" if plan.closing_issues else ""))
     print(f"  git push -u origin {plan.branch}")
-    print(f"  gh pr create --base {plan.base} --head {plan.branch} --title {plan.subject!r}")
+    if plan.existing_pr is None:
+        print(f"  gh pr create --base {plan.base} --head {plan.branch} --title {plan.subject!r}")
+    else:
+        print(f"  reuse pull request #{plan.existing_pr} (description left unchanged)")
     if plan.generate_description:
         print(f"  python {DESCRIPTION_SCRIPT.name} <pr> --draft && ... --publish")
         if plan.commit_description_draft:
             print("  git add -- docs/whats-new/PRs/PR_<pr>.txt")
             print(f"  git commit -m {DRAFT_COMMIT_TEMPLATE.format(number='<pr>')!r} && git push")
     if plan.merge:
-        print(f"  gh pr merge <pr> --{plan.merge_method}" + ("" if plan.keep_branch else " --delete-branch"))
+        number = str(plan.existing_pr) if plan.existing_pr is not None else "<pr>"
+        print(f"  gh pr merge {number} --{plan.merge_method}" + ("" if plan.keep_branch else " --delete-branch"))
         for line in merge_followup(base=plan.base, branch=plan.branch, keep_branch=plan.keep_branch):
             print(f"  -> {line}")
 
@@ -719,6 +869,8 @@ def ensure_no_new_changes(plan: Plan) -> None:
     appeared later, such as generated output, must not be committed behind a body that does
     not mention it. The check uses the same path scope as the plan.
     """
+    if not plan.commit_scope:
+        return
     planned = set(plan.files)
     current = set(pending_paths(plan.runner, plan.paths))
     if current == planned:
@@ -737,12 +889,18 @@ def execute(plan: Plan) -> int:
     """Run the validated workflow and report the result."""
     runner = plan.runner
     ensure_no_new_changes(plan)
-    runner.change(["git", "switch", "-c", plan.branch])
-    runner.change(["git", "add", "-A"] if plan.stage_all else ["git", "add", "--", *plan.paths])
-    runner.change(commit_command(plan))
+    if plan.create_branch:
+        runner.change(["git", "switch", "-c", plan.branch])
+    if plan.files:
+        runner.change(["git", "add", "-A"] if plan.stage_all else ["git", "add", "--", *plan.paths])
+        runner.change(commit_command(plan))
     runner.change(["git", "push", "-u", "origin", plan.branch])
-    number = create_pull_request(plan)
-    print(f"Opened pull request #{number} into {plan.base}.")
+    if plan.existing_pr is not None:
+        number = plan.existing_pr
+        print(f"Using existing pull request #{number} for {plan.branch} into {plan.base}; its description was not replaced.")
+    else:
+        number = create_pull_request(plan)
+        print(f"Opened pull request #{number} into {plan.base}.")
 
     if plan.generate_description:
         generate_description(number, plan=plan)
@@ -771,25 +929,28 @@ def execute(plan: Plan) -> int:
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     """Return the parsed command line arguments."""
     parser = argparse.ArgumentParser(
-        description="Create a branch, commit named paths, and open a pull request against dev.",
+        description="Create or use a feature branch, commit named paths, and open a pull request against dev.",
     )
     parser.add_argument(
         "--type",
         dest="commit_type",
         choices=sorted(COMMIT_TYPES),
-        help="Conventional Commit type. Required with --subject; ignored with --generate-subject.",
+        help="Conventional Commit type. Required with --subject when a commit is made; ignored with --generate-subject.",
     )
     parser.add_argument("--scope", help="Optional Conventional Commit scope, such as deps.")
     parser.add_argument(
         "--subject",
-        help="Commit subject in lowercase imperative mood, no trailing period. Mutually exclusive with --generate-subject.",
+        help=(
+            "Commit subject in lowercase imperative mood, no trailing period. Also sets the pull request title "
+            "when no commit is made. Mutually exclusive with --generate-subject."
+        ),
     )
     parser.add_argument(
         "--generate-subject",
         action="store_true",
         help=(
             "Draft the commit subject from the pending diff with Copilot CLI instead of passing --subject. "
-            "Mutually exclusive with --subject."
+            "Needs pending changes. Mutually exclusive with --subject."
         ),
     )
     parser.add_argument(
@@ -805,9 +966,15 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Stage every pending change in the working tree. Review --dry-run output first.",
     )
-    parser.add_argument("--branch", help="Branch name; defaults to <type>/<subject slug>.")
+    parser.add_argument(
+        "--branch",
+        help=(
+            "Branch name when creating a branch from the base; defaults to <type>/<subject slug>. "
+            "On a feature branch the current branch is used."
+        ),
+    )
     parser.add_argument("--base", default=DEFAULT_BASE_BRANCH, help=f"Target branch (default: {DEFAULT_BASE_BRANCH}).")
-    parser.add_argument("--summary", help="Summary paragraph for the pull request body; defaults to the commit subject.")
+    parser.add_argument("--summary", help="Summary paragraph for the pull request body; defaults to the pull request title.")
     parser.add_argument("--release-note", default=FALLBACK_RELEASE_NOTE, help="User-facing release note line.")
     parser.add_argument("--upgrade-notes", default=FALLBACK_UPGRADE_NOTES, help="Upgrade notes line.")
     parser.add_argument(

@@ -86,7 +86,7 @@ worked examples.
 
 | Script | Purpose |
 | --- | --- |
-| `create_change_pr.py` | Move uncommitted work onto a branch, commit, push, open a pull request into `dev`, and merge it. |
+| `create_change_pr.py` | Open a pull request into `dev` from pending work or the current feature branch, then merge it. |
 | `update_pr_descriptions.py` | Draft and publish pull request title and body files from `docs/whats-new/PRs/`. |
 | `draft_all_pr_descriptions.py` | Draft descriptions for many pull requests in batches by driving `update_pr_descriptions.py`. |
 | `generate_whats_new.py` | Build a versioned What's New note and the rolling `PENDING.md` snapshot from merged pull requests. |
@@ -737,9 +737,9 @@ Promotion pull requests (`dev` into `staging`, or `staging` into `main`) are dra
 
 ## `create_change_pr.py`
 
-`create_change_pr.py` moves uncommitted work onto a branch and merges it into
-`dev` through a pull request. Run it whenever a change touches `scripts/`,
-`src/`, `backend/`, `frontend/`, `ingesters/`, `tests/`, or
+`create_change_pr.py` opens a pull request into `dev` from pending work or from
+the current feature branch and merges it. Run it whenever a change touches
+`scripts/`, `src/`, `backend/`, `frontend/`, `ingesters/`, `tests/`, or
 `.github/workflows/`, because those paths need pull request provenance before
 `dev` can be promoted. See the
 [promotion guard workflow](../.github/workflows/promotion-guard.yml).
@@ -784,6 +784,19 @@ uv run python scripts/workflow/create_change_pr.py \
   --type fix --subject "evaluate deferred extra columns before post-unnest fk linking" \
   --path src --closes 695 --default-validation
 ```
+
+On `dev`, the script creates a new branch, commits the pending paths, pushes it,
+and opens the pull request. On a feature branch, it commits the pending paths to
+the current branch and opens the pull request from it. When the feature branch
+already has commits ahead of the base branch and the working tree is clean, omit
+both `--path` and `--all` to open the pull request for those commits; without
+them, a dirty working tree is refused so pending work is not silently left out.
+If a pull request is already open for the branch and base, the script pushes the
+new commits and reuses it without replacing its title or description. `--branch`
+names a new branch created from the base and is ignored on a feature branch
+unless it matches the current branch. Without pending changes, `--subject` is
+used as the pull request title without Conventional Commit validation, or the
+latest commit subject is used when `--subject` is omitted.
 
 The script stages only the paths given with `--path`, so unrelated work stays
 uncommitted. `--all` stages every pending change instead, for the case where the
