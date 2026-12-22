@@ -133,6 +133,39 @@ async def test_post_does_not_suggest_a_key_without_a_producer(authorized_client)
 
 
 @pytest.mark.asyncio
+async def test_post_returns_structured_error_for_incomplete_unnest(authorized_client) -> None:
+    await _create_project(authorized_client)
+
+    response = await authorized_client.post(
+        "/api/v1/projects/test_project/entities/child/column-availability",
+        json={
+            "entity_draft": {
+                "type": "entity",
+                "columns": ["child_key", "draft_value"],
+                "unnest": {
+                    "id_vars": ["child_key"],
+                    "value_vars": ["draft_value"],
+                    "var_name": "",
+                    "value_name": "",
+                },
+            }
+        },
+    )
+
+    assert response.status_code == 400, response.text
+    detail = response.json()["detail"]
+    assert detail["error_type"] == "ConfigurationError"
+    assert detail["context"] == {
+        "specification": "UnnestConfig",
+        "missing_fields": ["var_name", "value_name"],
+        "entity": "child",
+    }
+    assert "child" in detail["message"]
+    assert "var_name, value_name" in detail["message"]
+    assert "id_vars" not in str(detail)
+
+
+@pytest.mark.asyncio
 async def test_post_returns_404_for_missing_project(authorized_client) -> None:
     response = await authorized_client.post(
         "/api/v1/projects/missing/entities/child/column-availability",

@@ -16,6 +16,7 @@ from backend.app.exceptions import (
 )
 from backend.app.utils.error_handlers import handle_endpoint_errors
 from backend.app.utils.exceptions import BadRequestError, NotFoundError
+from src.exceptions import UnnestConfigurationError
 from src.reconciliation.mapping_manager import UnsupportedMappingVersionError
 
 
@@ -32,6 +33,29 @@ class TestErrorHandlerDecorator:
 
         result = await successful_endpoint()
         assert result == {"status": "success"}
+
+    @pytest.mark.asyncio
+    async def test_incomplete_unnest_configuration_returns_structured_400(self):
+        @handle_endpoint_errors
+        async def unnest_endpoint():
+            raise UnnestConfigurationError(
+                entity_name="analysis_value",
+                missing_fields=["var_name", "value_name"],
+            )
+
+        with pytest.raises(HTTPException) as exc_info:
+            await unnest_endpoint()
+
+        assert exc_info.value.status_code == 400
+        detail = cast(dict[str, Any], exc_info.value.detail)
+        assert detail["error_type"] == "ConfigurationError"
+        assert "analysis_value" in detail["message"]
+        assert detail["context"] == {
+            "specification": "UnnestConfig",
+            "missing_fields": ["var_name", "value_name"],
+            "entity": "analysis_value",
+        }
+        assert detail["tips"]
 
     @pytest.mark.asyncio
     async def test_not_found_error_returns_404(self):
