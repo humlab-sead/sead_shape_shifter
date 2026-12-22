@@ -2,9 +2,10 @@
 
 ## Status
 
-- Approved 2026-12-20; scope clarified 2026-12-22
+- **Implemented** (merged in [PR #1060](https://github.com/humlab-sead/sead_shape_shifter/pull/1060)); approved 2026-12-20, scope clarified 2026-12-22.
 - Scope: project loading in Core, the reconciliation custom query, and project and entity settings
 - Goal: stop stray whitespace in source files from creating near-duplicate values, without editing the delivery
+- Validation: GitHub checks "Instruction file links and paths" and "Core does not import backend" passed; Container Release validate and publish were skipped; local tests were not run.
 
 ## Summary
 
