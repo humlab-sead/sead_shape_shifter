@@ -2,7 +2,7 @@
 
 ## Status
 
-- Proposed change request — draft for review
+- **Implemented**.
 - Scope: project metadata, target-model validation, and project configuration editing
 - Goal: let a project choose a different identity strategy for selected target-model entities without copying the shared target model
 
@@ -40,10 +40,10 @@ The current alternative is to copy or specialize the target model only to change
 
 ## Current Behavior
 
-- `identity_tracking` and `reconciliation` are target-model entity properties: [models.py](../../../src/target_model/models.py).
-- A missing public ID is planned as `ALLOCATE` for tracked entities and as `BLOCK_RECONCILIATION` for reconciled entities: [planning.py](../../../ingesters/sead_change_request/planning.py).
+- `identity_tracking` and `reconciliation` are target-model entity properties: [models.py](../../../../src/target_model/models.py).
+- A missing public ID is planned as `ALLOCATE` for tracked entities and as `BLOCK_RECONCILIATION` for reconciled entities: [planning.py](../../../../ingesters/sead_change_request/planning.py).
 - A nonblank public ID is planned as `REFERENCE_EXISTING` regardless of whether the entity is tracked or reconciled.
-- A tracked entity must resolve to `reconciliation: allocate`; a reconciled entity must resolve to a lookup or reconcile strategy: [spec_validator.py](../../../src/target_model/spec_validator.py).
+- A tracked entity must resolve to `reconciliation: allocate`; a reconciled entity must resolve to a lookup or reconcile strategy: [spec_validator.py](../../../../src/target_model/spec_validator.py).
 - SIMS separately controls whether `allocate_new` is permitted for an entity type.
 - The project service exports and verifies committed `New` approvals and grouped aliases. These records can contain curated values or define shared identity behavior.
 
