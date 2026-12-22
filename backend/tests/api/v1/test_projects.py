@@ -337,6 +337,82 @@ class TestProjectsUpdate:
         assert data["metadata"]["version"] == "2.0.1"
         assert data["metadata"]["default_entity"] == "sample"
 
+    async def test_identity_overrides_patch_round_trip_omission_and_clear(
+        self, tmp_path, monkeypatch, reset_services, sample_project_data, authorized_client
+    ):
+        monkeypatch.setattr(settings, "PROJECTS_DIR", tmp_path)
+        await authorized_client.post(
+            "/api/v1/projects",
+            json={
+                "name": "test_project",
+                "data_provider_code": "test-provider",
+                "provider_schema": "schema-one",
+                "entities": sample_project_data["entities"],
+            },
+        )
+        project_path = tmp_path / "test_project" / "shapeshifter.yml"
+        (project_path.parent / "target-model.yml").write_text(
+            "model: {name: Test, version: '1.0.0'}\nentities:\n  term:\n    role: lookup\n",
+            encoding="utf-8",
+        )
+        overrides = {"term": {"identity_tracking": "tracked", "reconciliation": "allocate"}}
+
+        saved = await authorized_client.patch(
+            "/api/v1/projects/test_project/metadata",
+            json={"target_model": "@load: target-model.yml", "identity_overrides": overrides},
+        )
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["metadata"]["identity_overrides"] == overrides
+        assert saved.json()["metadata"]["target_model"] == "@load: target-model.yml"
+
+        omitted = await authorized_client.patch(
+            "/api/v1/projects/test_project/metadata",
+            json={"description": "Unrelated metadata change"},
+        )
+        assert omitted.status_code == 200, omitted.text
+        assert omitted.json()["metadata"]["identity_overrides"] == overrides
+        assert omitted.json()["metadata"]["target_model"] == "@load: target-model.yml"
+
+        cleared_with_null = await authorized_client.patch(
+            "/api/v1/projects/test_project/metadata",
+            json={"identity_overrides": None},
+        )
+        assert cleared_with_null.status_code == 200, cleared_with_null.text
+        assert cleared_with_null.json()["metadata"]["identity_overrides"] is None
+        assert cleared_with_null.json()["metadata"]["target_model"] == "@load: target-model.yml"
+        assert "identity_overrides" not in project_path.read_text(encoding="utf-8")
+
+        cleared_with_empty_mapping = await authorized_client.patch(
+            "/api/v1/projects/test_project/metadata",
+            json={"identity_overrides": {}},
+        )
+        assert cleared_with_empty_mapping.status_code == 200, cleared_with_empty_mapping.text
+        assert cleared_with_empty_mapping.json()["metadata"]["identity_overrides"] == {}
+
+    async def test_identity_override_patch_rejects_partial_pair_without_writing(
+        self, tmp_path, monkeypatch, reset_services, sample_project_data, authorized_client
+    ):
+        monkeypatch.setattr(settings, "PROJECTS_DIR", tmp_path)
+        await authorized_client.post(
+            "/api/v1/projects",
+            json={
+                "name": "test_project",
+                "data_provider_code": "test-provider",
+                "provider_schema": "schema-one",
+                "entities": sample_project_data["entities"],
+            },
+        )
+        project_path = tmp_path / "test_project" / "shapeshifter.yml"
+        original = project_path.read_bytes()
+
+        response = await authorized_client.patch(
+            "/api/v1/projects/test_project/metadata",
+            json={"identity_overrides": {"term": {"identity_tracking": "tracked"}}},
+        )
+
+        assert response.status_code == 422
+        assert project_path.read_bytes() == original
+
     async def test_metadata_assigns_pair_once_and_rejects_change_or_removal(
         self, tmp_path, monkeypatch, reset_services, sample_project_data, authorized_client
     ):

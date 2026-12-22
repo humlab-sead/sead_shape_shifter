@@ -32,8 +32,8 @@ class TargetModelEntityOptionsService:
     def __init__(self, project_service: ProjectService | None = None) -> None:
         self.project_service = project_service or get_project_service()
 
-    def get_entity_options(self, project_name: str) -> TargetModelEntityOptionsResponse:
-        """Return missing target entities and their declared requirements."""
+    def get_entity_options(self, project_name: str, include_configured: bool = False) -> TargetModelEntityOptionsResponse:
+        """Return target entities and their declared requirements."""
         api_project: Project = self.project_service.load_project(project_name)
         if api_project.metadata is None or api_project.metadata.target_model is None:
             return TargetModelEntityOptionsResponse(configured=False, entities=[])
@@ -47,7 +47,7 @@ class TargetModelEntityOptionsService:
         options = [
             self._project_entity_option(name, spec, project_entity_names)
             for name, spec in target_model.entities.items()
-            if name not in project_entity_names
+            if include_configured or name not in project_entity_names
         ]
         options.sort(key=lambda option: (not option.required, option.name))
         return TargetModelEntityOptionsResponse(configured=True, entities=options)

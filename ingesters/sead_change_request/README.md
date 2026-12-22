@@ -191,6 +191,14 @@ A run that adds tracked rows fails before writing a bundle when:
 - SIMS returned no UUID for a row
 - the target model has no `submission` entity, or the run has no submission ID
 
+### Project Identity Overrides
+
+The backend may pass the ingester a project-effective target model that changes a reconciled entity to `tracked`/`allocate`. The override does not change the shared target-model file. A row with a supplied `public_id` remains a reference; a row without one is sent to SIMS for allocation without a reconciliation specification or New approval. SIMS may match an existing identity instead of issuing a new ID.
+
+The usual business-key checks still run before identity work for every transformed row of the overridden entity, including rows with an existing `public_id`. Declared keys must be valid and unique. A missing component is allowed only when it is listed in `nullable_keys`; required components must be present, and a complete key cannot be missing.
+
+Before saving and again before dispatch, the backend checks saved reconciliation state. A committed New approval, any mapping-sidecar alias, or a saved group whose parent is New or has no decision blocks the override. Accepted-parent groups remain usable through their accepted links; the ingester does not rewrite those links. For a new tracked insert, the target model still needs `public_uuid` and `submission`, and the normal runtime SIMS capability preflight can stop allocation.
+
 ### Deploy Checks And Records
 
 The deploy SQL of all strategies checks what it writes and records it, in the same transaction. Each step is a `DO` block that raises an error, so a failure rolls back the whole change request. The code is in [deploy_guards.py](./deploy_guards.py).
@@ -273,9 +281,11 @@ Common inputs include:
   fixed `data_provider` row. Before any SIMS work, the ingester confirms the ID and the saved
   provider code identify one existing `tbl_data_providers` row. A missing target-database
   connection or an unmatched row blocks the run.
-- `business_keys`: the ordered `EntityConfig.keys` per entity. For every tracked project
-  entity, the transformed delivery must contain each declared key column with a non-blank,
-  unique value. A failure blocks the run before any SIMS request or bundle write.
+- `business_keys`: the ordered `EntityConfig.keys` per entity. For every project entity whose
+  effective strategy is tracked, including an entity enabled by a project identity override,
+  the transformed delivery must contain each required key value and the keys must be unique.
+  The check includes rows with an existing `public_id`. A failure blocks the run before any
+  SIMS identity request or bundle write.
   The backend adds `submission: [submission_name]`, because a project cannot supply that table.
   SIMS therefore treats a submission name that is used again in one provider scope as the same
   submission.

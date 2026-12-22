@@ -34,6 +34,7 @@ from backend.app.services.change_request_dry_run import (
     reserve_dry_run_folder,
     write_request_files,
 )
+from backend.app.services.identity_override_guard import IdentityOverrideGuard, IdentityOverrideGuardError
 from backend.app.services.ingester_runtime import (
     inject_ingester_database_dependencies,
     inject_ingester_runtime_dependencies,
@@ -77,6 +78,7 @@ class ProjectIngesterService:
         self.project_service = project_service or get_project_service()
         self.project_data_provider_service = project_data_provider_service or ProjectDataProviderService()
         self.settings = settings or get_settings()
+        self.identity_override_guard = IdentityOverrideGuard(self.project_service, Path(self.settings.PROJECTS_DIR))
         self.reconciliation_catalog_manager = EntityMappingManager(
             project_service=self.project_service,
             config_dir=Path(self.settings.PROJECTS_DIR),
@@ -407,6 +409,11 @@ class ProjectIngesterService:
             TRUSTED_PROJECT_CONTEXT_KEY: trusted_context,
             "submission_context": submission_context,
         }
+        if project.metadata and project.metadata.identity_overrides:
+            extra["identity_overrides"] = {
+                entity_name: override.model_dump(mode="python", exclude_none=True, exclude_unset=True)
+                for entity_name, override in project.metadata.identity_overrides.items()
+            }
         if key == "sead_change_request" and foreign_key_value_sources:
             extra["foreign_key_value_sources"] = foreign_key_value_sources
         if request.deploy_strategy is not None:
@@ -464,14 +471,28 @@ class ProjectIngesterService:
         mapping_catalog: MappingCatalog | None,
     ) -> IngesterConfig:
         """Verify and attach committed reconciliation links, local-only approvals and group aliases."""
-        if key != "sead_change_request" or mapping_catalog is None:
+        if key != "sead_change_request":
+            return config
+        extra: dict[str, Any] = config.extra or {}
+        identity_overrides = extra.get("identity_overrides")
+        if identity_overrides:
+            project_path = self.project_service._resolve_project_file_path(project_name)
+            try:
+                self.identity_override_guard.validate_saved_state(
+                    project_name,
+                    project_path,
+                    identity_overrides,
+                    mapping_catalog,
+                )
+            except IdentityOverrideGuardError as exc:
+                raise ProjectIngesterConfigurationError(str(exc)) from exc
+        if mapping_catalog is None:
             return config
         if mapping_catalog.metadata.project != project_name:
             raise ProjectIngesterConfigurationError(
                 f"Mapping sidecar project '{mapping_catalog.metadata.project}' does not match authorized project '{project_name}'"
             )
 
-        extra: dict[str, Any] = config.extra or {}
         trusted_context = extra.get(TRUSTED_PROJECT_CONTEXT_KEY)
         if not isinstance(trusted_context, TrustedProjectContext):
             raise ProjectIngesterConfigurationError("Change Request approvals require backend-owned trusted project context")

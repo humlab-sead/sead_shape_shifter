@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from loguru import logger
 
+from backend.app.exceptions import ConfigurationError
 from backend.app.mappers.project_mapper import ProjectMapper
 from backend.app.models.project import Project
 from backend.app.services.project_service import ProjectService, get_project_service
@@ -50,7 +51,11 @@ class DocumentationService:
         """
         # Load and resolve project
         api_project: Project = self.project_service.load_project(project_name)
-        core_project: ShapeShiftProject = ProjectMapper.to_core(api_project)
+        try:
+            core_project: ShapeShiftProject = ProjectMapper.to_core(api_project)
+        except (ConfigurationError, FileNotFoundError, OSError, UnicodeError, TypeError, ValueError) as exc:
+            logger.warning("Could not resolve target model for project '{}': {}", project_name, exc)
+            raise BadRequestError(f"Target model or identity overrides could not be resolved: {exc}") from exc
 
         # Get resolved target model
         target_model_data: dict | None = core_project.metadata.target_model

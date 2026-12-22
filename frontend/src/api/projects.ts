@@ -2,7 +2,14 @@
  * API service for project management
  */
 
-import type { CustomGraphLayout, Project, ProjectFileInfo, ProjectMetadata, ValidationResult } from '@/types'
+import type {
+  CustomGraphLayout,
+  Project,
+  ProjectFileInfo,
+  ProjectIdentityOverride,
+  ProjectMetadata,
+  ValidationResult,
+} from '@/types'
 import { apiClient, apiRequest } from './client'
 
 export interface ProjectCreateRequest {
@@ -32,6 +39,7 @@ export interface MetadataUpdateRequest {
   version?: string | null
   default_entity?: string | null
   target_model?: string | null
+  identity_overrides?: Record<string, ProjectIdentityOverride> | null
   data_provider_code?: string | null
   provider_schema?: string | null
 }
@@ -321,10 +329,13 @@ export const projectsApi = {
   /**
    * Get missing entity choices from the project's associated target model
    */
-  getTargetModelEntityOptions: async (name: string): Promise<TargetModelEntityOptionsResponse> => {
+  getTargetModelEntityOptions: async (
+    name: string,
+    includeConfigured = false
+  ): Promise<TargetModelEntityOptionsResponse> => {
     return apiRequest<TargetModelEntityOptionsResponse>({
       method: 'GET',
-      url: `/projects/${name}/target-model-entities`,
+      url: `/projects/${name}/target-model-entities${includeConfigured ? '?include_configured=true' : ''}`,
     })
   },
 

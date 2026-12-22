@@ -835,6 +835,21 @@ Examples:
 
 ---
 
+## Use a Project Identity Override
+
+Use an identity override when a project already supplies trusted SEAD IDs for existing rows and wants SIMS to handle rows that have no ID, without reviewing each one as a reconciliation decision. The override changes only the project's effective settings; it does not edit the shared target model or create SIMS bindings for supplied IDs.
+
+1. Open the project and select the **Metadata** tab.
+2. Select the target-model entity and set both strategy fields to `tracked` and `allocate`.
+3. Save the metadata. The project must have a readable target model, and the selected entity must use a reconciled strategy in that model. Aggregate children and entities that use database-sequence IDs cannot be overridden.
+4. Run validation, then dispatch as usual. The existing SIMS capability check still applies.
+
+Rows with a nonblank `public_id` continue to reference that ID. Rows without one are sent to SIMS for allocation; SIMS may match an existing identity rather than issue a new ID. Every transformed row, including a row with an existing ID, needs a valid and unique declared business key. A component listed in `nullable_keys` may be missing, but required key components must be present and the complete key cannot be missing.
+
+Resolve or remove the affected reconciliation state before saving the override. Committed New approvals, any mapping-sidecar alias, and saved groups whose parent is New or has no decision block the override. Accepted-parent groups remain usable through their accepted links. See [CONFIGURATION_GUIDE.md](CONFIGURATION_GUIDE.md) for the metadata rules and [TARGET_MODEL_GUIDE.md](TARGET_MODEL_GUIDE.md) for target-model requirements.
+
+---
+
 ## Create a Reconciliation Specification
 
 A reconciliation specification tells Shape Shifter which entity column to match, which remote type and properties to use, and where the rows being matched come from. Create one specification for each entity and search field pair you want to reconcile.
