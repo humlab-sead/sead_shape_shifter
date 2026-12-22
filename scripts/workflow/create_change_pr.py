@@ -40,7 +40,7 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
-from typing import Sequence
+from typing import Mapping, Sequence
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DESCRIPTION_SCRIPT = REPO_ROOT / "scripts" / "workflow" / "update_pr_descriptions.py"
@@ -56,6 +56,13 @@ BLANKET_PATHS = frozenset({".", "./", "*", ":/", "-A"})
 FALLBACK_RELEASE_NOTE = "User-visible impact not verified."
 FALLBACK_UPGRADE_NOTES = "Upgrade impact not verified."
 FALLBACK_VALIDATION = "Not verified: validation results unavailable."
+
+# A command that hangs would stall the workflow, so every subprocess call has a timeout.
+# Git and gh work is local or a short remote call; the Copilot CLI and the description
+# script talk to a model and need more room.
+DEFAULT_COMMAND_TIMEOUT_SECONDS = 60
+COPILOT_TIMEOUT_SECONDS = 300
+DESCRIPTION_TIMEOUT_SECONDS = 600
 
 # The description draft is written after the pull request exists, so it arrives as a second
 # commit on the same branch. The repository already tracks these draft files.
@@ -182,6 +189,15 @@ def truncate(text: str, limit: int) -> str:
     return f"{text[:limit]}\n... truncated at {limit} characters"
 
 
+def read_text_prefix(path: Path, limit: int) -> str:
+    """Return at most ``limit + 1`` characters of a text file so a large file is not read whole.
+
+    The extra character lets the caller tell an exact-length file from a longer one.
+    """
+    with path.open("r", encoding="utf-8", errors="replace") as handle:
+        return handle.read(limit + 1)
+
+
 def collect_change_preview(runner: "CommandRunner", *, paths: Sequence[str], stage_all: bool) -> str:
     """Return a short read-only description of the pending changes for the subject prompt.
 
@@ -199,7 +215,7 @@ def collect_change_preview(runner: "CommandRunner", *, paths: Sequence[str], sta
         raise WorkflowError("No pending changes to describe.")
     parts = ["## Status (path and status code)", status]
 
-    diff = runner.read(diff_command)
+    diff = runner.read_prefix(diff_command, DIFF_PREVIEW_LIMIT)
     if diff:
         parts.extend(["## Tracked diff", truncate(diff, DIFF_PREVIEW_LIMIT)])
 
@@ -209,7 +225,7 @@ def collect_change_preview(runner: "CommandRunner", *, paths: Sequence[str], sta
         file_path = REPO_ROOT / name
         if not file_path.is_file():
             continue
-        content = file_path.read_text(encoding="utf-8", errors="replace")
+        content = read_text_prefix(file_path, UNTRACKED_PREVIEW_LIMIT)
         previews.append(f"### {name}\n{truncate(content, UNTRACKED_PREVIEW_LIMIT)}")
     if previews:
         parts.extend(["## New file previews", "\n\n".join(previews)])
@@ -237,6 +253,11 @@ def load_description_module() -> ModuleType:
     try:
         sys.modules[name] = module
         spec.loader.exec_module(module)
+    except BaseException:
+        # A half-initialised module must not stay cached, or a later call would return it
+        # and hide the import error.
+        sys.modules.pop(name, None)
+        raise
     finally:
         sys.dont_write_bytecode = previous_setting
     return module
@@ -313,7 +334,12 @@ def generate_subject(preview: str) -> str:
         "--model",
         model,
     ]
-    result = subprocess.run(command, cwd=REPO_ROOT, env=environment, text=True, capture_output=True, check=False)
+    if shutil.which(command[0]) is None:
+        raise WorkflowError(f"The {command[0]} command was not found; install it or pass --subject instead.")
+    try:
+        result = run_command(command, env=environment, timeout=COPILOT_TIMEOUT_SECONDS)
+    except WorkflowError as error:
+        raise WorkflowError(f"Copilot could not draft a subject; pass --subject instead.\n{error}") from error
     if result.returncode != 0:
         detail = (result.stderr or result.stdout or "").strip()
         raise WorkflowError(f"Copilot could not draft a subject; pass --subject instead.\n{detail}")
@@ -404,6 +430,29 @@ def resolve_paths(*, stage_all: bool, paths: Sequence[str] | None, require_paths
     return named
 
 
+def run_command(
+    command: Sequence[str],
+    *,
+    env: Mapping[str, str] | None = None,
+    timeout: float = DEFAULT_COMMAND_TIMEOUT_SECONDS,
+) -> subprocess.CompletedProcess[str]:
+    """Run a command in the repository and turn launch and timeout failures into WorkflowError."""
+    try:
+        return subprocess.run(
+            list(command),
+            cwd=REPO_ROOT,
+            env=env,
+            text=True,
+            capture_output=True,
+            check=False,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise WorkflowError(f"Command timed out after {timeout:.0f}s: {' '.join(command)}") from error
+    except OSError as error:
+        raise WorkflowError(f"Could not run command: {' '.join(command)}\n{error}") from error
+
+
 class CommandRunner:
     """Run repository commands, printing instead of executing changing ones during a dry run."""
 
@@ -420,15 +469,39 @@ class CommandRunner:
         Callers that parse NUL-separated output keep leading spaces, because the first
         status entry may begin with the worktree status column.
         """
-        result = subprocess.run(list(command), cwd=REPO_ROOT, text=True, capture_output=True, check=False)
+        result = run_command(command)
         if result.returncode != 0:
             detail = (result.stderr or result.stdout or "").strip()
             raise WorkflowError(f"Command failed: {' '.join(command)}\n{detail}")
         return result.stdout
 
+    def read_prefix(self, command: Sequence[str], limit: int) -> str:
+        """Run a read-only command and return at most ``limit + 1`` characters of its output.
+
+        The command is stopped once enough output has arrived, so a large diff is never held
+        in memory. Standard error is discarded because only the preview is wanted.
+        """
+        try:
+            with subprocess.Popen(
+                list(command),
+                cwd=REPO_ROOT,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                errors="replace",
+            ) as process:
+                assert process.stdout is not None  # stdout is a pipe because PIPE was passed
+                try:
+                    return process.stdout.read(limit + 1)
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+        except OSError as error:
+            raise WorkflowError(f"Could not run command: {' '.join(command)}\n{error}") from error
+
     def read_optional(self, command: Sequence[str]) -> str | None:
         """Run a read-only command and return its output, or None when the command fails."""
-        result = subprocess.run(list(command), cwd=REPO_ROOT, text=True, capture_output=True, check=False)
+        result = run_command(command)
         if result.returncode != 0:
             return None
         return result.stdout
@@ -491,7 +564,9 @@ def pending_paths(runner: CommandRunner, paths: Sequence[str]) -> list[str]:
     while index < len(entries):
         entry = entries[index]
         status, name = entry[:2], entry[3:]
-        if status.strip() in {"R", "C"} and index + 1 < len(entries):
+        # The index column carries R or C for a rename or copy, including combined codes
+        # such as `RM`. The original path follows as its own NUL-separated entry.
+        if status[:1] in {"R", "C"} and index + 1 < len(entries):
             index += 1
         names.append(name)
         index += 1
@@ -500,22 +575,10 @@ def pending_paths(runner: CommandRunner, paths: Sequence[str]) -> list[str]:
 
 def branch_exists(branch: str) -> bool:
     """Return True when the branch exists locally or on origin."""
-    local = subprocess.run(
-        ["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    local = run_command(["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"])
     if local.returncode == 0:
         return True
-    remote = subprocess.run(
-        ["git", "ls-remote", "--exit-code", "--heads", "origin", branch],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    remote = run_command(["git", "ls-remote", "--exit-code", "--heads", "origin", branch])
     return remote.returncode == 0
 
 
@@ -803,13 +866,16 @@ def generate_description(number: int, *, plan: Plan) -> None:
     instead of being left in the working tree.
     """
     for mode in ("--draft", "--publish"):
-        result = subprocess.run(
-            [sys.executable, str(DESCRIPTION_SCRIPT), str(number), mode],
-            cwd=REPO_ROOT,
-            text=True,
-            capture_output=True,
-            check=False,
-        )
+        try:
+            result = run_command(
+                [sys.executable, str(DESCRIPTION_SCRIPT), str(number), mode],
+                timeout=DESCRIPTION_TIMEOUT_SECONDS,
+            )
+        except WorkflowError as error:
+            print(f"Warning: Copilot description step {mode} failed; keeping the scaffold body.", file=sys.stderr)
+            print(str(error), file=sys.stderr)
+            print(f"Retry later with: python scripts/workflow/update_pr_descriptions.py {number} --draft --publish", file=sys.stderr)
+            return
         if result.returncode != 0:
             detail = (result.stderr or result.stdout or "").strip()
             print(f"Warning: Copilot description step {mode} failed; keeping the scaffold body.", file=sys.stderr)
