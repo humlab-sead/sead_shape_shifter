@@ -6,7 +6,7 @@ turns the result into validation or ingestion output.
 
 import shutil
 from collections.abc import Mapping
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -16,7 +16,17 @@ from loguru import logger
 
 from backend.app.ingesters.protocol import IngesterConfig, IngesterMetadata, IngestionResult, ValidationResult
 from backend.app.ingesters.registry import get_ingester_registry
-from ingesters.sead_change_request.artifact_writer import RunFolderCollisionError, reserve_run_folder, write_artifact_bundle
+from ingesters.sead_change_request.artifact_writer import (
+    RunFolderCollisionError,
+    StagedArtifactBundle,
+    reserve_run_folder,
+    write_artifact_bundle,
+)
+from ingesters.sead_change_request.binding_set_rejection import (
+    BindingSetRejection,
+    is_rejectable_binding_set,
+    reject_binding_set,
+)
 from ingesters.sead_change_request.collision_checks import CollisionCheckResult, check_projected_collisions
 from ingesters.sead_change_request.contracts import (
     CHANGE_REQUEST_FILE_INPUT_RETIRED_MESSAGE,
@@ -27,6 +37,7 @@ from ingesters.sead_change_request.contracts import (
     TrustedProjectContext,
 )
 from ingesters.sead_change_request.input_resolution import (
+    DRY_RUN_KEY,
     BusinessKeyValidationError,
     InputResolutionError,
     ReconciliationApprovalError,
@@ -42,8 +53,8 @@ from ingesters.sead_change_request.result_builders import (
     build_ingestion_input_failure,
     build_validation_input_failure,
     build_validation_result,
-    check_ingestion_preconditions,
     failure_details,
+    find_precondition_failure,
 )
 from ingesters.sead_change_request.sql_builder import build_deploy_artifact
 from ingesters.sead_change_request.submission_tables import DERIVED_SUBMISSION_TABLES, build_submission_source_bundle
@@ -51,6 +62,24 @@ from src.business_keys import business_key_errors
 from src.reconciliation.curation import validate_curated_row
 from src.reconciliation.mapping_model import encode_local_key
 from src.target_model.effective_identity import resolve_effective_identity
+
+
+@dataclass(frozen=True, slots=True)
+class PackageCheckOutcome:
+    """Shared package check and in-memory render result for Validate and Dispatch."""
+
+    change_package: ChangeRequestPackage | None = None
+    deploy_artifact: DeployArtifact | None = None
+    failure_message: str | None = None
+    failure_diagnostics: tuple[str, ...] = ()
+    run_id_conflict: bool = False
+    package_table_count: int = 0
+    insert_row_count: int = 0
+
+    @property
+    def failed(self) -> bool:
+        """Return whether the shared checks found a failure."""
+        return self.failure_message is not None
 
 
 @get_ingester_registry().register(key="sead_change_request")
@@ -290,14 +319,110 @@ class SeadChangeRequestIngester:
             )
 
     async def _validate_bundle(self, bundle: SourceTableBundle) -> ValidationResult:
-        """Validate an in-memory source bundle through the shared preparation flow."""
+        """Validate an in-memory source bundle through the shared preparation and check flow."""
         try:
             preparation: PreparationResult = await self._prepare_change_request(bundle)
         except InputResolutionError as exc:
             return build_validation_input_failure(exc)
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            logger.exception("SEAD change request validation failed with an unexpected error")
+            return ValidationResult(is_valid=False, errors=_exception_diagnostics(exc), warnings=[], infos=[])
 
         self._log_validation(preparation)
-        return build_validation_result(preparation)
+        return await self._build_validation_result(preparation)
+
+    async def _build_validation_result(self, preparation: PreparationResult) -> ValidationResult:
+        """Build validation output from shared checks and reject the proposed set once."""
+        validation = build_validation_result(preparation)
+        try:
+            if validation.is_valid:
+                outcome = await self._run_package_checks(preparation)
+                if outcome.failed:
+                    validation.errors.extend(outcome.failure_diagnostics)
+                    validation.run_id_conflict = validation.run_id_conflict or outcome.run_id_conflict
+                    validation.is_valid = False
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            logger.exception("SEAD change request validation checks failed with an unexpected error")
+            validation.errors.extend(_exception_diagnostics(exc))
+            validation.is_valid = False
+
+        if not preparation.inputs.submission_context.dry_run:
+            rejection = await self._reject_proposed_binding_set(preparation)
+            if rejection is not None:
+                if rejection.rejected:
+                    validation.infos.append(rejection.message)
+                else:
+                    validation.errors.append(rejection.message)
+        validation.is_valid = len(validation.errors) == 0
+        return validation
+
+    async def _reject_proposed_binding_set(self, preparation: PreparationResult) -> BindingSetRejection | None:
+        """Reject the run's proposed Binding Set once when SIMS reported one."""
+        sims_client = self._get_client("sims_client")
+        orchestration_result = preparation.orchestration_result
+        if not is_rejectable_binding_set(sims_client, orchestration_result.binding_set_uuid, orchestration_result.binding_set_state):
+            return None
+        return await reject_binding_set(sims_client, str(orchestration_result.binding_set_uuid))
+
+    async def _run_package_checks(self, preparation: PreparationResult) -> PackageCheckOutcome:
+        """Run shared preconditions, collision checks, and in-memory rendering."""
+        precondition_failure = find_precondition_failure(preparation)
+        if precondition_failure is not None:
+            return PackageCheckOutcome(
+                failure_message=precondition_failure.message,
+                failure_diagnostics=tuple(precondition_failure.diagnostics),
+                run_id_conflict=preparation.orchestration_result.run_id_conflict,
+            )
+
+        change_package: ChangeRequestPackage = self._build_change_package(preparation)
+        collision_checker = self._get_client("collision_checker")
+        collision_result: CollisionCheckResult = await check_projected_collisions(
+            preparation.projection_result,
+            preparation.resolution_result,
+            preparation.inputs.target_model,
+            collision_checker,
+            pending=preparation.pending_deployment if preparation.inputs.is_staging else None,
+            change_package=change_package,
+            planned_tables=preparation.planned.tables,
+            local_key_columns_by_entity=preparation.inputs.local_key_columns_by_entity,
+            local_only_approvals=preparation.inputs.local_only_approvals,
+            known_target_id_results=preparation.orchestration_result.target_id_existence_results,
+        )
+        if collision_result.has_conflicts:
+            return PackageCheckOutcome(
+                failure_message="Target collision checks failed",
+                failure_diagnostics=tuple(collision_result.diagnostics),
+                run_id_conflict=preparation.orchestration_result.run_id_conflict,
+            )
+
+        try:
+            deploy_artifact: DeployArtifact = build_deploy_artifact(
+                change_package,
+                preparation.inputs.target_model,
+                preparation.inputs.submission_context,
+                strategy=preparation.inputs.deploy_strategy,
+            )
+        except ValueError as exc:
+            logger.warning("SEAD change request ingest rejected invalid deploy artifact input: {}", exc)
+            return PackageCheckOutcome(
+                failure_message="Invalid deploy artifact input",
+                failure_diagnostics=(str(exc) or "Invalid deploy artifact input",),
+                run_id_conflict=preparation.orchestration_result.run_id_conflict,
+            )
+        except NotImplementedError as exc:
+            logger.warning("SEAD change request ingest failed at deploy-rendering boundary: {}", exc)
+            return PackageCheckOutcome(
+                failure_message="Deploy strategy not implemented",
+                failure_diagnostics=(str(exc) or "Deploy strategy not implemented",),
+                run_id_conflict=preparation.orchestration_result.run_id_conflict,
+            )
+
+        return PackageCheckOutcome(
+            change_package=change_package,
+            deploy_artifact=deploy_artifact,
+            package_table_count=len(change_package.tables),
+            insert_row_count=sum(len(table.frame.index) for table in change_package.tables.values()),
+        )
 
     async def validate_tables(self, tables: Mapping[str, pd.DataFrame], *, source_name: str = "") -> ValidationResult:
         """Validate normalized tables through the shared preparation flow.
@@ -396,6 +521,14 @@ class SeadChangeRequestIngester:
                     details=failure_details(validation_failure.errors),
                 )
             return build_ingestion_input_failure(exc)
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            if bool((self.config.extra or {}).get(DRY_RUN_KEY)):
+                raise
+            logger.exception("SEAD change request ingestion failed while resolving inputs")
+            return IngestionResult.create_failed_result(
+                message="Change request ingestion failed",
+                details=failure_details(_exception_diagnostics(exc)),
+            )
 
         run_id: str = inputs.submission_context.run_id or str(uuid4())
         try:
@@ -408,13 +541,29 @@ class SeadChangeRequestIngester:
                 run_id=run_id,
             )
 
-        result: IngestionResult | None = None
         try:
             result = await self._ingest_resolved(inputs, run_folder, validate_first=validate_first)
-            return result
-        finally:
-            if result is None or not result.success:
-                shutil.rmtree(run_folder, ignore_errors=True)
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            if inputs.submission_context.dry_run:
+                cleanup_error = _remove_reserved_folder(run_folder)
+                if cleanup_error is not None:
+                    logger.warning("SEAD change request dry-run cleanup error: {}", cleanup_error)
+                    exc.add_note(cleanup_error)
+                raise
+            logger.exception("SEAD change request ingestion failed with an unexpected error for run '{}'", run_id)
+            result = IngestionResult.create_failed_result(
+                message="Change request ingestion failed",
+                details=failure_details(_exception_diagnostics(exc)),
+                scope_name=inputs.submission_context.scope_name,
+                run_id=inputs.submission_context.run_id,
+            )
+
+        if not result.success:
+            cleanup_error = _remove_reserved_folder(run_folder)
+            if cleanup_error is not None:
+                logger.warning("SEAD change request cleanup error: {}", cleanup_error)
+                result = replace(result, error_details=_append_detail(result.error_details, cleanup_error))
+        return result
 
     async def _ingest_resolved(
         self,
@@ -422,66 +571,148 @@ class SeadChangeRequestIngester:
         run_folder: Path,
         validate_first: bool,
     ) -> IngestionResult:
-        """Run preparation through bundle emission inside the reserved run folder."""
-        preparation: PreparationResult = await self._prepare_resolved_inputs(inputs)
+        """Run preparation, shared checks, confirmation, and artifact publication."""
+        try:
+            preparation: PreparationResult = await self._prepare_resolved_inputs(inputs)
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            if inputs.submission_context.dry_run:
+                raise
+            logger.exception("SEAD change request preparation failed for run '{}'", inputs.submission_context.run_id)
+            return IngestionResult.create_failed_result(
+                message="Change request preparation failed",
+                details=failure_details(_exception_diagnostics(exc)),
+                scope_name=inputs.submission_context.scope_name,
+                run_id=inputs.submission_context.run_id,
+            )
 
         if validate_first:
             self._log_validation(preparation)
             validation: ValidationResult = build_validation_result(preparation)
             if not validation.is_valid:
-                return IngestionResult.create_failed_result(
+                return await self._fail_before_confirmation(
+                    preparation,
                     message="Validation failed",
-                    details=failure_details(validation.errors),
-                    scope_name=preparation.inputs.submission_context.scope_name,
-                    run_id=preparation.inputs.submission_context.run_id,
+                    details=list(validation.errors),
                     run_id_conflict=validation.run_id_conflict,
                 )
 
-        precondition_failure = check_ingestion_preconditions(preparation)
-        if precondition_failure is not None:
-            return replace(precondition_failure, run_id_conflict=preparation.orchestration_result.run_id_conflict)
-
-        change_package: ChangeRequestPackage = self._build_change_package(preparation)
-        collision_checker = self._get_client("collision_checker")
-        collision_result: CollisionCheckResult = await check_projected_collisions(
-            preparation.projection_result,
-            preparation.resolution_result,
-            preparation.inputs.target_model,
-            collision_checker,
-            pending=preparation.pending_deployment if preparation.inputs.is_staging else None,
-            change_package=change_package,
-            planned_tables=preparation.planned.tables,
-            local_key_columns_by_entity=preparation.inputs.local_key_columns_by_entity,
-            local_only_approvals=preparation.inputs.local_only_approvals,
-            known_target_id_results=preparation.orchestration_result.target_id_existence_results,
-        )
-        if collision_result.has_conflicts:
-            return IngestionResult.create_failed_result(
-                message="Target collision checks failed",
-                details=failure_details(collision_result.diagnostics),
-                scope_name=preparation.inputs.submission_context.scope_name,
-                run_id=preparation.inputs.submission_context.run_id,
+        dry_run = preparation.inputs.submission_context.dry_run
+        try:
+            outcome = await self._run_package_checks(preparation)
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            if dry_run:
+                raise
+            logger.exception("SEAD change request checks failed with an unexpected error")
+            return await self._fail_before_confirmation(
+                preparation,
+                message="Change request checks failed",
+                details=_exception_diagnostics(exc),
+                run_id_conflict=preparation.orchestration_result.run_id_conflict,
+            )
+        if outcome.failed:
+            return await self._fail_before_confirmation(
+                preparation,
+                message=outcome.failure_message or "Change request checks failed",
+                details=list(outcome.failure_diagnostics),
+                run_id_conflict=outcome.run_id_conflict,
             )
 
-        package_table_count: int = len(change_package.tables)
-        insert_row_count: int = sum(len(table.frame.index) for table in change_package.tables.values())
+        change_package = outcome.change_package
+        deploy_artifact = outcome.deploy_artifact
+        if change_package is None or deploy_artifact is None:
+            return await self._fail_before_confirmation(
+                preparation,
+                message="Change request checks failed",
+                details=["Package checks produced no deploy artifact"],
+                run_id_conflict=preparation.orchestration_result.run_id_conflict,
+            )
+
+        self._apply_artifact_metadata(deploy_artifact, preparation)
+        try:
+            staged: StagedArtifactBundle = write_artifact_bundle(
+                run_folder,
+                asdict(deploy_artifact),
+                preparation.inputs.submission_context,
+            )
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            if dry_run:
+                raise
+            logger.exception("SEAD change request artifact write failed")
+            return await self._fail_before_confirmation(
+                preparation,
+                message="Artifact write failed",
+                details=_exception_diagnostics(exc),
+            )
+
+        sims_client: Any | None = self._get_client("sims_client")
+        binding_set_uuid = preparation.orchestration_result.binding_set_uuid or preparation.inputs.submission_context.binding_set_uuid
+        binding_set_state = preparation.orchestration_result.binding_set_state
+        confirmed = binding_set_state == "confirmed"
+        if sims_client is not None and binding_set_uuid and binding_set_state == "proposed" and not dry_run:
+            try:
+                confirmed_state = await sims_client.confirm_binding_set(str(binding_set_uuid))
+            except Exception as exc:  # pylint: disable=broad-exception-caught
+                if dry_run:
+                    raise
+                logger.exception("Binding Set '{}' confirmation failed", binding_set_uuid)
+                return await self._fail_before_confirmation(
+                    preparation,
+                    message="Binding Set confirmation failed",
+                    details=_exception_diagnostics(exc),
+                )
+            if confirmed_state != "confirmed":
+                return await self._fail_before_confirmation(
+                    preparation,
+                    message="Binding Set confirmation failed",
+                    details=[f"Binding Set '{binding_set_uuid}' confirmation returned state '{confirmed_state}' " "instead of 'confirmed'"],
+                )
+            confirmed = True
 
         try:
-            deploy_artifact: DeployArtifact = build_deploy_artifact(
-                change_package,
-                preparation.inputs.target_model,
-                preparation.inputs.submission_context,
-                strategy=preparation.inputs.deploy_strategy,
+            change_request_name = preparation.inputs.submission_context.change_request_name
+            if sims_client is not None and binding_set_uuid and confirmed and change_request_name:
+                await sims_client.associate_change_request(str(binding_set_uuid), change_request_name)
+                deploy_artifact.metadata["change_request_associated"] = True
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            if dry_run:
+                raise
+            logger.exception("Binding Set '{}' change request association failed", binding_set_uuid)
+            return self._fail_after_confirmation(
+                preparation,
+                message="Change request name association failed",
+                details=_exception_diagnostics(exc),
             )
-        except ValueError as exc:
-            logger.warning("SEAD change request ingest rejected invalid deploy artifact input: {}", exc)
-            return IngestionResult.create_failed_result(message="Invalid deploy artifact input", details=str(exc))
-        except NotImplementedError as exc:
-            logger.warning("SEAD change request ingest failed at deploy-rendering boundary: {}", exc)
-            return IngestionResult.create_failed_result(message="Deploy strategy not implemented", details=str(exc))
 
+        try:
+            artifact_directory: Path = staged.publish()
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            if dry_run:
+                raise
+            logger.exception("Deploy artifact publication failed for '{}'", staged.final_directory)
+            return self._fail_after_confirmation(
+                preparation,
+                message="Artifact publication failed",
+                details=_exception_diagnostics(exc),
+            )
+
+        logger.info(
+            "Prepared SEAD change request ingestion scaffold for {} planned table(s)",
+            len(preparation.planned.tables),
+        )
+        return IngestionResult.create_success_result(
+            message=f"Deploy artifact emitted to '{artifact_directory}'",
+            tables_processed=outcome.package_table_count,
+            records_inserted=outcome.insert_row_count,
+            deploy_artifact=asdict(deploy_artifact),
+            scope_name=preparation.inputs.submission_context.scope_name,
+            run_id=preparation.inputs.submission_context.run_id,
+            output_path=str(artifact_directory),
+        )
+
+    @staticmethod
+    def _apply_artifact_metadata(deploy_artifact: DeployArtifact, preparation: PreparationResult) -> None:
+        """Attach run metadata used by the manifest and the response."""
         deploy_artifact.metadata_artifact["skipped_entities"] = list(preparation.inputs.skipped_entities)
-
         referenced_existing_rows = preparation.orchestration_result.referenced_existing_rows
         if referenced_existing_rows:
             deploy_artifact.metadata["referenced_existing_rows"] = [
@@ -490,34 +721,67 @@ class SeadChangeRequestIngester:
                 for row_index, target_id in sorted(entity_rows.items(), key=lambda item: str(item[0]))
             ]
 
-        sims_client: Any | None = self._get_client("sims_client")
-        if (
-            sims_client is not None
-            and preparation.inputs.submission_context.binding_set_uuid
-            and preparation.inputs.submission_context.change_request_name
-        ):
-            await sims_client.associate_change_request(
-                preparation.inputs.submission_context.binding_set_uuid,
-                preparation.inputs.submission_context.change_request_name,
-            )
-            deploy_artifact.metadata["change_request_associated"] = True
-
-        deploy_artifact_payload: dict[str, Any] = asdict(deploy_artifact)
-        artifact_directory: Path = write_artifact_bundle(
-            run_folder,
-            deploy_artifact_payload,
-            preparation.inputs.submission_context,
-        )
-        logger.info(
-            "Prepared SEAD change request ingestion scaffold for {} planned table(s)",
-            len(preparation.planned.tables),
-        )
-        return IngestionResult.create_success_result(
-            message=f"Deploy artifact emitted to '{artifact_directory}'",
-            tables_processed=package_table_count,
-            records_inserted=insert_row_count,
-            deploy_artifact=deploy_artifact_payload,
+    async def _fail_before_confirmation(
+        self,
+        preparation: PreparationResult,
+        *,
+        message: str,
+        details: list[str],
+        run_id_conflict: bool = False,
+    ) -> IngestionResult:
+        """Reject a proposed set once and build the failed ingestion result."""
+        diagnostics = list(details) or [message]
+        if not preparation.inputs.submission_context.dry_run:
+            rejection = await self._reject_proposed_binding_set(preparation)
+            if rejection is not None:
+                diagnostics.append(rejection.message)
+        return IngestionResult.create_failed_result(
+            message=message,
+            details=failure_details(diagnostics),
             scope_name=preparation.inputs.submission_context.scope_name,
             run_id=preparation.inputs.submission_context.run_id,
-            output_path=str(artifact_directory),
+            run_id_conflict=run_id_conflict,
         )
+
+    @staticmethod
+    def _fail_after_confirmation(
+        preparation: PreparationResult,
+        *,
+        message: str,
+        details: list[str],
+    ) -> IngestionResult:
+        """Build a failed ingestion result after confirmation; the set is never rejected."""
+        diagnostics = list(details) or [message]
+        return IngestionResult.create_failed_result(
+            message=message,
+            details=failure_details(diagnostics),
+            scope_name=preparation.inputs.submission_context.scope_name,
+            run_id=preparation.inputs.submission_context.run_id,
+        )
+
+
+def _exception_diagnostics(exc: BaseException) -> list[str]:
+    """Return the exception message and any notes as separate actionable diagnostics."""
+    message = str(exc).strip()
+    diagnostics = [message or type(exc).__name__]
+    for note in getattr(exc, "__notes__", ()):
+        text = str(note).strip()
+        if text and text not in diagnostics:
+            diagnostics.append(text)
+    return diagnostics
+
+
+def _remove_reserved_folder(run_folder: Path) -> str | None:
+    """Remove the reserved run folder and return a cleanup error message when removal fails."""
+    try:
+        shutil.rmtree(run_folder)
+    except FileNotFoundError:
+        return None
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        return f"Could not remove run folder '{run_folder}': {exc}"
+    return None
+
+
+def _append_detail(error_details: str | None, detail: str) -> str:
+    """Append one diagnostic line to an existing error details string."""
+    return f"{error_details}\n{detail}" if error_details else detail

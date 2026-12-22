@@ -43,7 +43,7 @@
           <v-row class="my-0">
             <v-col cols="12" sm="4" class="py-0">
               <FieldTooltip
-                text="Local date and time, YYYY-MM-DD HH:MM:SS. Keep it the same when you rerun after Binding Set confirmation."
+                text="Local date and time, YYYY-MM-DD HH:MM:SS. Keep it the same when you rerun the same submission."
               >
                 <v-text-field
                   v-model="seadChangeRequest.timestamp"
@@ -614,7 +614,7 @@ const isDescriptionProjectDerived = computed(() => {
 })
 const submissionNameHelp = computed(() =>
   withValueOrigin(
-    'Used in pending confirmation guidance and deploy package metadata.',
+    'Used in deploy package metadata.',
     projectDerivedSubmissionName.value,
     isSubmissionNameProjectDerived.value,
     'the active project and selected datatype'

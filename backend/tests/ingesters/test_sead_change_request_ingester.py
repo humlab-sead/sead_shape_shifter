@@ -49,6 +49,8 @@ class FakeSimsClient:
         binding_set_uuid: str = "binding-123",
         binding_set_state: str = "confirmed",
         confirmed_binding_set_state: str | None = None,
+        confirm_error: Exception | None = None,
+        confirm_commits_before_error: bool = False,
         target_id: int | None = 501,
         target_ids: dict[str, int] | None = None,
         outcome: str | None = None,
@@ -56,9 +58,12 @@ class FakeSimsClient:
     ) -> None:
         self.reject_error = reject_error
         self.reject_calls: list[str] = []
+        self.confirm_error = confirm_error
+        self.confirm_commits_before_error = confirm_commits_before_error
+        self.confirm_calls: list[str] = []
         self.binding_set_uuid = binding_set_uuid
         self.binding_set_state = binding_set_state
-        self.confirmed_binding_set_state = confirmed_binding_set_state or binding_set_state
+        self.confirmed_binding_set_state = confirmed_binding_set_state if confirmed_binding_set_state is not None else "confirmed"
         self.target_id = target_id
         self.target_ids = target_ids or {}
         self.outcome = outcome
@@ -121,6 +126,11 @@ class FakeSimsClient:
         return self.binding_set_state
 
     async def confirm_binding_set(self, binding_set_uuid: str) -> str:
+        self.confirm_calls.append(binding_set_uuid)
+        if self.confirm_error is not None:
+            if self.confirm_commits_before_error:
+                self.binding_set_state = "confirmed"
+            raise self.confirm_error
         self.binding_set_state = self.confirmed_binding_set_state
         return self.binding_set_state
 
@@ -128,11 +138,49 @@ class FakeSimsClient:
         self.reject_calls.append(binding_set_uuid)
         if self.reject_error is not None:
             raise self.reject_error
+        if self.binding_set_state == "confirmed":
+            request = httpx.Request("POST", "http://sims.test")
+            response = httpx.Response(
+                409,
+                request=request,
+                text=f"Binding set {binding_set_uuid} is confirmed and cannot be rejected",
+            )
+            raise httpx.HTTPStatusError("409 Conflict", request=request, response=response)
         self.binding_set_state = "rejected"
         return "rejected"
 
     async def associate_change_request(self, binding_set_uuid: str, change_request_name: str) -> None:
         self.associated_change_requests.append((binding_set_uuid, change_request_name))
+
+
+class EventRecordingSimsClient(FakeSimsClient):
+    """Fake SIMS client that records lifecycle order and runs callbacks at each call."""
+
+    def __init__(self, *, on_confirm: Any = None, on_associate: Any = None, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.events: list[str] = []
+        self.on_confirm = on_confirm
+        self.on_associate = on_associate
+
+    async def resolve_batch(self, items, submission_context) -> dict:
+        self.events.append("resolve")
+        return await super().resolve_batch(items, submission_context)
+
+    async def confirm_binding_set(self, binding_set_uuid: str) -> str:
+        self.events.append("confirm")
+        if self.on_confirm is not None:
+            self.on_confirm()
+        return await super().confirm_binding_set(binding_set_uuid)
+
+    async def associate_change_request(self, binding_set_uuid: str, change_request_name: str) -> None:
+        self.events.append("associate")
+        if self.on_associate is not None:
+            self.on_associate()
+        await super().associate_change_request(binding_set_uuid, change_request_name)
+
+    async def reject_binding_set(self, binding_set_uuid: str) -> str:
+        self.events.append("reject")
+        return await super().reject_binding_set(binding_set_uuid)
 
 
 class CountingSimsClient(FakeSimsClient):
@@ -446,7 +494,7 @@ def minimal_trusted_project_context(
 ) -> TrustedProjectContext:
     """Build the backend-owned project facts used by Change Request ingester tests."""
     return TrustedProjectContext(
-        project_name=project_name,
+        project_name=project_name,  # pyright: ignore[reportCallIssue]
         provider_code=provider_code,
         provider_schema="test-pilot",
         scope_name=TEST_SCOPE_NAME,
@@ -658,7 +706,7 @@ class TestSeadChangeRequestIngesterValidation:
         result = await validate_bundle(ingester)
 
         assert result.is_valid is True
-        assert result.errors == []
+        assert not result.errors
         assert any("1 table" in info for info in result.infos)
         assert any("2 row" in info for info in result.infos)
         assert any("Validated submission context for 'test-submission' in project 'test-project'" in info for info in result.infos)
@@ -724,7 +772,7 @@ class TestSeadChangeRequestIngesterValidation:
 
         assert result.is_valid is False
         assert result.errors == ["Source table 'sample' must be a pandas DataFrame"]
-        assert result.warnings == []
+        assert not result.warnings
 
     @pytest.mark.asyncio
     async def test_ingest_tables_reports_invalid_table_values_with_and_without_validation(self):
@@ -1122,7 +1170,7 @@ class TestSeadChangeRequestIngesterValidation:
         result = await validate_bundle(ingester)
 
         assert result.is_valid is True
-        assert result.errors == []
+        assert not result.errors
 
     @pytest.mark.asyncio
     async def test_validate_rejects_inserted_row_without_conditional_foreign_key_value(self):
@@ -1168,9 +1216,13 @@ class TestSeadChangeRequestIngesterValidation:
         preparation = await ingester._prepare_change_request(SourceTableBundle(tables={"location": frame}))
 
         assert result.is_valid is True
-        assert result.errors == []
+        assert not result.errors
         assert checker.checked_types == [("tbl_location_types", "location_type_id")] * 2
-        assert checker.checked_ids == [("tbl_location_types", "location_type_id", 42)] * 2
+        assert checker.checked_ids == [
+            ("tbl_location_types", "location_type_id", 42),
+            ("tbl_locations", "location_id", 601),
+            ("tbl_location_types", "location_type_id", 42),
+        ]
         assert preparation.change_package is not None
         assert preparation.change_package.tables["location"].frame.at[0, "location_type_id"] == 42
         assert isinstance(preparation.change_package.tables["location"].frame.at[0, "location_type_id"], int)
@@ -1293,7 +1345,10 @@ class TestSeadChangeRequestIngesterValidation:
         result = await ingester.validate_tables(tables)
 
         assert result.is_valid is True
-        assert checker.checked_ids == [("tbl_location_types", "location_type_id", 42)]
+        assert checker.checked_ids == [
+            ("tbl_location_types", "location_type_id", 42),
+            ("tbl_locations", "location_id", 601),
+        ]
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("value", [None, "not-an-id"])
@@ -1309,10 +1364,15 @@ class TestSeadChangeRequestIngesterValidation:
             )
         }
         checker = FakeCollisionChecker()
+        model = direct_fk_target_model()
+        model["entities"]["location"]["columns"]["location_name"] = {}
         ingester = make_direct_fk_ingester(
             tables,
             collision_checker=checker,
-            extra={"mutable_fields_by_entity": {"location": ["location_name"]}},
+            extra={
+                "mutable_fields_by_entity": {"location": ["location_name"]},
+                "target_model": model,
+            },
         )
 
         result = await ingester.validate_tables(tables)
@@ -1405,8 +1465,8 @@ class TestSeadChangeRequestIngesterValidation:
         assert result.warnings == ["Entity 'sample' row '0': Allocated sample"]
 
     @pytest.mark.asyncio
-    async def test_validate_returns_pending_confirmation_report_for_proposed_binding_set(self):
-        """Validation should surface a pending confirmation report when SIMS returns a proposed Binding Set."""
+    async def test_validate_accepts_proposed_binding_set_and_rejects_it(self, tmp_path):
+        """Validation should use proposed IDs, reject the set, and report no pending confirmation."""
         sims_client = FakeSimsClient(binding_set_state="proposed", target_id=501)
         ingester = SeadChangeRequestIngester(
             IngesterConfig(
@@ -1414,6 +1474,7 @@ class TestSeadChangeRequestIngesterValidation:
                 port=5432,
                 dbname="test_db",
                 user="test_user",
+                output_folder=str(tmp_path),
                 extra=with_tracked_rows(
                     {
                         "tables": {"sample": pd.DataFrame({"sample_id": [None]})},
@@ -1427,12 +1488,12 @@ class TestSeadChangeRequestIngesterValidation:
 
         result = await validate_bundle(ingester)
 
-        assert result.is_valid is False
-        assert result.pending_confirmation_report is not None
-        assert result.pending_confirmation_report["binding_set_uuid"] == "binding-123"
-        assert result.pending_confirmation_report["binding_set_state"] == "proposed"
-        assert sims_client.run_ids[0] is not None
-        assert sims_client.run_ids[0] in result.pending_confirmation_report["rerun_instruction"]
+        assert result.is_valid is True, result.errors
+        assert result.pending_confirmation_report is None
+        assert not sims_client.confirm_calls
+        assert sims_client.reject_calls == ["binding-123"]
+        assert any("Binding Set 'binding-123' was rejected" in info for info in result.infos)
+        assert not list(tmp_path.iterdir())
 
     @pytest.mark.asyncio
     async def test_validate_reports_outcome_counts_for_existing_rows_with_mutable_field_scope(self):
@@ -1455,7 +1516,13 @@ class TestSeadChangeRequestIngesterValidation:
                             }
                         )
                     },
-                    "target_model": minimal_target_model(sample={"role": "fact", "public_id": "sample_id"}),
+                    "target_model": minimal_target_model(
+                        sample={
+                            "role": "fact",
+                            "public_id": "sample_id",
+                            "columns": {"sample_name": {}, "sample_note": {}},
+                        }
+                    ),
                     "submission_context": minimal_submission_context(),
                     "mutable_fields_by_entity": {"sample": ["sample_name"]},
                 },
@@ -1464,7 +1531,7 @@ class TestSeadChangeRequestIngesterValidation:
 
         result = await validate_bundle(ingester)
 
-        assert result.is_valid is True
+        assert result.is_valid is True, result.errors
         assert any(
             "Outcome classification: 0 new_data, 1 no_op, 1 allowed_update, 0 pending_review, 0 blocked" in info for info in result.infos
         )
@@ -2521,7 +2588,7 @@ class TestSeadChangeRequestIngesterIngest:
 
     @pytest.mark.asyncio
     async def test_ingest_cleans_up_reserved_folder_after_write_failure(self, tmp_path):
-        """A write failure should remove the reserved run folder without leaving partial output."""
+        """A write failure should return a structured failure and remove the reserved run folder."""
         ingester = SeadChangeRequestIngester(
             IngesterConfig(
                 host="localhost",
@@ -2549,9 +2616,12 @@ class TestSeadChangeRequestIngesterIngest:
             "ingesters.sead_change_request.ingester.write_artifact_bundle",
             side_effect=RuntimeError("disk full"),
         ):
-            with pytest.raises(RuntimeError, match="disk full"):
-                await ingest_bundle(ingester, validate_first=False)
+            result = await ingest_bundle(ingester, validate_first=False)
 
+        assert result.success is False
+        assert result.message == "Artifact write failed"
+        assert result.error_details == "disk full"
+        assert result.output_path is None
         assert not list(tmp_path.iterdir())
 
     @pytest.mark.asyncio
@@ -2698,16 +2768,16 @@ class TestSeadChangeRequestIngesterIngest:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("deploy_strategy", ["inline_insert", "copy_csv"])
-    @pytest.mark.asyncio
-    async def test_ingest_returns_pending_confirmation_report_for_proposed_binding_set(self, deploy_strategy):
-        """Ingest should return the structured pending confirmation report when SIMS blocks finalization."""
-        sims_client = FakeSimsClient(binding_set_state="proposed", confirmed_binding_set_state="proposed", target_id=501)
+    async def test_ingest_confirms_proposed_binding_set_and_emits_bundle(self, tmp_path, deploy_strategy):
+        """Dispatch should confirm a proposed set and emit the final bundle in one run."""
+        sims_client = FakeSimsClient(binding_set_state="proposed", target_id=501)
         ingester = SeadChangeRequestIngester(
             IngesterConfig(
                 host="localhost",
                 port=5432,
                 dbname="test_db",
                 user="test_user",
+                output_folder=str(tmp_path),
                 extra=with_tracked_rows(
                     {
                         "tables": {"sample": pd.DataFrame({"sample_id": [None]})},
@@ -2722,13 +2792,15 @@ class TestSeadChangeRequestIngesterIngest:
 
         result = await ingest_bundle(ingester, validate_first=False)
 
-        assert result.success is False
-        assert result.message == "Binding Set confirmation incomplete"
-        assert result.pending_confirmation_report is not None
-        assert result.pending_confirmation_report["binding_set_uuid"] == "binding-123"
-        assert result.deploy_artifact is None
-        assert sims_client.run_ids[0] is not None
-        assert sims_client.run_ids[0] in result.pending_confirmation_report["rerun_instruction"]
+        assert result.success is True, result.error_details
+        assert result.pending_confirmation_report is None
+        assert sims_client.confirm_calls == ["binding-123"]
+        assert not sims_client.reject_calls
+        assert result.output_path is not None
+        assert Path(result.output_path).is_dir()
+        bundle_name = expected_bundle_name()
+        assert Path(result.output_path) == emitted_bundle_dir(tmp_path, bundle_name)
+        assert (emitted_bundle_dir(tmp_path, bundle_name) / "deploy" / f"{bundle_name}.sql").exists()
 
     @pytest.mark.parametrize("deploy_strategy", ["inline_insert", "copy_csv"])
     @pytest.mark.asyncio
@@ -3380,7 +3452,7 @@ def direct_fk_failure_tables() -> dict[str, pd.DataFrame]:
 
 
 class TestRejectAbandonedBindingSet:
-    """A proposed Binding Set is rejected only when confirming it would not fix the run."""
+    """Validate and failed Dispatch close a proposed Binding Set once."""
 
     ENTRY_POINTS = ["validate", "ingest_validate_first", "ingest_without_validate_first"]
 
@@ -3413,7 +3485,7 @@ class TestRejectAbandonedBindingSet:
         if entry_point == "validate":
             validation = await validate_bundle(ingester)
             assert validation.is_valid is False
-            return "\n".join(validation.errors), validation.pending_confirmation_report
+            return "\n".join(validation.errors + validation.infos), validation.pending_confirmation_report
         ingestion = await ingest_bundle(ingester, validate_first=entry_point == "ingest_validate_first")
         assert ingestion.success is False
         return ingestion.error_details or "", ingestion.pending_confirmation_report
@@ -3459,7 +3531,7 @@ class TestRejectAbandonedBindingSet:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("entry_point", ENTRY_POINTS)
-    async def test_rows_blocked_only_by_the_proposed_set_are_not_rejected(self, tmp_path, entry_point):
+    async def test_proposed_ids_only_need_dispatch_confirmation(self, tmp_path, entry_point):
         sims_client = FakeSimsClient(binding_set_state="proposed", target_id=501)
         model = minimal_target_model(
             sample_group={"role": "fact", "public_id": "sample_group_id", "target_table": "tbl_sample_groups"},
@@ -3476,13 +3548,22 @@ class TestRejectAbandonedBindingSet:
         }
         ingester = self._ingester(tables, model, sims_client, tmp_path)
 
-        text, report = await self._run(ingester, entry_point)
+        if entry_point == "validate":
+            validation = await validate_bundle(ingester)
+            assert validation.is_valid is True, validation.errors
+            assert validation.pending_confirmation_report is None
+            assert not sims_client.confirm_calls
+            assert sims_client.reject_calls == ["binding-123"]
+            assert any("Binding Set 'binding-123' was rejected" in info for info in validation.infos)
+            assert not list(tmp_path.iterdir())
+            return
 
+        result = await ingest_bundle(ingester, validate_first=entry_point == "ingest_validate_first")
+        assert result.success is True, result.error_details
+        assert result.pending_confirmation_report is None
+        assert sims_client.confirm_calls == ["binding-123"]
         assert not sims_client.reject_calls
-        assert "must be confirmed" in text
-        assert "rejected" not in text
-        if entry_point != "ingest_validate_first":
-            assert report is not None
+        assert result.output_path is not None
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("entry_point", ENTRY_POINTS)
@@ -3528,14 +3609,12 @@ class TestRejectAbandonedBindingSet:
         assert sims_client.reject_calls == ["binding-123"]
         assert "missing direct FK value" in text
         assert "Binding Set 'binding-123' could not be rejected" in text
-        if entry_point == "validate":
-            # Validation lists every failure, so the set's confirmation note and the pending report stay.
-            assert "must be confirmed" in text
-            assert report is not None
+        assert "must be confirmed" not in text
+        assert report is None
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("entry_point", ENTRY_POINTS)
-    async def test_exception_after_resolve_rejects_the_set_and_adds_a_note(self, tmp_path, entry_point):
+    async def test_exception_after_resolve_rejects_the_set_and_reports_it(self, tmp_path, entry_point):
         sims_client = FakeSimsClient(binding_set_state="proposed")
         ingester = self._ingester(
             {"sample": pd.DataFrame({"sample_id": [None]})},
@@ -3545,16 +3624,546 @@ class TestRejectAbandonedBindingSet:
         )
 
         with patch("ingesters.sead_change_request.preparation.project_target_ids", side_effect=RuntimeError("forced")):
-            with pytest.raises(RuntimeError, match="forced") as raised:
-                if entry_point == "validate":
-                    await validate_bundle(ingester)
-                else:
-                    await ingest_bundle(ingester, validate_first=entry_point == "ingest_validate_first")
+            if entry_point == "validate":
+                validation = await validate_bundle(ingester)
+                assert validation.is_valid is False
+                text = "\n".join(validation.errors)
+                assert validation.pending_confirmation_report is None
+            else:
+                result = await ingest_bundle(ingester, validate_first=entry_point == "ingest_validate_first")
+                assert result.success is False
+                text = result.error_details or ""
 
         assert sims_client.reject_calls == ["binding-123"]
-        notes = "\n".join(raised.value.__notes__)
-        assert "binding-123" in notes
-        assert "new run_id" in notes
+        assert "forced" in text
+        assert "binding-123" in text
+        assert "new run_id" in text
+
+
+class TestProposedBindingSetLifecycle:
+    """Dispatch confirms a proposed set after writing the complete temporary bundle."""
+
+    @staticmethod
+    def _ingester(
+        tmp_path: Path,
+        sims_client: FakeSimsClient,
+        *,
+        change_request_name: str | None = "deploy/test-change",
+        collision_checker: FakeCollisionChecker | None = None,
+    ) -> SeadChangeRequestIngester:
+        return SeadChangeRequestIngester(
+            IngesterConfig(
+                host="localhost",
+                port=5432,
+                dbname="test_db",
+                user="test_user",
+                output_folder=str(tmp_path),
+                extra=with_tracked_rows(
+                    {
+                        "tables": {"sample": pd.DataFrame({"sample_id": [None], "sample_name": ["Sample A"]})},
+                        "target_model": minimal_target_model(
+                            sample={
+                                "role": "fact",
+                                "public_id": "sample_id",
+                                "target_table": "tbl_samples",
+                                "columns": {"sample_name": {}},
+                            }
+                        ),
+                        "submission_context": minimal_submission_context(change_request_name=change_request_name),
+                        "deploy_strategy": "copy_csv",
+                        "sims_client": sims_client,
+                        "collision_checker": collision_checker or FakeCollisionChecker(),
+                    }
+                ),
+            )
+        )
+
+    @pytest.mark.asyncio
+    async def test_dispatch_confirms_after_complete_temp_bundle_and_before_association(self, tmp_path: Path):
+        bundle_name = expected_bundle_name(change_request_name="deploy/test-change")
+        observed: dict[str, list[str]] = {}
+
+        def inspect_run_folder() -> None:
+            run_folders = [path for path in tmp_path.iterdir() if path.is_dir()]
+            assert len(run_folders) == 1
+            entries = list(run_folders[0].iterdir())
+            assert len(entries) == 1
+            staging = entries[0]
+            assert staging.name != bundle_name
+            assert not (run_folders[0] / bundle_name).exists()
+            assert (staging / "deploy" / f"{bundle_name}.sql").exists()
+            assert (staging / "revert" / f"{bundle_name}.sql").exists()
+            assert (staging / "verify" / f"{bundle_name}.sql").exists()
+            assert (staging / "manifest.json").exists()
+            assert (staging / "deploy" / bundle_name / "tbl_samples.gz").exists()
+            observed["at_confirm"] = [entry.name for entry in entries]
+
+        def inspect_at_associate() -> None:
+            run_folders = [path for path in tmp_path.iterdir() if path.is_dir()]
+            assert len(run_folders) == 1
+            assert not (run_folders[0] / bundle_name).exists()
+
+        sims_client = EventRecordingSimsClient(
+            binding_set_state="proposed",
+            target_id=501,
+            on_confirm=inspect_run_folder,
+            on_associate=inspect_at_associate,
+        )
+        ingester = self._ingester(tmp_path, sims_client)
+
+        result = await ingest_bundle(ingester, validate_first=False)
+
+        assert result.success is True, result.error_details
+        assert sims_client.events == ["resolve", "confirm", "associate"]
+        assert sims_client.confirm_calls == ["binding-123"]
+        assert not sims_client.reject_calls
+        assert sims_client.associated_change_requests == [("binding-123", "deploy/test-change")]
+        assert result.deploy_artifact is not None
+        assert result.deploy_artifact["metadata"]["change_request_associated"] is True
+        assert result.output_path == str(emitted_bundle_dir(tmp_path, bundle_name))
+        assert observed["at_confirm"] and observed["at_confirm"][0] != bundle_name
+
+    @pytest.mark.asyncio
+    async def test_confirmed_set_needs_no_new_confirmation_or_rejection(self, tmp_path: Path):
+        sims_client = EventRecordingSimsClient(binding_set_state="confirmed", target_id=501)
+        ingester = self._ingester(tmp_path, sims_client)
+
+        result = await ingest_bundle(ingester, validate_first=False)
+
+        assert result.success is True, result.error_details
+        assert not sims_client.confirm_calls
+        assert not sims_client.reject_calls
+        assert sims_client.events == ["resolve", "associate"]
+        assert sims_client.associated_change_requests == [("binding-123", "deploy/test-change")]
+
+    @pytest.mark.asyncio
+    async def test_collision_failure_rejects_set_once_and_removes_run_folder(self, tmp_path: Path):
+        sims_client = EventRecordingSimsClient(binding_set_state="proposed", target_id=501)
+        checker = FakeCollisionChecker(target_ids={("tbl_samples", "sample_id", 501)})
+        ingester = self._ingester(tmp_path, sims_client, collision_checker=checker)
+
+        result = await ingest_bundle(ingester, validate_first=False)
+
+        assert result.success is False
+        assert result.message == "Target collision checks failed"
+        assert "collides with existing target ID 501" in (result.error_details or "")
+        assert "Binding Set 'binding-123' was rejected" in (result.error_details or "")
+        assert not sims_client.confirm_calls
+        assert sims_client.reject_calls == ["binding-123"]
+        assert sims_client.binding_set_state == "rejected"
+        assert result.output_path is None
+        assert not list(tmp_path.iterdir())
+
+    @pytest.mark.asyncio
+    async def test_render_failure_rejects_set_once_and_removes_run_folder(self, tmp_path: Path):
+        sims_client = EventRecordingSimsClient(binding_set_state="proposed", target_id=501)
+        ingester = self._ingester(tmp_path, sims_client)
+
+        with patch("ingesters.sead_change_request.ingester.build_deploy_artifact", side_effect=ValueError("render boom")):
+            result = await ingest_bundle(ingester, validate_first=False)
+
+        assert result.success is False
+        assert result.message == "Invalid deploy artifact input"
+        assert "render boom" in (result.error_details or "")
+        assert "Binding Set 'binding-123' was rejected" in (result.error_details or "")
+        assert not sims_client.confirm_calls
+        assert sims_client.reject_calls == ["binding-123"]
+        assert not list(tmp_path.iterdir())
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "confirm_error",
+        [
+            httpx.ConnectError("confirmation refused"),
+            httpx.ReadTimeout("lost confirm response"),
+        ],
+        ids=["connect-error", "timeout"],
+    )
+    async def test_confirm_error_before_commit_rejects_set_and_publishes_nothing(self, tmp_path: Path, confirm_error):
+        sims_client = EventRecordingSimsClient(
+            binding_set_state="proposed",
+            target_id=501,
+            confirm_error=confirm_error,
+            confirm_commits_before_error=False,
+        )
+        ingester = self._ingester(tmp_path, sims_client)
+
+        result = await ingest_bundle(ingester, validate_first=False)
+
+        assert result.success is False
+        assert result.message == "Binding Set confirmation failed"
+        assert str(confirm_error) in (result.error_details or "")
+        assert "Binding Set 'binding-123' was rejected" in (result.error_details or "")
+        assert sims_client.confirm_calls == ["binding-123"]
+        assert sims_client.reject_calls == ["binding-123"]
+        assert not sims_client.associated_change_requests
+        assert result.output_path is None
+        assert not list(tmp_path.iterdir())
+
+    @pytest.mark.asyncio
+    async def test_confirm_returning_an_unconfirmed_state_rejects_set_and_publishes_nothing(self, tmp_path: Path):
+        sims_client = EventRecordingSimsClient(
+            binding_set_state="proposed",
+            confirmed_binding_set_state="proposed",
+            target_id=501,
+        )
+        ingester = self._ingester(tmp_path, sims_client)
+
+        result = await ingest_bundle(ingester, validate_first=False)
+
+        assert result.success is False
+        assert result.message == "Binding Set confirmation failed"
+        assert "returned state 'proposed'" in (result.error_details or "")
+        assert "Binding Set 'binding-123' was rejected" in (result.error_details or "")
+        assert sims_client.confirm_calls == ["binding-123"]
+        assert sims_client.reject_calls == ["binding-123"]
+        assert not sims_client.associated_change_requests
+        assert not list(tmp_path.iterdir())
+
+    @pytest.mark.asyncio
+    async def test_lost_confirm_response_leaves_confirmed_ids_and_retry_reuses_them(self, tmp_path: Path):
+        sims_client = EventRecordingSimsClient(
+            binding_set_state="proposed",
+            target_id=501,
+            confirm_error=httpx.ReadTimeout("lost confirm response"),
+            confirm_commits_before_error=True,
+        )
+        first = await ingest_bundle(self._ingester(tmp_path, sims_client), validate_first=False)
+
+        assert first.success is False
+        assert first.message == "Binding Set confirmation failed"
+        assert "lost confirm response" in (first.error_details or "")
+        assert "Binding Set 'binding-123' could not be rejected" in (first.error_details or "")
+        assert "is confirmed and cannot be rejected" in (first.error_details or "")
+        assert "by hand" not in (first.error_details or "")
+        assert sims_client.binding_set_state == "confirmed"
+        assert sims_client.reject_calls == ["binding-123"]
+        assert not sims_client.associated_change_requests
+        assert first.output_path is None
+        assert not list(tmp_path.iterdir())
+
+        retry_dir = tmp_path / "retry"
+        retry_dir.mkdir()
+        retry = await ingest_bundle(self._ingester(retry_dir, sims_client), validate_first=False)
+
+        assert retry.success is True, retry.error_details
+        assert retry.records_inserted == 1
+        assert retry.deploy_artifact is not None
+        assert any(path.endswith("/tbl_samples.gz") and "501" in content for path, content in retry.deploy_artifact["bundle_files"].items())
+        assert sims_client.confirm_calls == ["binding-123"]
+        assert sims_client.reject_calls == ["binding-123"]
+        assert retry.output_path is not None and Path(retry.output_path).is_dir()
+
+    @pytest.mark.asyncio
+    async def test_failed_reject_keeps_the_original_failure_and_names_the_set(self, tmp_path: Path):
+        sims_client = EventRecordingSimsClient(
+            binding_set_state="proposed",
+            target_id=501,
+            reject_error=httpx.ConnectError("sims unreachable"),
+        )
+        checker = FakeCollisionChecker(target_ids={("tbl_samples", "sample_id", 501)})
+        ingester = self._ingester(tmp_path, sims_client, collision_checker=checker)
+
+        result = await ingest_bundle(ingester, validate_first=False)
+
+        assert result.success is False
+        assert "collides with existing target ID 501" in (result.error_details or "")
+        assert "Binding Set 'binding-123' could not be rejected" in (result.error_details or "")
+        assert "ConnectError: sims unreachable" in (result.error_details or "")
+        assert "by hand" in (result.error_details or "")
+        assert sims_client.reject_calls == ["binding-123"]
+        assert not sims_client.associated_change_requests
+        assert sims_client.binding_set_state == "proposed"
+        assert not list(tmp_path.iterdir())
+
+    @pytest.mark.asyncio
+    async def test_association_failure_after_confirmation_does_not_reject(self, tmp_path: Path):
+        sims_client = EventRecordingSimsClient(binding_set_state="proposed", target_id=501)
+        ingester = self._ingester(tmp_path, sims_client)
+        original_associate = sims_client.associate_change_request
+
+        async def failing_associate(binding_set_uuid: str, change_request_name: str) -> None:
+            sims_client.events.append("associate-failed")
+            raise RuntimeError("association refused")
+
+        sims_client.associate_change_request = failing_associate  # type: ignore[method-assign]
+
+        result = await ingest_bundle(ingester, validate_first=False)
+
+        assert result.success is False
+        assert result.message == "Change request name association failed"
+        assert "association refused" in (result.error_details or "")
+        assert sims_client.confirm_calls == ["binding-123"]
+        assert not sims_client.reject_calls
+        assert sims_client.binding_set_state == "confirmed"
+        assert result.output_path is None
+        assert not list(tmp_path.iterdir())
+        assert original_associate.__self__ is sims_client  # pylint: disable=no-member
+
+    @pytest.mark.asyncio
+    async def test_publication_failure_after_confirmation_does_not_reject(self, tmp_path: Path):
+        sims_client = EventRecordingSimsClient(binding_set_state="proposed", target_id=501)
+        ingester = self._ingester(tmp_path, sims_client)
+
+        with patch(
+            "ingesters.sead_change_request.ingester.StagedArtifactBundle.publish",
+            side_effect=OSError("rename failed"),
+        ):
+            result = await ingest_bundle(ingester, validate_first=False)
+
+        assert result.success is False
+        assert result.message == "Artifact publication failed"
+        assert "rename failed" in (result.error_details or "")
+        assert sims_client.confirm_calls == ["binding-123"]
+        assert not sims_client.reject_calls
+        assert sims_client.binding_set_state == "confirmed"
+        assert result.output_path is None
+        assert not list(tmp_path.iterdir())
+
+    @pytest.mark.asyncio
+    async def test_cleanup_failure_is_reported_with_the_original_failure(self, tmp_path: Path):
+        sims_client = EventRecordingSimsClient(binding_set_state="proposed", target_id=501)
+        checker = FakeCollisionChecker(target_ids={("tbl_samples", "sample_id", 501)})
+        ingester = self._ingester(tmp_path, sims_client, collision_checker=checker)
+
+        with patch("ingesters.sead_change_request.ingester.shutil.rmtree", side_effect=OSError("folder busy")):
+            result = await ingest_bundle(ingester, validate_first=False)
+
+        assert result.success is False
+        assert "collides with existing target ID 501" in (result.error_details or "")
+        assert "Could not remove run folder" in (result.error_details or "")
+        assert "folder busy" in (result.error_details or "")
+
+
+class TestDryRunUnexpectedFailureCleanup:
+    """A dry run that raises before the first SIMS request removes its reserved run folder."""
+
+    @staticmethod
+    def _ingester(tmp_path: Path, sims_client: FakeSimsClient) -> SeadChangeRequestIngester:
+        return SeadChangeRequestIngester(
+            IngesterConfig(
+                host="localhost",
+                port=5432,
+                dbname="test_db",
+                user="test_user",
+                output_folder=str(tmp_path),
+                extra=with_tracked_rows(
+                    {
+                        "tables": {"sample": pd.DataFrame({"sample_id": [None], "sample_name": ["Sample A"]})},
+                        "target_model": minimal_target_model(
+                            sample={
+                                "role": "fact",
+                                "public_id": "sample_id",
+                                "target_table": "tbl_samples",
+                                "columns": {"sample_name": {}},
+                            }
+                        ),
+                        "submission_context": minimal_submission_context(),
+                        "deploy_strategy": "copy_csv",
+                        "sims_client": sims_client,
+                        "collision_checker": FakeCollisionChecker(),
+                        "dry_run": True,
+                    }
+                ),
+            )
+        )
+
+    @pytest.mark.asyncio
+    async def test_dry_run_exception_before_first_sims_request_removes_run_folder(self, tmp_path: Path):
+        sims_client = EventRecordingSimsClient(binding_set_state="proposed", target_id=501)
+        ingester = self._ingester(tmp_path, sims_client)
+
+        with patch("ingesters.sead_change_request.ingester.plan_bundle", side_effect=RuntimeError("planning broke")):
+            with pytest.raises(RuntimeError, match="planning broke"):
+                await ingest_bundle(ingester, validate_first=False)
+
+        assert sims_client.resolve_items == []
+        assert not list(tmp_path.iterdir())
+
+    @pytest.mark.asyncio
+    async def test_dry_run_cleanup_error_is_attached_to_the_reraised_exception(self, tmp_path: Path):
+        sims_client = EventRecordingSimsClient(binding_set_state="proposed", target_id=501)
+        ingester = self._ingester(tmp_path, sims_client)
+
+        with (
+            patch("ingesters.sead_change_request.ingester.plan_bundle", side_effect=RuntimeError("planning broke")),
+            patch("ingesters.sead_change_request.ingester.shutil.rmtree", side_effect=OSError("folder busy")),
+        ):
+            with pytest.raises(RuntimeError, match="planning broke") as caught:
+                await ingest_bundle(ingester, validate_first=False)
+
+        notes = getattr(caught.value, "__notes__", [])
+        assert any("Could not remove run folder" in note and "folder busy" in note for note in notes)
+
+
+class TestValidateProposedBindingSet:
+    """Validate runs the shared package checks and rejects its proposed set once."""
+
+    @staticmethod
+    def _ingester(
+        tmp_path: Path,
+        sims_client: FakeSimsClient,
+        *,
+        collision_checker: FakeCollisionChecker | None = None,
+        change_request_name: str | None = None,
+    ) -> SeadChangeRequestIngester:
+        return SeadChangeRequestIngester(
+            IngesterConfig(
+                host="localhost",
+                port=5432,
+                dbname="test_db",
+                user="test_user",
+                output_folder=str(tmp_path),
+                extra=with_tracked_rows(
+                    {
+                        "tables": {"sample": pd.DataFrame({"sample_id": [None], "sample_name": ["Sample A"]})},
+                        "target_model": minimal_target_model(
+                            sample={
+                                "role": "fact",
+                                "public_id": "sample_id",
+                                "target_table": "tbl_samples",
+                                "columns": {"sample_name": {}},
+                            }
+                        ),
+                        "submission_context": minimal_submission_context(change_request_name=change_request_name),
+                        "deploy_strategy": "copy_csv",
+                        "sims_client": sims_client,
+                        "collision_checker": collision_checker or FakeCollisionChecker(),
+                    }
+                ),
+            )
+        )
+
+    @pytest.mark.asyncio
+    async def test_validate_reports_target_collision_and_rejects_set(self, tmp_path: Path):
+        sims_client = EventRecordingSimsClient(binding_set_state="proposed", target_id=501)
+        checker = FakeCollisionChecker(target_ids={("tbl_samples", "sample_id", 501)})
+        ingester = self._ingester(tmp_path, sims_client, collision_checker=checker)
+
+        result = await validate_bundle(ingester)
+
+        assert result.is_valid is False
+        assert any("collides with existing target ID 501" in error for error in result.errors)
+        assert not sims_client.confirm_calls
+        assert sims_client.reject_calls == ["binding-123"]
+        assert not sims_client.associated_change_requests
+        assert any("Binding Set 'binding-123' was rejected" in info for info in result.infos)
+        assert result.pending_confirmation_report is None
+        assert not list(tmp_path.iterdir())
+
+    @pytest.mark.asyncio
+    async def test_validate_reports_render_error_and_rejects_set(self, tmp_path: Path):
+        sims_client = EventRecordingSimsClient(binding_set_state="proposed", target_id=501)
+        ingester = self._ingester(tmp_path, sims_client)
+
+        with patch("ingesters.sead_change_request.ingester.build_deploy_artifact", side_effect=ValueError("render boom")):
+            result = await validate_bundle(ingester)
+
+        assert result.is_valid is False
+        assert "render boom" in result.errors
+        assert not sims_client.confirm_calls
+        assert sims_client.reject_calls == ["binding-123"]
+        assert not sims_client.associated_change_requests
+        assert any("Binding Set 'binding-123' was rejected" in info for info in result.infos)
+        assert not list(tmp_path.iterdir())
+
+    @pytest.mark.asyncio
+    async def test_validate_failed_reject_after_passing_checks_is_invalid(self, tmp_path: Path):
+        sims_client = EventRecordingSimsClient(
+            binding_set_state="proposed",
+            target_id=501,
+            reject_error=httpx.ConnectError("sims unreachable"),
+        )
+        ingester = self._ingester(tmp_path, sims_client)
+
+        result = await validate_bundle(ingester)
+
+        assert result.is_valid is False
+        assert any(
+            "Binding Set 'binding-123' could not be rejected" in error and "ConnectError: sims unreachable" in error
+            for error in result.errors
+        )
+        assert sims_client.reject_calls == ["binding-123"]
+        assert not sims_client.confirm_calls
+        assert not any("was rejected" in info for info in result.infos)
+        assert not list(tmp_path.iterdir())
+
+    @pytest.mark.asyncio
+    async def test_validate_failed_reject_after_failing_checks_preserves_diagnostics(self, tmp_path: Path):
+        sims_client = EventRecordingSimsClient(
+            binding_set_state="proposed",
+            reject_error=httpx.ConnectError("sims unreachable"),
+        )
+        checker = FakeCollisionChecker(target_ids={("tbl_samples", "sample_id", 501)})
+        ingester = self._ingester(tmp_path, sims_client, collision_checker=checker)
+
+        result = await validate_bundle(ingester)
+
+        assert result.is_valid is False
+        assert any("collides with existing target ID 501" in error for error in result.errors)
+        assert any(
+            "Binding Set 'binding-123' could not be rejected" in error and "ConnectError: sims unreachable" in error
+            for error in result.errors
+        )
+        assert sims_client.reject_calls == ["binding-123"]
+        assert not list(tmp_path.iterdir())
+
+    @pytest.mark.asyncio
+    async def test_validate_confirmed_set_confirms_and_rejects_nothing(self, tmp_path: Path):
+        sims_client = EventRecordingSimsClient(binding_set_state="confirmed", target_id=501)
+        ingester = self._ingester(tmp_path, sims_client, change_request_name="deploy/test-change")
+
+        result = await validate_bundle(ingester)
+
+        assert result.is_valid is True, result.errors
+        assert not sims_client.confirm_calls
+        assert not sims_client.reject_calls
+        assert not sims_client.associated_change_requests
+        assert result.pending_confirmation_report is None
+        assert not list(tmp_path.iterdir())
+
+    @pytest.mark.asyncio
+    async def test_validate_check_exception_rejects_set_and_reports_structured_error(self, tmp_path: Path):
+        sims_client = EventRecordingSimsClient(binding_set_state="proposed", target_id=501)
+        ingester = self._ingester(tmp_path, sims_client)
+
+        with patch(
+            "ingesters.sead_change_request.ingester.check_projected_collisions",
+            side_effect=RuntimeError("check boom"),
+        ):
+            result = await validate_bundle(ingester)
+
+        assert result.is_valid is False
+        assert any("check boom" in error for error in result.errors)
+        assert sims_client.reject_calls == ["binding-123"]
+        assert any("Binding Set 'binding-123' was rejected" in info for info in result.infos)
+        assert not list(tmp_path.iterdir())
+
+    @pytest.mark.asyncio
+    async def test_leftover_proposed_set_conflict_names_the_set(self, tmp_path: Path):
+        class LeftoverSimsClient(FakeSimsClient):
+            async def resolve_batch(self, items, submission_context) -> dict:
+                return {
+                    "outcomes": [],
+                    "binding_set_uuid": None,
+                    "binding_set_state": None,
+                    "error": (
+                        "SIMS rejected the batch (HTTP 409): "
+                        '{"detail":"has an unresolved proposed binding in binding set leftover-set-1"}'
+                    ),
+                    "run_id_conflict": True,
+                }
+
+        sims_client = LeftoverSimsClient(binding_set_state="proposed")
+        ingester = self._ingester(tmp_path, sims_client)
+
+        result = await ingest_bundle(ingester, validate_first=False)
+
+        assert result.success is False
+        assert result.run_id_conflict is True
+        assert "leftover-set-1" in (result.error_details or "")
+        assert not sims_client.reject_calls
+        assert not list(tmp_path.iterdir())
 
 
 class TestSeadChangeRequestIngesterStagingValidation:
@@ -4652,16 +5261,19 @@ class TestTrackedRowUuids:
         assert not sims_client.calls
 
     @pytest.mark.asyncio
-    async def test_unconfirmed_binding_set_reports_only_the_pending_confirmation(self, tmp_path):
+    async def test_proposed_binding_set_is_rejected_after_validate_checks(self, tmp_path):
         sims_client = FakeSimsClient(binding_set_state="proposed")
         model = minimal_target_model(sample={"role": "fact", "public_id": "sample_id", "target_table": "tbl_samples"})
         ingester = TestRejectAbandonedBindingSet._ingester({"sample": pd.DataFrame({"sample_id": [None]})}, model, sims_client, tmp_path)
 
         validation = await validate_bundle(ingester)
 
-        assert validation.pending_confirmation_report is not None
+        assert validation.is_valid is True, validation.errors
+        assert validation.pending_confirmation_report is None
         assert not any("tracked" in error for error in validation.errors)
-        assert not sims_client.reject_calls
+        assert not sims_client.confirm_calls
+        assert sims_client.reject_calls == ["binding-123"]
+        assert any("Binding Set 'binding-123' was rejected" in info for info in validation.infos)
 
     @pytest.mark.asyncio
     async def test_tracked_row_without_uuid_fails_and_rejects_the_binding_set(self, tmp_path):

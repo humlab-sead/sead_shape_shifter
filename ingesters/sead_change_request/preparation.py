@@ -1,13 +1,12 @@
 """Shared preparation workflow for the SEAD change request ingester."""
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from typing import Any
 
 import pandas as pd
 from loguru import logger
 
 from ingesters.sead_change_request.binding_set_rejection import (
-    confirming_cannot_fix,
     is_rejectable_binding_set,
     reject_binding_set,
 )
@@ -19,7 +18,6 @@ from ingesters.sead_change_request.contracts import (
     IdentityResolutionResult,
     IdentityWorkPlan,
     LocalOnlyApproval,
-    PendingConfirmationReport,
     PlannedRowAction,
     PlannedTable,
     SourceTableBundle,
@@ -35,7 +33,6 @@ from ingesters.sead_change_request.identity_work import build_identity_work_plan
 from ingesters.sead_change_request.orchestration import (
     BindingSetRunInterrupted,
     IdentityOrchestrationResult,
-    binding_set_confirmation_note,
     orchestrate_identity_assignments,
 )
 from ingesters.sead_change_request.package_builder import build_change_request_package, build_staging_package
@@ -108,7 +105,6 @@ class PreparationResult:
     tracked_row_diagnostics: list[str] = field(default_factory=list)
     stopped_before_sims: bool = False
     binding_set_diagnostics: list[str] = field(default_factory=list)
-    rejected_binding_set_uuid: str | None = None
 
 
 async def prepare_change_request(
@@ -159,7 +155,6 @@ async def prepare_change_request(
                 original_error = interrupted.__cause__ or interrupted
                 await _reject_after_exception(original_error, sims_client, interrupted.binding_set_uuid, interrupted.binding_set_state)
                 raise original_error from None
-    reject_state = {"attempted": False}
     try:
         if orchestration_result.binding_set_uuid and not inputs.submission_context.binding_set_uuid:
             inputs.submission_context.binding_set_uuid = orchestration_result.binding_set_uuid
@@ -218,32 +213,10 @@ async def prepare_change_request(
             collision_checker,
         )
         row_diagnostics = tracked_row_diagnostics(change_package, inputs.target_model)
-        pending_confirmation_report = _build_pending_confirmation_report(
-            inputs.submission_context,
-            orchestration_result,
-            resolution_result,
-        )
-        binding_set_diagnostics: list[str] = []
-        rejected_binding_set_uuid: str | None = None
-        if is_rejectable_binding_set(sims_client, orchestration_result.binding_set_uuid, orchestration_result.binding_set_state):
-            binding_set_uuid = str(orchestration_result.binding_set_uuid)
-            projection_if_confirmed = _project_as_if_confirmed(inputs, planned, orchestration_result, approved_existing_target_ids)
-            if confirming_cannot_fix(direct_fk_diagnostics + row_diagnostics, projection_if_confirmed):
-                logger.warning(
-                    f"Rejecting Binding Set '{binding_set_uuid}': the run fails for a reason that confirming the set would not fix"
-                )
-                reject_state["attempted"] = True
-                message = await reject_binding_set(sims_client, binding_set_uuid)
-                binding_set_diagnostics.append(message)
-                if message.startswith(f"Binding Set '{binding_set_uuid}' was rejected"):
-                    rejected_binding_set_uuid = binding_set_uuid
-                    pending_confirmation_report = None
-                    confirmation_note = binding_set_confirmation_note(binding_set_uuid, "proposed")
-                    resolution_result.diagnostics[:] = [entry for entry in resolution_result.diagnostics if confirmation_note not in entry]
         outcome_summary = classify_submission_outcomes(
             planned.tables,
             resolution_result,
-            has_pending_review=pending_confirmation_report is not None,
+            has_pending_review=False,
             mutable_fields_by_entity=inputs.mutable_fields_by_entity,
         )
 
@@ -254,18 +227,16 @@ async def prepare_change_request(
             resolution_result=resolution_result,
             projection_result=projection_result,
             outcome_summary=outcome_summary,
-            pending_confirmation_report=pending_confirmation_report,
+            pending_confirmation_report=None,
             preflight_result=preflight_result,
             pending_deployment=pending_deployment,
             change_package=change_package,
             direct_fk_diagnostics=direct_fk_diagnostics,
             tracked_row_diagnostics=row_diagnostics,
-            binding_set_diagnostics=binding_set_diagnostics,
-            rejected_binding_set_uuid=rejected_binding_set_uuid,
+            binding_set_diagnostics=[],
         )
     except Exception as exc:
-        if not reject_state["attempted"]:
-            await _reject_after_exception(exc, sims_client, orchestration_result.binding_set_uuid, orchestration_result.binding_set_state)
+        await _reject_after_exception(exc, sims_client, orchestration_result.binding_set_uuid, orchestration_result.binding_set_state)
         raise
 
 
@@ -277,45 +248,8 @@ async def _reject_after_exception(
 ) -> None:
     """Rejects a proposed Binding Set after an exception and adds the outcome to the exception as a note."""
     if is_rejectable_binding_set(sims_client, binding_set_uuid, binding_set_state):
-        error.add_note(await reject_binding_set(sims_client, str(binding_set_uuid)))
-
-
-def _project_as_if_confirmed(
-    inputs: ResolvedInputs,
-    planned: PlannedBundle,
-    orchestration_result: IdentityOrchestrationResult,
-    approved_existing_target_ids: dict[str, dict[object, int]],
-) -> TargetProjectionResult:
-    """Projects target IDs with the assignments from before rows were blocked for an unconfirmed Binding Set.
-
-    Does not change the orchestration result. Returns an empty projection when no earlier assignments exist.
-    """
-    assignments = orchestration_result.assignments_if_confirmed
-    if assignments is None:
-        return TargetProjectionResult()
-    if inputs.is_staging:
-        assignments = {entity_name: dict(entity_assignments) for entity_name, entity_assignments in assignments.items()}
-        staged_children = resolve_staged_children(planned.tables, inputs.target_model, assignments)
-        for entity_name, entity_assignments in staged_children.assignments.items():
-            assignments.setdefault(entity_name, {}).update(entity_assignments)
-    resolution = resolve_planned_tables(
-        planned.tables,
-        inputs.target_model,
-        assignments,
-        approved_existing_target_ids=approved_existing_target_ids,
-    )
-    pending = (
-        collect_pending_deployment(resolution, inputs.target_model, foreign_key_value_sources=inputs.foreign_key_value_sources)
-        if inputs.is_staging
-        else PendingDeploymentMap()
-    )
-    return project_target_ids(
-        resolution,
-        inputs.target_model,
-        planned_tables=planned.tables,
-        pending=pending,
-        foreign_key_value_sources=inputs.foreign_key_value_sources,
-    )
+        rejection = await reject_binding_set(sims_client, str(binding_set_uuid))
+        error.add_note(rejection.message)
 
 
 def _stopped_before_sims_result(inputs: ResolvedInputs, planned: PlannedBundle, diagnostics: list[str]) -> PreparationResult:
@@ -414,26 +348,4 @@ async def _run_capability_preflight(
         target_model,
         capabilities,
         approved_existing_target_ids=approved_existing_target_ids,
-    )
-
-
-def _build_pending_confirmation_report(
-    submission_context: SubmissionContext,
-    orchestration_result: IdentityOrchestrationResult,
-    resolution_result: IdentityResolutionResult,
-) -> dict[str, Any] | None:
-    """Build the pending confirmation payload when identity work remains blocked."""
-    if (
-        not orchestration_result.binding_set_state
-        or orchestration_result.binding_set_state == "confirmed"
-        or not resolution_result.blocked_rows
-    ):
-        return None
-
-    return asdict(
-        PendingConfirmationReport.create(
-            submission_context,
-            resolution_result,
-            binding_set_state=orchestration_result.binding_set_state,
-        )
     )

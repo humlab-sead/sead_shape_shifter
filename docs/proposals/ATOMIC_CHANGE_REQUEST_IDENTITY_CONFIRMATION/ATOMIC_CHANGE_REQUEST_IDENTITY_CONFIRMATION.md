@@ -2,7 +2,8 @@
 
 ## Status
 
-- **Implemented**.
+**Approved**
+
 - Scope: the order of steps in a Change Request run, and one SIMS policy setting; delivered in one phase
 - Goal: confirm identities only when the package is ready, without a second review
 - Related: [arbodat-taxa review, Q3](../CUTOVER_AND_DEPLOYMENT/ARBODAT_TAXA_REVIEW.md#other-open-questions) and [new classifier rows](../ALLOW_NEW_CLASSIFIER_ROWS.md), which depends on this change
