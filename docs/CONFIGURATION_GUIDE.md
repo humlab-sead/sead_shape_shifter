@@ -69,6 +69,7 @@ metadata:                             # Metadata definitions (required)
   provider_schema: string              # Registered schema code for that provider (required for new projects)
   default_entity: string              # Default entity for `data` entities (optional)
   target_model: string | dict         # Target model spec reference (optional)
+  identity_overrides: mapping         # Per-entity identity strategy overrides (optional)
 ```
 
 ### Fields
@@ -83,6 +84,18 @@ metadata:                             # Metadata definitions (required)
 - **data_provider_code** and **provider_schema**: A complete pair from the reviewed local provider registry. New projects require both values, and project validation reports missing, partial, blank, or unregistered values on the metadata fields. Once assigned, application saves cannot change or remove either value. Existing checked-in projects may remain unbound until the Phase 4 migration; assigning one requires both registered values. Business-key declarations (`entities.*.keys`) remain editable on a bound project; SIMS enforces the ordered key contract for the provider scope before identity work.
 - **default_entity**: Reference to an existing entity used as the default source for `data` type entities
 - **target_model**: Reference to a target model specification. Accepted as a `@load:` directive pointing to a YAML file (`"@load: resources/target_models/sead_standard_model.yml"`) or as an inline mapping. When present, the **Check Conformance** button in the editor validates the project entities against the spec. See [TARGET_MODEL_GUIDE.md](TARGET_MODEL_GUIDE.md) for the workflow and [TARGET_MODEL_SCHEMA_REFERENCE.md](TARGET_MODEL_SCHEMA_REFERENCE.md) for the generated field-level schema reference.
+- **identity_overrides**: Optional mapping from target-model entity names to the paired `identity_tracking: tracked` and `reconciliation: allocate` values. It supports only an entity whose effective shared-model strategy is `reconciled`; the entity must not be an aggregate child or require a database-sequence ID. A nonempty override requires a readable target model. Removing an entry restores the shared-model strategy, and the shared target-model file is never changed.
+
+  ```yaml
+  metadata:
+    target_model: "@load: resources/target_models/sead_standard_model.yml"
+    identity_overrides:
+      site:
+        identity_tracking: tracked
+        reconciliation: allocate
+  ```
+
+  A nonblank `public_id` remains a reference to that ID. A blank `public_id` is sent to SIMS for allocation without a reconciliation specification or per-row New approval; SIMS may match an existing identity instead of issuing a new ID. Every transformed row must have valid, unique declared business keys, including rows with a supplied `public_id`. The existing `nullable_keys` rules apply: nullable components may be missing, but required components must be present. New tracked inserts still require `public_uuid` and a `submission` entity in the target model, and the runtime SIMS capability check still applies. Committed New approvals, sidecar aliases, and saved groups with a New or undecided parent must be resolved or removed before the override can be saved or used.
 
 Provider and schema values are separate codes. A provider can register more than one schema. For example, the `afl_sth` registry record contains these pairs:
 
@@ -123,6 +136,10 @@ metadata:
   provider_schema: archeobotany/arbodat-pilot
   default_entity: sample_data
   target_model: "@load: resources/target_models/sead_standard_model.yml"
+  identity_overrides:
+    site:
+      identity_tracking: tracked
+      reconciliation: allocate
 ```
 
 ## Entity Section

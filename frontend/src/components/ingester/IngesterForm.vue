@@ -1,6 +1,6 @@
 <template>
   <v-card>
-    <v-card-title>
+    <v-card-title class="text-right">
       {{ selectedIngester?.name || 'Dispatch Workflow' }}
     </v-card-title>
 
@@ -9,182 +9,128 @@
         Select a target workflow from the list below to configure dispatch settings.
       </v-alert>
 
-      <v-select
-        v-if="availableIngesters.length > 0"
-        v-model="selectedIngesterKey"
-        :items="availableIngesters"
-        item-title="name"
-        item-value="key"
-        label="Select Workflow *"
-        hint="Choose the target ingestion workflow"
-        persistent-hint
-        prepend-icon="mdi-send"
-        class="mb-4"
-      />
-
-      <v-alert
-        v-if="isSeadChangeRequest"
-        type="info"
-        variant="tonal"
-        class="mb-4"
-        data-test="change-request-requirements"
-      >
-        Change Request uses this saved project's registered provider-schema pair and fixed provider row. Every tracked
-        entity needs declared business keys; missing, blank, or duplicate keys block the run.
-      </v-alert>
+      <FieldTooltip v-if="availableIngesters.length > 0" text="Choose the target ingestion workflow" class="mb-4">
+        <v-select
+          v-model="selectedIngesterKey"
+          :items="availableIngesters"
+          item-title="name"
+          item-value="key"
+          label="Select Workflow *"
+          prepend-icon="mdi-send"
+        />
+      </FieldTooltip>
 
       <v-form v-if="selectedIngesterAllowed" ref="formRef" v-model="formValid">
-        <v-text-field
-          v-if="!isSeadChangeRequest"
-          v-model="form.source"
-          label="Source File Path *"
-          hint="Path to the Excel file to ingest"
-          persistent-hint
-          :rules="[rules.required]"
-          prepend-icon="mdi-file-excel"
-        />
+        <FieldTooltip v-if="!isSeadChangeRequest" text="Path to the Excel file to ingest">
+          <v-text-field
+            v-model="form.source"
+            label="Source File Path *"
+            :rules="[rules.required]"
+            prepend-icon="mdi-file-excel"
+          />
+        </FieldTooltip>
 
         <template v-if="isSeadChangeRequest">
-          <v-alert type="info" variant="tonal" class="mt-4" data-test="sead-change-request-workflow">
-            Change Request uses the normalized tables from this saved project. Validate the project, then generate and
-            review the deploy bundle. Project Execute and application ingester permissions are required.
-          </v-alert>
+          <FieldTooltip :text="submissionNameHelp" class="mt-4">
+            <v-text-field
+              v-model="form.submission_name"
+              label="Submission Name *"
+              :rules="[rules.required]"
+              prepend-icon="mdi-tag"
+            />
+          </FieldTooltip>
 
-          <v-text-field
-            v-model="form.submission_name"
-            label="Submission Name *"
-            hint="Used in pending confirmation guidance and deploy package metadata"
-            persistent-hint
-            :rules="[rules.required]"
-            prepend-icon="mdi-tag"
-            class="mt-4"
-          />
-          <div class="text-caption text-medium-emphasis mb-2">
-            {{
-              isSubmissionNameProjectDerived
-                ? 'Auto-derived from the active project and selected datatype until you override it.'
-                : 'Operator override for this run.'
-            }}
-          </div>
+          <v-row class="my-0">
+            <v-col cols="12" sm="4" class="py-0">
+              <FieldTooltip
+                text="Local date and time, YYYY-MM-DD HH:MM:SS. Keep it the same when you rerun after Binding Set confirmation."
+              >
+                <v-text-field
+                  v-model="seadChangeRequest.timestamp"
+                  label="Dispatch Timestamp *"
+                  :rules="[rules.required, rules.submissionTimestamp]"
+                  prepend-icon="mdi-calendar-clock"
+                />
+              </FieldTooltip>
+            </v-col>
+            <v-col cols="12" sm="8" class="py-0">
+              <FieldTooltip text="The datatype must match the approved SEAD change-control values">
+                <v-select
+                  v-model="seadChangeRequest.datatype"
+                  :items="approvedDatatypes"
+                  label="Approved Datatype *"
+                  :rules="[rules.required]"
+                  prepend-icon="mdi-shape"
+                />
+              </FieldTooltip>
+            </v-col>
+          </v-row>
 
-          <v-text-field
-            :model-value="effectiveProjectName"
-            label="Project Name *"
-            :hint="'Fixed to the saved project open in this Dispatch tab.'"
-            persistent-hint
-            :rules="[rules.required]"
-            prepend-icon="mdi-folder-outline"
-            readonly
-          />
-          <div class="text-caption text-medium-emphasis mb-2">Project locator is fixed to the open saved project.</div>
+          <FieldTooltip :text="identifierHelp">
+            <v-text-field
+              v-model="seadChangeRequest.identifier"
+              label="Submission Identifier *"
+              :rules="[rules.required, rules.submissionIdentifier]"
+              prepend-icon="mdi-identifier"
+            />
+          </FieldTooltip>
 
-          <v-text-field
-            v-model="seadChangeRequest.timestamp"
-            label="Dispatch Timestamp *"
-            hint="Keep this stable when rerunning after Binding Set confirmation"
-            persistent-hint
-            :rules="[rules.required, rules.submissionTimestamp]"
-            prepend-icon="mdi-calendar-clock"
-            type="datetime-local"
-          />
-          <div class="text-caption text-medium-emphasis mb-2">Operator-entered for this run.</div>
+          <FieldTooltip :text="descriptionHelp">
+            <v-textarea
+              v-model="seadChangeRequest.description"
+              label="Description"
+              :rules="[rules.singleLineDescription]"
+              prepend-icon="mdi-text"
+              rows="2"
+              auto-grow
+            />
+          </FieldTooltip>
 
-          <v-select
-            v-model="seadChangeRequest.datatype"
-            :items="approvedDatatypes"
-            label="Approved Datatype *"
-            hint="The datatype must match the approved SEAD change-control values"
-            persistent-hint
-            :rules="[rules.required]"
-            prepend-icon="mdi-shape"
-          />
-          <div class="text-caption text-medium-emphasis mb-2">Operator-selected for this run.</div>
+          <v-row class="my-0">
+            <v-col cols="12" sm="4" class="py-0">
+              <FieldTooltip text="Optional change-control issue ID or URL used in SQL headers and metadata">
+                <v-text-field v-model="seadChangeRequest.issue_identifier" label="Issue ID" prepend-icon="mdi-pound" />
+              </FieldTooltip>
+            </v-col>
+            <v-col cols="12" sm="8" class="py-0">
+              <FieldTooltip text="Optional author name written into generated package headers">
+                <v-text-field v-model="seadChangeRequest.author" label="Author" prepend-icon="mdi-account" />
+              </FieldTooltip>
+            </v-col>
+          </v-row>
 
-          <v-text-field
-            v-model="seadChangeRequest.identifier"
-            label="Submission Identifier *"
-            hint="A short stable identifier used in bundle naming. Use only A-Z, 0-9, and _."
-            persistent-hint
-            :rules="[rules.required, rules.submissionIdentifier]"
-            prepend-icon="mdi-identifier"
-          />
-          <div class="text-caption text-medium-emphasis mb-2">
-            {{
-              isIdentifierProjectDerived
-                ? 'Auto-derived from the active project name until you override it.'
-                : 'Operator override for this run.'
-            }}
-          </div>
-
-          <v-textarea
-            v-model="seadChangeRequest.description"
-            label="Description"
-            hint="Optional package description shown in deploy metadata"
-            persistent-hint
-            :rules="[rules.singleLineDescription]"
-            rows="2"
-            auto-grow
-          />
-          <div class="text-caption text-medium-emphasis mb-2">
-            {{
-              isDescriptionProjectDerived
-                ? 'Auto-derived from project metadata until you override it.'
-                : 'Operator-entered for this run.'
-            }}
-          </div>
-
-          <v-text-field
-            v-model="seadChangeRequest.issue_identifier"
-            label="Issue ID"
-            hint="Optional change-control issue ID or URL used in SQL headers and metadata"
-            persistent-hint
-            prepend-icon="mdi-pound"
-          />
-
-          <v-text-field
-            v-model="seadChangeRequest.author"
-            label="Author"
-            hint="Optional author name written into generated package headers"
-            persistent-hint
-            prepend-icon="mdi-account"
-          />
-
-          <v-select
-            v-model="deployStrategy"
-            :items="deployStrategyOptions"
-            item-title="title"
-            item-value="value"
-            label="Deploy Output *"
-            hint="Choose which deploy artifact shape to emit after a successful run"
-            persistent-hint
-            prepend-icon="mdi-package-variant-closed"
-          />
-          <div class="text-caption text-medium-emphasis mb-2">Operator-selected for this run.</div>
-
-          <v-alert type="info" variant="tonal" density="compact" class="mt-2" data-test="deploy-strategy-guidance">
-            {{ currentDeployStrategyGuidance }}
-          </v-alert>
+          <FieldTooltip
+            text="The files to create after a successful run. Context Help in the left sidebar describes each choice."
+          >
+            <v-select
+              v-model="deployStrategy"
+              :items="DEPLOY_STRATEGIES"
+              item-title="title"
+              item-value="value"
+              label="Deploy Output *"
+              prepend-icon="mdi-package-variant-closed"
+            />
+          </FieldTooltip>
         </template>
 
         <template v-else>
-          <v-text-field
-            v-model="form.submission_name"
-            label="Submission Name *"
-            hint="Unique name for this submission"
-            persistent-hint
-            :rules="[rules.required]"
-            prepend-icon="mdi-tag"
-            class="mt-4"
-          />
+          <FieldTooltip text="Unique name for this submission" class="mt-4">
+            <v-text-field
+              v-model="form.submission_name"
+              label="Submission Name *"
+              :rules="[rules.required]"
+              prepend-icon="mdi-tag"
+            />
+          </FieldTooltip>
 
-          <v-text-field
-            v-model="form.data_types"
-            label="Data Types *"
-            hint="Type of data (for example 'dendro', 'ceramics', 'adna')"
-            persistent-hint
-            :rules="[rules.required]"
-            prepend-icon="mdi-shape"
-          />
+          <FieldTooltip text="Type of data (for example 'dendro', 'ceramics', 'adna')">
+            <v-text-field
+              v-model="form.data_types"
+              label="Data Types *"
+              :rules="[rules.required]"
+              prepend-icon="mdi-shape"
+            />
+          </FieldTooltip>
         </template>
 
         <template v-if="!isSeadChangeRequest">
@@ -215,13 +161,9 @@
           <v-expansion-panels class="mt-4">
             <v-expansion-panel title="Advanced Options">
               <v-expansion-panel-text>
-                <v-textarea
-                  v-model="ignoreColumnsText"
-                  label="Ignore Columns"
-                  hint="One pattern per line (e.g., 'date_updated', '*_uuid')"
-                  persistent-hint
-                  rows="3"
-                />
+                <FieldTooltip text="One pattern per line (e.g., 'date_updated', '*_uuid')">
+                  <v-textarea v-model="ignoreColumnsText" label="Ignore Columns" rows="3" />
+                </FieldTooltip>
 
                 <v-switch
                   v-if="!isSeadChangeRequest"
@@ -284,9 +226,7 @@
           </div>
           <div v-if="validationResult.errors.length > 0" class="mt-2">
             <div class="text-caption">Errors:</div>
-            <ul>
-              <li v-for="(error, i) in validationResult.errors" :key="i">{{ error }}</li>
-            </ul>
+            <IngesterMessages :messages="validationResult.errors" />
           </div>
           <div v-if="validationResult.warnings.length > 0" class="mt-2">
             <div class="text-caption">Warnings:</div>
@@ -377,9 +317,34 @@
               <strong>Handoff:</strong> {{ activeDeployArtifactGuidance }}
             </div>
           </div>
-          <div v-else-if="ingestionResult.error_details" class="text-caption mt-2">
-            {{ ingestionResult.error_details }}
+          <IngesterMessages v-else-if="ingestionResult.error_details" :messages="ingestionResult.error_details" />
+        </v-alert>
+
+        <v-alert
+          v-if="isSeadChangeRequest && dryRunResult"
+          :type="dryRunResult.success ? 'success' : 'error'"
+          variant="tonal"
+          class="mt-4"
+          data-test="dry-run-result"
+        >
+          <div class="text-subtitle-2">{{ dryRunResult.message }}</div>
+          <IngesterMessages v-if="dryRunResult.error_details" :messages="dryRunResult.error_details" />
+          <div class="text-body-2 mt-2">
+            SIMS was not contacted. New identities have placeholder IDs, so this Change Request cannot be deployed.
           </div>
+          <div class="text-caption mt-2">
+            <strong>Simulated new identities:</strong> {{ formatCounts(dryRunResult.simulated_new_identities) }}
+          </div>
+          <div class="text-caption">
+            <strong>Skipped SEAD checks:</strong> {{ formatCounts(dryRunResult.skipped_sead_checks) }}
+          </div>
+          <div v-if="dryRunResult.output_path" class="text-caption">
+            <strong>Files:</strong> {{ dryRunResult.output_path }}
+          </div>
+          <div class="text-caption mt-2"><strong>Not checked:</strong></div>
+          <ul class="text-caption">
+            <li v-for="check in dryRunResult.sims_checks_not_made" :key="check">{{ check }}</li>
+          </ul>
         </v-alert>
 
         <v-alert v-if="error" type="error" variant="tonal" class="mt-4" closable @click:close="clearError">
@@ -398,6 +363,19 @@
       >
         <v-icon start>mdi-check-circle</v-icon>
         Validate
+      </v-btn>
+
+      <v-btn
+        v-if="isSeadChangeRequest"
+        color="primary"
+        variant="outlined"
+        data-test="dry-run-button"
+        :loading="isIngesting"
+        :disabled="!formValid || !selectedIngesterAllowed || !canRunSelectedIngester"
+        @click="handleDryRun"
+      >
+        <v-icon start>mdi-test-tube</v-icon>
+        Dry run
       </v-btn>
 
       <v-btn
@@ -420,6 +398,9 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
 import { storeToRefs } from 'pinia'
+import FieldTooltip from '@/components/ingester/FieldTooltip.vue'
+import IngesterMessages from '@/components/ingester/IngesterMessages.vue'
+import { DEPLOY_STRATEGIES, deployStrategyGuidance } from '@/components/ingester/dispatchHelp'
 import { useIngesterStore } from '@/stores/ingester'
 import { useDataSourceStore } from '@/stores/data-source'
 import { useProjectStore } from '@/stores/project'
@@ -448,9 +429,19 @@ const ingesterStore = useIngesterStore()
 const dataSourceStore = useDataSourceStore()
 const projectStore = useProjectStore()
 
-const { selectedIngester, validationResult, ingestionResult, error, isValidating, isIngesting } =
+const { selectedIngester, validationResult, ingestionResult, dryRunResult, error, isValidating, isIngesting } =
   storeToRefs(ingesterStore)
-const { validate, ingest, validateProject, ingestProject, clearError, clearValidation, clearIngestion } = ingesterStore
+const {
+  validate,
+  ingest,
+  validateProject,
+  ingestProject,
+  dryRunProject,
+  clearError,
+  clearValidation,
+  clearIngestion,
+  clearDryRun,
+} = ingesterStore
 const { selectedProject } = storeToRefs(projectStore)
 
 const formRef = ref()
@@ -466,12 +457,6 @@ const approvedDatatypes = [
   'isotope',
   'mal',
   'radiocarbon',
-]
-
-const deployStrategyOptions = [
-  { title: 'Inline SQL Insert Package', value: 'inline_insert' },
-  { title: 'COPY CSV Bundle', value: 'copy_csv' },
-  { title: 'Inline Staging SQL Package', value: 'inline_staging' },
 ]
 
 interface SeadChangeRequestFormState {
@@ -498,10 +483,15 @@ function createBaseForm(): IngestRequest {
   }
 }
 
+/** Returns the current local time as YYYY-MM-DD HH:MM:SS. */
 function createLocalTimestamp(): string {
   const now = new Date()
-  now.setSeconds(0, 0)
-  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace('T', ' ')
+}
+
+/** Converts the displayed timestamp to the ISO-8601 form sent to the backend. */
+function toIsoTimestamp(value: string): string {
+  return value.trim().replace(' ', 'T')
 }
 
 function createSeadChangeRequestState(projectName = ''): SeadChangeRequestFormState {
@@ -591,7 +581,6 @@ const deployArtifactBundleFiles = computed(() => {
   return Object.keys(deployArtifact.value?.bundle_files ?? {})
 })
 
-const currentDeployStrategyGuidance = computed(() => deployStrategyGuidance(deployStrategy.value))
 const activeDeployArtifactGuidance = computed(() => {
   const resolvedStrategy = String(deployArtifactMetadata.value?.deploy_strategy || deployStrategy.value)
   return deployStrategyGuidance(resolvedStrategy)
@@ -623,6 +612,30 @@ const isDescriptionProjectDerived = computed(() => {
     !!defaultProjectDescription.value && seadChangeRequest.value.description.trim() === defaultProjectDescription.value
   )
 })
+const submissionNameHelp = computed(() =>
+  withValueOrigin(
+    'Used in pending confirmation guidance and deploy package metadata.',
+    projectDerivedSubmissionName.value,
+    isSubmissionNameProjectDerived.value,
+    'the active project and selected datatype'
+  )
+)
+const identifierHelp = computed(() =>
+  withValueOrigin(
+    'A short stable identifier used in bundle naming. Use only A-Z, 0-9, and _.',
+    projectDerivedIdentifier.value,
+    isIdentifierProjectDerived.value,
+    'the active project name'
+  )
+)
+const descriptionHelp = computed(() =>
+  withValueOrigin(
+    'Optional package description shown in deploy metadata.',
+    defaultProjectDescription.value,
+    isDescriptionProjectDerived.value,
+    'project metadata'
+  )
+)
 
 watch(
   () => [
@@ -761,7 +774,7 @@ const rules = {
       return true
     }
 
-    return isValidSubmissionTimestamp(value) || 'Enter a valid ISO-8601 local datetime'
+    return isValidSubmissionTimestamp(value) || 'Use the format YYYY-MM-DD HH:MM:SS'
   },
   submissionIdentifier: (value: string) => {
     if (!isSeadChangeRequest.value) {
@@ -800,12 +813,15 @@ function createSubmissionNameDefault(projectName: string, datatype: string): str
   return nameParts.join('_')
 }
 
+/** Checks the format and that the date and time exist, so 2026-02-30 is rejected. */
 function isValidSubmissionTimestamp(value: string): boolean {
-  if (!value.trim()) {
+  if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value.trim())) {
     return false
   }
 
-  return !Number.isNaN(new Date(value).getTime())
+  const isoTimestamp = toIsoTimestamp(value)
+  const parsed = new Date(`${isoTimestamp}Z`)
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(isoTimestamp)
 }
 
 function isValidSubmissionIdentifier(value: string): boolean {
@@ -823,20 +839,21 @@ function isValidDescription(value: string): boolean {
   return !/[\r\n]/.test(normalizedDescription) && normalizedDescription.length < 80
 }
 
-function deployStrategyGuidance(strategy: string): string {
-  if (strategy === 'copy_csv') {
-    return 'Review the emitted SQL, manifest, and compressed table payload files before handing the bundle to the controlled SCCS runtime.'
+/** Adds to a field's help text whether its value still comes from the project. Adds nothing when the project has no value. */
+function withValueOrigin(help: string, projectValue: string, isProjectDerived: boolean, origin: string): string {
+  if (!projectValue) {
+    return help
   }
 
-  if (strategy === 'inline_staging') {
-    return 'Use this when the delivery adds child rows: the database assigns their IDs when the deploy SQL runs. The server needs a staging target schema.'
-  }
-
-  return 'Review the generated deploy, revert, and verify SQL files plus the manifest before handing the package to the operator who will execute it.'
+  return `${help} ${isProjectDerived ? `Auto-derived from ${origin} until you change it.` : 'Changed for this run.'}`
 }
 
 function formatList(values: string[]): string {
   return values.length > 0 ? values.join(', ') : 'None'
+}
+
+function formatCounts(counts: Record<string, number>): string {
+  return formatList(Object.entries(counts).map(([name, count]) => `${name}: ${count}`))
 }
 
 function applyIngesterDefaults() {
@@ -894,7 +911,7 @@ function buildSubmissionContext(): SubmissionContextInput | undefined {
     submission_name: normalizeSubmissionName(form.value.submission_name),
     project_name: effectiveProjectName.value,
     data_provider_code: dataProviderCode.value,
-    timestamp: seadChangeRequest.value.timestamp,
+    timestamp: toIsoTimestamp(seadChangeRequest.value.timestamp),
     datatype: seadChangeRequest.value.datatype,
     identifier: normalizeSubmissionIdentifier(seadChangeRequest.value.identifier),
     description: seadChangeRequest.value.description.trim() || undefined,
@@ -908,7 +925,7 @@ function buildProjectRequest(): ProjectIngesterRequest {
     project_name: routeProjectName.value,
     submission_context: {
       submission_name: normalizeSubmissionName(form.value.submission_name),
-      timestamp: seadChangeRequest.value.timestamp,
+      timestamp: toIsoTimestamp(seadChangeRequest.value.timestamp),
       datatype: seadChangeRequest.value.datatype,
       identifier: normalizeSubmissionIdentifier(seadChangeRequest.value.identifier),
       description: seadChangeRequest.value.description.trim() || undefined,
@@ -967,6 +984,7 @@ async function handleIngest() {
 
   clearValidation()
   clearIngestion()
+  clearDryRun()
   clearError()
 
   if (isSeadChangeRequest.value) {
@@ -974,6 +992,21 @@ async function handleIngest() {
   } else {
     await ingest(buildIngestRequest())
   }
+}
+
+async function handleDryRun() {
+  if (!isSeadChangeRequest.value || !selectedIngesterAllowed.value || !canRunSelectedIngester.value) return
+
+  const validationState = await formRef.value?.validate?.()
+  if (validationState && validationState.valid === false) return
+  if (!formValid.value) return
+
+  clearValidation()
+  clearIngestion()
+  clearDryRun()
+  clearError()
+
+  await dryRunProject(buildProjectRequest())
 }
 
 function resetForm() {
@@ -989,6 +1022,7 @@ function resetForm() {
   applyIngesterDefaults()
   clearValidation()
   clearIngestion()
+  clearDryRun()
   clearError()
 }
 

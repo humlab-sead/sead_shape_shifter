@@ -59,6 +59,8 @@ export interface ValidateResponse {
   warnings: string[]
   infos: string[]
   pending_confirmation_report?: PendingConfirmationReport
+  /** SIMS answered HTTP 409, so a run ID that was used before cannot be used again. */
+  run_id_conflict?: boolean
 }
 
 export interface IngestRequest {
@@ -105,6 +107,23 @@ export interface IngestResponse {
   run_id?: string | null
   deploy_artifact?: DeployArtifact
   pending_confirmation_report?: PendingConfirmationReport
+  /** SIMS answered HTTP 409, so a run ID that was used before cannot be used again. */
+  run_id_conflict?: boolean
+  output_expectation_results: OutputExpectationResult[]
+}
+
+export interface DryRunResponse {
+  success: boolean
+  message: string
+  output_path?: string | null
+  error_details?: string | null
+  scope_name?: string | null
+  run_id?: string | null
+  /** Number of distinct new SIMS identities per entity. */
+  simulated_new_identities: Record<string, number>
+  /** Number of SEAD lookups per table that were not made because they contain a placeholder ID. */
+  skipped_sead_checks: Record<string, number>
+  sims_checks_not_made: string[]
   output_expectation_results: OutputExpectationResult[]
 }
 

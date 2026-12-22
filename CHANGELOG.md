@@ -1,3 +1,39 @@
+# [2.17.0](https://github.com/humlab-sead/sead_shape_shifter/compare/v2.16.0...v2.17.0) (2026-12-21)
+
+
+### Features
+
+* **frontend:** move dispatch help to tooltips and context help ([d6b669f](https://github.com/humlab-sead/sead_shape_shifter/commit/d6b669f9540ab1c4d6838f62a0b0a0916fb364d4))
+
+# [2.16.0](https://github.com/humlab-sead/sead_shape_shifter/compare/v2.15.0...v2.16.0) (2026-12-21)
+
+
+### Bug Fixes
+
+* **frontend:** group ingester errors per entity ([a823f8c](https://github.com/humlab-sead/sead_shape_shifter/commit/a823f8c8eccc17df4d2023e3903c48ee05c0d2ee))
+* **ingester:** return 400 for data errors in project routes ([c348bec](https://github.com/humlab-sead/sead_shape_shifter/commit/c348bec700fbe323c50e141a3c930120a2e0989d))
+
+
+### Features
+
+* **ingester:** add a dry run for change requests ([f5b3e5f](https://github.com/humlab-sead/sead_shape_shifter/commit/f5b3e5f73c9fa5c8fbbd11dc6c566ea5305600d5))
+
+# [2.15.0](https://github.com/humlab-sead/sead_shape_shifter/compare/v2.14.0...v2.15.0) (2026-12-20)
+
+
+### Bug Fixes
+
+* **target-model:** check required values only in new rows ([eabcf72](https://github.com/humlab-sead/sead_shape_shifter/commit/eabcf72f0c6b82fd5f68131842f543e6a3a6afda))
+* **validation:** reject public_id fills that give wrong IDs ([9d46b7c](https://github.com/humlab-sead/sead_shape_shifter/commit/9d46b7cbde819c5c96f502709dd800d6e7dfea1f))
+* **ingesters:** write only what the target model lists ([d5453e7](https://github.com/humlab-sead/sead_shape_shifter/commit/d5453e78a0f3232bb4ea584c31906975e08de2f3)), closes [#829](https://github.com/humlab-sead/sead_shape_shifter/issues/829) [#1021](https://github.com/humlab-sead/sead_shape_shifter/issues/1021)
+
+
+### Features
+
+* **validation:** let an extra column fill public_id ([ebf85df](https://github.com/humlab-sead/sead_shape_shifter/commit/ebf85df2570eb8c9dcadf2c9f2897d42778a06e4)), closes [#1023](https://github.com/humlab-sead/sead_shape_shifter/issues/1023)
+* **target-models:** support change requests from taxa-only projects ([d0f80e4](https://github.com/humlab-sead/sead_shape_shifter/commit/d0f80e43d3b72943bb597d23f2b79296629a0f1f))
+* **deployment:** sync provider registry and target models to hosts ([7c001a6](https://github.com/humlab-sead/sead_shape_shifter/commit/7c001a63252aa160fa172e93206fcb06fb9dab95))
+
 # [2.14.0](https://github.com/humlab-sead/sead_shape_shifter/compare/v2.13.1...v2.14.0) (2026-12-20)
 
 

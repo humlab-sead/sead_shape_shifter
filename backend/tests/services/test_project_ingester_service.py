@@ -1,25 +1,39 @@
 """Tests for guarded project-to-ingester composition."""
 
+import csv
 import json
+import re
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
+import httpx
 import pandas as pd
 import pytest
 
 from backend.app.authorization.models import Action, AuthorizedResource, Principal, ResourceRecord, ResourceType
 from backend.app.core.config import Settings
+from backend.app.exceptions import ResourceNotFoundError
 from backend.app.ingesters.protocol import IngesterMetadata, IngestionResult, ValidationResult
 from backend.app.mappers.project_mapper import ProjectMapper
 from backend.app.models.ingester import ProjectIngesterRequest, ProjectSubmissionOptions
 from backend.app.models.project import Project, ProjectMetadata
+from backend.app.services import ingester_runtime as ingester_runtime_module
 from backend.app.services import project_ingester_service as project_ingester_module
+from backend.app.services.change_request_dry_run import DryRunTargetChecker
 from backend.app.services.project_data_provider_service import ProjectDataProviderError
 from backend.app.services.project_ingester_service import ProjectIngesterConfigurationError, ProjectIngesterService
-from backend.tests.ingesters.tracked_model_helpers import ProviderRowChecker, tracked_uuid, with_tracked_rows
+from backend.tests.ingesters.tracked_model_helpers import (
+    PROVIDER_ID,
+    SUBMISSION_COLUMNS,
+    SUBMISSION_ENTITIES,
+    ProviderRowChecker,
+    tracked_uuid,
+    with_tracked_rows,
+)
 from ingesters.sead_change_request.contracts import TrustedProjectContext
 from ingesters.sead_change_request.ingester import SeadChangeRequestIngester
 from ingesters.sead_change_request.input_resolution import TRUSTED_PROJECT_CONTEXT_KEY
@@ -33,6 +47,7 @@ from src.reconciliation.mapping_model import (
     LocalOnlyApproval,
     MappingCatalog,
     Metadata,
+    encode_local_key,
 )
 from src.reconciliation.model import (
     DecisionStatus,
@@ -707,6 +722,14 @@ async def test_project_operations_reject_sidecar_for_different_project(monkeypat
     assert not FakeTableIngester.instances
 
 
+def test_unknown_ingester_raises_resource_not_found(monkeypatch) -> None:
+    """An ingester that is not registered is reported as missing, not as a data error."""
+    monkeypatch.setattr(project_ingester_module, "get_ingester_registry", lambda: SimpleNamespace(get=lambda key: None))
+
+    with pytest.raises(ResourceNotFoundError, match="Ingester 'unknown' not found"):
+        ProjectIngesterService._get_table_ingester("unknown")
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("method_name", ["validate_project_tables", "ingest_project_tables"])
 async def test_direct_call_rejects_unvalidated_request_object_before_loading(monkeypatch, method_name) -> None:
@@ -767,6 +790,26 @@ async def test_project_specification_exception_returns_project_error(monkeypatch
     assert result.message == "Project validation failed"
     assert "bad project" in (result.error_details or "")
     assert not calls
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("run_id_conflict", [True, False])
+async def test_run_id_conflict_is_returned_from_validation_and_ingestion(monkeypatch, tmp_path, run_id_conflict) -> None:
+    """The client needs the conflict to know that the next run must have a new run ID."""
+    project_service, _calls = install_common_mocks(monkeypatch)
+    monkeypatch.setattr(FakeTableIngester, "validation_result", ValidationResult(is_valid=False, run_id_conflict=run_id_conflict))
+    monkeypatch.setattr(
+        FakeTableIngester,
+        "ingestion_result",
+        IngestionResult(success=False, message="Identity resolution incomplete", run_id_conflict=run_id_conflict),
+    )
+    service = project_ingester_service(project_service, runtime_settings=settings(tmp_path))
+
+    validation = await service.validate_project_tables("sead_change_request", authorized_project(), request())
+    ingestion = await service.ingest_project_tables("sead_change_request", authorized_project(), request())
+
+    assert validation.run_id_conflict is run_id_conflict
+    assert ingestion.run_id_conflict is run_id_conflict
 
 
 @pytest.mark.asyncio
@@ -1888,3 +1931,371 @@ async def test_saved_project_with_its_fixed_provider_row_writes_a_submission(mon
     for table in ("tbl_submissions", "tbl_datasets"):
         assert any(table in line for line in writes), writes
     assert not any("tbl_data_providers" in line for line in writes), writes
+
+
+EXISTING_SITE_ID = 500
+EXISTING_TYPE_ID = 700
+
+
+def dry_run_target_model() -> dict[str, Any]:
+    """Build a model with tracked, reconciled, child, bridge and sequence-backed entities."""
+    return {
+        "model": {"name": "Dry Run Test Model", "version": "0.1.0"},
+        "entities": {
+            **SUBMISSION_ENTITIES,
+            "submission": {**SUBMISSION_ENTITIES["submission"], "columns": SUBMISSION_COLUMNS},
+            "feature_type": {
+                "role": "classifier",
+                "public_id": "feature_type_id",
+                "public_uuid": "feature_type_uuid",
+                "target_table": "tbl_feature_types",
+                "reconciliation": "reconcile-exact",
+                "columns": {"feature_type_name": {"type": "string"}},
+            },
+            "site": {
+                "role": "fact",
+                "public_id": "site_id",
+                "public_uuid": "site_uuid",
+                "target_table": "tbl_sites",
+                "columns": {"site_name": {"type": "string"}},
+            },
+            "sample_group": {
+                "role": "fact",
+                "public_id": "sample_group_id",
+                "public_uuid": "sample_group_uuid",
+                "target_table": "tbl_sample_groups",
+                "foreign_keys": [{"entity": "site", "required": True}],
+            },
+            "site_feature": {
+                "role": "bridge",
+                "target_table": "tbl_site_features",
+                "unique_sets": [["site_id", "feature_type_id"]],
+                "foreign_keys": [{"entity": "site", "required": True}, {"entity": "feature_type", "required": True}],
+            },
+            "site_note": {
+                "role": "fact",
+                "identity_tracking": "child",
+                "aggregate_parent": "site",
+                "public_id": "site_note_id",
+                "public_id_generation": "database_sequence",
+                "target_table": "tbl_site_notes",
+                "columns": {"note": {"type": "string"}},
+                "foreign_keys": [{"entity": "site", "required": True}],
+            },
+        },
+        "constraints": [],
+    }
+
+
+def dry_run_tables() -> dict[str, pd.DataFrame]:
+    """Build new, existing, grouped, child, bridge and sequence-backed rows."""
+    return {
+        "feature_type": pd.DataFrame(
+            {
+                "system_id": [1, 2, 3],
+                "feature_type_id": pd.Series([None, None, EXISTING_TYPE_ID], dtype="object"),
+                "feature_type_name": ["Pit", "Pits", "Hearth"],
+            }
+        ),
+        "site": pd.DataFrame(
+            {
+                "system_id": [1, 2, 3],
+                "site_id": pd.Series([None, None, EXISTING_SITE_ID], dtype="object"),
+                "site_name": ["New 1", "New 2", "Old"],
+            }
+        ),
+        "sample_group": pd.DataFrame({"system_id": [1, 2], "sample_group_id": [None, None], "site_id": [1, 2], "group_name": ["G1", "G2"]}),
+        "site_feature": pd.DataFrame({"system_id": [1, 2], "site_id": [1, 3], "feature_type_id": [2, 3]}),
+        "site_note": pd.DataFrame({"system_id": [1], "site_note_id": [None], "site_id": [1], "note": ["A note"]}),
+    }
+
+
+def dry_run_trusted_context() -> TrustedProjectContext:
+    """Approve 'Pit' as New with 'Pits' grouped under it, and link 'Hearth' to its existing ID."""
+    key = {name: encode_local_key(["feature_type_name"], [name]) for name in ("Pit", "Pits", "Hearth")}
+    owner = LinkOwner(entity_name="feature_type", target_field="feature_type_name")
+    return TrustedProjectContext(
+        project_name="pilot",
+        provider_code="SEAD",
+        provider_schema="pilot",
+        scope_name="provider://pilot",
+        data_provider_id=PROVIDER_ID,
+        business_keys={
+            "feature_type": ("feature_type_name",),
+            "site": ("site_name",),
+            "sample_group": ("group_name",),
+        },
+        mapping_project_name="pilot",
+        local_key_columns_by_entity={"feature_type": ("feature_type_name",)},
+        local_only_approvals={"feature_type": {key["Pit"]: LocalOnlyApproval(owner=owner, committed_at=datetime(2026, 12, 1, tzinfo=UTC))}},
+        verified_local_only_approval_owners={"feature_type": {key["Pit"]: owner}},
+        verified_local_only_aliases={"feature_type": {key["Pits"]: key["Pit"]}},
+        verified_reconciliation_links={"feature_type": {key["Hearth"]: EXISTING_TYPE_ID}},
+    )
+
+
+class _RecordingSeadChecker(ProviderRowChecker):
+    """Record every SEAD lookup, and hand out sequence IDs only when a test allows it."""
+
+    sequence_ids: list[int] = []
+
+    def __init__(self, **_connection: Any) -> None:
+        self.lookups: list[tuple[str, list[Any]]] = []
+        self.remaining_ids = list(self.sequence_ids)
+
+    async def row_exists(self, table_name: str, filters: dict[str, object]) -> bool:
+        self.lookups.append((table_name, list(filters.values())))
+        return await super().row_exists(table_name, filters)
+
+    async def target_id_exists(self, table_name: str, public_id_column: str, target_id: int) -> bool:
+        self.lookups.append((table_name, [target_id]))
+        return False
+
+    async def reserve_database_id(self, table_name: str, public_id_column: str) -> int:  # pylint: disable=unused-argument
+        if not self.remaining_ids:
+            raise AssertionError("A dry run must not call nextval")
+        return self.remaining_ids.pop(0)
+
+
+@pytest.fixture(name="dry_run_setup")
+def _dry_run_setup(monkeypatch, tmp_path):
+    """Return a service for the dry-run project with real dependencies, and fail on any SIMS network request."""
+    tables = dry_run_tables()
+    project_service, _ = install_common_mocks(monkeypatch, registry_ingester=SeadChangeRequestIngester, table_store=tables)
+    mapped = core_project(target_model=dry_run_target_model())
+    monkeypatch.setattr(project_ingester_module.ProjectMapper, "to_core", staticmethod(lambda project: mapped))
+    checkers: list[_RecordingSeadChecker] = []
+
+    def build_checker(**connection: Any) -> _RecordingSeadChecker:
+        checkers.append(_RecordingSeadChecker(**connection))
+        return checkers[-1]
+
+    monkeypatch.setattr(ingester_runtime_module, "SeadChangeRequestTargetCollisionChecker", build_checker)
+
+    async def refuse(self, sims_request):  # pylint: disable=unused-argument
+        raise AssertionError(f"A dry run must not send {sims_request.method} {sims_request.url}")
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", refuse)
+
+    projects_dir = tmp_path / "projects"
+    (projects_dir / "pilot").mkdir(parents=True)
+
+    def build(strategy: str | None = None, **overrides: Any) -> ProjectIngesterService:
+        if strategy == "inline_staging":
+            del tables["site_feature"]  # Inline staging cannot write a bridge without its own ID.
+        values = {"PROJECTS_DIR": projects_dir, "INGEST_OUTPUT_DIR": None, "INGEST_STAGING_TARGET_SCHEMA": "public", **overrides}
+        return project_ingester_service(
+            project_service,
+            provider_service=FakeProjectDataProviderService(dry_run_trusted_context()),
+            runtime_settings=settings(tmp_path, **values),
+        )
+
+    return SimpleNamespace(build=build, checkers=checkers, dry_runs=projects_dir / "pilot" / "output" / "dry-runs")
+
+
+def dry_run_request(strategy: str | None = None) -> ProjectIngesterRequest:
+    """Build a dry-run request with a fixed run ID."""
+    base = request()
+    context = base.submission_context.model_copy(update={"run_id": "run-1"})
+    return base.model_copy(update={"submission_context": context, "deploy_strategy": strategy})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("strategy", ["inline_insert", "copy_csv", "inline_staging"])
+async def test_dry_run_creates_a_blocked_change_request_without_sims(dry_run_setup, strategy) -> None:
+    """A dry run completes for every deploy strategy, without INGEST_OUTPUT_DIR and without SIMS."""
+    result = await dry_run_setup.build(strategy).dry_run_project_tables(
+        "sead_change_request", authorized_project(), dry_run_request(strategy)
+    )
+
+    assert result.success is True, result.error_details
+    assert result.run_id == "run-1"
+    assert result.scope_name == "provider://pilot"
+    assert result.simulated_new_identities == {"submission": 1, "feature_type": 1, "site": 2, "sample_group": 2}
+    assert len(result.sims_checks_not_made) == 5
+    assert result.message == "Dry run completed"
+
+    folder = Path(result.output_path)
+    assert folder.parent == dry_run_setup.dry_runs
+    assert {path.name for path in folder.iterdir() if path.is_file()} == {"sims-requests.json", "identities.csv"}
+    manifest = json.loads(next(folder.rglob("manifest.json")).read_text(encoding="utf-8"))
+    assert manifest["dry_run"] is True
+    assert manifest["deploy_strategy"] == strategy
+    deploy_sql = next(folder.rglob("deploy/*.sql")).read_text(encoding="utf-8")
+    assert deploy_sql.index("RAISE EXCEPTION 'This change request is from a dry run") < deploy_sql.index("SET CONSTRAINTS")
+
+
+@pytest.mark.asyncio
+async def test_dry_run_ids_come_from_one_counter_and_children_refer_to_them(dry_run_setup) -> None:
+    """New, shared, existing, child and sequence-backed rows get consistent IDs in the generated SQL."""
+    result = await dry_run_setup.build().dry_run_project_tables("sead_change_request", authorized_project(), dry_run_request())
+
+    assert result.success is True, result.error_details
+    folder = Path(result.output_path)
+    with (folder / "identities.csv").open(encoding="utf-8", newline="") as file:
+        identities = list(csv.DictReader(file))
+    requests = json.loads((folder / "sims-requests.json").read_text(encoding="utf-8"))
+    resolve = next(entry for entry in requests if entry["path"] == "/identity/resolve")
+    assert len(identities) == len(resolve["body"]["requests"])
+
+    by_entity: dict[str, list[dict[str, str]]] = {}
+    for row in identities:
+        by_entity.setdefault(row["entity"], []).append(row)
+    assert [row["kind"] for row in by_entity["feature_type"]] == ["new", "existing", "shared"]
+    new_type, existing_type, shared_type = (int(row["id"]) for row in by_entity["feature_type"])
+    assert existing_type == EXISTING_TYPE_ID
+    assert shared_type == new_type
+    sites = [int(row["id"]) for row in by_entity["site"]]
+    groups = [int(row["id"]) for row in by_entity["sample_group"]]
+
+    sql = next(folder.rglob("deploy/*.sql")).read_text(encoding="utf-8")
+    note = re.search(r'INSERT INTO "tbl_site_notes" \("site_note_id", "site_id", "note"\) VALUES \((-\d+), (-\d+)', sql)
+    assert note is not None
+    note_id, note_site_id = (int(value) for value in note.groups())
+    assert note_site_id == sites[0]
+    new_ids = [int(by_entity["submission"][0]["id"]), new_type, *sites, *groups, note_id]
+    assert sorted(new_ids, reverse=True) == list(range(-1000000001, -1000000001 - len(new_ids), -1))
+
+    group_rows = re.findall(r'INSERT INTO "tbl_sample_groups" \((.*?)\) VALUES \((.*?)\);', sql)
+    values = [dict(zip(columns.split(", "), row.split(", "), strict=True)) for columns, row in group_rows]
+    assert [(int(row['"sample_group_id"']), int(row['"site_id"'])) for row in values] == list(zip(groups, sites, strict=True))
+
+
+@pytest.mark.asyncio
+async def test_dry_run_sends_only_real_values_to_sead(dry_run_setup) -> None:
+    """Lookups with a placeholder are skipped and reported; the others still run."""
+    result = await dry_run_setup.build().dry_run_project_tables("sead_change_request", authorized_project(), dry_run_request())
+
+    assert result.success is True, result.error_details
+    (checker,) = dry_run_setup.checkers
+    assert ("tbl_data_providers", [PROVIDER_ID, "SEAD"]) in checker.lookups
+    assert ("tbl_site_features", [EXISTING_SITE_ID, EXISTING_TYPE_ID]) in checker.lookups
+    sent_numbers = [value for _, values in checker.lookups for value in values if not isinstance(value, str)]
+    assert all(value > 0 for value in sent_numbers), checker.lookups
+    assert result.skipped_sead_checks == {
+        "tbl_submissions": 1,
+        "tbl_feature_types": 1,
+        "tbl_sites": 2,
+        "tbl_sample_groups": 2,
+        "tbl_site_features": 1,
+        "tbl_site_notes": 1,
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("strategy", ["inline_insert", "inline_staging"])
+async def test_dry_run_records_the_requests_a_normal_run_sends(monkeypatch, dry_run_setup, tmp_path, strategy) -> None:
+    """Given the same SIMS answers, a normal run sends the same paths and bodies."""
+    service = dry_run_setup.build(strategy, INGEST_OUTPUT_DIR=tmp_path / "generated", SIMS_CONTRACT_REGISTRATION_TOKEN="s3cret-token")
+    dry_run = await service.dry_run_project_tables("sead_change_request", authorized_project(), dry_run_request(strategy))
+    assert dry_run.success is True, dry_run.error_details
+    saved = (Path(dry_run.output_path) / "sims-requests.json").read_text(encoding="utf-8")
+    recorded = json.loads(saved)
+    assert "s3cret-token" not in saved
+    assert not (tmp_path / "generated").exists()
+
+    answers = [entry["answer"] for entry in recorded]
+    sent: list[dict[str, Any]] = []
+
+    async def replay(self, sims_request):  # pylint: disable=unused-argument
+        content = await sims_request.aread()
+        body = json.loads(content) if content else None
+        sent.append({"method": sims_request.method, "path": sims_request.url.path, "body": body})
+        return httpx.Response(200, json=answers[len(sent) - 1], request=sims_request)
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", replay)
+    note_id = -1000000001  # The dry run reserves the sequence-backed ID first.
+    monkeypatch.setattr(_RecordingSeadChecker, "sequence_ids", [note_id])
+    normal = await service.ingest_project_tables("sead_change_request", authorized_project(), dry_run_request(strategy))
+
+    assert normal.success is True, normal.error_details
+    assert sent == [{key: entry[key] for key in ("method", "path", "body")} for entry in recorded]
+    assert [entry["path"] for entry in sent][:3] == ["/identity/capabilities", "/identity/scope-contracts", "/identity/resolve"]
+    # Apart from the error at the start, the dry run wrote the same deploy file.
+    dry_run_sql = next(Path(dry_run.output_path).rglob("deploy/*.sql")).read_text(encoding="utf-8")
+    normal_sql = next(Path(normal.output_path).rglob("deploy/*.sql")).read_text(encoding="utf-8")
+    assert re.sub(r"DO \$dry_run\$.*?\$dry_run\$;\n", "", dry_run_sql, flags=re.DOTALL) == normal_sql
+
+
+@pytest.mark.asyncio
+async def test_dry_run_of_a_nested_project_uses_its_own_folder(monkeypatch, dry_run_setup, tmp_path) -> None:
+    """The folder comes from the authorized project name."""
+    service = dry_run_setup.build()
+    context = replace(dry_run_trusted_context(), project_name="group:project", mapping_project_name="group:project")
+    monkeypatch.setattr(service, "project_data_provider_service", FakeProjectDataProviderService(context))
+    body = dry_run_request().model_copy(update={"project_name": "group:project"})
+
+    result = await service.dry_run_project_tables("sead_change_request", authorized_project(locator="group:project"), body)
+
+    assert result.success is True, result.error_details
+    assert Path(result.output_path).parent == tmp_path / "projects" / "group" / "project" / "output" / "dry-runs"
+
+
+@pytest.mark.asyncio
+async def test_dry_run_that_fails_before_the_first_request_leaves_no_folder(monkeypatch, dry_run_setup) -> None:
+    """A provider row that SEAD does not have stops the run before any SIMS request."""
+
+    async def missing(self, table_name, filters):  # pylint: disable=unused-argument
+        return False
+
+    monkeypatch.setattr(_RecordingSeadChecker, "row_exists", missing)
+
+    result = await dry_run_setup.build().dry_run_project_tables("sead_change_request", authorized_project(), dry_run_request())
+
+    assert result.success is False
+    assert "No SEAD data provider row matches" in (result.error_details or "")
+    assert result.output_path is None
+    assert not list(dry_run_setup.dry_runs.iterdir())
+
+
+@pytest.mark.asyncio
+async def test_dry_run_that_fails_after_a_request_keeps_the_request_files(monkeypatch, dry_run_setup) -> None:
+    """A collision in SEAD fails the run, and the two request files remain."""
+
+    async def exists(self, table_name, filters):  # pylint: disable=unused-argument
+        return True
+
+    monkeypatch.setattr(_RecordingSeadChecker, "row_exists", exists)
+
+    result = await dry_run_setup.build().dry_run_project_tables("sead_change_request", authorized_project(), dry_run_request())
+
+    assert result.success is False
+    assert result.error_details
+    assert {path.name for path in Path(result.output_path).iterdir()} == {"sims-requests.json", "identities.csv"}
+    assert result.simulated_new_identities["site"] == 2
+
+
+@pytest.mark.asyncio
+async def test_dry_run_hides_the_text_of_an_unexpected_error(monkeypatch, dry_run_setup) -> None:
+    """An unexpected exception becomes a failed result with the folder path and without the exception text."""
+
+    async def fail(self, table_name, public_id_column, target_id):  # pylint: disable=unused-argument
+        raise RuntimeError("secret connection detail")
+
+    monkeypatch.setattr(DryRunTargetChecker, "target_id_exists", fail)
+
+    result = await dry_run_setup.build().dry_run_project_tables("sead_change_request", authorized_project(), dry_run_request())
+
+    assert result.success is False
+    assert "secret" not in result.model_dump_json()
+    assert (Path(result.output_path) / "sims-requests.json").is_file()
+
+
+@pytest.mark.asyncio
+async def test_dry_run_stops_before_the_ingester_like_a_normal_run(dry_run_setup) -> None:
+    """Missing target database settings fail the dry run without creating a folder."""
+    result = await dry_run_setup.build(INGEST_TARGET_HOST=None).dry_run_project_tables(
+        "sead_change_request", authorized_project(), dry_run_request()
+    )
+
+    assert result.success is False
+    assert "INGEST_TARGET_HOST" in (result.error_details or "")
+    assert result.output_path is None
+    assert not dry_run_setup.dry_runs.exists()
+
+
+@pytest.mark.asyncio
+async def test_dry_run_requires_the_authorized_project(dry_run_setup) -> None:
+    """The dry run applies the same project check as ingestion."""
+    with pytest.raises(PermissionError):
+        await dry_run_setup.build().dry_run_project_tables("sead_change_request", authorized_project(), request("other"))

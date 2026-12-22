@@ -5,9 +5,16 @@ metadata:
   version: 1.0.0
   data_provider_code: swedigarch
   provider_schema: archeobotany/arbodat-taxa
-  default_entity:
+  default_entity: null
   target_model: '@load: ${GLOBAL_TARGET_MODEL_DIR}/sead_taxa_tree_model.yml'
 entities:
+  data_provider:
+    type: fixed
+    public_id: data_provider_id
+    keys: [data_provider_code]
+    columns: [data_provider_id, data_provider_code, data_provider_name, contact_id]
+    values:
+    - [4, swedigarch, Swedish National Infrastructure for Digital Archaeology (Swedigarch), null]
   taxa_tree_order:
     type: openpyxl
     keys: [order_name]
@@ -17,58 +24,61 @@ entities:
       filename: merged_pilot_taxa_TO_shape_shifter_format.xlsx
       location: local
       sheet_name: order
-      range: A1:F2
+      range: 'A1:D2'
     extra_columns:
       record_type_id: 2
   taxa_tree_family:
     type: openpyxl
-    keys: []
-    columns: [family_id, pcode]
+    keys: [family_name]
+    columns: [family_id, family_name, order_name]
     public_id: family_id
     options:
       filename: merged_pilot_taxa_TO_shape_shifter_format.xlsx
       location: local
       sheet_name: family_shape_shift
-      range: A1:B20
+    drop_duplicates: [family_id, family_name, order_name]
     foreign_keys:
     - entity: taxa_tree_order
-      local_keys: [pcode]
-      remote_keys: [pcode]
+      local_keys: [order_name]
+      remote_keys: [order_name]
       how: left
       constraints:
         cardinality: many_to_one
-        allow_unmatched_right: true
-        require_unique_left: false
-        require_unique_right: false
-        allow_row_decrease: false
         allow_unmatched_left: true
+        allow_unmatched_right: true
         allow_null_keys: true
   taxa_tree_genus:
     type: openpyxl
-    keys: []
-    columns: [sead_genus_id, pcode, genus_name]
+    keys: [genus_name]
+    columns: [genus_id, genus_name, family_name]
     public_id: genus_id
     options:
       filename: merged_pilot_taxa_TO_shape_shifter_format.xlsx
       location: local
       sheet_name: genus_shape_shift
+    drop_duplicates: [genus_id, genus_name, family_name]
     foreign_keys:
     - entity: taxa_tree_family
-      local_keys: [pcode]
-      remote_keys: [pcode]
+      local_keys: [family_name]
+      remote_keys: [family_name]
       how: left
       constraints:
         cardinality: many_to_one
-        allow_unmatched_right: true
-        require_unique_left: false
-        require_unique_right: false
-        allow_row_decrease: false
         allow_unmatched_left: true
-    extra_columns:
-      genus_id: sead_genus_id
+        allow_unmatched_right: true
+        allow_null_keys: true
+  taxa_tree_author:
+    type: entity
+    keys: [author_name]
+    columns: [author_name]
+    public_id: author_id
+    source: helper_taxa_to_author
+    drop_duplicates: true
+    check_functional_dependency: false
+    drop_empty_rows: [author_name]
   taxa:
     type: openpyxl
-    keys: []
+    keys: [pcode]
     columns: [taxon_name, pcode, taxon_id]
     public_id: taxon_id
     options:
@@ -76,54 +86,58 @@ entities:
       location: local
       sheet_name: species_shape_shift
     foreign_keys:
-    - entity: taxa_tree_genus
+    - entity: helper_taxa_to_genus
       local_keys: [pcode]
       remote_keys: [pcode]
       how: left
       constraints:
         cardinality: many_to_one
-        allow_unmatched_right: true
-        require_unique_left: false
-        require_unique_right: false
-        allow_row_decrease: true
-        allow_null_keys: false
         allow_unmatched_left: true
+        allow_unmatched_right: true
+        allow_null_keys: true
+      extra_columns:
+        genus_name: genus_name
+        family_name: family_name
+    - entity: taxa_tree_genus
+      local_keys: [genus_name, family_name]
+      remote_keys: [genus_name, family_name]
+      how: left
+      constraints:
+        cardinality: many_to_one
+        allow_unmatched_left: true
+        allow_unmatched_right: true
+        allow_null_keys: true
     - entity: helper_taxa_to_author
       local_keys: [pcode]
       remote_keys: [pcode]
       how: left
       constraints:
         cardinality: many_to_one
+        allow_unmatched_left: true
         allow_unmatched_right: true
-        require_unique_left: false
-        require_unique_right: false
-        allow_row_decrease: false
-        allow_null_keys: false
+        allow_null_keys: true
       extra_columns:
-        taxaut: taxaut
+        author_name: author_name
     - entity: taxa_tree_author
-      local_keys: [taxaut]
-      remote_keys: [taxaut]
+      local_keys: [author_name]
+      remote_keys: [author_name]
       how: left
       constraints:
         cardinality: many_to_one
+        allow_unmatched_left: true
         allow_unmatched_right: true
-        require_unique_left: false
-        require_unique_right: false
-        allow_row_decrease: true
         allow_null_keys: true
     extra_columns:
       species: taxon_name
-  taxa_tree_author:
-    type: entity
-    keys: [taxaut]
-    columns: [taxaut]
-    public_id: author_id
-    source: helper_taxa_to_author
-    drop_duplicates: true
-    check_functional_dependency: false
-    drop_empty_rows: [taxaut]
-
+  helper_taxa_to_genus:
+    type: openpyxl
+    keys: []
+    columns: [pcode, genus_name, family_name]
+    public_id: helper_taxa_to_genus_id
+    options:
+      filename: merged_pilot_taxa_TO_shape_shifter_format.xlsx
+      location: local
+      sheet_name: genus_shape_shift
   helper_taxa_to_author:
     type: openpyxl
     keys: []
@@ -136,5 +150,20 @@ entities:
     drop_duplicates: [taxaut, pcode]
     check_functional_dependency: false
     drop_empty_rows: [taxaut]
-
+    extra_columns:
+      author_name: taxaut
+    filters:
+    - type: exists_in
+      column: pcode
+      other_entity: helper_new_species
+      other_column: pcode
+  helper_new_species:
+    type: openpyxl
+    keys: []
+    columns: [pcode]
+    public_id: helper_new_species_id
+    options:
+      filename: merged_pilot_taxa_TO_shape_shifter_format.xlsx
+      location: local
+      sheet_name: new_species
 options: {}

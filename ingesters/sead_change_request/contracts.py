@@ -113,6 +113,8 @@ class SubmissionContext:
     author: str | None = None
     data_provider_code: str | None = None
     scope_name: str | None = None
+    dry_run: bool = False
+    """Whether new IDs are placeholders, so the deploy file must fail. Set only from ``IngesterConfig.extra``."""
 
 
 @dataclass(frozen=True, slots=True)

@@ -81,6 +81,10 @@ class ValidateResponse(BaseModel):
         default=None,
         description="Pending confirmation report when Binding Set confirmation blocks progress",
     )
+    run_id_conflict: bool = Field(
+        default=False,
+        description="Whether SIMS answered HTTP 409, so a run ID that was used before cannot be used again",
+    )
 
 
 class IngestRequest(BaseModel):
@@ -194,7 +198,35 @@ class IngestResponse(BaseModel):
         default=None,
         description="Pending confirmation report when Binding Set confirmation blocks progress",
     )
+    run_id_conflict: bool = Field(
+        default=False,
+        description="Whether SIMS answered HTTP 409, so a run ID that was used before cannot be used again",
+    )
     output_expectation_results: list[OutputExpectationResult] = Field(
         default_factory=list,
         description="Results of configured output expectation checks for a full project-table run",
+    )
+
+
+class DryRunResponse(BaseModel):
+    """Response model for a Change Request dry run; never contains the deploy SQL."""
+
+    success: bool = Field(..., description="Whether the dry run created a complete Change Request")
+    message: str = Field(..., description="Status message")
+    output_path: str | None = Field(default=None, description="Folder with the saved requests and Change Request files, when it was kept")
+    error_details: str | None = Field(default=None, description="Detailed error information when the dry run failed")
+    scope_name: str | None = Field(default=None, description="SIMS scope a normal run would use")
+    run_id: str | None = Field(default=None, description="Run ID within the SIMS scope")
+    simulated_new_identities: dict[str, int] = Field(
+        default_factory=dict,
+        description="Number of distinct new SIMS identities per entity; leaves out IDs that come from a SEAD database sequence",
+    )
+    skipped_sead_checks: dict[str, int] = Field(
+        default_factory=dict,
+        description="Number of SEAD lookups per table that were not made because they contain a placeholder ID",
+    )
+    sims_checks_not_made: list[str] = Field(default_factory=list, description="SIMS checks that a dry run cannot make")
+    output_expectation_results: list[OutputExpectationResult] = Field(
+        default_factory=list,
+        description="Results of configured output expectation checks for the normalized tables",
     )

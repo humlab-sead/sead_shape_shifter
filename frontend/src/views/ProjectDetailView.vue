@@ -652,13 +652,6 @@
                 Dispatch Data to Target System
               </v-card-title>
               <v-card-text>
-                <v-alert type="info" variant="tonal" density="compact" class="mb-4">
-                  <div class="text-caption">
-                    <strong>Dispatch:</strong> Send processed Shape Shifter data to the configured target database.
-                    Configuration is loaded from the project's <code>options.ingesters</code> section.
-                  </div>
-                </v-alert>
-
                 <ingester-form
                   v-if="isTabVisited('dispatch')"
                   :project-name="projectName"
@@ -1236,8 +1229,10 @@ const targetModelYamlError = ref<string | null>(null)
 const targetModelYamlHasChanges = ref(false)
 const targetModelDocsDownloading = ref(false)
 
-function getTargetModelLocation(targetModel: string | null | undefined): 'project' | 'shared' | null {
-  if (!targetModel?.trim()) {
+function getTargetModelLocation(
+  targetModel: string | Record<string, unknown> | null | undefined
+): 'project' | 'shared' | null {
+  if (typeof targetModel !== 'string' || !targetModel.trim()) {
     return null
   }
 

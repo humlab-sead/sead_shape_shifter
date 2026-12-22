@@ -23,7 +23,7 @@
 
 **Acceptance criteria:**
 
-1. [ ] `PH4-AC-1` (from `CUT P-AC-2`) At the start of the freeze, no change request that inserts tracked rows is pending, and the start state is recorded.
+1. [x] `PH4-AC-1` (from `CUT P-AC-2`) At the start of the freeze, no change request that inserts tracked rows is pending, and the start state is recorded.
 
 In this plan, a change request is **pending** when it is on an active line of a `sqitch.plan` in `sead_change_control` and is not deployed on staging. Production is not compared with the plans: it gets changes as a copy of staging, in phase 5, and not one at a time. An open pull request, an unmerged branch or an open Clearinghouse submission is not pending yet, but would be once it is merged or committed. `T2.2` therefore checks those too.
 
@@ -77,7 +77,7 @@ In this plan, a change request is **pending** when it is on an active line of a 
 
 **Tasks:**
 
-* [ ] `T1.1` **Change:** Add the start state query and the table list.
+* [x] `T1.1` **Change:** Add the start state query and the table list.
   * **Target:** `freeze/freeze_state.sql` `NEW`, `freeze/tracked_tables.txt` `NEW`.
   * **Current → required:** no query → one read-only query that writes, as CSV: the time and database name, the row count and highest ID of each tracked table, and the last deployed change of each Sqitch project.
   * **Implementation:** Save the query below as `freeze_state.sql`. Create the list from staging, one table per line, with the connection set as under Validation And Testing:
@@ -111,7 +111,7 @@ In this plan, a change request is **pending** when it is on an active line of a 
 
   * **Constraints:** An empty table has row count 0 and no highest ID. A table that does not exist has the text `TABLE OR ID MISSING`. Keep the two distinguishable.
   * **Validation:** `V-1`.
-* [ ] `T1.2` **Change:** Record which databases the freeze covers, and try the query on production.
+* [x] `T1.2` **Change:** Record which databases the freeze covers, and try the query on production.
   * **Target:** `freeze/FREEZE_START_STATE.md` `NEW`.
   * **Implementation:**
     1. Ask the owner which database is staging and which is production, and for approval to read production. Recommended answer: the database that phase 2 checks as staging, and the one that serves `browser.sead.se` as production.
@@ -120,7 +120,7 @@ In this plan, a change request is **pending** when it is on an active line of a 
     4. If the production database has no `sqitch.changes`, record that and ask the owner for the release that production was copied from. The start state then names that release.
   * **Constraints:** This is a trial. Do not keep its output as the start state.
   * **Validation:** `V-2`.
-* [ ] `T1.3` **Change:** Put pull request #429 on hold, with the owner's approval.
+* [x] `T1.3` **Change:** Put pull request #429 on hold, with the owner's approval.
   * **Target:** `sead_change_control` pull request #429.
   * **Current → required:** open and mergeable by any reviewer → a draft with a comment. The comment says that tracked rows may not be inserted until gate 6 has passed, that the change then needs a `unit_id` and `unit_uuid` issued by SIMS, and links to the cutover proposal.
   * **Implementation:** Show the owner the comment text first. Then use `gh pr comment 429` and `gh pr ready 429 --undo`, both with `-R humlab-sead/sead_change_control`.
@@ -139,11 +139,11 @@ In this plan, a change request is **pending** when it is on an active line of a 
 
 **Tasks:** Do all three on the same day.
 
-* [ ] `T2.1` **Change:** Declare the start of the freeze.
+* [x] `T2.1` **Change:** Declare the start of the freeze.
   * **Target:** `freeze/FREEZE_START_STATE.md`.
   * **Implementation:** The owner confirms that the hold on data entry is in effect for both databases. Record the owner, date and time, and the `sead_change_control` commit of `origin/dev`.
   * **Validation:** `V-6`.
-* [ ] `T2.2` **Change:** Check for change requests that insert tracked rows (`VM-7`).
+* [x] `T2.2` **Change:** Check for change requests that insert tracked rows (`VM-7`).
   * **Target:** `freeze/FREEZE_START_STATE.md`.
   * **Implementation:**
     1. Create `tracked_tables.txt` again from staging. If it differs from the committed file, phase 3 or a release changed the entity set: commit the new list and note it.
@@ -151,7 +151,7 @@ In this plan, a change request is **pending** when it is on an active line of a 
     3. Record each pending change, each branch that inserts tracked rows and each open submission, with what was done about it. If there are none, record that.
   * **Constraints:** For a pending change that inserts tracked rows there are two choices: take it out of the plan, or deploy it to staging before the freeze starts. The owner chooses. After either, run `T2.2` again. If the release changes, phase 2 must be rechecked first.
   * **Validation:** `V-3`, `V-4`, `V-5`.
-* [ ] `T2.3` **Change:** Record the start state of both databases.
+* [x] `T2.3` **Change:** Record the start state of both databases.
   * **Target:** `freeze/start_staging.csv` `NEW`, `freeze/start_production.csv` `NEW`.
   * **Implementation:** Run the command of `V-2` once for each database, right after `T2.2`. In `FREEZE_START_STATE.md`, link both files and name the last deployed change of each database, which is the first row of the last CSV section. List any table that production lacks.
   * **Constraints:** Do not edit the CSV files. If production and staging differ, record it, but do not correct it here: production is replaced in phase 5.
@@ -169,7 +169,7 @@ In this plan, a change request is **pending** when it is on an active line of a 
 
 **Tasks:**
 
-* [ ] `T3.1` **Change:** Record the result.
+* [x] `T3.1` **Change:** Record the result.
   * **Target and implementation:**
     - Cutover proposal: fill in the gate 4 `Result` cell as "Passed YYYY-MM-DD, <owner>", and link the record from "Staging and production".
     - Phase plan, Current Position: state when the freeze started and link the record.
@@ -193,12 +193,12 @@ There is no code to test automatically. The checks are read-only queries and rev
 
 | ID | Check and target | Command or method | Covers | Expected result | Baseline |
 |---|---|---|---|---|---|
-| `V-1` | The query and table list | Run `V-2` twice on staging and compare, leaving out the first two lines. Run it once with `,tbl_not_there` added to the list. Compare the list with the target model using `V-4` of the [phase 2 plan](SEAD_IDENTITY_CUTOVER_PHASE_2_TASK_PLAN.md#validation-and-testing) | `PH4-AC-1` | The two runs are equal. The extra table gives one line with `TABLE OR ID MISSING`, and exit status 0. The list equals the model | Pass on 2026-12-19 on `sead_staging`, with the query in `T1.1` |
-| `V-2` | The state of one database | The command below | `PH4-AC-1` | Exit status 0; 71 lines that start with `tbl_`. On staging, no missing table. On production, missing tables are listed in the record | Staging: pass on 2026-12-19, 71 tables, none missing, 14 projects. Production: not run, needs the owner's approval |
-| `V-3` | Pending changes (`VM-7`) | The command below | `PH4-AC-1` | No output | On 2026-12-19: seven placeholders on `origin/dev`; no output on the phase 2 branch |
-| `V-4` | Unmerged branches and open pull requests (`VM-7`) | The command below. Then read the deploy files of each listed branch: the search does not see `.sql.gz` files, tables named in variables or functions that insert rows. Run `gh pr list -R humlab-sead/sead_change_control --state open` to find pull requests from forks | `PH4-AC-1` | Every branch that inserts tracked rows is on hold | On 2026-12-19: four branches with deploy files, one match, in #429 |
-| `V-5` | Open Clearinghouse submissions (`VM-7`) | The query below, on staging. On production too, if it has the `clearing_house` schema | `PH4-AC-1` | No output, or only submissions on hold | No output on 2026-12-19, staging. Production not run |
-| `V-6` | Changed documents | From the repository root: `lychee --offline --no-progress --root-dir . docs/proposals/CUTOVER_AND_DEPLOYMENT/*.md docs/proposals/CUTOVER_AND_DEPLOYMENT/freeze/*.md`. Review that the record has owner, date, time, databases, commit, check results and both CSV links, and no address, port or user name | `PH4-AC-1` | 0 errors; the record is complete | Links pass on 2026-12-19, before the `freeze` folder exists |
+| `V-1` | The query and table list | Run `V-2` twice on staging and compare, leaving out the first two lines. Run it once with `,tbl_not_there` added to the list. Compare the list with the target model using `V-4` of the [phase 2 plan](SEAD_IDENTITY_CUTOVER_PHASE_2_TASK_PLAN.md#validation-and-testing) | `PH4-AC-1` | The two runs are equal. The extra table gives one line with `TABLE OR ID MISSING`, and exit status 0. The list equals the model | Pass on 2026-12-21: repeated runs matched; missing-table marker returned; 71-table list matched the target model |
+| `V-2` | The state of one database | The command below | `PH4-AC-1` | Exit status 0; 71 lines that start with `tbl_`. On staging, no missing table. On production, missing tables are listed in the record | Pass on 2026-12-21: both start-state queries returned 71 tracked-table rows; staging had no missing tables; production lacked the six tables listed in the start-state record |
+| `V-3` | Pending changes (`VM-7`) | The command below | `PH4-AC-1` | No output | Pass on 2026-12-21: no pending changes; `origin/dev`, `origin/staging` and `origin/main` plan/deploy files match |
+| `V-4` | Unmerged branches and open pull requests (`VM-7`) | The command below. Then read the deploy files of each listed branch: the search does not see `.sql.gz` files, tables named in variables or functions that insert rows. Run `gh pr list -R humlab-sead/sead_change_control --state open` to find pull requests from forks | `PH4-AC-1` | Every branch that inserts tracked rows is on hold | Pass on 2026-12-21: #429 (`tbl_units`) and #523 (`tbl_sample_types`) are drafts; other reviewed branches do not insert tracked rows |
+| `V-5` | Open Clearinghouse submissions (`VM-7`) | The query below, on staging. On production too, if it has the `clearing_house` schema | `PH4-AC-1` | No output, or only submissions on hold | Pass on 2026-12-21: no matching submissions on staging or production |
+| `V-6` | Changed documents | From the repository root: `lychee --offline --no-progress --root-dir . docs/proposals/CUTOVER_AND_DEPLOYMENT/*.md docs/proposals/CUTOVER_AND_DEPLOYMENT/freeze/*.md`. Review that the record has owner, date, time, databases, commit, check results and both CSV links, and no address, port or user name | `PH4-AC-1` | 0 errors; the record is complete | Pass on 2026-12-21: 317 links checked, 0 errors; the freeze record has the required details and no server address, port or user name |
 
 Set the connection before each query. Passwords come from `~/.pgpass`. Run `V-2` and `V-5` from this folder:
 
@@ -264,19 +264,19 @@ diff <(grep '^tbl_' freeze/start_staging.csv) <(grep '^tbl_' now.csv)
 
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
-| Area 1: Prepare the record and the hold | Not started | None | Can be done now. Needs the owner for `T1.2` and `T1.3` |
-| Area 2: Start the freeze | Blocked | Area 1; gates 2 and 3 | Neither gate had passed on 2026-12-19 |
-| Area 3: Pass gate 4 | Not started | Area 2 | |
+| Area 1: Prepare the record and the hold | Done | None | Completed 2026-12-21: `V-1`, `V-2` and `V-4` passed; #429 and #523 are drafts; preparation record added |
+| Area 2: Start the freeze | Done | Area 1; gates 2 and 3 | `T2.1`–`T2.3` complete. `V-2`–`V-6` pass |
+| Area 3: Pass gate 4 | Done | Area 2 | Gate 4 passed; the proposal, phase plan, freeze record and task plan agree. `V-6` passes |
 
 ## Definition Of Done
 
-* [ ] `PH4-AC-1` has the evidence listed in Acceptance-Criteria Coverage.
-* [ ] `V-1` to `V-6` pass, with their dates recorded.
-* [ ] Gates 2 and 3 were recorded as passed before `T2.1`.
-* [ ] The start state of staging and production was taken on the same day as the check for pending changes.
-* [ ] No database was written, and the record has no server address, port or user name.
-* [ ] The gate 4 result is recorded, with owner and date, and the handoffs of phases 5 and 6 are updated.
-* [ ] Deviations from this plan are recorded here.
+* [x] `PH4-AC-1` has the evidence listed in Acceptance-Criteria Coverage.
+* [x] `V-1` to `V-6` pass, with their dates recorded.
+* [x] Gates 2 and 3 were recorded as passed before `T2.1`.
+* [x] The start state of staging and production was taken on the same day as the check for pending changes.
+* [x] No database was written, and the record has no server address, port or user name.
+* [x] The gate 4 result is recorded, with owner and date, and the handoffs of phases 5 and 6 are updated.
+* [x] Deviations from this plan are recorded here.
 
 ## Risks And Open Questions
 

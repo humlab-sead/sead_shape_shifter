@@ -96,6 +96,23 @@ def test_returns_sorted_missing_entities_and_reference_requirements(project_serv
     project_service.add_entity.assert_not_called()
 
 
+def test_can_include_entities_already_configured_in_the_project(project_service: Mock) -> None:
+    project_service.load_project.return_value = _project(_target_model(), ("already_configured",))
+    service = TargetModelEntityOptionsService(project_service)
+
+    response = service.get_entity_options("test_project", include_configured=True)
+
+    assert [option.name for option in response.entities] == [
+        "z_required",
+        "a_optional",
+        "already_configured",
+        "bridge",
+        "destination",
+        "optional_parent",
+        "trigger",
+    ]
+
+
 def test_returns_explicit_empty_state_when_no_model_is_configured(project_service: Mock) -> None:
     project_service.load_project.return_value = _project(None)
     service = TargetModelEntityOptionsService(project_service)

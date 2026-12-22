@@ -22,13 +22,14 @@ from backend.app.models.sims import (
     ResolveRequest,
     ScopeContractConflictDetail,
 )
+from backend.app.services.change_request_dry_run import DryRunTargetChecker, PlaceholderIds, SimsDryRunTransport
 from ingesters.sead_change_request.contracts import (
     DatabaseSequenceReservationError,
     SimsResolveItem,
     SubmissionContext,
     TrustedProjectContext,
 )
-from ingesters.sead_change_request.input_resolution import TRUSTED_PROJECT_CONTEXT_KEY
+from ingesters.sead_change_request.input_resolution import DRY_RUN_KEY, TRUSTED_PROJECT_CONTEXT_KEY
 from src.business_keys import BusinessKeyError, business_id_for_row
 
 
@@ -70,21 +71,45 @@ def inject_ingester_runtime_dependencies(ingester_key: str | None, extra: dict[s
         return extra
 
     resolved_extra = dict(extra)
-    trusted_project_context: TrustedProjectContext | None = resolved_extra.get(TRUSTED_PROJECT_CONTEXT_KEY)
-    resolved_extra.setdefault(
-        "sims_client",
-        SeadChangeRequestSimsAdapter(
-            SimsClient(
-                base_url=settings.SIMS_SERVICE_URL,
-                contract_caller=settings.SIMS_CONTRACT_CALLER,
-                contract_registration_token=settings.SIMS_CONTRACT_REGISTRATION_TOKEN,
-            ),
-            created_by=resolved_extra.get("sims_created_by"),
-            business_keys=trusted_project_context.business_keys if trusted_project_context is not None else None,
-            nullable_keys=trusted_project_context.nullable_keys if trusted_project_context is not None else None,
-        ),
-    )
+    resolved_extra.setdefault("sims_client", _build_sims_adapter(resolved_extra, settings))
     return resolved_extra
+
+
+def use_dry_run_dependencies(
+    extra: dict[str, Any],
+    settings: Settings,
+    transport: SimsDryRunTransport,
+    placeholder_ids: PlaceholderIds,
+) -> dict[str, Any]:
+    """Return a copy of ``extra`` for a dry run that does not contact SIMS or use SEAD sequences.
+
+    Replaces the SIMS client with one that uses ``transport``, wraps the SEAD checker when there is
+    one, and sets ``dry_run``. ``transport`` and ``placeholder_ids`` must share one counter.
+    """
+    resolved_extra = {**extra, "sims_client": _build_sims_adapter(extra, settings, transport), DRY_RUN_KEY: True}
+    if extra.get("collision_checker") is not None:
+        resolved_extra["collision_checker"] = DryRunTargetChecker(extra["collision_checker"], placeholder_ids)
+    return resolved_extra
+
+
+def _build_sims_adapter(
+    extra: dict[str, Any],
+    settings: Settings,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> SeadChangeRequestSimsAdapter:
+    """Build the SIMS adapter from backend settings and the trusted project's business keys."""
+    trusted_project_context: TrustedProjectContext | None = extra.get(TRUSTED_PROJECT_CONTEXT_KEY)
+    return SeadChangeRequestSimsAdapter(
+        SimsClient(
+            base_url=settings.SIMS_SERVICE_URL,
+            contract_caller=settings.SIMS_CONTRACT_CALLER,
+            contract_registration_token=settings.SIMS_CONTRACT_REGISTRATION_TOKEN,
+            transport=transport,
+        ),
+        created_by=extra.get("sims_created_by"),
+        business_keys=trusted_project_context.business_keys if trusted_project_context is not None else None,
+        nullable_keys=trusted_project_context.nullable_keys if trusted_project_context is not None else None,
+    )
 
 
 def inject_ingester_database_dependencies(ingester_key: str | None, extra: dict[str, Any], db_config: dict[str, Any]) -> dict[str, Any]:
@@ -242,6 +267,10 @@ class SeadChangeRequestSimsAdapter:
         The trusted provider-scope contract is registered and checked before the
         resolve request. A rejected registration returns an ``error`` entry so the
         caller blocks every item in the batch.
+
+        ``run_id_conflict`` is True when SIMS answers the resolve request with HTTP 409.
+        SIMS does so when the run ID was used for other data or for a rejected Binding Set,
+        and also when an approved ID cannot be bound.
         """
         request = ResolveRequest(
             scope_name=self._build_scope_name(submission_context),
@@ -278,6 +307,7 @@ class SeadChangeRequestSimsAdapter:
                 "binding_set_uuid": None,
                 "binding_set_state": None,
                 "error": f"SIMS rejected the batch (HTTP {exc.response.status_code}): {exc.response.text}",
+                "run_id_conflict": exc.response.status_code == httpx.codes.CONFLICT,
             }
         return {
             "outcomes": [

@@ -1,9 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick, reactive, toRefs } from 'vue'
-import { shallowMount } from '@vue/test-utils'
+import { flushPromises, shallowMount } from '@vue/test-utils'
 
 import IngesterForm from '../IngesterForm.vue'
-import type { IngestResponse, IngesterMetadata, ProjectIngesterRequest, ValidateResponse } from '@/types/ingester'
+import type {
+  DryRunResponse,
+  IngestResponse,
+  IngesterMetadata,
+  ProjectIngesterRequest,
+  ValidateResponse,
+} from '@/types/ingester'
 
 vi.mock('pinia', async () => {
   const actual = await vi.importActual<typeof import('pinia')>('pinia')
@@ -19,6 +25,7 @@ const ingesterStore = reactive({
   selectedIngester: null as IngesterMetadata | null,
   validationResult: null as ValidateResponse | null,
   ingestionResult: null as IngestResponse | null,
+  dryRunResult: null as DryRunResponse | null,
   error: null as string | null,
   isValidating: false,
   isIngesting: false,
@@ -27,6 +34,7 @@ const ingesterStore = reactive({
   ingest: vi.fn(async () => {}),
   validateProject: vi.fn(async () => {}),
   ingestProject: vi.fn(async () => {}),
+  dryRunProject: vi.fn(async () => {}),
   resetProjectAttempt: vi.fn(),
   selectIngester: vi.fn((key: string) => {
     ingesterStore.selectedIngester = ingesterStore.ingesters.find((ingester) => ingester.key === key) ?? null
@@ -39,6 +47,9 @@ const ingesterStore = reactive({
   }),
   clearIngestion: vi.fn(() => {
     ingesterStore.ingestionResult = null
+  }),
+  clearDryRun: vi.fn(() => {
+    ingesterStore.dryRunResult = null
   }),
 })
 
@@ -127,6 +138,9 @@ const stubs = {
   VBtn: { name: 'VBtn', props: ['disabled'], template: '<button><slot /></button>' },
   VIcon: true,
   VSpacer: true,
+  VTooltip: { name: 'VTooltip', props: ['text'], template: '<span />' },
+  FieldTooltip: false, // render the real component
+  IngesterMessages: false, // render the real component
 }
 
 function mountForm(props: { excludedIngesterKeys?: string[]; projectName?: string; projectLoading?: boolean } = {}) {
@@ -141,6 +155,18 @@ function mountForm(props: { excludedIngesterKeys?: string[]; projectName?: strin
 
 function findTextField(wrapper: ReturnType<typeof mountForm>, label: string) {
   return wrapper.findAllComponents({ name: 'VTextField' }).find((node) => node.props('label') === label)
+}
+
+/** Returns the tooltip text of the field with the given label. */
+function tooltipOf(wrapper: ReturnType<typeof mountForm>, label: string): string | undefined {
+  return wrapper
+    .findAllComponents({ name: 'FieldTooltip' })
+    .find((tooltip) =>
+      ['VTextField', 'VTextarea', 'VSelect'].some(
+        (name) => tooltip.findComponent({ name }).exists() && tooltip.findComponent({ name }).props('label') === label
+      )
+    )
+    ?.props('text')
 }
 
 function findTextarea(wrapper: ReturnType<typeof mountForm>, label: string) {
@@ -188,7 +214,9 @@ describe('IngesterForm', () => {
     ingesterStore.selectedIngester = ingesterStore.ingesters[0] ?? null
     ingesterStore.validationResult = null
     ingesterStore.ingestionResult = null
+    ingesterStore.dryRunResult = null
     ingesterStore.error = null
+    ingesterStore.dryRunProject.mockClear()
   })
 
   it('uses project-only actions for Change Request and keeps pending-confirmation guidance', async () => {
@@ -245,13 +273,11 @@ describe('IngesterForm', () => {
     ingesterStore.validateProject.mockClear()
     ingesterStore.ingestProject.mockClear()
 
-    expect(wrapper.text()).toContain('Change Request uses the normalized tables from this saved project.')
     expect(wrapper.text()).toContain('Binding Set Confirmation Required')
     expect(wrapper.text()).toContain('binding-123')
     expect(wrapper.text()).toContain('Confirm the Binding Set in SIMS')
     expect(wrapper.find('[data-test="validation-pending-confirmation"]').text()).toContain('run-abc-123')
     expect(wrapper.find('[data-test="ingestion-pending-confirmation"]').text()).toContain('run-abc-123')
-    expect(wrapper.text()).toContain('Every tracked entity needs declared business keys')
     expect(findTextField(wrapper, 'Source File Path *')).toBeUndefined()
     expect(wrapper.text()).not.toContain('Ignore Columns')
     expect(wrapper.text()).not.toContain('Target Database:')
@@ -309,7 +335,118 @@ describe('IngesterForm', () => {
     expect(wrapper.text()).toContain('pilot-bugs-001')
     expect(wrapper.text()).toContain('provider://mal/archeobotany/arbodat-pilot')
     expect(wrapper.text()).toContain('run-abc-123')
-    expect(wrapper.text()).toContain('Review the emitted SQL, manifest, and compressed table payload files')
+    expect(wrapper.text()).toContain('The package uses copy-statements to load data.')
+  })
+
+  const dryRunResult: DryRunResponse = {
+    success: true,
+    message: 'Dry run completed',
+    output_path: '/projects/pilot_bugs/output/dry-runs/20261220T090807Z',
+    simulated_new_identities: { site: 2, sample_group: 14 },
+    skipped_sead_checks: { tbl_sites: 3 },
+    sims_checks_not_made: ['Whether the entity types are enabled in SIMS', 'Whether SIMS accepts the batch'],
+    output_expectation_results: [],
+  }
+
+  it('starts a dry run with the project request from its own button', async () => {
+    const wrapper = mountForm({ projectName: 'pilot_bugs' })
+    const vm = wrapper.vm as unknown as { formValid: boolean; buildProjectRequest: () => ProjectIngesterRequest }
+    const button = wrapper.find('[data-test="dry-run-button"]')
+    const buttonComponent = wrapper.findAllComponents({ name: 'VBtn' }).find((node) => node.text().includes('Dry run'))!
+    vm.formValid = false
+    await nextTick()
+    expect(buttonComponent.props('disabled')).toBe(true)
+
+    vm.formValid = true
+    await nextTick()
+    expect(buttonComponent.props('disabled')).toBe(false)
+    await button.trigger('click')
+    await flushPromises()
+
+    expect(ingesterStore.dryRunProject).toHaveBeenCalledTimes(1)
+    expect(ingesterStore.dryRunProject).toHaveBeenCalledWith(vm.buildProjectRequest())
+    expect(ingesterStore.ingestProject).not.toHaveBeenCalled()
+  })
+
+  it('shows what a dry run simulated, what it did not check and where the files are', () => {
+    ingesterStore.dryRunResult = dryRunResult
+
+    const result = mountForm({ projectName: 'pilot_bugs' }).find('[data-test="dry-run-result"]')
+
+    expect(result.text()).toContain('SIMS was not contacted')
+    expect(result.text()).toContain('Simulated new identities')
+    expect(result.text()).toContain('site: 2')
+    expect(result.text()).toContain('sample_group: 14')
+    expect(result.text()).toContain('Whether the entity types are enabled in SIMS')
+    expect(result.text()).toContain('Whether SIMS accepts the batch')
+    expect(result.text()).toContain('tbl_sites: 3')
+    expect(result.text()).toContain('/projects/pilot_bugs/output/dry-runs/20261220T090807Z')
+    expect(result.text()).not.toContain('Handoff')
+  })
+
+  it('shows the error of a failed dry run, with the folder only when it was kept', async () => {
+    ingesterStore.dryRunResult = {
+      ...dryRunResult,
+      success: false,
+      message: 'Target collision checks failed',
+      error_details: 'Row 1 collides',
+    }
+    const wrapper = mountForm({ projectName: 'pilot_bugs' })
+    const result = () => wrapper.find('[data-test="dry-run-result"]').text()
+
+    expect(result()).toContain('Target collision checks failed')
+    expect(result()).toContain('Row 1 collides')
+    expect(result()).toContain('/output/dry-runs/')
+
+    ingesterStore.dryRunResult = { ...ingesterStore.dryRunResult, output_path: null }
+    await nextTick()
+    expect(result()).not.toContain('Files')
+  })
+
+  it('groups many row errors per entity for a dry run, Dispatch and Validate', async () => {
+    const errors = [
+      "Entity 'taxa' has 1200 row(s) without a resolved target ID for 'taxon_id'",
+      ...Array.from({ length: 1200 }, (_, row) => `Entity 'taxa' row '${row}': No approval for this business key`),
+    ]
+    ingesterStore.dryRunResult = {
+      ...dryRunResult,
+      success: false,
+      message: 'Validation failed',
+      error_details: errors.join('\n'),
+    }
+    ingesterStore.ingestionResult = {
+      success: false,
+      records_processed: 0,
+      message: 'Validation failed',
+      error_details: errors.join('\n'),
+      output_expectation_results: [],
+    }
+    ingesterStore.validationResult = { is_valid: false, errors, warnings: [], infos: [] }
+
+    const lists = mountForm({ projectName: 'pilot_bugs' }).findAll('[data-testid="ingester-messages"]')
+
+    expect(lists).toHaveLength(3)
+    for (const list of lists) {
+      expect(list.findAll('li')).toHaveLength(2)
+      expect(list.text()).toContain('taxa (1201 messages)')
+      expect(list.text()).toContain('No approval for this business key')
+      expect(list.text()).toContain('1200 rows: 0–1199')
+    }
+  })
+
+  it('clears the dry-run result on Dispatch and Reset', async () => {
+    const wrapper = mountForm({ projectName: 'pilot_bugs' })
+    const vm = wrapper.vm as unknown as { formValid: boolean; handleIngest: () => Promise<void>; resetForm: () => void }
+    vm.formValid = true
+    await nextTick()
+
+    ingesterStore.dryRunResult = dryRunResult
+    await vm.handleIngest()
+    expect(ingesterStore.dryRunResult).toBeNull()
+
+    ingesterStore.dryRunResult = dryRunResult
+    vm.resetForm()
+    expect(ingesterStore.dryRunResult).toBeNull()
   })
 
   it('shows backend errors for blocked Change Request business keys', () => {
@@ -322,30 +459,28 @@ describe('IngesterForm', () => {
 
     const wrapper = mountForm()
 
-    expect(wrapper.text()).toContain("Entity 'sample' has duplicate values for declared business key 'sample_code'.")
+    expect(wrapper.text()).toContain('sample (1 message)')
+    expect(wrapper.text()).toContain("has duplicate values for declared business key 'sample_code'.")
   })
 
   it('prefills project-derived submission context fields and exposes backend-matched validation rules', async () => {
     const wrapper = mountForm({ projectName: 'pilot_bugs' })
     await nextTick()
 
-    const projectField = findTextField(wrapper, 'Project Name *')
     const submissionNameField = findTextField(wrapper, 'Submission Name *')
     const identifierField = findTextField(wrapper, 'Submission Identifier *')
     const timestampField = findTextField(wrapper, 'Dispatch Timestamp *')
     const descriptionField = findTextarea(wrapper, 'Description')
 
-    expect(projectField?.props('modelValue')).toBe('pilot_bugs')
+    expect(findTextField(wrapper, 'Project Name *')).toBeUndefined()
     expect(submissionNameField?.props('modelValue')).toBe('pilot_bugs_mal')
     expect(findTextField(wrapper, 'Submission Identifier *')?.props('modelValue')).toBe('PILOT_BUGS')
     expect(descriptionField?.props('modelValue')).toBe('Pilot bugs change package')
-    expect(wrapper.text()).toContain(
-      'Auto-derived from the active project and selected datatype until you override it.'
+    expect(tooltipOf(wrapper, 'Submission Name *')).toContain(
+      'Auto-derived from the active project and selected datatype'
     )
-    expect(wrapper.text()).toContain('Auto-derived from the active project name until you override it.')
-    expect(wrapper.text()).toContain('Auto-derived from project metadata until you override it.')
-    expect(wrapper.text()).toContain('Operator-entered for this run.')
-    expect(wrapper.text()).toContain('Operator-selected for this run.')
+    expect(tooltipOf(wrapper, 'Submission Identifier *')).toContain('Auto-derived from the active project name')
+    expect(tooltipOf(wrapper, 'Description')).toContain('Auto-derived from project metadata')
 
     const identifierRules = identifierField!.props('rules') as Array<(value: string) => boolean | string>
     const timestampRules = timestampField!.props('rules') as Array<(value: string) => boolean | string>
@@ -353,7 +488,7 @@ describe('IngesterForm', () => {
 
     expect(identifierRules[1]?.('bad-id')).toBe('Use only A-Z, 0-9, and _; max 39 characters')
     expect(identifierRules[1]?.('pilot_bugs')).toBe(true)
-    expect(timestampRules[1]?.('not-a-date')).toBe('Enter a valid ISO-8601 local datetime')
+    expect(timestampRules[1]?.('not-a-date')).toBe('Use the format YYYY-MM-DD HH:MM:SS')
     expect(descriptionRules[0]?.('line one\nline two')).toBe('Use a single line shorter than 80 characters')
 
     const request = (
@@ -376,6 +511,81 @@ describe('IngesterForm', () => {
     expect(request.submission_context).not.toHaveProperty('data_provider_code')
   })
 
+  it('shows field help only in tooltips and leaves the notices to the context help', async () => {
+    const wrapper = mountForm({ projectName: 'pilot_bugs' })
+    await nextTick()
+
+    const fields = ['VTextField', 'VTextarea', 'VSelect'].flatMap((name) => wrapper.findAllComponents({ name }))
+    expect(fields.length).toBeGreaterThan(8)
+    for (const field of fields) {
+      expect(field.props('hint'), field.props('label')).toBeUndefined()
+      expect(tooltipOf(wrapper, field.props('label')), field.props('label')).toBeTruthy()
+    }
+    expect(wrapper.findAllComponents({ name: 'VAlert' })).toHaveLength(0)
+    expect(wrapper.text()).not.toContain('Auto-derived')
+    expect(wrapper.text()).not.toContain('Operator')
+  })
+
+  it('says in the tooltip when a project-derived value has been changed', async () => {
+    const wrapper = mountForm({ projectName: 'pilot_bugs' })
+    await nextTick()
+
+    findTextField(wrapper, 'Submission Identifier *')!.vm.$emit('update:modelValue', 'MY_ID')
+    await nextTick()
+
+    expect(tooltipOf(wrapper, 'Submission Identifier *')).toContain('Changed for this run')
+    expect(tooltipOf(wrapper, 'Submission Identifier *')).not.toContain('Auto-derived')
+  })
+
+  it('does not call a field changed when the project has no value for it', async () => {
+    projectStore.selectedProject.metadata.description = ''
+    const wrapper = mountForm({ projectName: 'pilot_bugs' })
+    await nextTick()
+
+    expect(tooltipOf(wrapper, 'Description')).toBe('Optional package description shown in deploy metadata.')
+  })
+
+  it('shows the timestamp as YYYY-MM-DD HH:MM:SS and sends it as ISO-8601', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date(2026, 0, 2, 3, 4, 5))
+      const wrapper = mountForm({ projectName: 'pilot_bugs' })
+      await nextTick()
+
+      const field = findTextField(wrapper, 'Dispatch Timestamp *')!
+      expect(field.props('modelValue')).toBe('2026-01-02 03:04:05')
+      expect(field.props('type')).toBeUndefined()
+
+      field.vm.$emit('update:modelValue', ' 2026-12-21 05:30:07 ')
+      await nextTick()
+      const vm = wrapper.vm as unknown as { buildProjectRequest: () => ProjectIngesterRequest }
+      expect(vm.buildProjectRequest().submission_context.timestamp).toBe('2026-12-21T05:30:07')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('accepts only real dates and times in the timestamp format', () => {
+    const wrapper = mountForm({ projectName: 'pilot_bugs' })
+    const rules = findTextField(wrapper, 'Dispatch Timestamp *')!.props('rules') as Array<
+      (value: string) => boolean | string
+    >
+    const check = (value: string) => rules[1]?.(value)
+
+    expect(check('2026-12-21 05:30:07')).toBe(true)
+    expect(check('2028-02-29 00:00:00')).toBe(true)
+    for (const value of [
+      '2026-02-29 00:00:00',
+      '2026-13-01 00:00:00',
+      '2026-12-21 24:00:00',
+      '2026-12-21 05:60:00',
+      '2026-12-21 05:30',
+      '12/21/2026 05:30:07',
+    ]) {
+      expect(check(value), value).toBe('Use the format YYYY-MM-DD HH:MM:SS')
+    }
+  })
+
   it('offers inline staging for Change Request runs and sends it with the project request', async () => {
     const wrapper = mountForm({ projectName: 'pilot_bugs' })
     await nextTick()
@@ -383,10 +593,9 @@ describe('IngesterForm', () => {
     const deploySelect = wrapper
       .findAllComponents({ name: 'VSelect' })
       .find((node) => node.props('label') === 'Deploy Output *')
-    expect(deploySelect?.props('items')).toContainEqual({
-      title: 'Inline Staging SQL Package',
-      value: 'inline_staging',
-    })
+    expect(deploySelect?.props('items')).toContainEqual(
+      expect.objectContaining({ title: 'Inline Staging SQL Package', value: 'inline_staging' })
+    )
 
     deploySelect!.vm.$emit('update:modelValue', 'inline_staging')
     await nextTick()
@@ -395,7 +604,6 @@ describe('IngesterForm', () => {
       wrapper.vm as unknown as { buildProjectRequest: () => ProjectIngesterRequest }
     ).buildProjectRequest()
     expect(request.deploy_strategy).toBe('inline_staging')
-    expect(wrapper.text()).toContain('adds child rows')
   })
 
   it('enables Change Request actions only after the route project is loaded and matches', async () => {
@@ -407,9 +615,6 @@ describe('IngesterForm', () => {
     vm.formValid = true
     await nextTick()
 
-    const projectField = findTextField(wrapper, 'Project Name *')
-    expect(projectField?.props('modelValue')).toBe('route_project')
-    expect(projectField?.props('readonly')).toBe('')
     expect(vm.buildProjectRequest().project_name).toBe('route_project')
     const actionButtons = wrapper
       .findAllComponents({ name: 'VBtn' })

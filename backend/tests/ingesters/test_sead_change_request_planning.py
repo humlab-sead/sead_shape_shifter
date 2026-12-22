@@ -15,7 +15,8 @@ from ingesters.sead_change_request.contracts import (
 )
 from ingesters.sead_change_request.planning import staging_scope_errors
 from src.reconciliation.mapping_model import encode_local_key
-from src.target_model.models import EntitySpec
+from src.target_model.effective_identity import apply_identity_overrides
+from src.target_model.models import EntitySpec, TargetModel
 
 
 class TestPlanTable:
@@ -40,6 +41,41 @@ class TestPlanTable:
             PlannedRowAction.ALLOCATE,
             PlannedRowAction.REFERENCE_EXISTING,
         ]
+
+    def test_project_override_keeps_existing_ids_as_references_and_allocates_blank_ids(self):
+        target_model = TargetModel.model_validate(
+            {
+                "model": {"name": "SEAD Test Model", "version": "0.1.0"},
+                "entities": {
+                    "sample": {
+                        "role": "lookup",
+                        "identity_tracking": "reconciled",
+                        "reconciliation": "reconcile-exact",
+                        "public_id": "sample_id",
+                        "public_uuid": "sample_uuid",
+                        "target_table": "tbl_samples",
+                    }
+                },
+            }
+        )
+        effective_model = apply_identity_overrides(
+            target_model,
+            {"sample": {"identity_tracking": "tracked", "reconciliation": "allocate"}},
+        )
+        frame = pd.DataFrame(
+            {
+                "sample_id": pd.Series([101, None], dtype=object),
+                "sample_name": ["Existing sample", "New sample"],
+            }
+        )
+
+        plan = plan_table("sample", frame, effective_model.entities["sample"])
+
+        assert plan.planned_actions.tolist() == [
+            PlannedRowAction.REFERENCE_EXISTING,
+            PlannedRowAction.ALLOCATE,
+        ]
+        assert plan.frame.loc[0, "sample_id"] == 101
 
     def test_classifier_rows_without_approval_plan_for_a_block(self):
         """Classifier rows without public_id must not select reconciliation candidates."""

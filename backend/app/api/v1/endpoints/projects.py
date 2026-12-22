@@ -26,6 +26,7 @@ from backend.app.mappers.project_name_mapper import ProjectNameMapper
 from backend.app.models.project import (
     Project,
     ProjectFileInfo,
+    ProjectIdentityOverride,
     ProjectMetadata,
     TargetModelDirectForeignKeysResponse,
     TargetModelEntityOptionsResponse,
@@ -133,6 +134,10 @@ class MetadataUpdateRequest(BaseModel):
     )
     data_provider_code: str | None = Field(default=None, description="Initial registered data provider code")
     provider_schema: str | None = Field(default=None, description="Initial registered provider schema code")
+    identity_overrides: dict[str, ProjectIdentityOverride] | None = Field(
+        default=None,
+        description="Project-specific identity strategy overrides; null or an empty mapping clears all overrides.",
+    )
 
 
 # Endpoints
@@ -303,6 +308,8 @@ async def update_project_metadata(
         data_provider_code_provided="data_provider_code" in request.model_fields_set,
         provider_schema=request.provider_schema if "provider_schema" in request.model_fields_set else None,
         provider_schema_provided="provider_schema" in request.model_fields_set,
+        identity_overrides=request.identity_overrides if "identity_overrides" in request.model_fields_set else None,
+        identity_overrides_provided="identity_overrides" in request.model_fields_set,
     )
     logger.info(f"Updated metadata for project '{name}'")
     return project
@@ -759,10 +766,11 @@ async def update_project_raw_yaml(
 async def get_project_target_model_entities(
     name: str,  # pylint: disable=unused-argument
     authorized_project: Annotated[AuthorizedResource, Depends(require_project(Action.READ))],
+    include_configured: bool = Query(default=False, description="Include entities already configured in the project"),
 ) -> TargetModelEntityOptionsResponse:
-    """Return missing target-model entities for an authorized project."""
+    """Return target-model entities for an authorized project."""
     service = TargetModelEntityOptionsService()
-    return service.get_entity_options(authorized_project.resource.locator)
+    return service.get_entity_options(authorized_project.resource.locator, include_configured=include_configured)
 
 
 @router.get(

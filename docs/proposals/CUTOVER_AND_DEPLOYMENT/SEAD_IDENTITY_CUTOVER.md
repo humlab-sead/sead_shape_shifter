@@ -51,8 +51,8 @@ Work on gates 1 to 3 may overlap (decided 2026-12-19 by Roger Mähler). Gates 1 
 |---|---|---|---|---|
 | 1. Decisions | Record the decisions later gates need, with an owner for each gate | Roger Mähler (by proxy) | 2026-12-18 | Passed 2026-12-19, Roger Mähler |
 | 2. SEAD prerequisites | Make the database that becomes S contain everything the backfill and lifecycle need from SEAD | Roger Mähler (by proxy) | 2026-12-18 | Passed 2026-12-19, Roger Mähler |
-| 3. Software | Release the backfill procedure, the coverage check and the SIMS and Shape Shifter changes of the backfill and lifecycle proposals | Roger Mähler (by proxy) | 2026-12-18 | |
-| 4. Freeze | Stop all inserts into tracked tables, in staging and production | Roger Mähler (by proxy) | 2026-12-18 | |
+| 3. Software | Release the backfill procedure, the coverage check and the SIMS and Shape Shifter changes of the backfill and lifecycle proposals | Roger Mähler (by proxy) | 2026-12-18 | Passed 2026-12-21, Roger Mähler |
+| 4. Freeze | Stop all inserts into tracked tables, in staging and production | Roger Mähler (by proxy) | 2026-12-18 | Passed 2026-12-21, Roger Mähler |
 | 5. Starting point | Create [state S](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md#starting-state-s), make its dump the new starting point, and replace production and every other database that must match SIMS with a copy | Roger Mähler (by proxy) | 2026-12-18 | |
 | 6. Backfill | Backfill and initialize allocators | Roger Mähler (by proxy) | 2026-12-18 | |
 | 7. Enable allocation | Enable the required operations in the Authority Service identity policy | Roger Mähler (by proxy) | 2026-12-18 | |
@@ -64,7 +64,7 @@ Staging and production share one identity database, so the cutover covers both. 
 
 The freeze lasts until gate 6 passes. From then on, only change requests that use SIMS-issued IDs and UUIDs may insert tracked rows. Provider rows belong to the backfill entity set, so they must be part of S. [Allow new classifier rows](../ALLOW_NEW_CLASSIFIER_ROWS.md) follows after gate 7.
 
-Decided 2026-12-19 by Roger Mähler: no new data is entered into SEAD. Data entry is on hold until Shape Shifter delivers change requests, and this hold is how the freeze is enforced. At the start of the freeze, record for both staging and production, with the date, the row count and highest ID of each tracked table and the last change request deployed according to the Sqitch registry.
+Decided 2026-12-19 by Roger Mähler: no new data is entered into SEAD. Data entry is on hold until Shape Shifter delivers change requests, and this hold is how the freeze is enforced. At the start of the freeze, [recorded for both staging and production](freeze/FREEZE_START_STATE.md) the row count and highest ID of each tracked table and the last change request deployed according to the Sqitch registry.
 
 ### Regenerated change requests
 
@@ -107,6 +107,7 @@ Rehearse gates 2 to 7 on a disposable copy of the target database and a copy of 
 - Decided 2026-12-19 by Roger Mähler: check in phase 2, before the freeze, that the deploy scripts and Sqitch's record of deployed changes work with a starting point taken partway through the plan. Result, recorded 2026-12-19 by Roger Mähler: they work from v1.26.1. A snapshot of a database built to `@2026.10` was restored under another name without changing its source, and a deploy to `@2026.12` added only the one missing change (commit `75b064e`, disposable server). With `bin/deploy-staging` from v1.26.0 or earlier, restoring a snapshot can drop and recreate its source database, and deployed tags are not skipped.
 - Decided 2026-12-19 by Roger Mähler: no writer outside change control is allowed to write to the SEAD `public` schema, and no consumer is affected by the new UUID columns. Deviations are handled as bugs.
 - Decided 2026-12-19 by Roger Mähler: at gate 7 the Authority Service identity policy allows `bind_existing` and `allocate_new` for every entity type in the [SIMS entity set](SIMS_ENTITY_SET.md), except `sample_group`, `sample`, `dataset` and `submission`, which allow only `allocate_new`. Child entities stay off. The taxon type is named `taxa` after the phase 3 rename. The repository file `config/identity_policy.yml` was compared; the file on the host differs, was not read, and must end up with the same operations.
+- Decided 2026-12-21 by Roger Mähler: the operations for `taxa`, `taxa_tree_order`, `taxa_tree_family`, `taxa_tree_genus` and `taxa_tree_author` stay on in the running service before gate 7. The policy file of Authority Service v2.3.0 was already on the host. The gate order is otherwise unchanged: the other types are turned on at gate 7, and projects deliver at gate 8.
 - Decided 2026-12-19 by Roger Mähler: where entity names differ, the target model is the source of truth.
 
 ## Final Recommendation

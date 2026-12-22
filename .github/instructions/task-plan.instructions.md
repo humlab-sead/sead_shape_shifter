@@ -11,6 +11,12 @@ When asked to plan a development phase, produce a Markdown implementation plan d
 
 Unless implementation is explicitly requested, create or update only the requested planning document. Do not modify implementation, test, configuration, or unrelated documentation files.
 
+## Direct Single-Phase Task Plans
+
+An approved proposal can go directly to a task plan when its design and acceptance criteria are settled and the work can be delivered and verified in one phase. Use the existing phase plan when one already covers the work.
+
+Label the plan **Direct single-phase task plan** in Phase Summary. Link the approved proposal, record why one delivery is sufficient, and map `PH1-AC-*` criteria to the proposal's `P-AC-*` criteria. Apply the same repository verification, readiness, task, and validation rules as for plans based on a separate phase plan.
+
 ## Planning Process
 
 Before writing the plan:
@@ -63,7 +69,7 @@ Include:
 * Phase title and goal.
 * Plan readiness.
 * Constraints and dependencies.
-* Source proposal and phase-plan links, plus the phase criterion IDs.
+* A source proposal link and phase criterion IDs. Include the phase-plan link for plans based on a separate phase plan.
 * Acceptance criteria as a numbered checklist using IDs such as `PH1-AC-1`.
 
 Preserve supplied phase criteria and their source proposal mappings. Clarify outcomes when necessary without changing the IDs.
@@ -199,7 +205,7 @@ For an open question, state why it matters, what depends on it, and the recommen
 * Use direct verbs such as implement, update, remove, migrate, test, and validate.
 * Avoid vague tasks such as “look into,” “handle,” or “address.”
 * Avoid verbatim narrative duplication; use task and validation IDs for required cross-references.
-* Create a Validated task plan only for a phase marked ready in its phase plan.
+* For plans based on a separate phase plan, create a Validated task plan only for a phase marked ready. For direct single-phase plans, use the eligibility and traceability requirements above.
 * For implementation handoff, instruct the agent to stop and report evidence if verified repository state conflicts with the plan.
   Do not invent a replacement design or broaden scope.
 * Keep simple plans short; add detail only when complexity requires it.

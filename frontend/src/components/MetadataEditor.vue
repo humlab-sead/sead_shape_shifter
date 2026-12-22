@@ -139,6 +139,89 @@
           </template>
         </v-combobox>
 
+        <v-divider class="my-4" />
+        <div class="mb-4">
+          <h3 class="text-subtitle-1 mb-1">Identity strategy overrides</h3>
+          <p class="text-body-2 text-medium-emphasis">
+            Override a reconciled target entity with the paired tracked/allocate strategy. The shared target model is
+            not changed.
+          </p>
+        </div>
+
+        <v-alert v-if="hasUnsavedTargetModel" type="info" variant="tonal" class="mb-4">
+          Save the target model selection before choosing identity override entities.
+        </v-alert>
+        <v-alert v-else-if="identityOptionsError" type="error" variant="tonal" class="mb-4">
+          {{ identityOptionsError }}
+        </v-alert>
+        <template v-else>
+          <div class="d-flex align-center ga-2 mb-4">
+            <v-select
+              v-model="pendingIdentityEntity"
+              :items="identityOverrideEntityItems"
+              :loading="identityOptionsLoading"
+              :disabled="identityOverrideEntityItems.length === 0"
+              label="Target-model entity"
+              item-title="title"
+              item-value="value"
+              variant="outlined"
+              density="comfortable"
+              hide-details
+            />
+            <v-btn
+              prepend-icon="mdi-plus"
+              :disabled="!pendingIdentityEntity || identityOptionsLoading"
+              @click="addIdentityOverride"
+            >
+              Add
+            </v-btn>
+          </div>
+
+          <v-alert
+            v-if="identityOptionsLoaded && identityEntityOptions.length === 0"
+            type="info"
+            variant="tonal"
+            class="mb-4"
+          >
+            Select and save a target model to configure identity overrides.
+          </v-alert>
+
+          <v-card v-for="entry in identityOverrideEntries" :key="entry.entityName" variant="tonal" class="mb-3 pa-3">
+            <div class="d-flex align-center justify-space-between mb-2">
+              <span class="text-subtitle-2">{{ entry.entityName }}</span>
+              <v-btn
+                icon="mdi-delete-outline"
+                variant="text"
+                color="error"
+                :aria-label="`Remove identity override for ${entry.entityName}`"
+                @click="removeIdentityOverride(entry.entityName)"
+              />
+            </div>
+            <v-row dense>
+              <v-col cols="12" sm="6">
+                <v-text-field
+                  :model-value="entry.override.identity_tracking"
+                  label="Identity tracking"
+                  variant="outlined"
+                  density="comfortable"
+                  readonly
+                  hide-details
+                />
+              </v-col>
+              <v-col cols="12" sm="6">
+                <v-text-field
+                  :model-value="entry.override.reconciliation"
+                  label="Reconciliation"
+                  variant="outlined"
+                  density="comfortable"
+                  readonly
+                  hide-details
+                />
+              </v-col>
+            </v-row>
+          </v-card>
+        </template>
+
         <v-alert v-if="error" type="error" variant="tonal" class="mb-4">
           {{ error }}
         </v-alert>
@@ -177,7 +260,8 @@ import { useProjectStore } from '@/stores/project'
 import { storeToRefs } from 'pinia'
 import { projectsApi } from '@/api/projects'
 import { dataProvidersApi, type DataProvider } from '@/api/data-providers'
-import type { MetadataUpdateRequest, TargetModelFileOption } from '@/api/projects'
+import type { MetadataUpdateRequest, TargetModelEntityOption, TargetModelFileOption } from '@/api/projects'
+import type { ProjectIdentityOverride } from '@/types'
 
 const props = defineProps<{
   projectName: string
@@ -194,6 +278,11 @@ const successMessage = ref<string | null>(null)
 // YAML files available to the target model picker
 const targetModelFiles = ref<TargetModelFileOption[]>([])
 const yamlFilesLoading = ref(false)
+const identityEntityOptions = ref<TargetModelEntityOption[]>([])
+const identityOptionsLoading = ref(false)
+const identityOptionsLoaded = ref(false)
+const identityOptionsError = ref<string | null>(null)
+const pendingIdentityEntity = ref<string | null>(null)
 const providers = ref<DataProvider[]>([])
 const providersLoading = ref(false)
 const providerListError = ref<string | null>(null)
@@ -206,6 +295,24 @@ async function loadTargetModelFiles() {
     targetModelFiles.value = []
   } finally {
     yamlFilesLoading.value = false
+  }
+}
+
+async function loadIdentityEntityOptions() {
+  identityOptionsError.value = null
+  identityOptionsLoaded.value = false
+  if (hasUnsavedTargetModel.value) return
+
+  identityOptionsLoading.value = true
+  try {
+    const response = await projectsApi.getTargetModelEntityOptions(props.projectName, true)
+    identityEntityOptions.value = response.entities
+    identityOptionsLoaded.value = true
+  } catch {
+    identityEntityOptions.value = []
+    identityOptionsError.value = 'Could not load target-model entities. Check the target model and try again.'
+  } finally {
+    identityOptionsLoading.value = false
   }
 }
 
@@ -251,6 +358,7 @@ const formData = ref<{
   version: string | null
   default_entity: string | null
   target_model: string | null
+  identity_overrides: Record<string, ProjectIdentityOverride>
   data_provider_code: string | null
   provider_schema: string | null
 }>({
@@ -259,6 +367,7 @@ const formData = ref<{
   version: null,
   default_entity: null,
   target_model: null,
+  identity_overrides: {},
   data_provider_code: null,
   provider_schema: null,
 })
@@ -285,6 +394,19 @@ const availableEntities = computed(() => {
   return Object.keys(selectedProject.value.entities)
 })
 
+const hasUnsavedTargetModel = computed(
+  () => initialValues.value !== null && formData.value.target_model !== initialValues.value.target_model
+)
+const identityOverrideEntityItems = computed(() => {
+  const existing = new Set(Object.keys(formData.value.identity_overrides))
+  return identityEntityOptions.value
+    .filter((entity) => !existing.has(entity.name))
+    .map((entity) => ({ title: entity.name, value: entity.name }))
+})
+const identityOverrideEntries = computed(() =>
+  Object.entries(formData.value.identity_overrides).map(([entityName, override]) => ({ entityName, override }))
+)
+
 const hasChanges = computed(() => {
   if (!initialValues.value) return false
   return (
@@ -293,6 +415,7 @@ const hasChanges = computed(() => {
     formData.value.version !== initialValues.value.version ||
     formData.value.default_entity !== initialValues.value.default_entity ||
     formData.value.target_model !== initialValues.value.target_model ||
+    JSON.stringify(formData.value.identity_overrides) !== JSON.stringify(initialValues.value.identity_overrides) ||
     formData.value.data_provider_code !== initialValues.value.data_provider_code ||
     formData.value.provider_schema !== initialValues.value.provider_schema
   )
@@ -311,11 +434,30 @@ function loadMetadata() {
       version: metadata.version || null,
       default_entity: metadata.default_entity || null,
       target_model: rawTargetModel,
+      identity_overrides: { ...(metadata.identity_overrides ?? {}) },
       data_provider_code: metadata.data_provider_code || null,
       provider_schema: metadata.provider_schema || null,
     }
-    initialValues.value = { ...formData.value }
+    initialValues.value = { ...formData.value, identity_overrides: { ...formData.value.identity_overrides } }
   }
+}
+
+function addIdentityOverride() {
+  if (!pendingIdentityEntity.value) return
+  formData.value.identity_overrides = {
+    ...formData.value.identity_overrides,
+    [pendingIdentityEntity.value]: {
+      identity_tracking: 'tracked',
+      reconciliation: 'allocate',
+    },
+  }
+  pendingIdentityEntity.value = null
+}
+
+function removeIdentityOverride(entityName: string) {
+  const overrides = { ...formData.value.identity_overrides }
+  delete overrides[entityName]
+  formData.value.identity_overrides = overrides
 }
 
 async function handleSave() {
@@ -346,9 +488,10 @@ async function handleSave() {
       description: formData.value.description,
       version: formData.value.version,
       default_entity: formData.value.default_entity,
-      // Always include target_model so the backend knows it was explicitly provided
-      // (empty string / null both clear the field)
-      target_model: formData.value.target_model || null,
+      identity_overrides: formData.value.identity_overrides,
+      ...(formData.value.target_model !== initialValues.value?.target_model
+        ? { target_model: formData.value.target_model || null }
+        : {}),
       ...(hasProviderBinding.value
         ? {}
         : {
@@ -360,7 +503,8 @@ async function handleSave() {
     await projectStore.updateMetadata(props.projectName, updateData)
 
     // Update initial values after successful save
-    initialValues.value = { ...formData.value }
+    initialValues.value = { ...formData.value, identity_overrides: { ...formData.value.identity_overrides } }
+    await loadIdentityEntityOptions()
 
     successMessage.value = 'Metadata updated successfully'
 
@@ -386,7 +530,7 @@ watch(
 
 function handleReset() {
   if (initialValues.value) {
-    formData.value = { ...initialValues.value }
+    formData.value = { ...initialValues.value, identity_overrides: { ...initialValues.value.identity_overrides } }
   }
   error.value = null
   successMessage.value = null
@@ -397,13 +541,14 @@ watch(
   () => selectedProject.value,
   () => {
     loadMetadata()
+    void loadIdentityEntityOptions()
   },
   { immediate: true }
 )
 
 onMounted(() => {
-  loadMetadata()
   loadTargetModelFiles()
+  void loadIdentityEntityOptions()
   loadProviders()
 })
 </script>

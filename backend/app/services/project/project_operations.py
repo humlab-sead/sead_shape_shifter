@@ -9,7 +9,7 @@ from loguru import logger
 
 from backend.app.exceptions import ConfigurationError, ResourceConflictError, ResourceNotFoundError
 from backend.app.middleware.correlation import get_correlation_id
-from backend.app.models.project import Project, ProjectMetadata
+from backend.app.models.project import Project, ProjectIdentityOverride, ProjectMetadata
 from backend.app.services.project.project_utils import ProjectUtils
 
 if TYPE_CHECKING:
@@ -328,6 +328,8 @@ class ProjectOperations:
         data_provider_code_provided: bool = False,
         provider_schema: str | None = None,
         provider_schema_provided: bool = False,
+        identity_overrides: dict[str, ProjectIdentityOverride] | None = None,
+        identity_overrides_provided: bool = False,
     ) -> Project:
         """
         Update project metadata.
@@ -348,6 +350,8 @@ class ProjectOperations:
             data_provider_code_provided: Whether the provider code was explicitly sent.
             provider_schema: Initial provider schema for an unbound project.
             provider_schema_provided: Whether the provider schema was explicitly sent.
+            identity_overrides: Project identity overrides, or None to clear all overrides.
+            identity_overrides_provided: Whether identity_overrides was explicitly sent.
 
         Returns:
             Updated project
@@ -378,6 +382,8 @@ class ProjectOperations:
             project.metadata.data_provider_code = data_provider_code
         if provider_schema_provided:
             project.metadata.provider_schema = provider_schema
+        if identity_overrides_provided:
+            project.metadata.identity_overrides = identity_overrides
 
         # Ensure metadata.name matches filename (filename is source of truth)
         project.metadata.name = name
@@ -395,6 +401,15 @@ class ProjectOperations:
             }
             if project.metadata.target_model is not None:
                 metadata_out["target_model"] = project.metadata.target_model
+            if project.metadata.identity_overrides is not None:
+                metadata_out["identity_overrides"] = {
+                    entity_name: (
+                        override.model_dump(mode="json", exclude_none=True, exclude_unset=True)
+                        if isinstance(override, ProjectIdentityOverride)
+                        else override
+                    )
+                    for entity_name, override in project.metadata.identity_overrides.items()
+                }
             self._save_metadata_boundary(name, metadata_out)
             return self._load_project(name)
 

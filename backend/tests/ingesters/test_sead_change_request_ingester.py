@@ -29,7 +29,10 @@ from ingesters.sead_change_request.contracts import (
     resolve_bundle_name,
 )
 from ingesters.sead_change_request.ingester import SeadChangeRequestIngester
+from ingesters.sead_change_request.submission_tables import SUBMISSION_BUSINESS_KEYS
 from src.reconciliation.mapping_model import LinkOwner, LocalOnlyApproval, encode_local_key
+from src.target_model.effective_identity import apply_identity_overrides
+from src.target_model.models import TargetModel
 
 # pylint: disable=unused-argument
 
@@ -533,6 +536,103 @@ def emitted_bundle_dir(root: Path, bundle_name: str) -> Path:
     run_folders = [path for path in Path(root).iterdir() if path.is_dir() and (path / bundle_name).is_dir()]
     assert len(run_folders) == 1, f"expected one run folder containing bundle {bundle_name}, found {len(run_folders)}"
     return run_folders[0] / bundle_name
+
+
+class RunIdCheckingSimsClient(FakeBackendSimsClient):
+    """Fake SIMS client that answers HTTP 409 when a run ID returns with different data, as SIMS does."""
+
+    def __init__(self) -> None:
+        super().__init__(target_id=501)
+        self.payloads: dict[tuple[str, str], str] = {}
+
+    async def resolve(self, request: ResolveRequest):
+        payload = request.model_dump_json(include={"submission_name", "requests"})
+        if self.payloads.setdefault((request.scope_name, request.run_id), payload) != payload:
+            http_request = httpx.Request("POST", "http://sims.test/identity/resolve")
+            response = httpx.Response(
+                409, request=http_request, text=f"Run '{request.run_id}' was already resolved with a different payload"
+            )
+            raise httpx.HTTPStatusError("409 Conflict", request=http_request, response=response)
+        return await super().resolve(request)
+
+
+class TestValidationThenIngestWithOneRunId:
+    """A validation and the ingest after it send one run ID to SIMS."""
+
+    @staticmethod
+    def _ingester(sims_client: RunIdCheckingSimsClient, output_folder: Path, sample_names: list[str]) -> SeadChangeRequestIngester:
+        """Build an ingester that sends the submission and one new row per sample name to SIMS."""
+        business_keys = {"sample": ("sample_name",), "submission": SUBMISSION_BUSINESS_KEYS}
+        target_model = submission_target_model()
+        target_model["entities"]["sample"] = {
+            "role": "fact",
+            "public_id": "sample_id",
+            "target_table": "tbl_sample",
+            "columns": {"sample_name": {}},
+        }
+        collision_checker = FakeCollisionChecker()
+        collision_checker.rows.add(("tbl_data_providers", (("data_provider_code", "SEAD"), ("data_provider_id", 51))))
+        return SeadChangeRequestIngester(
+            IngesterConfig(
+                host="localhost",
+                port=5432,
+                dbname="test_db",
+                user="test_user",
+                output_folder=str(output_folder),
+                extra=with_tracked_rows(
+                    {
+                        "tables": {
+                            "sample": pd.DataFrame(
+                                {
+                                    "system_id": range(1, len(sample_names) + 1),
+                                    "sample_id": [None] * len(sample_names),
+                                    "sample_name": sample_names,
+                                }
+                            )
+                        },
+                        "target_model": target_model,
+                        "submission_context": minimal_submission_context(run_id="run-1"),
+                        "trusted_project_context": minimal_trusted_project_context(business_keys=business_keys),
+                        "sims_client": SeadChangeRequestSimsAdapter(cast(Any, sims_client), business_keys=business_keys),
+                        "collision_checker": collision_checker,
+                    }
+                ),
+            )
+        )
+
+    @pytest.mark.asyncio
+    async def test_unchanged_project_is_ingested_after_validation(self, tmp_path):
+        sims_client = RunIdCheckingSimsClient()
+
+        validation = await validate_bundle(self._ingester(sims_client, tmp_path, ["A"]))
+        result = await ingest_bundle(self._ingester(sims_client, tmp_path, ["A"]))
+
+        assert validation.is_valid, validation.errors
+        assert validation.run_id_conflict is False
+        assert result.success, result.error_details
+        assert result.run_id_conflict is False
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("validate_first", [True, False])
+    async def test_ingest_reports_a_run_id_conflict_when_rows_changed_after_validation(self, tmp_path, validate_first):
+        sims_client = RunIdCheckingSimsClient()
+        await validate_bundle(self._ingester(sims_client, tmp_path, ["A"]))
+
+        result = await ingest_bundle(self._ingester(sims_client, tmp_path, ["A", "B"]), validate_first=validate_first)
+
+        assert result.success is False
+        assert result.run_id_conflict is True
+        assert not list(tmp_path.iterdir())
+
+    @pytest.mark.asyncio
+    async def test_validation_reports_a_run_id_conflict_when_rows_changed(self, tmp_path):
+        sims_client = RunIdCheckingSimsClient()
+        await validate_bundle(self._ingester(sims_client, tmp_path, ["A"]))
+
+        validation = await validate_bundle(self._ingester(sims_client, tmp_path, ["A", "B"]))
+
+        assert validation.is_valid is False
+        assert validation.run_id_conflict is True
 
 
 class TestSeadChangeRequestIngesterValidation:
@@ -3523,25 +3623,38 @@ class TestDeclaredBusinessKeys:
     """Tracked business keys must pass validation before any SIMS request."""
 
     @staticmethod
+    def _target_model(keys: tuple[str, ...], *, overridden: bool = False) -> dict[str, Any]:
+        sample: dict[str, Any] = {
+            "role": "fact",
+            "public_id": "sample_id",
+            "target_table": "tbl_samples",
+            "columns": {key: {} for key in keys},
+        }
+        if not overridden:
+            return minimal_target_model(sample=sample)
+
+        sample.update({"role": "lookup", "identity_tracking": "reconciled", "reconciliation": "reconcile-exact"})
+        target_model = TargetModel.model_validate(minimal_target_model(sample=sample))
+        effective_model = apply_identity_overrides(
+            target_model,
+            {"sample": {"identity_tracking": "tracked", "reconciliation": "allocate"}},
+        )
+        return effective_model.model_dump(mode="python", exclude_none=True)
+
+    @staticmethod
     def _ingester(
         tmp_path,
         *,
         keys: tuple[str, ...],
         frame: pd.DataFrame,
-        sims_client: CountingSimsClient,
+        sims_client: FakeSimsClient,
         deploy_strategy: str | None = None,
         nullable_keys: tuple[str, ...] = (),
+        overridden: bool = False,
     ):
         extra = {
             "tables": {"sample": frame},
-            "target_model": minimal_target_model(
-                sample={
-                    "role": "fact",
-                    "public_id": "sample_id",
-                    "target_table": "tbl_samples",
-                    "columns": {key: {} for key in keys},
-                }
-            ),
+            "target_model": TestDeclaredBusinessKeys._target_model(keys, overridden=overridden),
             "submission_context": minimal_submission_context(),
             "trusted_project_context": minimal_trusted_project_context(
                 business_keys={"sample": keys}, nullable_keys={"sample": nullable_keys} if nullable_keys else {}
@@ -3580,13 +3693,15 @@ class TestDeclaredBusinessKeys:
         assert sims_client.batch_calls == 0
 
     @pytest.mark.asyncio
-    async def test_rejects_missing_key_values(self, tmp_path):
+    @pytest.mark.parametrize("overridden", [False, True], ids=["tracked-default", "project-override"])
+    async def test_rejects_missing_key_values(self, tmp_path, overridden):
         sims_client = CountingSimsClient(target_id=501)
         ingester = self._ingester(
             tmp_path,
             keys=("sample_code",),
             frame=pd.DataFrame({"sample_id": [None], "sample_code": [None]}),
             sims_client=sims_client,
+            overridden=overridden,
         )
 
         result = await validate_bundle(ingester)
@@ -3596,13 +3711,50 @@ class TestDeclaredBusinessKeys:
         assert sims_client.batch_calls == 0
 
     @pytest.mark.asyncio
-    async def test_rejects_duplicate_key_values_in_one_delivery(self, tmp_path):
+    async def test_override_rejects_missing_key_on_existing_id_before_sims(self, tmp_path):
+        sims_client = CountingSimsClient(target_id=501)
+        ingester = self._ingester(
+            tmp_path,
+            keys=("sample_code",),
+            frame=pd.DataFrame({"sample_id": pd.Series([101], dtype=object), "sample_code": [None]}),
+            sims_client=sims_client,
+            overridden=True,
+        )
+
+        result = await validate_bundle(ingester)
+
+        assert result.is_valid is False
+        assert any("value is missing" in error for error in result.errors)
+        assert sims_client.batch_calls == 0
+
+    @pytest.mark.asyncio
+    async def test_override_rejects_an_all_missing_business_key_before_sims(self, tmp_path):
+        sims_client = CountingSimsClient(target_id=501)
+        ingester = self._ingester(
+            tmp_path,
+            keys=("sample_code", "sample_note"),
+            nullable_keys=("sample_note",),
+            frame=pd.DataFrame({"sample_id": [None], "sample_code": [None], "sample_note": [None]}),
+            sims_client=sims_client,
+            overridden=True,
+        )
+
+        result = await validate_bundle(ingester)
+
+        assert result.is_valid is False
+        assert any("sample_code" in error and "value is missing" in error for error in result.errors)
+        assert sims_client.batch_calls == 0
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("overridden", [False, True], ids=["tracked-default", "project-override"])
+    async def test_rejects_duplicate_key_values_in_one_delivery(self, tmp_path, overridden):
         sims_client = CountingSimsClient(target_id=501)
         ingester = self._ingester(
             tmp_path,
             keys=("sample_code",),
             frame=pd.DataFrame({"sample_id": [None, None], "sample_code": ["S1", "S1"]}),
             sims_client=sims_client,
+            overridden=overridden,
         )
 
         result = await validate_bundle(ingester)
@@ -3628,8 +3780,9 @@ class TestDeclaredBusinessKeys:
         assert sims_client.batch_calls == 0
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("overridden", [False, True], ids=["tracked-default", "project-override"])
     @pytest.mark.parametrize("deploy_strategy", ["inline_insert", "copy_csv", "inline_staging"])
-    async def test_accepts_unique_keys_and_reports_the_effective_scope_and_run(self, tmp_path, deploy_strategy):
+    async def test_accepts_unique_keys_and_reports_the_effective_scope_and_run(self, tmp_path, deploy_strategy, overridden):
         sims_client = CountingSimsClient(target_id=501)
         ingester = self._ingester(
             tmp_path,
@@ -3637,6 +3790,7 @@ class TestDeclaredBusinessKeys:
             frame=pd.DataFrame({"sample_id": [None], "sample_code": ["S1"]}),
             sims_client=sims_client,
             deploy_strategy=deploy_strategy,
+            overridden=overridden,
         )
 
         result = await ingest_bundle(ingester)
@@ -3677,8 +3831,9 @@ class TestDeclaredBusinessKeys:
         assert "'001'" in result.deploy_artifact["deploy_sql"]
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("overridden", [False, True], ids=["tracked-default", "project-override"])
     @pytest.mark.parametrize("missing", [None, "", "   "], ids=["none", "empty", "whitespace"])
-    async def test_declared_nullable_key_may_be_missing_and_reaches_sims(self, tmp_path, missing):
+    async def test_declared_nullable_key_may_be_missing_and_reaches_sims(self, tmp_path, missing, overridden):
         sims_client = CountingSimsClient(target_id=501)
         ingester = self._ingester(
             tmp_path,
@@ -3686,12 +3841,39 @@ class TestDeclaredBusinessKeys:
             nullable_keys=("sample_note",),
             frame=pd.DataFrame({"sample_id": [None], "sample_code": ["S1"], "sample_note": [missing]}),
             sims_client=sims_client,
+            overridden=overridden,
         )
 
         result = await ingest_bundle(ingester)
 
         assert result.success is True
         assert sims_client.batch_calls == 1
+
+    @pytest.mark.asyncio
+    async def test_project_override_allocates_only_blank_id_in_mixed_delivery(self, tmp_path):
+        sims_client = CountingSimsClient(target_id=501)
+        ingester = self._ingester(
+            tmp_path,
+            keys=("sample_code",),
+            frame=pd.DataFrame(
+                {
+                    "sample_id": pd.Series([101, None], dtype=object),
+                    "sample_code": ["EXISTING", "NEW"],
+                }
+            ),
+            sims_client=sims_client,
+            overridden=True,
+        )
+
+        result = await ingest_bundle(ingester)
+
+        assert result.success is True, result.error_details
+        assert len(sims_client.resolve_items) == 1
+        assert len(sims_client.resolve_items[0]) == 1
+        allocation = sims_client.resolve_items[0][0]
+        assert allocation.entity_name == "sample"
+        assert allocation.row["sample_code"] == "NEW"
+        assert allocation.row["sample_id"] is None
 
     @pytest.mark.asyncio
     async def test_undeclared_missing_key_still_fails_before_sims(self, tmp_path):

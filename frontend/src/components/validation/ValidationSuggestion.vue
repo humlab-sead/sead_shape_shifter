@@ -32,7 +32,13 @@
             </v-chip>
           </v-list-item-subtitle>
 
-          <v-alert v-if="visibleSuggestion(issue) || issue.auto_fixable" type="info" variant="tonal" density="compact" class="mt-2 mb-2">
+          <v-alert
+            v-if="visibleSuggestion(issue) || issue.auto_fixable"
+            type="info"
+            variant="tonal"
+            density="compact"
+            class="mt-2 mb-2"
+          >
             <div class="d-flex align-center justify-space-between ga-4">
               <div v-if="visibleSuggestion(issue)" class="text-body-2">
                 <strong>Suggestion:</strong> {{ visibleSuggestion(issue) }}

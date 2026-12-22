@@ -427,6 +427,7 @@ Deviations:
 | `make test`, `check-layer-imports` | Pass: 6565 passed, 62 skipped |
 | `V-9`, run at `299bd449` | `make test`: 6565 passed, 62 skipped. `make frontend-test`: 1511 passed. `make frontend-lint`: exit 0. `make lint`: **exit 2**, only for five pylint `C1803` messages in two test files that this phase did not change; its other checks pass. |
 | [#1010](https://github.com/humlab-sead/sead_shape_shifter/pull/1010), after `V-9` | It fixes a fault that `V-7` did not catch: a NumPy number was written as `np.float64(2.0)` in the generated SQL. `make test`: 6572 passed, 63 skipped. The inline staging and deploy guard tests on a disposable database: 30 passed. `V-7` and `V-8` were not rerun. |
+| `V-9`, rerun on 2026-12-21 | `make lint`: pass (Pylint 10/10 and all checks passed). `make test`: 6739 passed, 69 skipped, 2 warnings. `make frontend-lint`: exit 0. `make frontend-test`: 1559 passed across 100 files. |
 | `V-10` | Pass: the release contains Areas 1 to 4, #929 is closed, and the documents in `T5.4` are updated to say that the release exists. |
 
 **Release, 2026-12-20:** [v2.14.0](https://github.com/humlab-sead/sead_shape_shifter/releases/tag/v2.14.0), from the `staging` to `main` promotion [#1012](https://github.com/humlab-sead/sead_shape_shifter/pull/1012) (merge `fc8439f5`, release commit `153c2036`). The release workflow passed. The upgrade notes on #1012 state that deployment needs `sead_change_control` v1.26.0 and that the new software must run before the new target model files are copied. The user deployed it later that day: `shape-shifter.sead.se` reports 2.14.0, and its two shared target models are the released 2.12.0 and 1.1.0 (checked 2026-12-20).
@@ -487,13 +488,14 @@ Run `V-1` to `V-4` side by side; they do not depend on each other.
 
 ## Definition Of Done
 
-* [ ] Each criterion covered here has a passing validation result recorded in this plan.
-* [ ] `V-1` to `V-9` pass, and `V-6` to `V-8` ran without skipped tests.
-* [ ] The behavior listed under "Must keep working" still has passing tests.
-* [ ] Both target models, the JSON schema, the schema references and the documentation agree with the code.
-* [ ] All deliverables are complete and released.
-* [ ] Deviations from this plan are recorded under the task they belong to.
-* [ ] No open question affects the result.
+* [x] Each criterion covered here has a passing validation result recorded in this plan.
+* [x] `V-1` to `V-8` have passing results; `V-6` to `V-8` ran without skipped tests.
+* [x] `V-9` passes on the current worktree; its results are recorded under Area 5. `V-7` and `V-8` were not rerun after #1010.
+* [x] The behavior listed under "Must keep working" still has passing tests.
+* [x] Both target models, the JSON schema, the schema references and the documentation agree with the code.
+* [x] All deliverables are complete and released.
+* [x] Deviations from this plan are recorded under the task they belong to.
+* [x] No open question affects the result.
 
 ## Risks And Open Questions
 

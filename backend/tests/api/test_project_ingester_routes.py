@@ -15,9 +15,10 @@ from backend.app.authorization.models import Grant, ResourceType
 from backend.app.authorization.repository import SQLiteAuthorizationRepository
 from backend.app.authorization.service import AuthorizationService
 from backend.app.core.config import settings
+from backend.app.exceptions import ResourceNotFoundError
 from backend.app.main import app
 from backend.app.models.execute import OutputExpectationResult as OutputExpectationResultModel
-from backend.app.models.ingester import IngestResponse, ProjectIngesterRequest, ValidateResponse
+from backend.app.models.ingester import DryRunResponse, IngestResponse, ProjectIngesterRequest, ValidateResponse
 from backend.app.services import project_ingester_service as project_ingester_module
 from backend.app.services.project_ingester_service import ProjectIngesterService
 from backend.app.services.project_service import ProjectService
@@ -28,9 +29,16 @@ from backend.tests.services.test_project_ingester_service import (
 from backend.tests.services.test_project_ingester_service import settings as build_ingester_settings
 from ingesters.sead_change_request.contracts import CHANGE_REQUEST_FILE_INPUT_RETIRED_MESSAGE
 from ingesters.sead_change_request.ingester import SeadChangeRequestIngester
+from src.exceptions import MissingBusinessKeyError
 
 VALIDATE_PATH = "/api/v1/ingesters/sead_change_request/from-project/validate"
 INGEST_PATH = "/api/v1/ingesters/sead_change_request/from-project/ingest"
+DRY_RUN_PATH = "/api/v1/ingesters/sead_change_request/from-project/dry-run"
+PROJECT_METHODS = [
+    (VALIDATE_PATH, "validate_project_tables"),
+    (INGEST_PATH, "ingest_project_tables"),
+    (DRY_RUN_PATH, "dry_run_project_tables"),
+]
 PROJECT_REQUEST = {
     "project_name": "project-a",
     "submission_context": {
@@ -99,7 +107,7 @@ def install_project_ingester_stub(monkeypatch, **methods: AsyncMock) -> Mock:
     return service
 
 
-@pytest.mark.parametrize("path,method_name", [(VALIDATE_PATH, "validate_project_tables"), (INGEST_PATH, "ingest_project_tables")])
+@pytest.mark.parametrize("path,method_name", PROJECT_METHODS)
 @pytest.mark.parametrize(
     "principal_id,expected_status,expect_helper",
     [
@@ -128,12 +136,12 @@ async def test_project_routes_authorize_project_executor_without_operator(
     authorization_repository.add_application_role("project-operator", "operator", "bootstrap")
     authorization_repository.add_application_role("project-viewer", "operator", "bootstrap")
 
-    response_model = (
-        ValidateResponse(is_valid=True)
-        if method_name == "validate_project_tables"
-        else IngestResponse(success=True, message="Bundle created", submission_id=None, output_path=None, error_details=None)
-    )
-    helper_method = AsyncMock(return_value=response_model)
+    response_models = {
+        "validate_project_tables": ValidateResponse(is_valid=True),
+        "ingest_project_tables": IngestResponse(success=True, message="Bundle created"),
+        "dry_run_project_tables": DryRunResponse(success=True, message="Dry run completed"),
+    }
+    helper_method = AsyncMock(return_value=response_models[method_name])
     install_project_ingester_stub(monkeypatch, **{method_name: helper_method})
     async with client_for_principal(principal_id) as client:
         response = await client.post(path, json=PROJECT_REQUEST)
@@ -166,6 +174,18 @@ async def test_project_routes_authorize_project_executor_without_operator(
                 error_details=None,
             ),
         ),
+        (
+            DRY_RUN_PATH,
+            "dry_run_project_tables",
+            DryRunResponse(
+                success=True,
+                message="Dry run completed",
+                output_path="projects/project-a/output/dry-runs/20261220T090807Z",
+                simulated_new_identities={"site": 2},
+                skipped_sead_checks={"tbl_sites": 2},
+                sims_checks_not_made=["Whether the entity types are enabled in SIMS"],
+            ),
+        ),
     ],
 )
 async def test_project_routes_forward_authorized_resource_request_and_response(
@@ -173,7 +193,7 @@ async def test_project_routes_forward_authorized_resource_request_and_response(
     monkeypatch,
     path: str,
     method_name: str,
-    response_model: ValidateResponse | IngestResponse,
+    response_model: ValidateResponse | IngestResponse | DryRunResponse,
 ) -> None:
     """Forward the fixed ingester key, exact authorized project, typed request, and helper response."""
     await create_project()
@@ -284,10 +304,7 @@ async def test_project_validate_route_reports_no_output_expectation_results(
     helper_method.assert_awaited_once()
 
 
-@pytest.mark.parametrize(
-    "path,method_name",
-    [(VALIDATE_PATH, "validate_project_tables"), (INGEST_PATH, "ingest_project_tables")],
-)
+@pytest.mark.parametrize("path,method_name", PROJECT_METHODS)
 @pytest.mark.parametrize(
     "extra_fields",
     [
@@ -326,10 +343,36 @@ async def test_project_routes_reject_file_and_caller_configuration_fields(
     helper_method.assert_not_awaited()
 
 
+@pytest.mark.parametrize("path,method_name", PROJECT_METHODS)
 @pytest.mark.parametrize(
-    "path,method_name",
-    [(VALIDATE_PATH, "validate_project_tables"), (INGEST_PATH, "ingest_project_tables")],
+    "error,expected_status",
+    [
+        (MissingBusinessKeyError("Entity 'genus': more than one row has the same value for keys ['genus_name']."), 400),
+        (ValueError("Entity 'genus': column 'x' is missing"), 400),
+        (ResourceNotFoundError("Ingester 'sead_change_request' not found"), 404),
+    ],
+    ids=["repeated-keys", "other-data-error", "missing-ingester"],
 )
+async def test_project_routes_report_data_errors_as_bad_request(
+    authorization_repository: SQLiteAuthorizationRepository,  # pylint: disable=unused-argument
+    monkeypatch,
+    path: str,
+    method_name: str,
+    error: Exception,
+    expected_status: int,
+) -> None:
+    """A problem in the project's data returns 400 with its message; only a missing resource returns 404."""
+    await create_project()
+    install_project_ingester_stub(monkeypatch, **{method_name: AsyncMock(side_effect=error)})
+
+    async with client_for_principal("project-admin") as client:
+        response = await client.post(path, json=PROJECT_REQUEST)
+
+    assert response.status_code == expected_status
+    assert response.json()["detail"] == str(error)
+
+
+@pytest.mark.parametrize("path,method_name", PROJECT_METHODS)
 async def test_project_route_query_body_mismatch_is_concealed_before_project_work(
     authorization_repository: SQLiteAuthorizationRepository,  # pylint: disable=unused-argument
     monkeypatch,
@@ -375,6 +418,11 @@ async def test_project_route_query_body_mismatch_is_concealed_before_project_wor
                 submission_id=None,
             ),
         ),
+        (
+            DRY_RUN_PATH,
+            "dry_run_project_tables",
+            DryRunResponse(success=False, message="Validation failed", error_details="Invalid normalized rows"),
+        ),
     ],
 )
 async def test_project_routes_preserve_project_and_data_validation_failures(
@@ -382,7 +430,7 @@ async def test_project_routes_preserve_project_and_data_validation_failures(
     monkeypatch,
     path: str,
     method_name: str,
-    response_model: ValidateResponse | IngestResponse,
+    response_model: ValidateResponse | IngestResponse | DryRunResponse,
 ) -> None:
     """Return helper validation failures through the existing response models unchanged."""
     await create_project()
@@ -554,3 +602,49 @@ async def test_executor_without_operator_creates_bundle_through_real_service(
     assert second_ingest.json()["success"] is True
     assert second_ingest.json()["run_id"] == "executor-run-2"
     assert len([path for path in output_root.iterdir() if path.is_dir()]) == 2
+
+
+async def test_executor_dry_run_saves_files_in_the_project_folder(
+    authorization_repository: SQLiteAuthorizationRepository,
+    monkeypatch,
+    tmp_path,
+) -> None:
+    """A project executor gets a result without SQL, and the files are in the authorized project's folder."""
+    await create_project()
+    resource = authorization_repository.get_resource_by_locator(ResourceType.PROJECT, "project-a")
+    assert resource is not None
+    authorization_repository.add_grant(Grant("project-executor", resource.resource_id, "executor", datetime.now(UTC), "bootstrap"))
+    project_service, _ = install_common_mocks(monkeypatch, registry_ingester=SeadChangeRequestIngester)
+    service = ProjectIngesterService(
+        project_service=project_service,  # type: ignore
+        project_data_provider_service=FakeProjectDataProviderService(),  # type: ignore
+        settings=build_ingester_settings(tmp_path, INGEST_OUTPUT_DIR=None),
+    )
+    monkeypatch.setitem(app.dependency_overrides, ingester_endpoints.get_project_ingester_service, lambda: service)
+
+    async with client_for_principal("project-executor") as client:
+        response = await client.post(DRY_RUN_PATH, json=PROJECT_REQUEST)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["success"] is True, body
+    assert Path(body["output_path"]).parent == tmp_path / "projects" / "project-a" / "output" / "dry-runs"
+    assert list(Path(body["output_path"]).rglob("manifest.json"))
+    assert not {"deploy_artifact", "statements"} & body.keys()
+    assert "INSERT" not in response.text
+    assert "BEGIN" not in response.text
+
+
+async def test_dry_run_route_hides_unexpected_errors(
+    authorization_repository: SQLiteAuthorizationRepository,  # pylint: disable=unused-argument
+    monkeypatch,
+) -> None:
+    """An unexpected exception gives a general 500 message."""
+    await create_project()
+    install_project_ingester_stub(monkeypatch, dry_run_project_tables=AsyncMock(side_effect=RuntimeError("secret detail")))
+
+    async with client_for_principal("project-admin") as client:
+        response = await client.post(DRY_RUN_PATH, json=PROJECT_REQUEST)
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Dry run failed"
