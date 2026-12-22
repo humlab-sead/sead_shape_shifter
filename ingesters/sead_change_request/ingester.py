@@ -545,6 +545,10 @@ class SeadChangeRequestIngester:
             result = await self._ingest_resolved(inputs, run_folder, validate_first=validate_first)
         except Exception as exc:  # pylint: disable=broad-exception-caught
             if inputs.submission_context.dry_run:
+                cleanup_error = _remove_reserved_folder(run_folder)
+                if cleanup_error is not None:
+                    logger.warning("SEAD change request dry-run cleanup error: {}", cleanup_error)
+                    exc.add_note(cleanup_error)
                 raise
             logger.exception("SEAD change request ingestion failed with an unexpected error for run '{}'", run_id)
             result = IngestionResult.create_failed_result(

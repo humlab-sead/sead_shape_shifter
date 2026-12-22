@@ -3935,6 +3935,67 @@ class TestProposedBindingSetLifecycle:
         assert "folder busy" in (result.error_details or "")
 
 
+class TestDryRunUnexpectedFailureCleanup:
+    """A dry run that raises before the first SIMS request removes its reserved run folder."""
+
+    @staticmethod
+    def _ingester(tmp_path: Path, sims_client: FakeSimsClient) -> SeadChangeRequestIngester:
+        return SeadChangeRequestIngester(
+            IngesterConfig(
+                host="localhost",
+                port=5432,
+                dbname="test_db",
+                user="test_user",
+                output_folder=str(tmp_path),
+                extra=with_tracked_rows(
+                    {
+                        "tables": {"sample": pd.DataFrame({"sample_id": [None], "sample_name": ["Sample A"]})},
+                        "target_model": minimal_target_model(
+                            sample={
+                                "role": "fact",
+                                "public_id": "sample_id",
+                                "target_table": "tbl_samples",
+                                "columns": {"sample_name": {}},
+                            }
+                        ),
+                        "submission_context": minimal_submission_context(),
+                        "deploy_strategy": "copy_csv",
+                        "sims_client": sims_client,
+                        "collision_checker": FakeCollisionChecker(),
+                        "dry_run": True,
+                    }
+                ),
+            )
+        )
+
+    @pytest.mark.asyncio
+    async def test_dry_run_exception_before_first_sims_request_removes_run_folder(self, tmp_path: Path):
+        sims_client = EventRecordingSimsClient(binding_set_state="proposed", target_id=501)
+        ingester = self._ingester(tmp_path, sims_client)
+
+        with patch("ingesters.sead_change_request.ingester.plan_bundle", side_effect=RuntimeError("planning broke")):
+            with pytest.raises(RuntimeError, match="planning broke"):
+                await ingest_bundle(ingester, validate_first=False)
+
+        assert sims_client.resolve_items == []
+        assert not list(tmp_path.iterdir())
+
+    @pytest.mark.asyncio
+    async def test_dry_run_cleanup_error_is_attached_to_the_reraised_exception(self, tmp_path: Path):
+        sims_client = EventRecordingSimsClient(binding_set_state="proposed", target_id=501)
+        ingester = self._ingester(tmp_path, sims_client)
+
+        with (
+            patch("ingesters.sead_change_request.ingester.plan_bundle", side_effect=RuntimeError("planning broke")),
+            patch("ingesters.sead_change_request.ingester.shutil.rmtree", side_effect=OSError("folder busy")),
+        ):
+            with pytest.raises(RuntimeError, match="planning broke") as caught:
+                await ingest_bundle(ingester, validate_first=False)
+
+        notes = getattr(caught.value, "__notes__", [])
+        assert any("Could not remove run folder" in note and "folder busy" in note for note in notes)
+
+
 class TestValidateProposedBindingSet:
     """Validate runs the shared package checks and rejects its proposed set once."""
 
