@@ -333,6 +333,7 @@ class TableConfig:
         entity_name: str,
         project_options: dict[str, Any] | None = None,
         inherited_extra_columns: frozenset[str] = frozenset(),
+        inherited_trim_strings: bool | None = None,
         is_append_item: bool = False,
     ) -> None:
 
@@ -341,6 +342,7 @@ class TableConfig:
         self.entity_cfg: dict[str, Any] = entities_cfg[entity_name]
         self._project_options: dict[str, Any] = project_options or {}
         self.inherited_extra_columns: frozenset[str] = inherited_extra_columns
+        self._inherited_trim_strings = inherited_trim_strings
         self.is_append_item: bool = is_append_item
 
         assert self.entity_cfg, f"No configuration found for entity '{entity_name}'"
@@ -349,6 +351,17 @@ class TableConfig:
     def project_options(self) -> dict[str, Any]:
         """Get project-level options available to this entity."""
         return self._project_options
+
+    @property
+    def trim_strings(self) -> bool:
+        """Return whether this entity should trim text loaded from its source."""
+        if self._inherited_trim_strings is not None:
+            return self._inherited_trim_strings
+
+        entity_setting = self.entity_cfg.get("trim_strings")
+        if isinstance(entity_setting, bool):
+            return entity_setting
+        return self._project_options.get("trim_strings") is True
 
     @property
     def fixed_entity_type_conventions(self) -> list[FixedEntityTypeConvention]:
@@ -1119,7 +1132,9 @@ class TableConfig:
                 yield TableConfig(
                     entities_cfg=self.entities_cfg,
                     entity_name=append_entity_name,
+                    project_options=self.project_options,
                     inherited_extra_columns=inherited_extra_columns,
+                    inherited_trim_strings=self.trim_strings,
                     is_append_item=True,
                 )
                 del self.entities_cfg[append_entity_name]

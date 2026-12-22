@@ -481,6 +481,7 @@ class EntityOperations:
                     previous_entity=previous_entity,
                     current_entity=entity_data,
                     mapping_catalog=mapping_snapshot.catalog if mapping_snapshot is not None else None,
+                    project_options=project.options,
                 )
             except FixedEntityMappingChangeError as exc:
                 raise SchemaValidationError(message=str(exc), entity=entity_name, field=exc.field) from exc

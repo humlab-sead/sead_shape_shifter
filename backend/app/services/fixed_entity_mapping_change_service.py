@@ -45,6 +45,7 @@ class FixedEntityMappingChangeService:
         previous_entity: Mapping[str, Any] | None,
         current_entity: Mapping[str, Any],
         mapping_catalog: MappingCatalog | None = None,
+        project_options: Mapping[str, Any] | None = None,
     ) -> FixedRowChangeSet:
         """Prepare the change set for an inline fixed-row save.
 
@@ -73,6 +74,7 @@ class FixedEntityMappingChangeService:
             current_columns=current_columns,
             current_values=current_rows,
             mapping_catalog=mapping_catalog,
+            project_options=project_options,
         )
 
     def saved_inline_snapshot(self, entity_config: Mapping[str, Any] | None) -> RowSnapshot:
@@ -97,6 +99,7 @@ class FixedEntityMappingChangeService:
         current_columns: list[str] | None,
         current_values: list[list[Any]] | None,
         mapping_catalog: MappingCatalog | None = None,
+        project_options: Mapping[str, Any] | None = None,
     ) -> FixedRowChangeSet:
         """Return the mapping changes implied by two aligned row snapshots.
 
@@ -108,6 +111,9 @@ class FixedEntityMappingChangeService:
         existing_entry: EntityMapping | None = self._load_entry(project_path, entity_name, mapping_catalog)
         entity_type: str | None = config.get("type") if isinstance(config.get("type"), str) else None
         public_id: str | None = config.get("public_id") if isinstance(config.get("public_id"), str) else None
+        trim_strings = config.get("trim_strings")
+        if not isinstance(trim_strings, bool):
+            trim_strings = (project_options or {}).get("trim_strings") is True
 
         return compute_fixed_row_change_set(
             entity_name=entity_name,
@@ -118,6 +124,7 @@ class FixedEntityMappingChangeService:
             existing_entry=existing_entry,
             previous=_snapshot(previous_columns, previous_values),
             current=_snapshot(current_columns, current_values),
+            trim_strings=trim_strings,
         )
 
     def _load_entry(

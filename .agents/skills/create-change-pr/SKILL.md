@@ -1,126 +1,34 @@
 ---
 name: create-change-pr
-description: Commit pending work and merge it into dev through a pull request from dev or the current feature branch, using scripts/workflow/create_change_pr.py. Use when the user has local changes that must reach dev through review, or when a direct commit to dev would break later promotion to staging. Do not use for promotion pull requests (dev into staging or staging into main) or for reviewing pull requests.
+description: Open or merge a Shape Shifter change PR into dev from pending work or a feature branch. Use for code and workflow changes that need PR provenance. Promotions and PR reviews use separate workflows.
 ---
 
-# Create A Change Pull Request
+# Create a Change Pull Request
 
-Open and merge a pull request into `dev` from pending work or the current feature
-branch. `scripts/workflow/create_change_pr.py` runs the mechanical steps; this
-skill covers the decisions that the script cannot make for you.
+From the repository root, use `uv run python scripts/workflow/create_change_pr.py`. Follow `.github/instructions/github-workflow.instructions.md` and `.github/pr-description-instructions.md` for commit and PR wording.
 
-## This Repository
+Changes under `scripts/`, `src/`, `backend/`, `frontend/`, `ingesters/`, `tests/` or `.github/workflows/` need a PR into `dev` so they can be promoted. For other paths, a direct commit to `dev` is allowed when requested.
 
-- **Paths that need a pull request:** `scripts/`, `src/`, `backend/`, `frontend/`,
-  `ingesters/`, `tests/`, and `.github/workflows/`. Every promotion pull request
-  runs `scripts/ci/verify_promotion_provenance.sh`, which fails when a commit
-  touching these paths reached `dev` without its own pull request. Use this
-  workflow for them even when the change looks like maintenance.
-- **Other paths**, such as `docs/`, can be committed directly on `dev` when that
-  is what the user asked for.
-- **Usual checks:** `uv run pylint -j 0 src tests backend ingesters` and
-  `uv run pytest`. `--default-validation` records both as passed, so use it only
-  after both passed in full.
-
-The rest of this skill is the same in Shape Shifter and the Authority Service.
-Keep the two copies in step when you change it.
-
-## Before You Start
-
-The script stops unless both of these are true, so check them first:
-
-- **The checkout is on `dev` or the feature branch for the pull request.** On
-  `dev`, the script creates a new branch and commits the pending paths to it. On
-  a feature branch, it commits the pending paths to that branch and opens the
-  pull request from it. When the branch already has commits ahead of `dev` and
-  nothing is pending, omit `--path` and `--all` to open the pull request for
-  those commits. `staging`, `main`, and a detached HEAD are refused.
-- **Nothing is staged.** Unstage with `git restore --staged <path>`. This keeps
-  the changes in the working tree.
-
-## Steps
-
-1. Read the working tree once, then choose the paths.
-2. Choose the commit type and subject.
-3. Decide whether to merge now. The script merges by default; pass `--no-merge`
-   when the user wants to review the pull request first.
-4. Run the script with `--dry-run`, and read the printed file list and pull
-   request body.
-5. Run it again without `--dry-run`, then report the pull request number.
+1. Check `git status --short --branch --untracked-files=all` and inspect the intended diff. The script requires an empty index and a checkout on `dev` or the intended feature branch. It rejects `staging`, `main` and detached HEAD. Use `git restore --staged -- <path>` for intended changes that need unstaging. If unrelated entries are staged, pause to preserve the user’s staging. Keep credentials, `.env` files and connection strings out of the commit.
+   - On `dev`, the script branches from local `HEAD`. Check for unintended local commits ahead of `origin/dev`.
+   - On a feature branch, review the whole branch diff against `dev`, including existing commits. For a clean branch already ahead of `dev`, omit staging flags. The latest commit subject becomes the default PR title.
+2. Run the relevant checks. Record actual outcomes with one `--validation` per check. Use `--default-validation` only after both `uv run pylint -j 0 src tests backend ingesters` and the full `uv run pytest` pass. The script records validation results without running checks.
+3. Preview with `--dry-run`. Check the files, title, PR body and merge choice. Repeat the command with `--dry-run` removed when the plan matches the request. The script merges with a merge commit by default. Pass `--no-merge` for an open-only request or when the user wants to review first.
 
 ```bash
 uv run python scripts/workflow/create_change_pr.py \
-  --type fix \
-  --scope loaders \
-  --subject "reject blank entity keys" \
-  --path src/loaders \
-  --path tests/loaders \
-  --summary "Report an error when an entity key is blank instead of loading the row." \
-  --validation "uv run pytest tests/loaders: all passed" \
-  --closes 695 \
+  --type fix --scope loaders --subject "reject blank entity keys" \
+  --path src/loaders/base_loader.py --path tests/loaders/test_csv_loader.py \
+  --summary "Report an error when an entity key is blank." \
   --dry-run
 ```
 
-Run the script with `--help` for the remaining options, such as drafting the
-subject or description with Copilot.
+- Pass `--path` for each intended file or directory. Use a directory only when all pending changes under it belong to the commit. Check the status output for the contents of untracked directories that the dry run lists as single entries. Reserve `--all` for a single change that owns the entire working tree.
+- Use explicit titles and summaries. For a new commit, use a lowercase imperative subject with no trailing period and keep the full Conventional Commit title within 72 characters. Use `--release-note` and `--upgrade-notes` when the impact is known. See `--help` for optional flags.
+- Add one `--closes <number>` per fully resolved issue. The script adds the reference to a new PR body and any new commit. On a committed branch or reused PR, check that the references are already present where needed. Leave issues open after the merge into `dev` unless the user asks to close them. They normally close on promotion to `main`.
+- If a PR already exists, the script reuses it and leaves its description in place by default. Check the live description against the updated diff before merging. Use `--no-merge` if it needs an update first.
+- The default merge deletes the feature branch and returns the checkout to `dev`. `--keep-branch` retains the branch after merging and `--no-merge` leaves the PR open. Check the actual branch before switching anything.
+- If merge fails, inspect the existing PR and use the printed retry command when the blocker clears. Preserve history and avoid force-pushing during recovery. Use `.github/promotion_pr_template.md` for the separate promotion PR.
+- Report the PR number, verified merge and validation results, current branch and any unrelated changes left locally.
 
-## Choosing Paths
-
-- Pass one `--path` per file or directory. Name a directory only when every
-  pending file under it belongs to the change.
-- Use `--all` instead only when every pending change is one logical commit. It
-  stages the whole working tree.
-- Leave unrelated modified files out, and mention them in the handoff.
-- If the tree mixes two unrelated concerns, run the workflow twice.
-
-## Choosing Type And Subject
-
-- `feat`, `fix`: behavior changes that users or API callers can notice.
-- `refactor`, `perf`, `style`: internal changes with no new behavior.
-- `chore`: dependency, tooling, and lockfile maintenance. Code edits that exist
-  only to satisfy an upgraded tool belong in the same commit.
-- `test`, `docs`, `build`, `ci`: the test suite, documentation, packaging, and
-  workflows.
-- Write the subject in lowercase imperative mood with no trailing period. The
-  full line, including `type(scope): `, must fit in 72 characters. The script
-  rejects violations instead of rewriting them.
-
-## Pull Request Body
-
-The script writes the sections that `.github/pull_request_template.md` requires.
-
-- `--summary` defaults to the commit subject. Pass a real summary for anything
-  larger than a one-line change.
-- Pass `--release-note` and `--upgrade-notes` only when the impact is known.
-  Otherwise the script writes "not verified", which is better than a guess.
-- Pass one `--validation` per check that you actually ran, with its result. The
-  script records these lines and never runs the checks.
-
-## Closing Issues
-
-Pass one `--closes <number>` per issue that the change resolves completely. The
-script writes the `Closes #<number>` lines in the pull request body and in the
-commit message.
-
-The issue stays open after the merge into `dev`. It closes when the commit
-reaches `main`, the default branch, through promotion. Do not close it by hand
-after the merge into `dev`, unless the user asks: an open issue shows that the
-change is not released yet.
-
-## Merge
-
-- By default the script merges with a merge commit, matching repository history.
-  GitHub's command line tool then switches to `dev`, pulls, and deletes the
-  branch, so do not tell the user to switch again.
-- With `--no-merge` or `--keep-branch`, the checkout stays on the new branch.
-- If the merge fails, the script prints the pull request number and the command
-  to retry. Do not rewrite history or force-push to recover.
-
-## Limits
-
-- Promotions (`dev` into `staging`, `staging` into `main`) use
-  `.github/promotion_pr_template.md` and a separate pull request. The script
-  refuses those base branches.
-- Never commit credentials, `.env` files, or connection strings.
-- Do not claim a merge or a passing check without the command output that shows
-  it.
+Keep shared workflow guidance aligned with the Authority Service copy when changing it.

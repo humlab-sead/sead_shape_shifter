@@ -29,7 +29,8 @@ def drop_duplicate_rows(
 
     # Case 2: all columns
     if columns is True:
-        return data.drop_duplicates(ignore_index=True)
+        keep_mask = ~data.duplicated(keep="first")
+        return data.loc[keep_mask].reset_index(drop=True)
 
     # Case 3: subset of columns
     columns = list(dict.fromkeys(columns))
@@ -49,8 +50,8 @@ def drop_duplicate_rows(
         # Will raise an exception if the FD is violated, and log a warning
         specification.is_satisfied_by(df=data, determinant_columns=columns, entity_name=entity_name, strict=strict_fd_check)
 
-    data = data.drop_duplicates(subset=columns).reset_index(drop=True)
-    return data
+    keep_mask = ~data.duplicated(subset=columns, keep="first")
+    return data.loc[keep_mask].reset_index(drop=True)
 
 
 def drop_empty_rows_obselete(
@@ -148,7 +149,8 @@ def drop_empty_rows(
         if treat_empty_strings_as_na:
             out[subset_columns] = out[subset_columns].replace("", pd.NA)
 
-        return out.dropna(subset=subset_columns, how="all")
+        keep_mask = ~out[subset_columns].isna().all(axis=1)
+        return out.loc[keep_mask]
 
     # ---- List / all columns case ----
     out: pd.DataFrame = data
@@ -156,4 +158,5 @@ def drop_empty_rows(
         out = data.copy()
         out[subset_columns] = out[subset_columns].replace("", pd.NA)
 
-    return out.dropna(subset=subset_columns, how="all")
+    keep_mask = ~out[subset_columns].isna().all(axis=1)
+    return out.loc[keep_mask]

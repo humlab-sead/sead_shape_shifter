@@ -47,6 +47,9 @@ from backend.tests.ingesters.tracked_model_helpers import SUBMISSION_COLUMNS
 from ingesters.sead_change_request.contracts import SimsResolveItem, SubmissionContext, TrustedProjectContext
 from ingesters.sead_change_request.ingester import SeadChangeRequestIngester
 from ingesters.sead_change_request.submission_tables import SUBMISSION_BUSINESS_KEYS
+from src.business_keys import business_id_for_row
+from src.model import ShapeShiftProject
+from src.normalizer import ShapeShifter
 from src.reconciliation.mapping_model import LinkOwner, LocalOnlyApproval, encode_local_key
 
 pytestmark = pytest.mark.integration
@@ -67,8 +70,16 @@ class RecordingSimsAdapter(SeadChangeRequestSimsAdapter):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.resolved: list[tuple[str, dict[str, Any]]] = []
+        self.serialized_business_ids: list[tuple[str, str]] = []
+        self.scope_names: list[str | None] = []
+
+    def _build_identity_value(self, entity_name: str, row: dict[str, Any]) -> str:
+        identity_value = super()._build_identity_value(entity_name, row)
+        self.serialized_business_ids.append((entity_name, identity_value))
+        return identity_value
 
     async def resolve_batch(self, items: list[SimsResolveItem], submission_context: SubmissionContext) -> dict[str, Any]:
+        self.scope_names.append(submission_context.scope_name)
         batch = await super().resolve_batch(items, submission_context)
         self.resolved = [(item.entity_name, outcome) for item, outcome in zip(items, batch["outcomes"])]
         return batch
@@ -113,10 +124,12 @@ class LocalEnvironment:
         *,
         approved: dict[str, str] | None = None,
         links: dict[str, dict[str, int]] | None = None,
+        scope_name: str | None = None,
     ) -> IngestionResult:
         """Build one change request in its own scope.
 
         ``approved`` names the new label of an entity; ``links`` maps labels to accepted target IDs.
+        ``scope_name`` reuses a provider scope when comparing an existing identity.
         """
         owners = {name: LinkOwner(entity_name=name, target_field=column) for name, column in KEY_COLUMNS.items()}
         approval_time = datetime.fromisoformat("2026-12-01T10:00:00+00:00")
@@ -128,7 +141,7 @@ class LocalEnvironment:
             project_name="local-delivery-verification",
             provider_code=self.provider_code,
             provider_schema="delivery-e2e",
-            scope_name=f"{self.scope_prefix}{uuid4()}",
+            scope_name=scope_name or f"{self.scope_prefix}{uuid4()}",
             data_provider_id=self.provider_id,
             business_keys=BUSINESS_KEYS,
             mapping_project_name="local-delivery-verification",
@@ -339,3 +352,88 @@ async def test_link_to_an_invalidated_identity_is_refused(environment: LocalEnvi
     assert result.success is False
     assert "aggregate ID 1 is invalidated" in (result.error_details or "")
     assert result.output_path is None
+
+
+@pytest.mark.asyncio
+async def test_trim_loaded_text_default_off_preserves_existing_identity(environment: LocalEnvironment, tmp_path: Path) -> None:
+    padded_site_name = "  trim-loaded-text-v6-baseline  "
+    scope_name = f"{environment.scope_prefix}trim-loaded-text-default-off"
+    expected_business_id = '[1,[["site_name","string","  trim-loaded-text-v6-baseline  "]]]'
+    project = ShapeShiftProject(
+        cfg={
+            "metadata": {"data_provider_code": environment.provider_code, "provider_schema": "delivery-e2e"},
+            "entities": {
+                "site": {
+                    "type": "fixed",
+                    "values": [[padded_site_name]],
+                    "columns": ["site_name"],
+                    "public_id": "site_id",
+                    "keys": ["site_name"],
+                    "depends_on": [],
+                }
+            },
+        },
+        filename=str(tmp_path / "provider-bound-project.yml"),
+    )
+    normalizer = ShapeShifter(project=project)
+    await normalizer.normalize()
+    normalized_site_name = normalizer.table_store["site"].iloc[0]["site_name"]
+
+    assert project.metadata.data["data_provider_code"] == environment.provider_code
+    assert project.metadata.data["provider_schema"] == "delivery-e2e"
+    assert project.options.get("trim_strings") is None
+    assert project.get_table("site").entity_cfg.get("trim_strings") is None
+    assert normalized_site_name == padded_site_name
+    assert business_id_for_row(["site_name"], {"site_name": normalized_site_name}) == expected_business_id
+
+    existing_sites = environment.query(
+        "SELECT site_id, site_uuid::text FROM public.tbl_sites WHERE site_name = %s ORDER BY site_id",
+        (padded_site_name,),
+    )
+    assert len(existing_sites) <= 1
+    if existing_sites:
+        baseline_target_id, baseline_identity_uuid = existing_sites[0]
+    else:
+        baseline = await environment.deliver(
+            tmp_path,
+            {"site": _site_table(normalized_site_name)},
+            approved={"site": normalized_site_name},
+            scope_name=scope_name,
+        )
+        environment.deploy(baseline)
+        baseline_target_id, baseline_identity_uuid = environment.query(
+            "SELECT site_id, site_uuid::text FROM public.tbl_sites WHERE site_name = %s",
+            (padded_site_name,),
+        )[0]
+
+    assert baseline_target_id is not None
+    assert baseline_identity_uuid is not None
+    assert environment.query(
+        "SELECT tracked_identity_uuid::text FROM sead_identity.tracked_identities " "WHERE entity_type = 'site' AND aggregate_id = %s",
+        (baseline_target_id,),
+    ) == [(baseline_identity_uuid,)]
+
+    first_request_index = len(environment.adapter.serialized_business_ids)
+    saved_mapping_target = baseline_target_id
+    result = await environment.deliver(
+        tmp_path,
+        {"site": _site_table(normalized_site_name, saved_mapping_target)},
+        links={"site": {normalized_site_name: saved_mapping_target}},
+        scope_name=scope_name,
+    )
+    environment.deploy(result)
+
+    site_business_ids = [
+        business_id
+        for entity_name, business_id in environment.adapter.serialized_business_ids[first_request_index:]
+        if entity_name == "site"
+    ]
+    assert site_business_ids == [expected_business_id]
+    assert environment.adapter.scope_names[-1] == scope_name
+    outcome = environment.adapter.outcome("site")
+    assert outcome["target_id"] == saved_mapping_target
+    assert outcome["tracked_identity_uuid"] == baseline_identity_uuid
+    assert environment.query(
+        "SELECT site_id, site_uuid::text FROM public.tbl_sites WHERE site_name = %s",
+        (padded_site_name,),
+    ) == [(saved_mapping_target, baseline_identity_uuid)]
