@@ -62,6 +62,7 @@ def test_write_artifact_bundle_rejects_existing_bundle(tmp_path):
     (run_folder / bundle_name).mkdir(parents=True, exist_ok=False)
     with pytest.raises(FileExistsError):
         write_artifact_bundle(run_folder, deploy_artifact(), submission_context())
+    assert not list(path for path in run_folder.iterdir() if path != run_folder / bundle_name)
 
 
 def test_write_artifact_bundle_rejects_escaping_payload_path(tmp_path):
@@ -71,13 +72,44 @@ def test_write_artifact_bundle_rejects_escaping_payload_path(tmp_path):
     artifact["bundle_files"] = {"../escape.gz": "payload"}
     with pytest.raises(ValueError, match="outside the managed root"):
         write_artifact_bundle(run_folder, artifact, submission_context())
+    assert not list(run_folder.iterdir())
 
 
-def test_write_artifact_bundle_writes_into_reserved_folder(tmp_path):
-    """The writer returns the bundle directory inside the reserved run folder."""
+def test_write_artifact_bundle_stages_canonical_files_in_a_temporary_sibling(tmp_path):
+    """The writer stages the complete bundle under a temporary sibling and publishes by rename."""
     run_folder = reserve_run_folder(tmp_path, "run-1")
     bundle_name = resolve_bundle_name(submission_context())
-    directory = write_artifact_bundle(run_folder, deploy_artifact(), submission_context())
-    assert directory == run_folder / bundle_name
+    artifact = deploy_artifact()
+    artifact["bundle_files"] = {f"deploy/{bundle_name}/sample.gz": "payload"}
+
+    staged = write_artifact_bundle(run_folder, artifact, submission_context())
+
+    assert staged.final_directory == run_folder / bundle_name
+    assert staged.staging_directory.parent == run_folder
+    assert staged.staging_directory != staged.final_directory
+    assert not staged.final_directory.exists()
+    assert (staged.staging_directory / "deploy" / f"{bundle_name}.sql").exists()
+    assert (staged.staging_directory / "revert" / f"{bundle_name}.sql").exists()
+    assert (staged.staging_directory / "verify" / f"{bundle_name}.sql").exists()
+    assert (staged.staging_directory / "manifest.json").exists()
+    assert (staged.staging_directory / "deploy" / bundle_name / "sample.gz").exists()
+
+    directory = staged.publish()
+
+    assert directory == staged.final_directory
+    assert not staged.staging_directory.exists()
     assert (directory / "deploy" / f"{bundle_name}.sql").exists()
+    assert (directory / "deploy" / bundle_name / "sample.gz").exists()
     assert (directory / "manifest.json").exists()
+
+
+def test_write_artifact_bundle_publish_rejects_existing_destination(tmp_path):
+    """Publishing must not overwrite a bundle directory that appeared after staging."""
+    run_folder = reserve_run_folder(tmp_path, "run-1")
+    staged = write_artifact_bundle(run_folder, deploy_artifact(), submission_context())
+    staged.final_directory.mkdir(parents=True, exist_ok=False)
+
+    with pytest.raises(FileExistsError):
+        staged.publish()
+
+    assert staged.staging_directory.exists()

@@ -5,20 +5,20 @@ import pytest
 
 from ingesters.sead_change_request.binding_set_rejection import (
     BINDING_SET_REJECT_FAILED_MESSAGE,
+    BINDING_SET_REJECT_MANUAL_HINT,
     BINDING_SET_REJECTED_MESSAGE,
-    confirming_cannot_fix,
     is_rejectable_binding_set,
     reject_binding_set,
 )
-from ingesters.sead_change_request.contracts import TargetProjectionResult
 
 UUID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 
 
 class RecordingClient:
-    """SIMS client stub that records reject calls and can raise."""
+    """SIMS client stub that records reject calls and returns a state or raises."""
 
-    def __init__(self, error: Exception | None = None) -> None:
+    def __init__(self, *, state: str = "rejected", error: Exception | None = None) -> None:
+        self.state = state
         self.error = error
         self.rejected: list[str] = []
 
@@ -26,21 +26,7 @@ class RecordingClient:
         self.rejected.append(binding_set_uuid)
         if self.error is not None:
             raise self.error
-        return "rejected"
-
-
-class TestConfirmingCannotFix:
-    @pytest.mark.parametrize(
-        ("direct_fk", "projection", "expected"),
-        [
-            ([], [], False),
-            (["direct"], [], True),
-            ([], ["projection"], True),
-            (["direct"], ["projection"], True),
-        ],
-    )
-    def test_truth_table(self, direct_fk, projection, expected):
-        assert confirming_cannot_fix(direct_fk, TargetProjectionResult(diagnostics=projection)) is expected
+        return self.state
 
 
 class TestIsRejectableBindingSet:
@@ -63,26 +49,49 @@ class TestRejectBindingSet:
     async def test_success_returns_the_rejected_message_and_calls_once(self):
         client = RecordingClient()
 
-        message = await reject_binding_set(client, UUID)
+        rejection = await reject_binding_set(client, UUID)
 
         assert client.rejected == [UUID]
-        assert message == BINDING_SET_REJECTED_MESSAGE.format(binding_set_uuid=UUID)
-        assert UUID in message
-        assert "new run_id" in message
+        assert rejection.rejected is True
+        assert rejection.message == BINDING_SET_REJECTED_MESSAGE.format(binding_set_uuid=UUID)
+        assert UUID in rejection.message
+        assert "new run_id" in rejection.message
 
     @pytest.mark.asyncio
-    async def test_http_error_reports_status_and_text(self):
-        response = httpx.Response(409, text="set is confirmed", request=httpx.Request("POST", "http://sims.test"))
-        client = RecordingClient(httpx.HTTPStatusError("conflict", request=response.request, response=response))
+    async def test_unexpected_state_returns_a_failed_rejection(self):
+        client = RecordingClient(state="pending")
 
-        message = await reject_binding_set(client, UUID)
+        rejection = await reject_binding_set(client, UUID)
 
-        assert message == BINDING_SET_REJECT_FAILED_MESSAGE.format(binding_set_uuid=UUID, reason="HTTP 409: set is confirmed")
+        assert rejection.rejected is False
+        assert rejection.message == (
+            BINDING_SET_REJECT_FAILED_MESSAGE.format(binding_set_uuid=UUID, reason="unexpected state 'pending'")
+            + BINDING_SET_REJECT_MANUAL_HINT
+        )
+
+    @pytest.mark.asyncio
+    async def test_confirmed_refusal_keeps_the_reason_without_manual_reject_advice(self):
+        response = httpx.Response(
+            409, text="Binding set is confirmed and cannot be rejected", request=httpx.Request("POST", "http://sims.test")
+        )
+        client = RecordingClient(error=httpx.HTTPStatusError("conflict", request=response.request, response=response))
+
+        rejection = await reject_binding_set(client, UUID)
+
+        assert rejection.rejected is False
+        assert rejection.message == BINDING_SET_REJECT_FAILED_MESSAGE.format(
+            binding_set_uuid=UUID,
+            reason="HTTP 409: Binding set is confirmed and cannot be rejected",
+        )
+        assert "by hand" not in rejection.message
 
     @pytest.mark.asyncio
     async def test_other_error_reports_type_and_message(self):
-        client = RecordingClient(httpx.ConnectError("refused"))
+        client = RecordingClient(error=httpx.ConnectError("refused"))
 
-        message = await reject_binding_set(client, UUID)
+        rejection = await reject_binding_set(client, UUID)
 
-        assert message == BINDING_SET_REJECT_FAILED_MESSAGE.format(binding_set_uuid=UUID, reason="ConnectError: refused")
+        assert rejection.rejected is False
+        assert rejection.message == (
+            BINDING_SET_REJECT_FAILED_MESSAGE.format(binding_set_uuid=UUID, reason="ConnectError: refused") + BINDING_SET_REJECT_MANUAL_HINT
+        )

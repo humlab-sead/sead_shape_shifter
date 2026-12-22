@@ -299,6 +299,26 @@ describe('IngesterForm', () => {
     expect(ingesterStore.ingest).not.toHaveBeenCalled()
   })
 
+  it('shows a leftover proposed Binding Set from a structured failure without prompting to confirm it', async () => {
+    ingesterStore.ingestionResult = {
+      success: false,
+      records_processed: 0,
+      message: 'Identity resolution incomplete',
+      error_details:
+        "Entity 'sample' row '0': SIMS rejected the batch (HTTP 409): unresolved proposed binding in binding set leftover-set-1",
+      run_id: 'run-next',
+      output_expectation_results: [],
+    }
+
+    const wrapper = mountForm({ projectName: 'pilot_bugs' })
+    await nextTick()
+
+    expect(wrapper.text()).toContain('leftover-set-1')
+    expect(wrapper.text()).not.toContain('Confirm the Binding Set in SIMS')
+    expect(wrapper.text()).not.toContain('Binding Set Confirmation Required')
+    expect(wrapper.text()).not.toContain('Binding Set Confirmation Incomplete')
+  })
+
   it('renders deploy artifact summary and handoff guidance for successful change-package output', () => {
     ingesterStore.ingestionResult = {
       success: true,

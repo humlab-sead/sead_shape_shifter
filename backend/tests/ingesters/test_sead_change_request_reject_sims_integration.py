@@ -46,8 +46,10 @@ from backend.app.clients.sims_client import SimsClient
 from backend.app.ingesters import IngesterConfig
 from backend.app.ingesters.protocol import IngestionResult
 from backend.app.services.ingester_runtime import SeadChangeRequestSimsAdapter, SeadChangeRequestTargetCollisionChecker
+from backend.tests.ingesters.tracked_model_helpers import SUBMISSION_COLUMNS
 from ingesters.sead_change_request.contracts import SimsResolveItem, SubmissionContext, TrustedProjectContext
 from ingesters.sead_change_request.ingester import SeadChangeRequestIngester
+from ingesters.sead_change_request.submission_tables import SUBMISSION_BUSINESS_KEYS
 from src.reconciliation.mapping_model import LinkOwner, LocalOnlyApproval, encode_local_key
 
 LOOPBACK_HOSTS: frozenset[str] = frozenset({"localhost", "127.0.0.1", "::1"})
@@ -56,17 +58,22 @@ KEY_COLUMN = "feature_type_name"
 
 
 class RecordingSimsAdapter(SeadChangeRequestSimsAdapter):
-    """The real SIMS adapter, keeping every batch result and every reject call for assertions."""
+    """The real SIMS adapter, keeping every batch result and lifecycle call for assertions."""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.batches: list[dict[str, Any]] = []
         self.rejected: list[str] = []
+        self.confirmed: list[str] = []
 
     async def resolve_batch(self, items: list[SimsResolveItem], submission_context: SubmissionContext) -> dict[str, Any]:
         batch = await super().resolve_batch(items, submission_context)
         self.batches.append(batch)
         return batch
+
+    async def confirm_binding_set(self, binding_set_uuid: str) -> str:
+        self.confirmed.append(binding_set_uuid)
+        return await super().confirm_binding_set(binding_set_uuid)
 
     async def reject_binding_set(self, binding_set_uuid: str) -> str:
         self.rejected.append(binding_set_uuid)
@@ -106,7 +113,7 @@ class LocalEnvironment:
             provider_schema="reject-e2e",
             scope_name=self.scope_name,
             data_provider_id=self.provider_id,
-            business_keys={ENTITY: (KEY_COLUMN,)},
+            business_keys={ENTITY: (KEY_COLUMN,), "submission": SUBMISSION_BUSINESS_KEYS},
             mapping_project_name="local-reject-verification",
             local_key_columns_by_entity={ENTITY: (KEY_COLUMN,)},
             local_only_approvals={ENTITY: {key: approval}},
@@ -144,9 +151,27 @@ def _target_model() -> dict[str, Any]:
         "model": {"name": "Disposable SEAD Model", "version": "1.0.0"},
         "constraints": [],
         "entities": {
+            "submission_state": {
+                "role": "classifier",
+                "public_id": "submission_state_id",
+                "target_table": "tbl_submission_states",
+            },
+            "data_provider": {
+                "role": "lookup",
+                "public_id": "data_provider_id",
+                "target_table": "tbl_data_providers",
+            },
+            "submission": {
+                "role": "fact",
+                "public_id": "submission_id",
+                "public_uuid": "submission_uuid",
+                "target_table": "tbl_submissions",
+                "columns": SUBMISSION_COLUMNS,
+            },
             ENTITY: {
                 "role": "classifier",
                 "public_id": "feature_type_id",
+                "public_uuid": "feature_type_uuid",
                 "target_table": "tbl_feature_types",
                 "reconciliation": "reconcile-exact",
                 "unique_sets": [[KEY_COLUMN]],
@@ -154,7 +179,7 @@ def _target_model() -> dict[str, Any]:
                     "feature_type_id": {"type": "integer"},
                     KEY_COLUMN: {"type": "string", "required": True, "nullable": False},
                 },
-            }
+            },
         },
     }
 
@@ -183,7 +208,7 @@ async def environment_fixture() -> AsyncIterator[LocalEnvironment]:
     )
     environment = LocalEnvironment(
         connection_kwargs=connection_kwargs,
-        adapter=RecordingSimsAdapter(sims_client, business_keys={ENTITY: (KEY_COLUMN,)}),
+        adapter=RecordingSimsAdapter(sims_client, business_keys={ENTITY: (KEY_COLUMN,), "submission": SUBMISSION_BUSINESS_KEYS}),
         provider_id=0,
         provider_code="",
         scope_name=f"{sims['SCOPE_PREFIX']}{uuid4()}",
@@ -218,6 +243,7 @@ async def test_rejected_run_lets_a_new_run_resolve_the_same_rows(environment: Lo
     assert f"Binding Set '{first_set}' was rejected" in (first.error_details or "")
 
     # Run 2: a new run ID resolves the same key without a binding conflict.
+    # When SIMS returns a proposed set, Dispatch now confirms it and publishes the bundle.
     second = await environment.submit(tmp_path, name, run_id=f"reject-e2e-b-{environment.suffix}")
 
     second_batch = environment.adapter.batches[1]
@@ -226,6 +252,7 @@ async def test_rejected_run_lets_a_new_run_resolve_the_same_rows(environment: Lo
     assert "409" not in (second.error_details or "")
     assert second_batch["binding_set_uuid"] != first_set
     assert second_batch["binding_set_state"] == "proposed"
-
-    # Clean up: the second set was not confirmed, so reject it.
-    await environment.adapter.reject_binding_set(second_batch["binding_set_uuid"])
+    assert second.success is True, second.error_details
+    assert second.output_path is not None
+    assert environment.adapter.confirmed == [second_batch["binding_set_uuid"]]
+    assert await environment.adapter.get_binding_set_state(second_batch["binding_set_uuid"]) == "confirmed"

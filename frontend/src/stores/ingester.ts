@@ -26,8 +26,6 @@ export const useIngesterStore = defineStore('ingester', () => {
   const error = ref<string | null>(null)
   let projectAttemptKey: string | null = null
   let projectAttemptRunId: string | null = null
-  // Whether a validation or ingestion has sent the run ID, so SIMS may have stored data for it.
-  let projectAttemptSent = false
 
   // Computed
   const hasIngesters = computed(() => ingesters.value.length > 0)
@@ -55,7 +53,6 @@ export const useIngesterStore = defineStore('ingester', () => {
     if (attemptKey !== projectAttemptKey || !projectAttemptRunId) {
       projectAttemptKey = attemptKey
       projectAttemptRunId = globalThis.crypto.randomUUID()
-      projectAttemptSent = false
     }
 
     return {
@@ -73,35 +70,22 @@ export const useIngesterStore = defineStore('ingester', () => {
   function resetProjectAttempt() {
     projectAttemptKey = null
     projectAttemptRunId = null
-    projectAttemptSent = false
   }
 
   /**
-   * Sends a project request with the run ID of the current attempt.
+   * Takes the run ID for one real request and retires it.
    *
-   * SIMS refuses a run ID that was used for other data, for example when the project was edited
-   * after validation, and a run ID whose Binding Set was rejected. The request is then sent once
-   * more with a new run ID. A run ID that was not sent before cannot be the cause, so the refusal
-   * is returned as it is.
+   * SIMS may have stored data for the ID even if the request or its response is lost, and a
+   * successful validation may have rejected its Binding Set. Every later real action therefore
+   * sends a fresh ID. Dry run does not consume the ID because SIMS never sees it.
    */
-  async function sendProjectAttempt<T extends { run_id_conflict?: boolean }>(
-    request: ProjectIngesterRequest,
-    send: (request: ProjectIngesterRequest) => Promise<T>
-  ): Promise<{ result: T; runId: string }> {
+  function takeProjectAttempt(request: ProjectIngesterRequest): {
+    request: ProjectIngesterRequest
+    runId: string
+  } {
     const attempt = projectRequestForAttempt(request)
-    const sentBefore = projectAttemptSent
-    projectAttemptSent = true
-    const result = await send(attempt.request)
-    if (!result.run_id_conflict || !sentBefore) {
-      return { result, runId: attempt.runId }
-    }
-
-    if (projectAttemptRunId === attempt.runId) {
-      resetProjectAttempt()
-    }
-    const nextAttempt = projectRequestForAttempt(request)
-    projectAttemptSent = true
-    return { result: await send(nextAttempt.request), runId: nextAttempt.runId }
+    resetProjectAttempt()
+    return attempt
   }
 
   // Actions
@@ -174,8 +158,8 @@ export const useIngesterStore = defineStore('ingester', () => {
     validationResult.value = null
 
     try {
-      const { result } = await sendProjectAttempt(request, ingesterApi.validateProject)
-      validationResult.value = result
+      const attempt = takeProjectAttempt(request)
+      validationResult.value = await ingesterApi.validateProject(attempt.request)
     } catch (e: any) {
       error.value = e.response?.data?.detail || e.message || 'Validation failed'
       console.error('Validation error:', e)
@@ -195,11 +179,8 @@ export const useIngesterStore = defineStore('ingester', () => {
     ingestionResult.value = null
 
     try {
-      const { result, runId } = await sendProjectAttempt(request, ingesterApi.ingestProject)
-      ingestionResult.value = result
-      if (result.success && projectAttemptRunId === runId) {
-        resetProjectAttempt()
-      }
+      const attempt = takeProjectAttempt(request)
+      ingestionResult.value = await ingesterApi.ingestProject(attempt.request)
     } catch (e: any) {
       error.value = e.response?.data?.detail || e.message || 'Ingestion failed'
       console.error('Ingestion error:', e)

@@ -44,13 +44,13 @@ Shape Shifter must be deployed before SIMS stops auto-confirming the five affect
 
 **Dependencies:** Existing SIMS lifecycle endpoints and approved reconciliation inputs.
 
-- [ ] `T1.1` **Change:** Pass usable proposed IDs through the ordinary preparation path.
+- [x] `T1.1` **Change:** Pass usable proposed IDs through the ordinary preparation path.
   - **Target:** `orchestration.py::orchestrate_identity_assignments`, `IdentityOrchestrationResult`; `preparation.py::prepare_change_request`, `_project_as_if_confirmed`; `binding_set_rejection.py::confirming_cannot_fix`.
   - **Current → required:** Replace blanket blocking and speculative reprojection with one projection using the returned proposed assignments, including matched references and grouped rows. Keep the real SIMS UUID and lifecycle state separate from row assignments.
   - **Implementation:** Remove the `assignments_if_confirmed` copy and its now-unused second projection. Pass only usable assignments from a proposed or confirmed set. Missing IDs/UUIDs required for tracked rows, an approved ID mismatch, an unknown or rejected set, and existing input/FK diagnostics must still block.
   - **Constraints:** Preserve the confirmed matched-row lookup: reference the row if present in SEAD, insert it with its existing SIMS ID and tracked UUID otherwise. Never confirm in preparation.
   - **Validation:** `V-1`: replace proposed-set blocking tests in `test_sead_change_request_orchestration.py`; cover valid group/reference assignments, malformed outcomes, unavailable state, and unchanged confirmed behavior.
-- [ ] `T1.2` **Change:** Make Validate use the same package checks and reject its proposed set once.
+- [x] `T1.2` **Change:** Make Validate use the same package checks and reject its proposed set once.
   - **Target:** `ingester.py::_validate_bundle`, `_ingest_resolved`, `_build_change_package`; `preparation.py::prepare_change_request`, `_reject_after_exception`; `binding_set_rejection.py::reject_binding_set`; `result_builders.py::build_validation_result`, `check_ingestion_preconditions`.
   - **Current → required:** Share check and in-memory render logic from Dispatch so Validate can find target collisions and render-time data errors. Standalone Validate must not reserve a run folder, write a package, confirm, or associate a name. Dispatch's `validate_first=True` must use checks only, not the standalone Validate finalizer.
   - **Implementation:** Let preparation clean up exceptions before it can return a set (including `BindingSetRunInterrupted`); the entry point owns cleanup after preparation returns. Reject exactly once on each applicable path. Check that a successful rejection actually returns `rejected`. Report a successful Validate cleanup as information, not an error. A failed rejection must make the result invalid and include the UUID and reason, while preserving any original diagnostics. Return actionable errors via the existing `ValidationResult.errors` and `IngestionResult.error_details`; do not rely on exception notes alone. Log unexpected exceptions with their cause.
@@ -67,13 +67,13 @@ Shape Shifter must be deployed before SIMS stops auto-confirming the five affect
 
 **Dependencies:** `T1.1`, `T1.2`.
 
-- [ ] `T2.1` **Change:** Write the complete bundle to a temporary directory and publish it by renaming it.
+- [x] `T2.1` **Change:** Write the complete bundle to a temporary directory and publish it by renaming it.
   - **Target:** `artifact_writer.py::reserve_run_folder`, `write_artifact_bundle`; `ingester.py::_ingest_bundle`, `_ingest_resolved`.
   - **Current → required:** Keep exclusive run-folder reservation before SIMS calls, but stage proposed-set output under a temporary name inside that folder. Use the same resolved bundle name for SQL filenames, sidecar paths, and manifest content.
   - **Implementation:** Rename within the reserved folder after confirmation and optional name association. Do not overwrite a pre-existing final path. Return the final `output_path` and preserve metadata, including `change_request_associated` in successful responses when applicable. On failure, remove only the folder this invocation reserved; report/log a cleanup error instead of ignoring it.
   - **Constraints:** Preserve path containment, collision protection, all three deploy strategies, and output for already-confirmed and simulated dry-run sets.
   - **Validation:** `V-1`: extend `test_sead_change_request_artifact_writer.py` with temporary sibling, canonical internal paths, and destination collision cases using `tmp_path`; retain the path-containment and existing-folder tests. Check `copy_csv` sidecars as well as SQL and manifest.
-- [ ] `T2.2` **Change:** Confirm after staging, and preserve the correct state on failure.
+- [x] `T2.2` **Change:** Confirm after staging, and preserve the correct state on failure.
   - **Target:** `ingester.py::_ingest_resolved`, `_ingest_bundle`; reuse `binding_set_rejection.py::reject_binding_set` and `SeadChangeRequestSimsAdapter.confirm_binding_set` / `associate_change_request`.
   - **Current → required:** A successful proposed run passes checks, writes the temporary bundle, requires a `confirmed` response, optionally associates the CR name, and publishes. Skip the confirm call when SIMS returns confirmed from resolve. Do not attach the CR name to a different or unconfirmed set.
   - **Implementation:** For a failure before successful confirmation, including a confirm call that raises or fails to confirm, attempt one reject against the known proposal. Preserve the original failure and include any rejection diagnostic. If the confirm response was lost after SIMS committed, rejection is refused; report the failed Dispatch, retain the UUID and do not publish. Use the returned reason when rejection is refused; do not instruct the operator to reject a set SIMS reports as confirmed. After known confirmation, never try to reject on an association or rename error. Reuse confirmed IDs on a new Dispatch; don't add recovery storage.
@@ -90,12 +90,12 @@ Shape Shifter must be deployed before SIMS stops auto-confirming the five affect
 
 **Dependencies:** `T1.2`, `T2.2` for final result and recovery behavior; store changes can use mocked results.
 
-- [ ] `T3.1` **Change:** Consume the UI's attempt ID when a real Validate or Dispatch is sent.
+- [x] `T3.1` **Change:** Consume the UI's attempt ID when a real Validate or Dispatch is sent.
   - **Target:** `ingester.ts::projectRequestForAttempt`, `sendProjectAttempt`, `validateProject`, `ingestProject`, `dryRunProject`.
   - **Current → required:** A later real UI action uses a fresh ID after success, a structured failure, or a lost request/response. A successful Validate also consumes its ID because its set may now be rejected.
   - **Implementation:** Take the ID for one real request and retire it when sent. Keep the source keys and submission details unchanged. Do not automatically resend a fresh ID on HTTP 409; show the original conflict, including the leftover set UUID. Drop the UI's prior-send retry branch if it no longer has a caller. Dry run does not consume the next real ID. Leave `ProjectSubmissionOptions.run_id` and explicit API replay unchanged.
   - **Validation:** `V-2`, `V-3`: in `src/stores/__tests__/ingester.test.ts`, update `requestWithRunId` assertions for Validate→Dispatch, structured failures, network errors, fresh-ID conflicts, and dry run→Dispatch. Use the existing mocked API and deterministic UUIDs.
-- [ ] `T3.2` **Change:** Replace instructions to confirm manually with the two recovery paths.
+- [x] `T3.2` **Change:** Replace instructions to confirm manually with the two recovery paths.
   - **Target:** `IngesterForm.vue` Dispatch Timestamp help, `ingesters/sead_change_request/README.md` Preparation Workflow and Artifact Output, `docs/USER_GUIDE.md` Dispatch Tab.
   - **Implementation:** Describe automatic Dispatch confirmation and Validate rejection after cutover. Tell users to retry Dispatch for confirmed identities and to reject a named leftover proposal in SIMS before retrying. Keep timestamp guidance about rerunning the same submission, not manual confirmation. Leave optional compatibility fields and panels intact; normal results and proposed-set conflicts use the existing error/notice fields.
   - **Validation:** `V-2`, `V-6`: extend `src/components/ingester/__tests__/IngesterForm.test.ts` to show the set UUID from a structured failure without a prompt to confirm it. Verify guide and technical README descriptions against the final flow.
@@ -110,11 +110,11 @@ Shape Shifter must be deployed before SIMS stops auto-confirming the five affect
 
 **Dependencies:** Areas 1–3 for the combined check. `V-1`–`V-4` and other-client compatibility for policy application.
 
-- [ ] `T4.1` **Change:** Turn off `auto_confirm` for exactly the five named types in the Authority Service checkout.
+- [x] `T4.1` **Change:** Turn off `auto_confirm` for exactly the five named types in the Authority Service checkout.
   - **Target:** `config/identity_policy.yml::entities`, in `sead_authority_service`.
   - **Implementation:** Set `sample_group`, `sample`, `dataset`, `submission`, and `site` to `false`. Keep binding, allocation, and UUID settings unchanged. Use the candidate policy in the disposable service; editing it in source does not authorize syncing it to a running deployment.
   - **Validation:** `V-4`: verify a five-entry diff and a clean repository policy check. `V-3`: a fresh batch containing only affected provider-owned types returns `proposed`, then Dispatch confirms it.
-- [ ] `T4.2` **Change:** Verify the real lifecycle and retries using existing loopback fixtures.
+- [x] `T4.2` **Change:** Verify the real lifecycle and retries using existing loopback fixtures.
   - **Target:** `test_sead_change_request_two_deliveries_sims_integration.py::LocalEnvironment`, `RecordingSimsAdapter`; `test_sead_change_request_reject_sims_integration.py::test_rejected_run_lets_a_new_run_resolve_the_same_rows`.
   - **Implementation:** Extend the two-delivery fixture with a stable test scope/submission, explicit run IDs, and recording of set state and outcomes. Use an approved new site plus the derived submission for the main sequence. Use the fixture's provider-owned sample group/submission inputs, with required dependencies supplied as existing SEAD lookups, for the provider-only case; assert the actual SIMS request types. Inject a check failure before confirmation and a publication failure after confirmation in Shape Shifter, not in the live SIMS service. Leave the confirmed package unapplied when checking ID reuse. Use a separate source key for the interrupted/proposed case: leave a set with the real adapter, verify explicit same-ID resolve still replays it, then verify a fresh Dispatch stops and names it. Reject that leftover proposal during test cleanup.
   - **Constraints:** Update the older reject fixture's second-run assumption: if it initially gets `proposed`, a successful Dispatch now confirms it. Do not leave a manual reject at the end for a confirmed set. Keep loopback guards and skip-on-missing-config; a skip is not a validation pass.
@@ -170,10 +170,32 @@ All targets exist. Paths are relative to the Shape Shifter root unless named oth
 
 | Area | Status | Dependencies | Notes |
 | --- | --- | --- | --- |
-| 1. Proposed IDs and shared checks | Not started | Existing SIMS operations | Backend baseline passes. |
-| 2. Package confirmation and publication | Not started | Area 1 | No output contract change. |
-| 3. Retry and help | Not started | Area 2 result semantics for final validation | Explicit API replay decision confirmed. |
-| 4. SIMS verification and policy | Not started | Areas 1–3 for integration; compatibility and deployment gates for applying policy | Do not sync the policy early. |
+| 1. Proposed IDs and shared checks | Done | Existing SIMS operations | T1.1 and T1.2 implemented; `V-1` passes. |
+| 2. Package confirmation and publication | Done | Area 1 | T2.1 and T2.2 implemented; ordering and failure tests pass in `V-1`. |
+| 3. Retry and help | Done | Area 2 result semantics for final validation | T3.1 and T3.2 implemented; `V-2` and `V-6` pass. |
+| 4. SIMS verification and policy | In progress | Areas 1–3 for integration; compatibility and deployment gates for applying policy | T4.1 policy change passes `V-4`; T4.2 passes `V-3` against a disposable Podman container and loopback Authority Service (7 passed, no skips); T4.3 deployment/cutover not performed. |
+
+## Execution Record (2026-12-22)
+
+- **Completed tasks:** `T1.1`, `T1.2`, `T2.1`, `T2.2`, `T3.1`, `T3.2`, `T4.1`, `T4.2`.
+- **Incomplete tasks:** `T4.3` (deployment and cutover require the approved staging environment and are outside this workspace change).
+- **Acceptance criteria supported by validation evidence:** `PH1-AC-1` through `PH1-AC-5` by `V-1`, `V-2`, and `V-3`; `PH1-AC-6` provider-only batch behavior by `V-3` and policy file state by `V-4`. `V-5` cutover verification is not demonstrated.
+
+### Validation Results
+
+| ID | Result | Evidence |
+| --- | --- | --- |
+| `V-1` | Pass | `PYTHONDONTWRITEBYTECODE=1 uv run --no-sync pytest -o addopts='' -q -p no:cacheprovider -m 'not integration' backend/tests/ingesters/test_sead_change_request_*.py backend/tests/api/test_project_ingester_routes.py backend/tests/services/test_project_ingester_service.py backend/tests/services/test_change_request_dry_run.py` -> 837 passed, 54 deselected. Includes new ordering, lost-confirm, failed-reject, Validate collision/render, and dry-run cases. |
+| `V-2` | Pass | From `frontend/`: `pnpm test:run --cache=false src/stores/__tests__/ingester.test.ts src/components/ingester/__tests__/IngesterForm.test.ts` -> 36 passed; `pnpm exec vue-tsc --noEmit --incremental false` -> no errors. |
+| `V-3` | Pass | Disposable Podman container `sead-sims-atomic-e2e` (`postgis/postgis:18-3.6`, `127.0.0.1:55436`): SEAD schema built from `sead_change_control` `@2026.12` with `bin/deploy-staging --create-database --source-type empty --deploy-to-tag @2026.12`, Authority and SIMS schemas installed, `tests/identity/sql/make_state_s.sql` applied, and `python -m src.scripts.backfill_identities --execute` committed 269,524 identities, 0 findings. Loopback Authority Service `127.0.0.1:8018` used scratch policy with the five candidate `auto_confirm: false` settings plus the fixture `record_type` override; `/identity/capabilities` confirmed the settings. Command: `.venv/bin/python -m pytest -o addopts='' -q -n 0 -m integration backend/tests/ingesters/test_sead_change_request_two_deliveries_sims_integration.py backend/tests/ingesters/test_sead_change_request_reject_sims_integration.py` -> 7 passed in 2.40s, no skips. Fixtures updated to record raw batches and use valid identifiers; the reject fixture target model now includes derived submission metadata. |
+| `V-4` | Pass | From `sead_authority_service`: `uv run --no-sync python -m src.scripts.check_identity_policy` -> "No findings"; `git diff -- config/identity_policy.yml` shows only five `auto_confirm: true` to `false` changes for `sample_group`, `sample`, `dataset`, `submission`, and `site`. |
+| `V-5` | Not run | No deployment or staging cutover was performed; effective deployed policy and version order are unverified. |
+| `V-6` | Pass | `make check-doc-links check-layer-imports` -> links valid and no `src/` backend imports; `uv run --no-sync ruff check` on changed Python files -> all checks passed; `pnpm exec eslint` on changed frontend files -> no issues. |
+
+### Deferred Work
+
+- Perform `T4.3` and `V-5` cutover verification: deploy Shape Shifter first, confirm other SIMS clients, apply the five policy settings without a bulk config sync, and verify capabilities plus Validate and Dispatch in staging.
+- `Definition Of Done` items that depend on the cutover remain incomplete.
 
 ## Definition of Done
 
