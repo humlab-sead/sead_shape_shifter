@@ -144,6 +144,9 @@ class RecordingRunner:
         self.commands.append(["read", *command])
         return self.pending
 
+    def read_raw(self, command: list[str]) -> str:
+        return self.read(command)
+
     def change(self, command: list[str]) -> str:
         self.commands.append(list(command))
         return ""
@@ -384,3 +387,176 @@ def test_merge_followup_asks_for_switch_when_branch_is_kept() -> None:
     lines = create_change_pr.merge_followup(base="dev", branch="chore/deps", keep_branch=True)
     assert lines[0] == "Still on chore/deps; gh did not switch branches because --keep-branch was used."
     assert lines[1] == "Next: git switch dev && git pull --ff-only"
+
+
+class ScriptedRunner:
+    """Return scripted read output keyed by command and record every command."""
+
+    def __init__(
+        self,
+        reads: dict[tuple[str, ...], str] | None = None,
+        optional: dict[tuple[str, ...], str | None] | None = None,
+    ) -> None:
+        self.reads = reads or {}
+        self.optional = optional or {}
+        self.commands: list[list[str]] = []
+
+    def read(self, command: list[str]) -> str:
+        self.commands.append(["read", *command])
+        return self.reads.get(tuple(command), "")
+
+    def read_raw(self, command: list[str]) -> str:
+        return self.read(command)
+
+    def read_optional(self, command: list[str]) -> str | None:
+        self.commands.append(["read?", *command])
+        return self.optional.get(tuple(command))
+
+    def change(self, command: list[str]) -> str:
+        self.commands.append(list(command))
+        return ""
+
+
+def test_resolve_paths_allows_no_paths_when_not_required() -> None:
+    assert create_change_pr.resolve_paths(stage_all=False, paths=None, require_paths=False) == []
+
+
+def test_resolve_paths_rejects_blanket_paths_when_not_required() -> None:
+    with pytest.raises(create_change_pr.WorkflowError, match="blanket path"):
+        create_change_pr.resolve_paths(stage_all=False, paths=["."], require_paths=False)
+
+
+def test_ensure_no_new_changes_skips_when_no_commit_is_planned() -> None:
+    plan = make_plan([], "?? unrelated.txt\0")
+    plan.commit_scope = False
+    create_change_pr.ensure_no_new_changes(plan)
+
+
+def test_resolve_base_ref_prefers_the_remote_tracking_branch() -> None:
+    command = ("git", "rev-parse", "--verify", "--quiet", "origin/dev^{commit}")
+    runner = ScriptedRunner(optional={command: "abc123\n"})
+    assert create_change_pr.resolve_base_ref(runner, "dev") == "origin/dev"  # type: ignore[arg-type]
+
+
+def test_resolve_base_ref_falls_back_to_the_local_branch() -> None:
+    command = ("git", "rev-parse", "--verify", "--quiet", "dev^{commit}")
+    runner = ScriptedRunner(optional={command: "abc123\n"})
+    assert create_change_pr.resolve_base_ref(runner, "dev") == "dev"  # type: ignore[arg-type]
+
+
+def test_resolve_base_ref_raises_when_missing() -> None:
+    runner = ScriptedRunner()
+    with pytest.raises(create_change_pr.WorkflowError, match="was not found"):
+        create_change_pr.resolve_base_ref(runner, "dev")  # type: ignore[arg-type]
+
+
+def test_commits_ahead_of_base_reads_the_count() -> None:
+    runner = ScriptedRunner({("git", "rev-list", "--count", "origin/dev..HEAD"): "3"})
+    assert create_change_pr.commits_ahead_of_base(runner, "origin/dev") == 3  # type: ignore[arg-type]
+
+
+def test_files_changed_on_branch_lists_paths() -> None:
+    runner = ScriptedRunner({("git", "diff", "--name-only", "origin/dev...HEAD"): "a.py\nb.py\n"})
+    assert create_change_pr.files_changed_on_branch(runner, "origin/dev") == ["a.py", "b.py"]  # type: ignore[arg-type]
+
+
+def test_find_open_pull_request_returns_a_number() -> None:
+    command = (
+        "gh",
+        "pr",
+        "list",
+        "--head",
+        "feat/x",
+        "--base",
+        "dev",
+        "--state",
+        "open",
+        "--limit",
+        "1",
+        "--json",
+        "number",
+        "--jq",
+        ".[0].number",
+    )
+    runner = ScriptedRunner({command: "123"})
+    assert create_change_pr.find_open_pull_request(runner, base="dev", branch="feat/x") == 123  # type: ignore[arg-type]
+
+
+def test_find_open_pull_request_returns_none_without_a_pull_request() -> None:
+    runner = ScriptedRunner()
+    assert create_change_pr.find_open_pull_request(runner, base="dev", branch="feat/x") is None  # type: ignore[arg-type]
+
+
+def test_resolve_pull_request_title_uses_a_plain_subject() -> None:
+    args = create_change_pr.parse_args(["--subject", "Fix pending feature"])
+    runner = ScriptedRunner()
+    assert create_change_pr.resolve_pull_request_title(args, runner, branch="feat/x") == "Fix pending feature"  # type: ignore[arg-type]
+
+
+def test_resolve_pull_request_title_composes_a_typed_subject() -> None:
+    args = create_change_pr.parse_args(["--type", "fix", "--scope", "api", "--subject", "reject blank keys"])
+    runner = ScriptedRunner()
+    assert create_change_pr.resolve_pull_request_title(args, runner, branch="feat/x") == "fix(api): reject blank keys"  # type: ignore[arg-type]
+
+
+def test_resolve_pull_request_title_falls_back_to_the_latest_commit() -> None:
+    args = create_change_pr.parse_args([])
+    runner = ScriptedRunner({("git", "log", "-1", "--format=%s"): "feat(workflow): existing work"})
+    assert create_change_pr.resolve_pull_request_title(args, runner, branch="feat/x") == "feat(workflow): existing work"  # type: ignore[arg-type]
+
+
+def test_resolve_pull_request_title_raises_without_subject_or_commit() -> None:
+    args = create_change_pr.parse_args([])
+    runner = ScriptedRunner()
+    with pytest.raises(create_change_pr.WorkflowError, match="Pass --subject"):
+        create_change_pr.resolve_pull_request_title(args, runner, branch="feat/x")  # type: ignore[arg-type]
+
+
+def test_resolve_pull_request_title_rejects_generate_subject_without_pending_changes() -> None:
+    args = create_change_pr.parse_args(["--generate-subject"])
+    runner = ScriptedRunner()
+    with pytest.raises(create_change_pr.WorkflowError, match="--generate-subject needs pending changes"):
+        create_change_pr.resolve_pull_request_title(args, runner, branch="feat/x")  # type: ignore[arg-type]
+
+
+def test_execute_on_a_feature_branch_pushes_existing_commits_without_creating_one() -> None:
+    runner = RecordingRunner()
+    plan = create_change_pr.Plan(
+        runner=runner,  # type: ignore[arg-type]
+        base="dev",
+        branch="feat/x",
+        message="",
+        subject="feat: existing work",
+        create_branch=False,
+        commit_scope=False,
+        existing_pr=42,
+        merge=False,
+    )
+
+    assert create_change_pr.execute(plan) == 0
+    changes = [command for command in runner.commands if command[0] != "read"]
+    assert changes == [["git", "push", "-u", "origin", "feat/x"]]
+
+
+def test_execute_on_a_feature_branch_commits_pending_files() -> None:
+    runner = RecordingRunner(pending=" M src/a.py")
+    plan = create_change_pr.Plan(
+        runner=runner,  # type: ignore[arg-type]
+        base="dev",
+        branch="feat/x",
+        message="fix: change a",
+        subject="fix: change a",
+        files=["src/a.py"],
+        paths=["src/a.py"],
+        create_branch=False,
+        existing_pr=42,
+        merge=False,
+    )
+
+    assert create_change_pr.execute(plan) == 0
+    changes = [command for command in runner.commands if command[0] != "read"]
+    assert changes == [
+        ["git", "add", "--", "src/a.py"],
+        ["git", "commit", "-m", "fix: change a"],
+        ["git", "push", "-u", "origin", "feat/x"],
+    ]

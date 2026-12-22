@@ -1,12 +1,12 @@
 ---
 name: create-change-pr
-description: Commit uncommitted work to a new branch and merge it into dev through a pull request, using scripts/workflow/create_change_pr.py. Use when the user has local changes that must reach dev through review, or when a direct commit to dev would break later promotion to staging. Do not use for promotion pull requests (dev into staging or staging into main) or for reviewing pull requests.
+description: Commit pending work and merge it into dev through a pull request from dev or the current feature branch, using scripts/workflow/create_change_pr.py. Use when the user has local changes that must reach dev through review, or when a direct commit to dev would break later promotion to staging. Do not use for promotion pull requests (dev into staging or staging into main) or for reviewing pull requests.
 ---
 
 # Create A Change Pull Request
 
-Move uncommitted work onto a branch and merge it into `dev` through a pull
-request. `scripts/workflow/create_change_pr.py` runs the mechanical steps; this
+Open and merge a pull request into `dev` from pending work or the current feature
+branch. `scripts/workflow/create_change_pr.py` runs the mechanical steps; this
 skill covers the decisions that the script cannot make for you.
 
 ## This Repository
@@ -29,11 +29,12 @@ Keep the two copies in step when you change it.
 
 The script stops unless both of these are true, so check them first:
 
-- **The checkout is on `dev`.** The script creates the new branch itself. If you
-  are on another branch and only the uncommitted work belongs in the pull
-  request, run `git switch dev`, which keeps uncommitted changes or refuses when
-  they conflict. If the work continues that branch, do not use this script:
-  commit and push there, and open the pull request with `gh pr create`.
+- **The checkout is on `dev` or the feature branch for the pull request.** On
+  `dev`, the script creates a new branch and commits the pending paths to it. On
+  a feature branch, it commits the pending paths to that branch and opens the
+  pull request from it. When the branch already has commits ahead of `dev` and
+  nothing is pending, omit `--path` and `--all` to open the pull request for
+  those commits. `staging`, `main`, and a detached HEAD are refused.
 - **Nothing is staged.** Unstage with `git restore --staged <path>`. This keeps
   the changes in the working tree.
 
