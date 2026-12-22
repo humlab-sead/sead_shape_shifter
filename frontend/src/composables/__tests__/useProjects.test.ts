@@ -87,7 +87,7 @@ describe('useProjects', () => {
         },
       ]
 
-      store.$patch({ projects: mockProjects })
+      store.projects = mockProjects
 
       expect(projects.value).toEqual(mockProjects)
     })
@@ -108,7 +108,7 @@ describe('useProjects', () => {
         },
       }
 
-      store.$patch({ selectedProject: mockProject })
+      store.selectedProject = mockProject
 
       expect(selectedProject.value).toEqual(mockProject)
     })
@@ -434,7 +434,7 @@ describe('useProjects', () => {
         modified_at: '2024-01-01T00:00:00Z',
       }
 
-      store.$patch({ projects: [mockProject] })
+      store.projects = [mockProject]
 
       const { projectByName } = useProjectsInSetup({ autoFetch: false })
       const result = projectByName('test-project')

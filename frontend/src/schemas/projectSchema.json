@@ -1,5 +1,29 @@
 {
   "$defs": {
+    "ProjectIdentityOverride": {
+      "additionalProperties": false,
+      "description": "Supported project override for a reconciled target-model entity.",
+      "properties": {
+        "identity_tracking": {
+          "const": "tracked",
+          "description": "Use a tracked identity for rows that need a new target ID.",
+          "title": "Identity Tracking",
+          "type": "string"
+        },
+        "reconciliation": {
+          "const": "allocate",
+          "description": "Request allocation for rows without a target ID.",
+          "title": "Reconciliation",
+          "type": "string"
+        }
+      },
+      "required": [
+        "identity_tracking",
+        "reconciliation"
+      ],
+      "title": "ProjectIdentityOverride",
+      "type": "object"
+    },
     "ProjectMetadata": {
       "description": "Metadata about a project.",
       "properties": {
@@ -145,6 +169,22 @@
           "default": null,
           "description": "Target model spec: inline dict or @load: path string",
           "title": "Target Model"
+        },
+        "identity_overrides": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/ProjectIdentityOverride"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Project-specific identity strategy overrides. The first supported transition is reconciled to tracked/allocate.",
+          "title": "Identity Overrides"
         }
       },
       "required": [

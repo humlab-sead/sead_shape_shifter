@@ -379,6 +379,22 @@ When it loads a target model, Shape Shifter checks that these settings work toge
 | `aggregate_parent` | Entity name | Names the immediate parent entity (the entity this one has a foreign key to) whose identity this entity inherits. Follow the `aggregate_parent` links to reach the tracked root. |
 | `public_id_generation` | `database_sequence` | Gets an ID from the target database when `identity_tracking` is explicitly set to a non-tracked value. |
 
+### Project-Level Identity Overrides
+
+A project can override one entity's effective shared-model strategy in `metadata.identity_overrides` without editing or copying the target-model file:
+
+```yaml
+metadata:
+  identity_overrides:
+    site:
+      identity_tracking: tracked
+      reconciliation: allocate
+```
+
+The first supported transition is from an effective `reconciled` strategy to `tracked`/`allocate`. The entity must exist in the loaded model and must not be an aggregate child or use `public_id_generation: database_sequence`. Removing the entry restores the shared-model defaults. A nonempty override requires a readable target model.
+
+Under the override, a supplied `public_id` remains an existing reference, while a blank ID is sent to SIMS for allocation without a reconciliation specification or New approval. SIMS can match an existing identity instead of issuing a new ID. The project's declared business keys must be valid and unique for every transformed row, including rows with a supplied ID; existing `nullable_keys` rules still apply. New tracked inserts need a `public_uuid` column and a `submission` entity, and the runtime capability preflight still decides whether SIMS permits allocation. See [CONFIGURATION_GUIDE.md](CONFIGURATION_GUIDE.md) for the project metadata contract and [the ingester guide](../ingesters/sead_change_request/README.md) for dispatch checks.
+
 ---
 
 ### `naming` Block

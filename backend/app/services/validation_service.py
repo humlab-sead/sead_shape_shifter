@@ -21,6 +21,7 @@ from backend.app.models.validation import (
     ValidationPriority,
     ValidationResult,
 )
+from backend.app.services.identity_override_guard import IdentityOverrideGuard, IdentityOverrideGuardError
 from backend.app.services.project_data_provider_service import (
     FIXED_PROVIDER_ENTITY,
     FIXED_PROVIDER_FIELD_PREFIX,
@@ -674,8 +675,10 @@ class ValidationService:
         if load_errors:
             return ValidationResult(is_valid=False, errors=load_errors, warnings=load_warnings)
 
+        project_metadata = getattr(api_project, "metadata", None)
+        identity_overrides = getattr(project_metadata, "identity_overrides", None) if project_metadata else None
         try:
-            core_project: ShapeShiftProject = ProjectMapper.to_core(api_project)
+            core_project: ShapeShiftProject = ProjectMapper.to_core(api_project, validate_mapping_sidecar=not bool(identity_overrides))
         except (DomainException, FileNotFoundError, ValueError) as error:
             logger.exception("Could not prepare project '{}' for target-model validation", project_name)
             direct_fk_result = _direct_fk_target_model_error(api_project, "the configured target model could not be loaded")
@@ -698,6 +701,26 @@ class ValidationService:
                 project=api_project,
                 warnings=load_warnings,
             )
+
+        if identity_overrides:
+            try:
+                IdentityOverrideGuard(project_service, project_service.projects_dir).validate_saved_state(
+                    project_name,
+                    project_service._resolve_project_file_path(project_name),
+                    identity_overrides,
+                )
+            except IdentityOverrideGuardError as exc:
+                issue = ValidationError(
+                    severity="error",
+                    entity=exc.entity,
+                    field="metadata.identity_overrides",
+                    message=str(exc),
+                    code="IDENTITY_OVERRIDE_STATE_CONFLICT",
+                    suggestion="Resolve or remove the saved reconciliation state before enabling this override.",
+                    category=ValidationCategory.CONFORMANCE,
+                    priority=ValidationPriority.HIGH,
+                )
+                return ValidationResult(is_valid=False, errors=[issue], warnings=load_warnings)
 
         target_model_data: dict | None = core_project.metadata.target_model
 

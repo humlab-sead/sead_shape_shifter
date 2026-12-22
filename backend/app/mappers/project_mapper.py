@@ -43,6 +43,7 @@ from backend.app.models.mapping_sync import (
     MappingSyncOperation,
     MappingSyncPending,
 )
+from backend.app.models.project import ProjectIdentityOverride
 from backend.app.utils import convert_ruamel_types
 from src.configuration import find_unresolved_directives
 from src.model import ShapeShiftProject, TableConfig
@@ -56,6 +57,8 @@ from src.reconciliation.fixed_entity_mapping_changes import (
 from src.reconciliation.mapping_manager import MappingManager
 from src.reconciliation.mapping_model import EntityMapping, EntityType, Link, MappingCatalog
 from src.reconciliation.mapping_validator import SidecarValidationError, validate_entity_mapping, validate_local_key
+from src.target_model.effective_identity import IdentityOverrideError, IdentityOverrideIssue, apply_identity_overrides
+from src.target_model.models import TargetModel
 
 
 class ProjectMapper:
@@ -114,6 +117,7 @@ class ProjectMapper:
             provider_schema=metadata_dict.get("provider_schema"),
             default_entity=metadata_dict.get("default_entity"),
             target_model=metadata_dict.get("target_model"),
+            identity_overrides=metadata_dict.get("identity_overrides"),
             file_path=filename,
             entity_count=len(cfg_dict.get("entities", {})),
             created_at=0,
@@ -177,6 +181,15 @@ class ProjectMapper:
         }
         if api_config.metadata.target_model is not None:
             metadata_out["target_model"] = api_config.metadata.target_model
+        if api_config.metadata.identity_overrides:
+            metadata_out["identity_overrides"] = {
+                entity_name: (
+                    override.model_dump(mode="json", exclude_none=True, exclude_unset=True)
+                    if isinstance(override, ProjectIdentityOverride)
+                    else override
+                )
+                for entity_name, override in api_config.metadata.identity_overrides.items()
+            }
 
         cfg_dict: dict[str, Any] = {
             "metadata": metadata_out,
@@ -261,6 +274,34 @@ class ProjectMapper:
                 allowed_roots=ProjectMapper.directive_roots(project_folder),
                 allowed_vars=settings.resolver_allowed_env_vars,
             )
+
+        core_metadata = project.cfg.get("metadata")
+        if isinstance(core_metadata, dict):
+            identity_overrides = core_metadata.get("identity_overrides")
+            if identity_overrides:
+                target_model_data = core_metadata.get("target_model")
+                if not isinstance(target_model_data, dict):
+                    raise IdentityOverrideError(
+                        [
+                            IdentityOverrideIssue(
+                                "IDENTITY_OVERRIDE_TARGET_MODEL_UNAVAILABLE",
+                                "A nonempty metadata.identity_overrides block requires a readable metadata.target_model.",
+                            )
+                        ]
+                    )
+                try:
+                    target_model = TargetModel.model_validate(target_model_data)
+                except (TypeError, ValueError) as exc:
+                    raise IdentityOverrideError(
+                        [
+                            IdentityOverrideIssue(
+                                "IDENTITY_OVERRIDE_TARGET_MODEL_INVALID",
+                                f"Cannot apply project identity overrides because metadata.target_model is invalid: {exc}",
+                            )
+                        ]
+                    ) from exc
+                effective_target_model = apply_identity_overrides(target_model, identity_overrides)
+                core_metadata["target_model"] = effective_target_model.model_dump(mode="python", exclude_none=True)
 
         # Entity data may come only from the project's own folder or the shared data folder.
         project.file_roots = ProjectMapper._with_project_folder(project_folder, settings.GLOBAL_DATA_DIR)
