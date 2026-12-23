@@ -219,7 +219,7 @@ describe('IngesterForm', () => {
     ingesterStore.dryRunProject.mockClear()
   })
 
-  it('uses project-only actions for Change Request and keeps pending-confirmation guidance', async () => {
+  it('uses project-only actions for Change Request and keeps confirmation guidance for Dispatch only', async () => {
     ingesterStore.validationResult = {
       is_valid: false,
       errors: [],
@@ -273,11 +273,12 @@ describe('IngesterForm', () => {
     ingesterStore.validateProject.mockClear()
     ingesterStore.ingestProject.mockClear()
 
-    expect(wrapper.text()).toContain('Binding Set Confirmation Required')
-    expect(wrapper.text()).toContain('binding-123')
-    expect(wrapper.text()).toContain('Confirm the Binding Set in SIMS')
-    expect(wrapper.find('[data-test="validation-pending-confirmation"]').text()).toContain('run-abc-123')
+    expect(wrapper.text()).not.toContain('Binding Set Confirmation Required')
+    expect(wrapper.find('[data-test="validation-pending-confirmation"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="ingestion-pending-confirmation"]').text()).toContain('run-abc-123')
+    expect(wrapper.find('[data-test="ingestion-pending-confirmation"]').text()).toContain(
+      'Confirm the Binding Set in SIMS'
+    )
     expect(findTextField(wrapper, 'Source File Path *')).toBeUndefined()
     expect(wrapper.text()).not.toContain('Ignore Columns')
     expect(wrapper.text()).not.toContain('Target Database:')

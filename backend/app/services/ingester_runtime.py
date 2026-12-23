@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Protocol
 from uuid import UUID, uuid4
 
 import httpx
@@ -41,6 +41,12 @@ class SimsContractRegistrationError(RuntimeError):
     because the business identity values sent to SIMS would not match the
     approved contract.
     """
+
+
+class SimsCapabilitiesClient(Protocol):
+    """Read SIMS capabilities without exposing its identity-writing operations."""
+
+    async def get_capabilities(self) -> CapabilitiesResponse: ...
 
 
 def _contract_rejection_reason(response: httpx.Response) -> str:
@@ -86,7 +92,47 @@ def use_dry_run_dependencies(
     Replaces the SIMS client with one that uses ``transport``, wraps the SEAD checker when there is
     one, and sets ``dry_run``. ``transport`` and ``placeholder_ids`` must share one counter.
     """
-    resolved_extra = {**extra, "sims_client": _build_sims_adapter(extra, settings, transport), DRY_RUN_KEY: True}
+    return _use_standin_dependencies(extra, settings, transport, placeholder_ids)
+
+
+def use_validation_dependencies(
+    extra: dict[str, Any],
+    settings: Settings,
+    transport: SimsDryRunTransport,
+    placeholder_ids: PlaceholderIds,
+) -> dict[str, Any]:
+    """Use real read-only SIMS capabilities and local stand-ins for all other identity work."""
+    capabilities_client = extra.get("sims_client")
+    if capabilities_client is None:
+        raise ValueError("Validate requires the configured SIMS client to check entity capabilities")
+    return _use_standin_dependencies(
+        extra,
+        settings,
+        transport,
+        placeholder_ids,
+        capabilities_client=capabilities_client,
+    )
+
+
+def _use_standin_dependencies(
+    extra: dict[str, Any],
+    settings: Settings,
+    transport: SimsDryRunTransport,
+    placeholder_ids: PlaceholderIds,
+    *,
+    capabilities_client: SimsCapabilitiesClient | None = None,
+) -> dict[str, Any]:
+    """Replace identity operations and sequence reservations with local stand-ins."""
+    resolved_extra = {
+        **extra,
+        "sims_client": _build_sims_adapter(
+            extra,
+            settings,
+            transport,
+            capabilities_client=capabilities_client,
+        ),
+        DRY_RUN_KEY: True,
+    }
     if extra.get("collision_checker") is not None:
         resolved_extra["collision_checker"] = DryRunTargetChecker(extra["collision_checker"], placeholder_ids)
     return resolved_extra
@@ -96,6 +142,8 @@ def _build_sims_adapter(
     extra: dict[str, Any],
     settings: Settings,
     transport: httpx.AsyncBaseTransport | None = None,
+    *,
+    capabilities_client: SimsCapabilitiesClient | None = None,
 ) -> SeadChangeRequestSimsAdapter:
     """Build the SIMS adapter from backend settings and the trusted project's business keys."""
     trusted_project_context: TrustedProjectContext | None = extra.get(TRUSTED_PROJECT_CONTEXT_KEY)
@@ -109,6 +157,7 @@ def _build_sims_adapter(
         created_by=extra.get("sims_created_by"),
         business_keys=trusted_project_context.business_keys if trusted_project_context is not None else None,
         nullable_keys=trusted_project_context.nullable_keys if trusted_project_context is not None else None,
+        capabilities_client=capabilities_client,
     )
 
 
@@ -161,11 +210,13 @@ class SeadChangeRequestSimsAdapter:
         created_by: str | None = None,
         business_keys: dict[str, tuple[str, ...]] | None = None,
         nullable_keys: dict[str, tuple[str, ...]] | None = None,
+        capabilities_client: SimsCapabilitiesClient | None = None,
     ) -> None:
         self._sims_client = sims_client
         self._created_by = created_by
         self._business_keys = business_keys or {}
         self._nullable_keys = nullable_keys or {}
+        self._capabilities_client = capabilities_client if capabilities_client is not None else sims_client
 
     async def allocate_entity(self, entity_name: str, row: dict[str, Any], submission_context: SubmissionContext) -> dict[str, Any]:
         """Resolve the row in SIMS as a new or already-bound identity."""
@@ -349,7 +400,7 @@ class SeadChangeRequestSimsAdapter:
 
     async def get_capabilities(self) -> CapabilitiesResponse:
         """Return the configured SIMS identity capabilities for preflight."""
-        return await self._sims_client.get_capabilities()
+        return await self._capabilities_client.get_capabilities()
 
     async def confirm_binding_set(self, binding_set_uuid: str) -> str:
         """Confirm the Binding Set and return the resulting lifecycle state."""

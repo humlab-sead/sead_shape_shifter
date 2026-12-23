@@ -39,6 +39,7 @@ from backend.app.services.ingester_runtime import (
     inject_ingester_database_dependencies,
     inject_ingester_runtime_dependencies,
     use_dry_run_dependencies,
+    use_validation_dependencies,
 )
 from backend.app.services.project_data_provider_service import ProjectDataProviderError, ProjectDataProviderService
 from backend.app.services.project_service import ProjectService, get_project_service
@@ -118,6 +119,15 @@ class ProjectIngesterService:
             config = self._attach_local_only_approvals(key, project_name, config, shapeshifter.mapping_catalog)
         except ProjectIngesterConfigurationError as exc:
             return ValidateResponse(is_valid=False, errors=[str(exc)], warnings=project_warnings)
+        if key == "sead_change_request" and (config.extra or {}).get("sims_client") is not None:
+            extra = config.extra or {}
+            placeholder_ids = PlaceholderIds()
+            transport = SimsDryRunTransport(extra["target_model"].entities, placeholder_ids)
+            try:
+                extra = use_validation_dependencies(extra, self.settings, transport, placeholder_ids)
+            except ValueError as exc:
+                return ValidateResponse(is_valid=False, errors=[str(exc)], warnings=project_warnings)
+            config = replace(config, extra=extra)
         tables = shapeshifter.table_store
         self._log_table_counts(project_name, tables)
         ingester: TableSourceIngester = ingester_class(config=config)

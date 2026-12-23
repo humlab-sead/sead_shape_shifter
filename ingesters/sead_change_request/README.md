@@ -144,9 +144,9 @@ When SIMS returns a `proposed` or `confirmed` Binding Set, preparation uses the 
 
 Preparation never confirms a set. If an exception occurs after SIMS returned a proposed set, including when orchestration raises `BindingSetRunInterrupted`, preparation calls `reject_binding_set` once and adds the outcome to the exception as a note. The protocol entry points convert that exception into `ValidationResult.errors` or `IngestionResult.error_details`, including the note, so the operator sees the original failure and any reject outcome. A set whose state is unknown is not rejected.
 
-After preparation returns, the entry point owns Binding Set cleanup:
+After preparation returns, the project-only API entry point owns the remaining checks and side effects:
 
-- **Validate** runs the same preconditions, target collision checks, and in-memory deploy rendering as Dispatch, then rejects a proposed set once. Passing checks leave the result valid and record the successful reject in `infos`. A failed reject makes the result invalid, preserves the other diagnostics, and names the set with the reason. Validate never reserves a run folder, writes files, confirms a set, or associates a change request name.
+- **Validate** checks real SIMS capabilities, then uses a local stand-in for scope-contract registration and identity resolution. It uses placeholder IDs, wraps target sequence reservations, and runs the same preconditions, target collision checks, and in-memory deploy rendering as Dispatch. It does not create or reject a SIMS Binding Set, call `nextval`, reserve a run folder, write files, confirm a set, or associate a change request name. Its result says that SIMS identity reuse, business-key contract acceptance, batch acceptance, and Binding Set confirmation were not checked. Direct callers of `validate_tables()` provide their own `sims_client`.
 - **Dispatch** stages the complete package under a temporary name, confirms a proposed set, optionally associates the change request name, and publishes the bundle by renaming it. A failure before known confirmation rejects the proposed set once, removes the run folder, and reports the original failure plus the reject outcome. A failure after known confirmation, including a lost confirm response where SIMS refuses rejection, never rejects the set and publishes no bundle.
 
 The main ingester owns protocol-facing concerns such as converting failures into `ValidationResult` or `IngestionResult`, running collision checks, rendering deploy artifacts, and writing files to disk.
@@ -381,20 +381,20 @@ bundle, and reports a cleanup error instead of ignoring it. A failure after conf
 run folder and publishes no final bundle, but leaves the confirmed IDs in SIMS. A later Dispatch for the
 same rows gets the same IDs back; if an ID is not yet in SEAD, the row is inserted.
 
-A run that fails before confirmation, or a rejected Validate, can leave allocated ID gaps. If the process
-stops before the reject call succeeds, the proposed set remains. A later run for the same rows then stops
-with the SIMS `409` conflict, whose message names the leftover Binding Set. Reject that set in SIMS by
-hand, then run again with a new `run_id`.
+A Dispatch that fails before confirmation can leave allocated ID gaps. If the process stops before the
+reject call succeeds, the proposed set remains. A later run for the same rows then stops with the SIMS
+`409` conflict, whose message names the leftover Binding Set. Reject that set in SIMS by hand, then run
+again with a new `run_id`.
 
 The `metadata` and `metadata_artifact` sections both record the effective `scope_name` and
 `run_id` used for the run. The ingest response returns the same two values plus the published bundle
 directory in `output_path`, so an operator can match an emitted bundle to the SIMS scope, run, and
 on-disk location that produced it.
 
-The client keeps one run ID in its Pinia ingester store for the next real action. Validate and Dispatch
-each consume that ID when sent, so the next real action uses a fresh ID after success, a structured
-failure, a lost response, or a rejected Validate set. Changing the normalized submission name, route
-project, timestamp, datatype, or identifier also starts a new attempt; a page reload starts a new attempt.
+The client keeps one run ID in its Pinia ingester store for the next action. Validate and Dispatch each
+consume that ID when sent, so the next action uses a fresh ID after success, a structured failure, or a
+lost response. Changing the normalized submission name, route project, timestamp, datatype, or identifier
+also starts a new attempt; a page reload starts a new attempt.
 Dry run does not consume the ID because SIMS never sees it. Other API callers may omit `run_id`; the server
 then creates the effective ID before SIMS resolution and output reservation.
 
@@ -474,7 +474,15 @@ The validation and ingestion paths remain separate.
 - `validate_tables()` and `_validate_bundle()` report input-resolution failures, planning issues, blocked identity work, and projection problems as structured validation output
 - `ingest_tables()` and `_ingest_bundle()` can optionally validate first, then continue into collision checks, package assembly, artifact rendering, and bundle emission
 
-This separation keeps validation side-effect free while allowing ingestion to perform file emission and collaborator callbacks such as change-request association.
+For project **Validate**, the backend checks live SIMS capabilities but sends scope-contract and
+identity-resolution requests to a local stand-in. This prevents Validate from creating identities or
+Binding Sets and gives database-sequence rows placeholder IDs without calling `nextval`. The result
+states that Validate did not check whether SIMS would reuse an existing identity, accept the
+business-key contract or batch, or require Binding Set confirmation. Validate writes no files.
+
+**Dispatch** uses SIMS for identity resolution, then handles Binding Set confirmation and bundle
+publication. The stand-in is also used by the separate dry-run endpoint, which saves the simulated
+request details for inspection.
 
 The retired public `validate()` and `ingest()` methods do no preparation at all; they return a
 structured input failure immediately.
