@@ -395,7 +395,7 @@ uv run python scripts/project/bootstrap_project_from_excel.py WORKBOOK OUTPUT_DI
 | `OUTPUT_DIRECTORY` | The new project directory. It must not exist, or be an empty directory that is not a symbolic link. Its parent must exist. |
 | `--name` | Project name. |
 | `--data-provider-code`, `--provider-schema` | Written to `metadata`. The command does not check that they are a registered pair; project validation does. |
-| `--options` | Optional YAML file that maps sheet names. |
+| `--options` | Optional YAML file that maps sheet names and lists columns to ignore. |
 
 The three option values must not be blank or contain a directive such as `${...}` or `@value:`.
 
@@ -407,10 +407,24 @@ The command writes `shapeshifter.yml` and one `materialized/<entity>.parquet` fi
 sheets:                       # sheet name: target model table or entity name
   tbl_s_g_descriptions: tbl_sample_group_descriptions
   tbl_genera: tbl_taxa_tree_genera
+ignore:
+  columns:                    # exact, case-sensitive headers after trimming
+    tbl_notes: [review_note]  # only this sheet
+    wildcard: [review_note]   # every sheet; may be absent from any or all sheets
 ```
 
-`sheets` is the only key. An entry for a sheet that is not in the workbook blocks the run.
-The file cannot exclude sheets or change which findings block.
+An entry under `sheets` for a sheet that is not in the workbook blocks the run. Under
+`ignore.columns`, a named sheet and each column listed for it must exist; `wildcard` applies
+its exact column names to every sheet, and those columns may be absent from any or all sheets.
+Column names are case-sensitive and are matched after header whitespace is trimmed. Names
+are not patterns. A workbook sheet named `wildcard` cannot be combined with a non-empty
+global `wildcard` list.
+
+The command blocks attempts to ignore `system_id`, a public ID, a column checked as a foreign
+key or public-ID reference, or a target-model required column. Other explicitly ignored columns
+are omitted from the project and column-level checks, just like columns with invalid names.
+Sheet-level checks still apply. The options file cannot exclude sheets or change which findings
+block.
 
 ### Target model
 
@@ -427,7 +441,8 @@ A `GLOBAL_TARGET_MODEL_DIR` variable without the prefix takes precedence when it
   name. Other sheets are skipped.
 - Surrounding whitespace is removed from headers. A column is loaded if its name starts with
   a letter or `_` and continues with letters, `_` or the digits 0-9. Other named columns are
-  ignored. For example, the header `dataset name` drops the column.
+  ignored. For example, the header `dataset name` drops the column. A valid column can also be
+  ignored by listing it under `ignore.columns`.
 - A skipped sheet or ignored column is not checked or loaded. Only a warning reports it.
 - A missing public ID column is added. When every row of a sheet has a public ID, missing
   required columns are added too. Added columns are empty.
@@ -462,8 +477,9 @@ or IDs invented without notice.
 
 | Blocks the run |
 | --- |
-| The workbook cannot be read, or the options file is invalid or names a missing sheet. |
-| Two columns of a sheet have the same name, or two sheets have the same entity or public ID name. |
+| The workbook cannot be read, or the options file is invalid, names a missing sheet or per-sheet column, or conflicts with a sheet named `wildcard`. |
+| Two non-ignored columns of a sheet have the same name, or two sheets have the same entity or public ID name. |
+| An ignored column is an identity, foreign key, public-ID reference or target-model required column. |
 | A matched target model entity has no usable public ID name. |
 | A `system_id`, public ID or reference value is not an integer from -2^53 to 2^53. Loading would round a larger one. |
 | A sheet with rows has no `system_id` column. |

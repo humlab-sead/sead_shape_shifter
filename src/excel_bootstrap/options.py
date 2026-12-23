@@ -1,4 +1,4 @@
-"""Loads the optional YAML file that maps sheet names to target model names."""
+"""Loads the optional YAML file that maps sheets and ignores columns."""
 
 from pathlib import Path
 
@@ -9,16 +9,25 @@ from src.excel_bootstrap.models import workbook_issue
 from src.issues import CoreIssue
 
 
+class IgnoreOptions(BaseModel):
+    """Column names to ignore for specific sheets or every sheet."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    columns: dict[str, list[str]] = Field(default_factory=dict)  # sheet name or "wildcard": exact column names
+
+
 class BootstrapOptions(BaseModel):
     """The content of the options file."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
     sheets: dict[str, str] = Field(default_factory=dict)  # sheet name: target model table or entity name
+    ignore: IgnoreOptions = Field(default_factory=IgnoreOptions)
 
 
 def load_options(options_path: Path | None) -> BootstrapOptions | CoreIssue:
-    """Reads the options file. No file and an empty file both mean no mappings.
+    """Reads the options file. No file and an empty file both mean no mappings or ignored columns.
 
     Returns an `OPTIONS_INVALID` issue if the file cannot be read, is not valid YAML, or has an unknown key
     or a wrong type. Values are used as written: directives and environment variables are not resolved.
