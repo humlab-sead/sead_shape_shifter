@@ -1010,6 +1010,10 @@ commit once the pull request checks pass.
 
 `make promote-dev-to-staging` runs `promote.sh staging prepare`.
 
+`promote.sh`, `merge_main_back.sh` and their tests read the repository from the
+`origin` remote. SEAD Authority Service keeps identical copies, so change both
+repositories together.
+
 ### Before merging into `main`
 
 Merging into `main` starts the release. Test the `staging` commit you intend to

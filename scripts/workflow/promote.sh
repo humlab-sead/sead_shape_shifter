@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
+# Shape Shifter and SEAD Authority Service keep identical copies of this file.
 set -euo pipefail
 
-readonly repository="humlab-sead/sead_shape_shifter"
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 readonly script_dir
 repository_root="$(cd -- "${script_dir}/../.." && pwd)"
@@ -14,6 +14,8 @@ readonly python="${repository_root}/.venv/bin/python"
 # Set by main() from the target argument.
 source_branch=""
 target_branch=""
+# Set by check_environment() from the origin remote.
+repository=""
 # Set by read_promotion() from the pull request.
 is_draft=""
 head_oid=""
@@ -66,16 +68,18 @@ check_environment() {
 
   gh auth status --hostname github.com >/dev/null 2>&1 || die "Authenticate with 'gh auth login' first."
 
+  local origin_url
+  origin_url="$(git config --get remote.origin.url)" || die "Git remote 'origin' is required."
+  [[ "$origin_url" =~ github\.com[:/]([^/]+/[^/]+)$ ]] \
+    || die "Git remote 'origin' must point to a GitHub repository; found ${origin_url}."
+  repository="${BASH_REMATCH[1]%.git}"
+
+  # The description and provenance scripts let gh pick the repository, so it has to pick this one.
   local actual_repository
   actual_repository="$(gh repo view --json nameWithOwner --jq .nameWithOwner)" \
     || die "Could not determine the current GitHub repository."
   [[ "$actual_repository" == "$repository" ]] \
-    || die "Run this script from ${repository}; current repository is ${actual_repository}."
-
-  local origin_url
-  origin_url="$(git config --get remote.origin.url)" || die "Git remote 'origin' is required."
-  [[ "$origin_url" =~ github\.com[:/]humlab-sead/sead_shape_shifter(\.git)?$ ]] \
-    || die "Git remote 'origin' must point to ${repository}; found ${origin_url}."
+    || die "The GitHub CLI uses ${actual_repository}, but origin is ${repository}. Run: gh repo set-default ${repository}"
 }
 
 fetch_branches() {

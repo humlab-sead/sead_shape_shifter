@@ -1,4 +1,7 @@
-"""Tests for scripts/workflow/promote.sh. The GitHub CLI and the scripts it calls are replaced by stand-ins."""
+"""Tests for scripts/workflow/promote.sh. The GitHub CLI and the scripts it calls are replaced by stand-ins.
+
+Shape Shifter and SEAD Authority Service keep identical copies of this file.
+"""
 
 import json
 import os
@@ -12,7 +15,9 @@ from typing import Any
 import pytest
 
 REPO_ROOT: Path = Path(__file__).resolve().parents[1]
-ORIGIN_URL = "git@github.com:humlab-sead/sead_shape_shifter"
+# A made-up name: the script reads the repository from the origin remote.
+REPOSITORY = "example-org/example-repo"
+ORIGIN_URL = f"git@github.com:{REPOSITORY}"
 STAGING_HEAD = "abc1234def5678abc1234def5678abc1234def56"
 SCRIPT = "scripts/workflow/promote.sh"
 # Scripts it calls, which have their own tests. Each stand-in records how it was called.
@@ -40,9 +45,9 @@ def option(name):
 if args[:2] == ["auth", "token"]:
     print("test-token")
 elif args[:2] == ["repo", "view"]:
-    print("humlab-sead/sead_shape_shifter")
+    print(state["repository"])
 elif args[:2] == ["pr", "create"]:
-    print("https://github.com/humlab-sead/sead_shape_shifter/pull/7")
+    print(f"https://github.com/{state['repository']}/pull/7")
 elif args[:2] == ["pr", "view"] and "state" in option("--json"):
     print("\\t".join(["OPEN", state["base"], state["head"], state["draft"], state["head_oid"]]))
 elif args[:2] == ["pr", "view"] and option("--json") == "body":
@@ -95,6 +100,7 @@ def sandbox_fixture(tmp_path: Path) -> Sandbox:
     config.write_text(f'[user]\nname = Test\nemail = t@example.org\n[url "{origin}"]\ninsteadOf = {ORIGIN_URL}\n', encoding="utf-8")
     state_path = tmp_path / "gh.json"
     state = {"base": "main", "head": "staging", "draft": "false", "head_oid": STAGING_HEAD, "checks_exit": 0, "release_exit": 0}
+    state["repository"] = REPOSITORY
     state_path.write_text(json.dumps(state | {"body": "Tested staging at abc1234."}), encoding="utf-8")
     # BASH_ENV can reset PATH, which would bypass the stand-ins. Without a token or configuration, a real
     # `gh` cannot sign in.
@@ -168,8 +174,14 @@ def test_failed_release_is_not_merged_back(sandbox: Sandbox) -> None:
 
 @pytest.mark.parametrize(
     "problem",
-    [{"body": "Tested staging at 9999999."}, {"checks_exit": 1}, {"draft": "true"}, {"base": "staging", "head": "dev"}],
-    ids=["staging commit not named", "checks failed", "still a draft", "other route"],
+    [
+        {"body": "Tested staging at 9999999."},
+        {"checks_exit": 1},
+        {"draft": "true"},
+        {"base": "staging", "head": "dev"},
+        {"repository": "someone/fork"},
+    ],
+    ids=["staging commit not named", "checks failed", "still a draft", "other route", "gh uses another repository"],
 )
 def test_merge_into_main_is_refused(sandbox: Sandbox, problem: dict[str, Any]) -> None:
     sandbox.pull_request(**problem)

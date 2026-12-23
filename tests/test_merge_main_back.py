@@ -1,4 +1,7 @@
-"""Tests for scripts/workflow/merge_main_back.sh. Each test uses its own Git remote and a stand-in `gh` command."""
+"""Tests for scripts/workflow/merge_main_back.sh. Each test uses its own Git remote and a stand-in `gh` command.
+
+Shape Shifter and SEAD Authority Service keep identical copies of this file.
+"""
 
 import json
 import os
@@ -14,8 +17,10 @@ import pytest
 REPO_ROOT: Path = Path(__file__).resolve().parents[1]
 SCRIPT: Path = REPO_ROOT / "scripts/workflow/merge_main_back.sh"
 GUARD: Path = REPO_ROOT / "scripts/ci/verify_promotion_provenance.sh"
-ORIGIN_URL = "git@github.com:humlab-sead/sead_shape_shifter"
-PR_URL = "https://github.com/humlab-sead/sead_shape_shifter/pull"
+# A made-up name: the script reads the repository from the origin remote.
+REPOSITORY = "example-org/example-repo"
+ORIGIN_URL = f"git@github.com:{REPOSITORY}"
+PR_URL = f"https://github.com/{REPOSITORY}/pull"
 
 INITIAL = {
     "pyproject.toml": 'version = "2.3.0"\n',
@@ -53,14 +58,14 @@ if args[0] == "api":
     # The pull request of a merge-back commit is the merge-back itself.
     print("staging")
 elif args[:2] == ["repo", "view"]:
-    print("humlab-sead/sead_shape_shifter")
+    print(state["repository"])
 elif args[:2] == ["pr", "list"]:
     print(state["open_pr_url"])
 elif args[:2] == ["pr", "create"]:
     number = len(state["pull_requests"]) + 1
     pull = {"number": number, "base": option("--base"), "head": option("--head"), "title": option("--title")}
     state["pull_requests"].append(pull | {"body": sys.stdin.read(), "merged": False})
-    print(f"https://github.com/humlab-sead/sead_shape_shifter/pull/{number}")
+    print(f"https://github.com/{state['repository']}/pull/{number}")
 elif args[:2] == ["pr", "view"]:
     print(state["check_count"])
 elif args[:2] == ["pr", "checks"]:
@@ -71,7 +76,7 @@ elif args[:2] == ["pr", "merge"]:
     if head != option("--match-head-commit"):
         sys.exit("head moved")
     base = git("rev-parse", pull["base"])
-    message = f"Merge pull request #{pull['number']} from humlab-sead/{pull['head']}"
+    message = f"Merge pull request #{pull['number']} from example-org/{pull['head']}"
     merge = git("commit-tree", head + "^{tree}", "-p", base, "-p", head, "-m", message)
     git("update-ref", "refs/heads/" + pull["base"], merge)
     if "--delete-branch" in args:
@@ -145,7 +150,7 @@ def repo_fixture(tmp_path: Path) -> Repo:
     config = tmp_path / "gitconfig"
     config.write_text(f'[user]\nname = Test\nemail = test@example.org\n[url "{origin}"]\ninsteadOf = {ORIGIN_URL}\n', encoding="utf-8")
     state_path = tmp_path / "gh.json"
-    state = {"origin": str(origin), "pull_requests": [], "open_pr_url": "", "check_count": 0, "checks_exit": 0}
+    state = {"origin": str(origin), "repository": REPOSITORY, "pull_requests": [], "open_pr_url": "", "check_count": 0, "checks_exit": 0}
     state_path.write_text(json.dumps(state), encoding="utf-8")
     # BASH_ENV can reset PATH, which would bypass the stand-in. Without a token or configuration, a real
     # `gh` cannot sign in, so no test can change a repository on GitHub.
@@ -200,7 +205,7 @@ def test_staging_merge_back_passes_the_promotion_guard(repo: Repo) -> None:
     repo.commit("main", RELEASE)
     assert repo.run("staging").returncode == 0
     pull = repo.state()["pull_requests"][0]
-    env = repo.env | {"GITHUB_REPOSITORY": "humlab-sead/sead_shape_shifter"}
+    env = repo.env | {"GITHUB_REPOSITORY": REPOSITORY}
 
     def guard(base: str, head: str) -> subprocess.CompletedProcess[str]:
         # The arguments promotion-guard.yml passes: the base branch, main and the head.
@@ -320,6 +325,18 @@ def test_stops_when_a_merge_back_pull_request_is_already_open(repo: Repo) -> Non
 
     assert result.returncode != 0
     assert f"{PR_URL}/7" in result.stderr
+    assert repo.refs() == before
+
+
+def test_stops_when_gh_uses_another_repository(repo: Repo) -> None:
+    repo.commit("main", RELEASE)
+    repo.set_state(repository="someone/fork")
+    before = repo.refs()
+
+    result = repo.run("dev")
+
+    assert result.returncode != 0
+    assert f"gh repo set-default {REPOSITORY}" in result.stderr
     assert repo.refs() == before
 
 

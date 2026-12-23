@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
+# Shape Shifter and SEAD Authority Service keep identical copies of this file.
 set -euo pipefail
 
-readonly repository="humlab-sead/sead_shape_shifter"
 readonly released_branch="main"
 readonly -a all_targets=("staging" "dev")
-# The files the release commits to main, as glob patterns.
-# Keep in step with the @semantic-release/git assets in .releaserc.json.
+# The files a release commits to main in any repository that uses this script, as glob patterns.
+# Keep in step with the @semantic-release/git assets in each .releaserc.json.
 readonly -a release_files=(
   "CHANGELOG.md" "pyproject.toml" "uv.lock" "backend/app/__init__.py" "docs/whats-new/v*.md" "docs/whats-new/PENDING.md"
 )
@@ -16,6 +16,8 @@ readonly script_dir
 repository_root="$(cd -- "${script_dir}/../.." && pwd)"
 readonly repository_root
 dry_run=0
+# Set by check_environment() from the origin remote.
+repository=""
 cd -- "$repository_root"
 
 usage() {
@@ -56,16 +58,18 @@ check_environment() {
 
   gh auth status --hostname github.com >/dev/null 2>&1 || die "Authenticate with 'gh auth login' first."
 
+  local origin_url
+  origin_url="$(git config --get remote.origin.url)" || die "Git remote 'origin' is required."
+  [[ "$origin_url" =~ github\.com[:/]([^/]+/[^/]+)$ ]] \
+    || die "Git remote 'origin' must point to a GitHub repository; found ${origin_url}."
+  repository="${BASH_REMATCH[1]%.git}"
+
+  # The description and provenance scripts let gh pick the repository, so it has to pick this one.
   local actual_repository
   actual_repository="$(gh repo view --json nameWithOwner --jq .nameWithOwner)" \
     || die "Could not determine the current GitHub repository."
   [[ "$actual_repository" == "$repository" ]] \
-    || die "Run this script from ${repository}; current repository is ${actual_repository}."
-
-  local origin_url
-  origin_url="$(git config --get remote.origin.url)" || die "Git remote 'origin' is required."
-  [[ "$origin_url" =~ github\.com[:/]humlab-sead/sead_shape_shifter(\.git)?$ ]] \
-    || die "Git remote 'origin' must point to ${repository}; found ${origin_url}."
+    || die "The GitHub CLI uses ${actual_repository}, but origin is ${repository}. Run: gh repo set-default ${repository}"
 }
 
 fetch_branches() {
