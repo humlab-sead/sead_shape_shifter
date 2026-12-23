@@ -18,7 +18,7 @@ Determine from the user's request or current conversation:
 
 Infer details only when established by the conversation or verified repository content. Do not treat examples or placeholders as input values.
 
-An explicit target from the user or the current conversation takes precedence. Otherwise, locate the task plan beside its phase plan per the Document Naming rule in [Proposal document structure](../../../.github/instructions/proposal-document-structure.instructions.md). If the task plan path or phase is unknown, or more than one candidate matches, ask one concise clarifying question.
+An explicit target from the user or the current conversation takes precedence. Otherwise, locate the task plan using the Document Naming rule in [Proposal document structure](../../../.github/instructions/proposal-document-structure.instructions.md). If the task plan path or phase is unknown, or more than one candidate matches, ask one concise clarifying question.
 
 ## References
 
@@ -27,12 +27,22 @@ Before implementing, read:
 - [Task plan instructions](../../../.github/instructions/task-plan.instructions.md)
 - [Proposal document structure](../../../.github/instructions/proposal-document-structure.instructions.md)
 - [Coding practices](../../../.github/instructions/coding-practices.instructions.md)
-- the task plan and its linked proposal and phase plan
+- the task plan, its linked proposal, and its phase plan when present
 - applicable repository instruction files, including `AGENTS.md`
+
+Skip a file whose current content is already in your context, for example because the tool loaded it automatically.
+
+## Reading Efficiently
+
+Every step processes the whole conversation again, so extra steps and unneeded text add up. These points change how you read, not what you must verify:
+
+- Request independent reads, searches, and read-only checks together in one step. Go one at a time only when one result decides what to read next.
+- Read the task plan, its linked proposal, and its phase plan when present in full. For other large files, find the relevant symbol, section, or test first, then read that part with enough surrounding text to understand it.
+- Read more, up to the whole file, whenever a partial read leaves a caller, contract, or behavior unclear. A missed dependency costs more than the extra text.
 
 ## Preconditions
 
-1. Confirm the selected phase is marked ready in its phase plan.
+1. Confirm the selected phase is marked ready in its phase plan. For a plan explicitly labeled **Direct single-phase task plan**, confirm the linked proposal was approved, the task plan records why the work can be delivered and verified in one phase, and its `PH1-AC-*` criteria map to the proposal's `P-AC-*` criteria.
 2. Confirm the task plan is marked **Validated**, with no unresolved placeholder or blocking decision affecting the requested work.
 3. Identify the selected `T*` tasks, their dependencies, deliverables, applicable `V*` checks, and `PH*-AC-*` / `P-AC-*` mappings. For selected tasks, confirm that prerequisite tasks are complete or within the authorized scope.
 4. Verify that repository files, symbols, interfaces, dependencies, and expected behavior still match the plan's verified basis.

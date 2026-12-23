@@ -4,6 +4,7 @@ import pandas as pd
 
 from ingesters.sead_change_request import ChangeRowState, IdentityAssignment, PlannedRowAction, PlannedTable, resolve_planned_tables
 from ingesters.sead_change_request.staging_eligibility import resolve_staged_children
+from src.target_model.effective_identity import apply_identity_overrides
 from src.target_model.models import TargetModel
 
 
@@ -262,6 +263,29 @@ class TestResolvePlannedTables:
             [planned_table],
             minimal_target_model(sample={"role": "fact", "public_id": "sample_id"}),
         )
+
+        resolved = result.tables["sample"]
+        assert resolved.row_states.tolist() == [ChangeRowState.EXISTING_ENTITY]
+        assert resolved.resolved_target_ids.tolist() == [101]
+        assert result.blocked_rows == 0
+
+    def test_existing_id_remains_a_reference_with_a_project_override(self):
+        frame = pd.DataFrame({"sample_id": [101], "sample_name": ["A"]})
+        planned_table = _planned("sample", frame, PlannedRowAction.REFERENCE_EXISTING)
+        shared_model = minimal_target_model(
+            sample={
+                "role": "lookup",
+                "identity_tracking": "reconciled",
+                "reconciliation": "reconcile-exact",
+                "public_id": "sample_id",
+            }
+        )
+        effective_model = apply_identity_overrides(
+            shared_model,
+            {"sample": {"identity_tracking": "tracked", "reconciliation": "allocate"}},
+        )
+
+        result = resolve_planned_tables([planned_table], effective_model)
 
         resolved = result.tables["sample"]
         assert resolved.row_states.tolist() == [ChangeRowState.EXISTING_ENTITY]

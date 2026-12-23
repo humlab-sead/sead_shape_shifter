@@ -39,7 +39,7 @@ The current workaround is to write a placeholder by hand. In that project it was
 ## Non-Goals
 
 - Deciding what the curator should do with the missing values. The marker defers that decision.
-- A general policy model for missing foreign-key join values. See [FK Null-Key Policy Model](future/FK_NULL_KEY_POLICY_MODEL.md).
+- A general policy model for missing foreign-key join values. See [FK Null-Key Policy Model](../future/FK_NULL_KEY_POLICY_MODEL.md).
 - Marking numeric, date, or boolean columns. This proposal covers string columns only. A follow-up can add other types if a project needs them.
 - Changing the target model or the SEAD schema. The target model is trusted as written; see Current Behavior.
 - Changing how SIMS treats null keys.

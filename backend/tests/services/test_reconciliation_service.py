@@ -4,6 +4,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
+import pandas as pd
 import pytest
 import yaml
 
@@ -320,36 +321,66 @@ class TestSqlQueryReconciliationSourceResolver:
     """Tests for SqlQueryReconciliationSourceResolver."""
 
     @pytest.mark.asyncio
-    async def test_resolve_executes_custom_query(self, mock_config_service, mock_core_project):
-        """Test resolve attempts to execute custom SQL query (verifies code path)."""
-        # This test is simplified to verify the code path without deep mocking
-        # Full integration would require a real ShapeShiftProject with data sources
-
-        mock_config_service.load_project.return_value.options = {
-            "data_sources": {
-                "test_db": {
-                    "driver": "postgresql",
-                    "host": "localhost",
-                    "database": "testdb",
-                }
+    @pytest.mark.parametrize(
+        ("project_trim", "entity_trim", "expected_values", "has_duplicate_keys"),
+        [
+            (True, None, ["duplicate", "duplicate"], True),
+            (True, False, ["  duplicate  ", "duplicate"], False),
+            (False, True, ["duplicate", "duplicate"], True),
+            (False, None, ["  duplicate  ", "duplicate"], False),
+        ],
+    )
+    async def test_resolve_trims_custom_query_using_target_setting(
+        self, mock_config_service, project_trim, entity_trim, expected_values, has_duplicate_keys
+    ):
+        entity_cfg = {"type": "sql", "keys": ["site_name"], "columns": ["site_name"]}
+        if entity_trim is not None:
+            entity_cfg["trim_strings"] = entity_trim
+        project = ShapeShiftProject(
+            cfg={
+                "options": {
+                    "trim_strings": project_trim,
+                    "data_sources": {"test_db": {"driver": "postgresql"}},
+                },
+                "entities": {"site": entity_cfg},
             }
-        }
-
+        )
         entity_spec = core.EntityResolutionSet(
             metadata=core.EntityResolutionMetadata(
-                source=core.ResolutionSource(type="sql", data_source="test_db", query="SELECT * FROM custom_view"),
+                source=core.ResolutionSource(type="sql", data_source="test_db", query="SELECT site_name FROM custom_view"),
                 remote=core.ResolutionTarget(service_type="test"),
                 auto_accept_threshold=0.95,
                 review_threshold=0.70,
             ),
         )
+        loader = MagicMock()
+        loader.load = AsyncMock(return_value=pd.DataFrame({"site_name": ["  duplicate  ", "duplicate"]}))
+        resolver = SqlQueryReconciliationSourceResolver("test_project", project, mock_config_service)
 
-        resolver = SqlQueryReconciliationSourceResolver("test_project", mock_core_project, mock_config_service)
+        with (
+            patch("backend.app.services.reconciliation.resolvers.DataLoaders.get", return_value=lambda _config: loader) as get_loader,
+            patch("src.loaded_text.logger.info") as log_info,
+        ):
+            rows = await resolver.resolve("site", entity_spec)
 
-        # This will fail at TableConfig creation, but that's OK - we're just verifying
-        # that the SQL query path is taken and data source validation happens
-        with pytest.raises(KeyError):
-            await resolver.resolve("entity", entity_spec)
+        assert [row["site_name"] for row in rows] == expected_values
+        indexed_rows, errors = ReconciliationQueryService.index_rows(rows, "site_name")
+        if has_duplicate_keys:
+            assert not indexed_rows
+            assert [error.row_index for error in errors] == [0, 1]
+            assert [error.message for error in errors] == ["Duplicate business key", "Duplicate business key"]
+            assert ("site[trim_strings]: site_name: trimmed 1 value(s)",) in [log_call.args for log_call in log_info.call_args_list]
+        else:
+            assert len(indexed_rows) == 2
+            assert not errors
+            assert not any(call.args[0].startswith("site[trim_strings]") for call in log_info.call_args_list)
+
+        get_loader.assert_called_once_with("postgresql")
+        loader.load.assert_awaited_once()
+        load_kwargs = loader.load.await_args.kwargs
+        assert load_kwargs["entity_name"] == "site"
+        assert load_kwargs["table_cfg"].query == "SELECT site_name FROM custom_view"
+        loader.require_allowed_files.assert_called_once_with(load_kwargs["table_cfg"], project.file_roots)
 
     @pytest.mark.asyncio
     async def test_resolve_raises_for_missing_data_source(self, mock_config_service, mock_core_project):

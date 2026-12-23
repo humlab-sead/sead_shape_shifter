@@ -206,6 +206,23 @@ async def test_returns_unconfigured_state_when_project_has_no_target_model(
     assert response.json() == {"configured": False, "entities": []}
 
 
+async def test_include_configured_returns_existing_target_entities(
+    tmp_path,
+    monkeypatch,
+    reset_services,  # pylint: disable=unused-argument
+    authorized_client,
+) -> None:
+    projects_dir = tmp_path / "projects"
+    monkeypatch.setattr(settings, "PROJECTS_DIR", projects_dir)
+    await _create_project(authorized_client)
+    await _configure_model(authorized_client, projects_dir, tmp_path / "shared", "inline")
+
+    response = await authorized_client.get("/api/v1/projects/test_project/target-model-entities?include_configured=true")
+
+    assert response.status_code == 200, response.text
+    assert "already_present" in {entity["name"] for entity in response.json()["entities"]}
+
+
 @pytest.mark.parametrize(
     ("reference", "model_yaml"),
     [

@@ -14,7 +14,9 @@ root entity and a chain that ends at a supported root.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from src.target_model.models import EntitySpec, TargetModel
 
@@ -29,6 +31,114 @@ class EffectiveIdentity:
     identity_tracking: str | None
     reconciliation: str | None
     aggregate_parent: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class IdentityOverrideIssue:
+    """A project identity override that cannot be applied."""
+
+    code: str
+    message: str
+    entity: str | None = None
+
+
+class IdentityOverrideError(ValueError):
+    """Raised when a project identity override is invalid for its target model."""
+
+    def __init__(self, issues: list[IdentityOverrideIssue]) -> None:
+        self.issues = tuple(issues)
+        super().__init__("; ".join(issue.message for issue in issues))
+
+
+def apply_identity_overrides(target_model: TargetModel, overrides: Mapping[str, Any] | None) -> TargetModel:
+    """Return a validated copy of the target model with supported project overrides applied.
+
+    The first supported transition is from an entity whose effective identity is
+    ``reconciled`` to ``tracked``/``allocate``. Empty overrides return the input
+    model unchanged. Nonempty overrides are applied to a deep copy and validated
+    with the target-model specification validator.
+    """
+    if not overrides:
+        return target_model
+    if not isinstance(overrides, Mapping):
+        raise IdentityOverrideError([IdentityOverrideIssue("IDENTITY_OVERRIDE_INVALID", "Project identity_overrides must be a mapping.")])
+
+    effective_model = target_model.model_copy(deep=True)
+    issues: list[IdentityOverrideIssue] = []
+    expected_fields = {"identity_tracking", "reconciliation"}
+
+    for entity_name, override in overrides.items():
+        if not isinstance(entity_name, str) or not entity_name.strip():
+            issues.append(
+                IdentityOverrideIssue("IDENTITY_OVERRIDE_INVALID_ENTITY", "Identity override entity names must be non-empty strings.")
+            )
+            continue
+        if not isinstance(override, Mapping) or set(override) != expected_fields:
+            issues.append(
+                IdentityOverrideIssue(
+                    "IDENTITY_OVERRIDE_INVALID",
+                    f"Identity override for entity '{entity_name}' must contain only identity_tracking and reconciliation.",
+                    entity_name,
+                )
+            )
+            continue
+        if override.get("identity_tracking") != "tracked" or override.get("reconciliation") != "allocate":
+            issues.append(
+                IdentityOverrideIssue(
+                    "IDENTITY_OVERRIDE_INVALID_STRATEGY",
+                    f"Identity override for entity '{entity_name}' must use identity_tracking 'tracked' and reconciliation 'allocate'.",
+                    entity_name,
+                )
+            )
+            continue
+
+        entity_spec = effective_model.entities.get(entity_name)
+        if entity_spec is None:
+            issues.append(
+                IdentityOverrideIssue(
+                    "IDENTITY_OVERRIDE_UNKNOWN_ENTITY",
+                    f"Identity override names '{entity_name}', which is not an entity in the target model.",
+                    entity_name,
+                )
+            )
+            continue
+
+        original_identity = resolve_effective_identity(entity_spec)
+        if original_identity.aggregate_parent is not None or original_identity.identity_tracking == "child":
+            issues.append(
+                IdentityOverrideIssue(
+                    "IDENTITY_OVERRIDE_AGGREGATE_CHILD",
+                    f"Identity override for entity '{entity_name}' is not allowed because it inherits identity from an aggregate parent.",
+                    entity_name,
+                )
+            )
+            continue
+        if original_identity.identity_tracking != "reconciled":
+            issues.append(
+                IdentityOverrideIssue(
+                    "IDENTITY_OVERRIDE_INVALID_TRANSITION",
+                    f"Identity override for entity '{entity_name}' requires an effective shared identity_tracking of 'reconciled'.",
+                    entity_name,
+                )
+            )
+            continue
+
+        entity_spec.identity_tracking = "tracked"
+        entity_spec.reconciliation = "allocate"
+
+    if issues:
+        raise IdentityOverrideError(issues)
+
+    # Imported here because spec_validator imports this module for its resolver helpers.
+    from src.target_model.spec_validator import TargetModelSpecValidator  # pylint: disable=import-outside-toplevel
+
+    spec_issues = TargetModelSpecValidator().validate(effective_model)
+    if spec_issues:
+        raise IdentityOverrideError(
+            [IdentityOverrideIssue(issue.code or "INVALID_TARGET_MODEL", issue.message, issue.entity) for issue in spec_issues]
+        )
+
+    return effective_model
 
 
 def resolve_effective_identity(spec: EntitySpec) -> EffectiveIdentity:

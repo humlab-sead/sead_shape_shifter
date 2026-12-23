@@ -534,6 +534,12 @@
       "description": "SQL query for SQL type",
       "title": "Query"
     },
+    "trim_strings": {
+      "default": false,
+      "description": "Trim leading and trailing whitespace from text loaded for this entity.",
+      "title": "Trim Strings",
+      "type": "boolean"
+    },
     "system_id": {
       "anyOf": [
         {

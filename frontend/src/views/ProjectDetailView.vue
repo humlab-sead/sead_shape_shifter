@@ -1229,8 +1229,10 @@ const targetModelYamlError = ref<string | null>(null)
 const targetModelYamlHasChanges = ref(false)
 const targetModelDocsDownloading = ref(false)
 
-function getTargetModelLocation(targetModel: string | null | undefined): 'project' | 'shared' | null {
-  if (!targetModel?.trim()) {
+function getTargetModelLocation(
+  targetModel: string | Record<string, unknown> | null | undefined
+): 'project' | 'shared' | null {
+  if (typeof targetModel !== 'string' || !targetModel.trim()) {
     return null
   }
 

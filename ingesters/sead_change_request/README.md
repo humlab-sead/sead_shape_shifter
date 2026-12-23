@@ -135,19 +135,21 @@ It prepares:
 - identity orchestration output
 - resolved identity tables
 - projected tables
-- a pending confirmation report when Binding Set confirmation blocks generation
 
 Before any SIMS call, preparation checks required target values that are already known from row data or a Core link (`known_required_value_diagnostics()`). When one is missing, it stops there and returns the same diagnostics that the check after projection gives. Values that come from identity assignment, a target-ID lookup, `foreign_key_value_sources: public_id` or a conditional FK are checked later.
 
 Both checks cover only rows that can be written: new rows, updates of existing rows, and blocked rows. A row that only refers to an existing SEAD row, or that shares the new ID of its parent in a reconciliation group, supplies an ID for links and may lack required values and foreign keys.
 
-After SIMS returns a `proposed` Binding Set, preparation decides whether confirming the set could still make the run succeed. It runs projection again with the assignments from before the rows were blocked for confirmation (`orchestration_result.assignments_if_confirmed`).
+When SIMS returns a `proposed` or `confirmed` Binding Set, preparation uses the returned assignments directly in identity resolution and projection. Matched references and grouped rows use the same IDs they would use for a confirmed set. A set in another state, such as `rejected`, blocks the rows it assigned. Missing target IDs or SIMS UUIDs, an approved ID mismatch, and existing input or FK diagnostics still block the run.
 
-- **Rejected:** the run has a direct-FK diagnostic, a projection diagnostic that remains in that second projection, or an exception after the SIMS resolve. Preparation calls `reject_binding_set` once. The result names the set, says the next run needs a new `run_id`, and has no pending-confirmation report. An exception is raised as before, with the message added as a note.
-- **Kept:** the only failure is that rows wait for confirmation. The result is the pending-confirmation report. A `confirmed` set is never rejected, and neither is a set whose state is unknown.
-- **Reject fails** (for example SIMS answers `409` or is unreachable): the original failure stays, and a message with the set UUID asks for a manual reject in SIMS.
+Preparation never confirms a set. If an exception occurs after SIMS returned a proposed set, including when orchestration raises `BindingSetRunInterrupted`, preparation calls `reject_binding_set` once and adds the outcome to the exception as a note. The protocol entry points convert that exception into `ValidationResult.errors` or `IngestionResult.error_details`, including the note, so the operator sees the original failure and any reject outcome. A set whose state is unknown is not rejected.
 
-The main ingester still owns protocol-facing concerns such as converting failures into `ValidationResult` or `IngestionResult`, running collision checks, rendering deploy artifacts, and writing files to disk.
+After preparation returns, the entry point owns Binding Set cleanup:
+
+- **Validate** runs the same preconditions, target collision checks, and in-memory deploy rendering as Dispatch, then rejects a proposed set once. Passing checks leave the result valid and record the successful reject in `infos`. A failed reject makes the result invalid, preserves the other diagnostics, and names the set with the reason. Validate never reserves a run folder, writes files, confirms a set, or associates a change request name.
+- **Dispatch** stages the complete package under a temporary name, confirms a proposed set, optionally associates the change request name, and publishes the bundle by renaming it. A failure before known confirmation rejects the proposed set once, removes the run folder, and reports the original failure plus the reject outcome. A failure after known confirmation, including a lost confirm response where SIMS refuses rejection, never rejects the set and publishes no bundle.
+
+The main ingester owns protocol-facing concerns such as converting failures into `ValidationResult` or `IngestionResult`, running collision checks, rendering deploy artifacts, and writing files to disk.
 
 ### Deploy Strategies
 
@@ -190,6 +192,14 @@ A run that adds tracked rows fails before writing a bundle when:
 - the entity has no `public_uuid` in the target model
 - SIMS returned no UUID for a row
 - the target model has no `submission` entity, or the run has no submission ID
+
+### Project Identity Overrides
+
+The backend may pass the ingester a project-effective target model that changes a reconciled entity to `tracked`/`allocate`. The override does not change the shared target-model file. A row with a supplied `public_id` remains a reference; a row without one is sent to SIMS for allocation without a reconciliation specification or New approval. SIMS may match an existing identity instead of issuing a new ID.
+
+The usual business-key checks still run before identity work for every transformed row of the overridden entity, including rows with an existing `public_id`. Declared keys must be valid and unique. A missing component is allowed only when it is listed in `nullable_keys`; required components must be present, and a complete key cannot be missing.
+
+Before saving and again before dispatch, the backend checks saved reconciliation state. A committed New approval, any mapping-sidecar alias, or a saved group whose parent is New or has no decision blocks the override. Accepted-parent groups remain usable through their accepted links; the ingester does not rewrite those links. For a new tracked insert, the target model still needs `public_uuid` and `submission`, and the normal runtime SIMS capability preflight can stop allocation.
 
 ### Deploy Checks And Records
 
@@ -273,9 +283,11 @@ Common inputs include:
   fixed `data_provider` row. Before any SIMS work, the ingester confirms the ID and the saved
   provider code identify one existing `tbl_data_providers` row. A missing target-database
   connection or an unmatched row blocks the run.
-- `business_keys`: the ordered `EntityConfig.keys` per entity. For every tracked project
-  entity, the transformed delivery must contain each declared key column with a non-blank,
-  unique value. A failure blocks the run before any SIMS request or bundle write.
+- `business_keys`: the ordered `EntityConfig.keys` per entity. For every project entity whose
+  effective strategy is tracked, including an entity enabled by a project identity override,
+  the transformed delivery must contain each required key value and the keys must be unique.
+  The check includes rows with an existing `public_id`. A failure blocks the run before any
+  SIMS identity request or bundle write.
   The backend adds `submission: [submission_name]`, because a project cannot supply that table.
   SIMS therefore treats a submission name that is used again in one provider scope as the same
   submission.
@@ -338,20 +350,23 @@ Grouped labels are submitted as follows:
 
 ## Artifact Output
 
-The ingester writes each bundle into an exclusive run folder under `IngesterConfig.output_folder`, then
-places the canonical bundle name inside it:
+The ingester writes each bundle into an exclusive run folder under `IngesterConfig.output_folder`:
 
 ```text
-<output_folder>/<YYYYMMDDTHHMMSSZ>_<sha256(run_id)>/<bundle_name>/
+<output_folder>/<YYYYMMDDTHHMMSSZ>_<sha256(run_id)>/.<bundle_name>.<temporary-id>.tmp/  staged bundle
+<output_folder>/<YYYYMMDDTHHMMSSZ>_<sha256(run_id)>/<bundle_name>/                    published bundle
 ```
 
 The run folder combines the UTC start time with the SHA-256 digest of the effective `run_id`, so a raw
 caller-supplied run ID never becomes a path component. The folder is reserved exclusively before SIMS
 identity or Binding Set calls; a repeated run identity under the same clock fails before any file or SIMS
-side effect. A later failure removes only the incomplete output the current invocation reserved, never a
-pre-existing bundle.
+side effect.
 
-The emitted bundle directory contains:
+Dispatch writes the complete bundle to a temporary sibling of the final directory, using the canonical
+bundle name for all SQL files, sidecar paths, and manifest content. It confirms a proposed Binding Set and
+then associates the Change Request name when one is supplied. Only after both succeed does it publish the
+bundle by renaming the staging directory to `<bundle_name>`. A pre-existing final directory is rejected
+instead of replaced. The bundle directory contains:
 
 - `deploy/<bundle_name>.sql`
 - `revert/<bundle_name>.sql`
@@ -361,17 +376,35 @@ The emitted bundle directory contains:
 
 The exact payload shape depends on the selected deploy strategy.
 
+A failure before confirmation removes the run folder the invocation reserved, including any temporary
+bundle, and reports a cleanup error instead of ignoring it. A failure after confirmation also removes the
+run folder and publishes no final bundle, but leaves the confirmed IDs in SIMS. A later Dispatch for the
+same rows gets the same IDs back; if an ID is not yet in SEAD, the row is inserted.
+
+A run that fails before confirmation, or a rejected Validate, can leave allocated ID gaps. If the process
+stops before the reject call succeeds, the proposed set remains. A later run for the same rows then stops
+with the SIMS `409` conflict, whose message names the leftover Binding Set. Reject that set in SIMS by
+hand, then run again with a new `run_id`.
+
 The `metadata` and `metadata_artifact` sections both record the effective `scope_name` and
-`run_id` used for the run. The ingest response returns the same two values plus the written bundle
+`run_id` used for the run. The ingest response returns the same two values plus the published bundle
 directory in `output_path`, so an operator can match an emitted bundle to the SIMS scope, run, and
 on-disk location that produced it.
 
-The client keeps one run ID in its Pinia ingester store for each submission attempt. It reuses the
-ID for validation, bundle creation, and a retry after Binding Set confirmation, including when the
-form is unmounted and opened again during the same page session. Changing the normalized submission
-name, route project, timestamp, datatype, or identifier starts a new attempt; a successful bundle
-also ends the attempt. A page reload starts a new attempt. Other API callers may omit `run_id`; the
-server then creates the effective ID before SIMS resolution and output reservation.
+The client keeps one run ID in its Pinia ingester store for the next real action. Validate and Dispatch
+each consume that ID when sent, so the next real action uses a fresh ID after success, a structured
+failure, a lost response, or a rejected Validate set. Changing the normalized submission name, route
+project, timestamp, datatype, or identifier also starts a new attempt; a page reload starts a new attempt.
+Dry run does not consume the ID because SIMS never sees it. Other API callers may omit `run_id`; the server
+then creates the effective ID before SIMS resolution and output reservation.
+
+SIMS stores the data it received for a run ID. It answers `409` when the same ID returns with other
+data, for example because the project or its source data changed after validation, and when the
+Binding Set of that run was rejected. It also answers `409` when an approved ID cannot be bound. The
+validation and ingest responses then have `run_id_conflict: true`. The UI does not retry automatically;
+it shows the conflict, including the leftover Binding Set UUID when present. Rows that SIMS already knows
+keep their IDs, because it matches them by business key. Other API callers must send a new run ID
+themselves.
 
 ## Dry Run
 

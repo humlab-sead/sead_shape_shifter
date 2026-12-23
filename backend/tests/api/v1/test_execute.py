@@ -1,9 +1,11 @@
 """Route tests for output expectation results in full execution responses."""
 
-from typing import Literal
+from pathlib import Path
+from typing import Any, Literal
 from unittest.mock import AsyncMock
 
 import pytest
+import yaml
 
 from backend.app.core.config import settings
 from backend.app.services import execute_service, project_service, validation_service, yaml_service
@@ -51,8 +53,8 @@ def expectation_result(
     )
 
 
-async def create_executable_project(client, name: str) -> None:
-    """Create a project and add a valid output expectation declaration."""
+async def create_executable_project(client, name: str, expectations: list[dict[str, Any]] | None = None) -> None:
+    """Create a project and optionally write a valid output expectations sidecar."""
     create_response = await client.post(
         "/api/v1/projects",
         json={
@@ -71,14 +73,9 @@ async def create_executable_project(client, name: str) -> None:
     )
     assert create_response.status_code in (200, 201), create_response.text
 
-    update_response = await client.put(
-        f"/api/v1/projects/{name}",
-        json={
-            "entities": {},
-            "options": {"output_expectations": [{"name": "site-count", "entity": "site", "metric": "row_count", "equals": 1}]},
-        },
-    )
-    assert update_response.status_code == 200, update_response.text
+    if expectations is not None:
+        sidecar = Path(settings.PROJECTS_DIR) / name / "shapeshifter.expectations.yml"
+        sidecar.write_text(yaml.safe_dump({"expectations": expectations}), encoding="utf-8")
 
 
 def configure_execution(monkeypatch: pytest.MonkeyPatch, evaluation: OutputExpectationEvaluation) -> AsyncMock:
@@ -102,7 +99,11 @@ async def test_execute_reports_all_results_on_mismatch(
     """A failed check returns every result and leaves optional validation status unchanged."""
     monkeypatch.setattr(settings, "PROJECTS_DIR", tmp_path)
     project_name = f"expectation-mismatch-{run_validation}"
-    await create_executable_project(authorized_client, project_name)
+    await create_executable_project(
+        authorized_client,
+        project_name,
+        [{"name": "site-count", "entity": "site", "metric": "row_count", "equals": 1}],
+    )
 
     evaluation = OutputExpectationEvaluation(
         results=[
@@ -173,7 +174,11 @@ async def test_execute_reports_results_on_success(authorized_client, tmp_path, m
     """A passing run returns results with measurements and a download path."""
     monkeypatch.setattr(settings, "PROJECTS_DIR", tmp_path)
     project_name = "expectation-success"
-    await create_executable_project(authorized_client, project_name)
+    await create_executable_project(
+        authorized_client,
+        project_name,
+        [{"name": "site-count", "entity": "site", "metric": "row_count", "equals": 1}],
+    )
 
     evaluation = OutputExpectationEvaluation(
         results=[

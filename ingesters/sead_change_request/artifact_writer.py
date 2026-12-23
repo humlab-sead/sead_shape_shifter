@@ -2,9 +2,12 @@
 
 import hashlib
 import json
+import shutil
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from ingesters.sead_change_request.contracts import SubmissionContext, resolve_bundle_name
 from ingesters.sead_change_request.sql_builder import encode_bundle_file_content
@@ -27,6 +30,31 @@ class RunFolderCollisionError(FileExistsError):
     """Raised when a run folder already exists for the same effective run ID."""
 
 
+@dataclass(frozen=True, slots=True)
+class StagedArtifactBundle:
+    """A complete bundle written under a temporary name inside its run folder.
+
+    Call ``publish()`` after SIMS confirms the Binding Set and the change request
+    name is associated. The rename exposes the canonical bundle directory in one
+    step, and only when that directory does not exist.
+    """
+
+    staging_directory: Path
+    final_directory: Path
+
+    @property
+    def bundle_name(self) -> str:
+        """Return the canonical bundle directory name."""
+        return self.final_directory.name
+
+    def publish(self) -> Path:
+        """Rename the staged bundle to its final path and return it."""
+        if self.final_directory.exists():
+            raise FileExistsError(f"Bundle directory already exists at '{self.final_directory}'")
+        self.staging_directory.rename(self.final_directory)
+        return self.final_directory
+
+
 def reserve_run_folder(output_folder: Path | str, run_id: str) -> Path:
     """Reserve an exclusive run folder under the managed output root.
 
@@ -46,34 +74,48 @@ def write_artifact_bundle(
     run_folder: Path | str,
     deploy_artifact: dict[str, Any],
     submission_context: SubmissionContext,
-) -> Path:
-    """Write the rendered deploy artifact bundle inside the reserved run folder.
+) -> StagedArtifactBundle:
+    """Write the rendered deploy artifact bundle to a temporary sibling inside the run folder.
 
-    The bundle keeps its canonical name and internal layout. A pre-existing
-    bundle directory is rejected instead of replaced, and payload paths are
-    resolved inside the bundle so they cannot escape it.
+    The bundle keeps its canonical name and internal layout. A pre-existing bundle
+    directory is rejected instead of replaced, and payload paths are resolved inside
+    the staging directory so they cannot escape it. The caller publishes the bundle
+    with ``StagedArtifactBundle.publish`` after SIMS confirms the Binding Set.
     """
+    run_folder_path = Path(run_folder)
     bundle_name = resolve_bundle_name(submission_context)
-    artifact_directory = Path(run_folder) / bundle_name
-    artifact_directory.mkdir(parents=True, exist_ok=False)
+    final_directory = run_folder_path / bundle_name
+    if final_directory.exists():
+        raise FileExistsError(f"Bundle directory already exists at '{final_directory}'")
 
+    staging_directory = run_folder_path / f".{bundle_name}.{uuid4().hex}.tmp"
+    staging_directory.mkdir(parents=True, exist_ok=False)
+    try:
+        _write_bundle_contents(staging_directory, bundle_name, deploy_artifact)
+    except Exception:
+        shutil.rmtree(staging_directory, ignore_errors=True)
+        raise
+
+    return StagedArtifactBundle(staging_directory=staging_directory, final_directory=final_directory)
+
+
+def _write_bundle_contents(staging_directory: Path, bundle_name: str, deploy_artifact: dict[str, Any]) -> None:
+    """Write SQL files, manifest, and sidecar files under the canonical names."""
     for deploy_target in ["deploy", "revert", "verify"]:
         sql_key = f"{deploy_target}_sql"
         if sql_key not in deploy_artifact:
             raise ValueError(f"Deploy artifact is missing required '{sql_key}' field")
 
-        target_folder = artifact_directory / deploy_target
+        target_folder = staging_directory / deploy_target
         target_folder.mkdir(parents=True, exist_ok=True)
         (target_folder / f"{bundle_name}.sql").write_text(str(deploy_artifact[sql_key]), encoding="utf-8")
 
-    (artifact_directory / "manifest.json").write_text(
+    (staging_directory / "manifest.json").write_text(
         json.dumps(deploy_artifact["metadata_artifact"], indent=2, sort_keys=True),
         encoding="utf-8",
     )
 
     for relative_path, content in deploy_artifact.get("bundle_files", {}).items():
-        artifact_path = resolve_contained_path(relative_path, artifact_directory)
+        artifact_path = resolve_contained_path(relative_path, staging_directory)
         artifact_path.parent.mkdir(parents=True, exist_ok=True)
         artifact_path.write_bytes(encode_bundle_file_content(str(relative_path), str(content)))
-
-    return artifact_directory

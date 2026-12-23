@@ -170,6 +170,70 @@ class TestProjectMapperFilePathIntegration:
             }
             assert core_project.metadata.target_model["entities"] == {}
 
+    def test_to_core_applies_overrides_without_changing_shared_inline_or_loaded_models(self, mock_settings: Settings) -> None:
+        """Projects sharing an inline or loaded model receive independent effective strategies."""
+        target_model = {
+            "model": {"name": "Shared Model", "version": "1.0.0"},
+            "entities": {"term": {"role": "lookup", "public_id": "term_id"}},
+        }
+        loaded_model_path = mock_settings.GLOBAL_TARGET_MODEL_DIR / "shared-model.yml"
+        loaded_model_path.write_text(
+            "model: {name: Shared Model, version: '1.0.0'}\nentities:\n  term:\n    role: lookup\n    public_id: term_id\n",
+            encoding="utf-8",
+        )
+        original_file = loaded_model_path.read_bytes()
+
+        with patch("backend.app.mappers.project_mapper.settings", mock_settings):
+            inline_project = Project(
+                metadata=ProjectMetadata(
+                    name="inline_project",
+                    file_path=str(mock_settings.projects_root / "inline_project" / "shapeshifter.yml"),
+                    entity_count=0,
+                    target_model=target_model,
+                    identity_overrides={"term": {"identity_tracking": "tracked", "reconciliation": "allocate"}},
+                ),
+                entities={},
+                options={},
+            )
+            inline_default_project = Project(
+                metadata=ProjectMetadata(name="inline_default", entity_count=0, target_model=target_model),
+                entities={},
+                options={},
+            )
+            loaded_project = Project(
+                metadata=ProjectMetadata(
+                    name="loaded_project",
+                    file_path=str(mock_settings.projects_root / "loaded_project" / "shapeshifter.yml"),
+                    entity_count=0,
+                    target_model="@load: ${GLOBAL_TARGET_MODEL_DIR}/shared-model.yml",
+                    identity_overrides={"term": {"identity_tracking": "tracked", "reconciliation": "allocate"}},
+                ),
+                entities={},
+                options={},
+            )
+            loaded_default_project = Project(
+                metadata=ProjectMetadata(
+                    name="loaded_default",
+                    file_path=str(mock_settings.projects_root / "loaded_default" / "shapeshifter.yml"),
+                    entity_count=0,
+                    target_model="@load: ${GLOBAL_TARGET_MODEL_DIR}/shared-model.yml",
+                ),
+                entities={},
+                options={},
+            )
+
+            inline_effective = ProjectMapper.to_core(inline_project, validate_mapping_sidecar=False)
+            inline_default = ProjectMapper.to_core(inline_default_project, validate_mapping_sidecar=False)
+            loaded_effective = ProjectMapper.to_core(loaded_project, validate_mapping_sidecar=False)
+            loaded_default = ProjectMapper.to_core(loaded_default_project, validate_mapping_sidecar=False)
+
+        assert inline_effective.metadata.target_model["entities"]["term"]["identity_tracking"] == "tracked"
+        assert inline_default.metadata.target_model["entities"]["term"].get("identity_tracking") is None
+        assert loaded_effective.metadata.target_model["entities"]["term"]["identity_tracking"] == "tracked"
+        assert loaded_default.metadata.target_model["entities"]["term"].get("identity_tracking") is None
+        assert target_model["entities"]["term"] == {"role": "lookup", "public_id": "term_id"}
+        assert loaded_model_path.read_bytes() == original_file
+
     def test_to_core_raises_file_not_found_for_missing_target_model_include(self, mock_settings: Settings) -> None:
         """Test that to_core() raises a clear FileNotFoundError for missing target model includes."""
         with patch("backend.app.mappers.project_mapper.settings", mock_settings):

@@ -18,8 +18,9 @@ from backend.app.mappers.project_mapper import ProjectMapper
 from backend.app.mappers.project_name_mapper import ProjectNameMapper
 from backend.app.middleware.correlation import get_correlation_id
 from backend.app.models.entity import Entity
-from backend.app.models.project import Project, ProjectFileInfo, ProjectMetadata, TargetModelFileOption
+from backend.app.models.project import Project, ProjectFileInfo, ProjectIdentityOverride, ProjectMetadata, TargetModelFileOption
 from backend.app.services.fixed_entity_mapping_change_service import FixedEntityMappingChangeService
+from backend.app.services.identity_override_guard import IdentityOverrideGuard, IdentityOverrideGuardError
 from backend.app.services.project.entity_operations import EntityOperations, EntityUpdateResult
 from backend.app.services.project.entity_persistence_strategies import EntityPersistenceStrategyRegistry
 from backend.app.services.project.file_manager import FileManager
@@ -32,6 +33,7 @@ from backend.app.services.project_provider_binding_service import (
 from backend.app.services.task_list_sidecar_manager import TaskListSidecarManager
 from backend.app.services.yaml_service import YamlLoadError, YamlSaveError, YamlService, get_yaml_service
 from src.path_resolution import resolve_contained_path
+from src.sidecars.expectations import SIDECAR_FILENAME as EXPECTATIONS_SIDECAR_FILENAME
 
 
 class ProjectYamlSpecification:
@@ -82,6 +84,7 @@ class ProjectService:
         """Initialize project service."""
         self.yaml_service: YamlService = get_yaml_service()
         self.projects_dir: Path = Path(projects_dir or settings.PROJECTS_DIR)
+        self.identity_override_guard = IdentityOverrideGuard(self, self.projects_dir)
         self.specification = ProjectYamlSpecification()
         self.state: ApplicationStateManager = state or get_app_state_manager()
         self.sidecar_manager: TaskListSidecarManager = TaskListSidecarManager(self.yaml_service)
@@ -485,6 +488,16 @@ class ProjectService:
             current_config = self.yaml_service.load(file_path)
             current_metadata = current_config.get("metadata") if isinstance(current_config, dict) else None
             self.provider_binding_service.validate_write(current_metadata, metadata_dict)
+            if metadata_dict.get("identity_overrides"):
+                if not isinstance(current_config, dict):
+                    raise ConfigurationError(
+                        message=f"Cannot save identity overrides for project '{project_name}': project YAML is not a mapping.",
+                        specification="IdentityOverrideSpecification",
+                    )
+                try:
+                    self.identity_override_guard.validate_metadata(project_name, file_path, current_config, metadata_dict)
+                except IdentityOverrideGuardError as exc:
+                    raise ConfigurationError(message=str(exc), specification="IdentityOverrideSpecification") from exc
             logger.info(f"save_metadata_boundary: '{project_name}'")
             self.yaml_service.merge_boundary(file_path, "metadata", metadata_dict)
             self.state.invalidate(project_name)
@@ -742,6 +755,8 @@ class ProjectService:
         data_provider_code_provided: bool = False,
         provider_schema: str | None = None,
         provider_schema_provided: bool = False,
+        identity_overrides: dict[str, ProjectIdentityOverride] | None = None,
+        identity_overrides_provided: bool = False,
     ) -> Project:
         """
         Update project metadata.
@@ -780,6 +795,8 @@ class ProjectService:
             data_provider_code_provided=data_provider_code_provided,
             provider_schema=provider_schema,
             provider_schema_provided=provider_schema_provided,
+            identity_overrides=identity_overrides,
+            identity_overrides_provided=identity_overrides_provided,
         )
 
     @staticmethod
@@ -1096,6 +1113,7 @@ class ProjectService:
                 location="project",
             )
             for file in local_files
+            if file.name != EXPECTATIONS_SIDECAR_FILENAME
         ]
         shared_dir: Path = Path(settings.GLOBAL_TARGET_MODEL_DIR)
 

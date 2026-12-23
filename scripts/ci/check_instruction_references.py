@@ -38,29 +38,7 @@ REPO_ROOT: Path = Path(__file__).resolve().parents[2]
 
 # Paths that are written as examples and are not meant to exist, listed per file.
 # An entry that no longer matches any text is reported, so this list cannot go stale.
-EXAMPLES: dict[str, set[str]] = {
-    # Invented topic and file names that show how links change when a proposal moves.
-    ".agents/skills/move-proposal/SKILL.md": {
-        "../../../X/README.md",
-        "../../../future/X/README.md",
-        "../../X/README.md",
-        "../../a.md",
-        "../../future/X/README.md",
-        "../a.md",
-        "docs/proposals/CHANGE_REQUEST_INGESTER/X/",
-        "docs/proposals/CHANGE_REQUEST_INGESTER/done/X/",
-        "docs/proposals/X.md",
-        "docs/proposals/X/",
-        "docs/proposals/X/README.md",
-        "docs/proposals/X/X.md",
-        "docs/proposals/X/Y/",
-        "docs/proposals/done/A/B.md",
-        "docs/proposals/done/A/done/C.md",
-        "docs/proposals/done/X.md",
-        "docs/proposals/done/X/",
-        "docs/proposals/future/X.md",
-    },
-}
+EXAMPLES: dict[str, set[str]] = {}
 
 INSTRUCTION_FILE = re.compile(
     r"(?:^|/)AGENTS\.md$"

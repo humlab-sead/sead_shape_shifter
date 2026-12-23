@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any, LiteralString, cast
+from unittest.mock import AsyncMock, patch
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -47,6 +48,9 @@ from backend.tests.ingesters.tracked_model_helpers import SUBMISSION_COLUMNS
 from ingesters.sead_change_request.contracts import SimsResolveItem, SubmissionContext, TrustedProjectContext
 from ingesters.sead_change_request.ingester import SeadChangeRequestIngester
 from ingesters.sead_change_request.submission_tables import SUBMISSION_BUSINESS_KEYS
+from src.business_keys import business_id_for_row
+from src.model import ShapeShiftProject
+from src.normalizer import ShapeShifter
 from src.reconciliation.mapping_model import LinkOwner, LocalOnlyApproval, encode_local_key
 
 pytestmark = pytest.mark.integration
@@ -62,20 +66,50 @@ BUSINESS_KEYS = {
 
 
 class RecordingSimsAdapter(SeadChangeRequestSimsAdapter):
-    """The real SIMS adapter, keeping each requested item with its outcome."""
+    """The real SIMS adapter, keeping each requested item with its outcome and lifecycle call."""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
-        self.resolved: list[tuple[str, dict[str, Any]]] = []
+        self.resolved: dict[str, dict[str, Any]] = {}
+        self.batches: list[dict[str, Any]] = []
+        self.resolved_batches: list[dict[str, dict[str, Any]]] = []
+        self.request_types: list[list[str]] = []
+        self.batch_states: list[tuple[str | None, str | None]] = []
+        self.confirmed: list[str] = []
+        self.rejected: list[str] = []
+        self.associated: list[tuple[str, str]] = []
+        self.serialized_business_ids: list[tuple[str, str]] = []
+        self.scope_names: list[str | None] = []
+
+    def _build_identity_value(self, entity_name: str, row: dict[str, Any]) -> str:
+        identity_value = super()._build_identity_value(entity_name, row)
+        self.serialized_business_ids.append((entity_name, identity_value))
+        return identity_value
 
     async def resolve_batch(self, items: list[SimsResolveItem], submission_context: SubmissionContext) -> dict[str, Any]:
+        self.scope_names.append(submission_context.scope_name)
+        self.request_types.append([item.entity_name for item in items])
         batch = await super().resolve_batch(items, submission_context)
-        self.resolved = [(item.entity_name, outcome) for item, outcome in zip(items, batch["outcomes"])]
+        self.batches.append(batch)
+        self.resolved = {item.entity_name: outcome for item, outcome in zip(items, batch.get("outcomes", []))}
+        self.resolved_batches.append(self.resolved)
+        self.batch_states.append((batch.get("binding_set_uuid"), batch.get("binding_set_state")))
         return batch
 
-    def outcome(self, entity_name: str) -> dict[str, Any]:
-        (outcome,) = [outcome for name, outcome in self.resolved if name == entity_name]
-        return outcome
+    async def confirm_binding_set(self, binding_set_uuid: str) -> str:
+        self.confirmed.append(binding_set_uuid)
+        return await super().confirm_binding_set(binding_set_uuid)
+
+    async def reject_binding_set(self, binding_set_uuid: str) -> str:
+        self.rejected.append(binding_set_uuid)
+        return await super().reject_binding_set(binding_set_uuid)
+
+    async def associate_change_request(self, binding_set_uuid: str, change_request_name: str) -> None:
+        self.associated.append((binding_set_uuid, change_request_name))
+        await super().associate_change_request(binding_set_uuid, change_request_name)
+
+    def outcome(self, entity_name: str, batch_index: int = -1) -> dict[str, Any]:
+        return self.resolved_batches[batch_index][entity_name]
 
 
 def _key(entity_name: str, label: str) -> str:
@@ -98,6 +132,16 @@ class LocalEnvironment:
             cursor = connection.execute(cast(LiteralString, query), params)
             return cursor.fetchall() if cursor.description else []
 
+    @property
+    def stable_scope_name(self) -> str:
+        """Return the provider scope shared by the lifecycle checks."""
+        return f"{self.scope_prefix}lifecycle-{self.suffix}"
+
+    @property
+    def stable_submission_name(self) -> str:
+        """Return the submission name shared by lifecycle retries."""
+        return f"ss-lifecycle-{self.suffix}"
+
     def records(self, submission_id: int) -> list[tuple]:
         """Return the tracked rows that one submission added, by entity type."""
         return self.query(
@@ -106,18 +150,17 @@ class LocalEnvironment:
             (submission_id,),
         )
 
-    async def deliver(
+    def _build_ingester(
         self,
         output_folder: Path,
-        tables: dict[str, pd.DataFrame],
         *,
         approved: dict[str, str] | None = None,
         links: dict[str, dict[str, int]] | None = None,
-    ) -> IngestionResult:
-        """Build one change request in its own scope.
-
-        ``approved`` names the new label of an entity; ``links`` maps labels to accepted target IDs.
-        """
+        scope_name: str | None = None,
+        run_id: str | None = None,
+        submission_name: str | None = None,
+    ) -> SeadChangeRequestIngester:
+        """Build an ingester for one delivery, validation, or retry."""
         owners = {name: LinkOwner(entity_name=name, target_field=column) for name, column in KEY_COLUMNS.items()}
         approval_time = datetime.fromisoformat("2026-12-01T10:00:00+00:00")
         approvals = {
@@ -128,7 +171,7 @@ class LocalEnvironment:
             project_name="local-delivery-verification",
             provider_code=self.provider_code,
             provider_schema="delivery-e2e",
-            scope_name=f"{self.scope_prefix}{uuid4()}",
+            scope_name=scope_name or f"{self.scope_prefix}{uuid4()}",
             data_provider_id=self.provider_id,
             business_keys=BUSINESS_KEYS,
             mapping_project_name="local-delivery-verification",
@@ -142,22 +185,22 @@ class LocalEnvironment:
                 for entity_name, entity_links in (links or {}).items()
             },
         )
-        run_id = uuid4().hex[:12]
-        ingester = SeadChangeRequestIngester(
+        effective_run_id = run_id or uuid4().hex[:12]
+        return SeadChangeRequestIngester(
             IngesterConfig(
                 host=self.connection_kwargs["host"],
                 port=self.connection_kwargs["port"],
                 dbname=self.connection_kwargs["dbname"],
                 user=self.connection_kwargs["user"],
-                output_folder=str(output_folder / run_id),
+                output_folder=str(output_folder / effective_run_id),
                 extra={
                     "target_model": _target_model(),
                     "submission_context": {
-                        "submission_name": f"ss-delivery-{run_id}",
+                        "submission_name": submission_name or f"ss-delivery-{effective_run_id}",
                         "project_name": "local-delivery-verification",
                         "timestamp": datetime.now().isoformat(),
                         "datatype": "mal",
-                        "identifier": run_id,
+                        "identifier": effective_run_id,
                     },
                     "trusted_project_context": context,
                     "sims_client": self.adapter,
@@ -165,7 +208,50 @@ class LocalEnvironment:
                 },
             )
         )
+
+    async def deliver(
+        self,
+        output_folder: Path,
+        tables: dict[str, pd.DataFrame],
+        *,
+        approved: dict[str, str] | None = None,
+        links: dict[str, dict[str, int]] | None = None,
+        scope_name: str | None = None,
+        run_id: str | None = None,
+        submission_name: str | None = None,
+    ) -> IngestionResult:
+        """Build one change request in its own scope."""
+        ingester = self._build_ingester(
+            output_folder,
+            approved=approved,
+            links=links,
+            scope_name=scope_name,
+            run_id=run_id,
+            submission_name=submission_name,
+        )
         return await ingester.ingest_tables(tables)
+
+    async def validate(
+        self,
+        output_folder: Path,
+        tables: dict[str, pd.DataFrame],
+        *,
+        approved: dict[str, str] | None = None,
+        links: dict[str, dict[str, int]] | None = None,
+        scope_name: str | None = None,
+        run_id: str | None = None,
+        submission_name: str | None = None,
+    ) -> Any:
+        """Validate one change request in its own scope."""
+        ingester = self._build_ingester(
+            output_folder,
+            approved=approved,
+            links=links,
+            scope_name=scope_name,
+            run_id=run_id,
+            submission_name=submission_name,
+        )
+        return await ingester.validate_tables(tables)
 
     def deploy(self, result: IngestionResult) -> None:
         """Run the deploy file of a change request and commit it."""
@@ -339,3 +425,275 @@ async def test_link_to_an_invalidated_identity_is_refused(environment: LocalEnvi
     assert result.success is False
     assert "aggregate ID 1 is invalidated" in (result.error_details or "")
     assert result.output_path is None
+
+
+@pytest.mark.asyncio
+async def test_dispatch_confirms_after_checks_and_reuses_ids_after_publication_failure(
+    environment: LocalEnvironment, tmp_path: Path
+) -> None:
+    suffix = environment.suffix
+    site_name = f"ss-e2e-lifecycle-{suffix}"
+    scope_name = environment.stable_scope_name
+    submission_name = environment.stable_submission_name
+    tables = {"site": _site_table(site_name)}
+
+    validation = await environment.validate(
+        tmp_path / "validate",
+        tables,
+        approved={"site": site_name},
+        scope_name=scope_name,
+        run_id=f"lv{suffix}",
+        submission_name=submission_name,
+    )
+    validate_batch = environment.adapter.batches[-1]
+    validate_set = validate_batch["binding_set_uuid"]
+    assert validation.is_valid is True, validation.errors
+    assert validate_batch["binding_set_state"] == "proposed"
+    assert environment.adapter.rejected == [validate_set]
+    assert await environment.adapter.get_binding_set_state(validate_set) == "rejected"
+    assert not list((tmp_path / "validate").rglob("*.sql"))
+
+    with patch(
+        "ingesters.sead_change_request.preparation.validate_direct_foreign_keys",
+        AsyncMock(return_value=["forced direct FK failure"]),
+    ):
+        check_failed = await environment.deliver(
+            tmp_path / "check-failure",
+            tables,
+            approved={"site": site_name},
+            scope_name=scope_name,
+            run_id=f"lc{suffix}",
+            submission_name=submission_name,
+        )
+    check_batch = environment.adapter.batches[-1]
+    check_set = check_batch["binding_set_uuid"]
+    assert check_failed.success is False
+    assert check_batch["binding_set_state"] == "proposed"
+    assert environment.adapter.rejected == [validate_set, check_set]
+    assert f"Binding Set '{check_set}' was rejected" in (check_failed.error_details or "")
+    assert check_failed.output_path is None
+    assert not list((tmp_path / "check-failure").rglob("*.sql"))
+
+    with patch(
+        "ingesters.sead_change_request.ingester.StagedArtifactBundle.publish",
+        side_effect=RuntimeError("forced publish failure"),
+    ):
+        publish_failed = await environment.deliver(
+            tmp_path / "publish-failure",
+            tables,
+            approved={"site": site_name},
+            scope_name=scope_name,
+            run_id=f"lp{suffix}",
+            submission_name=submission_name,
+        )
+    publish_batch = environment.adapter.batches[-1]
+    publish_set = publish_batch["binding_set_uuid"]
+    assert publish_failed.success is False
+    assert publish_failed.message == "Artifact publication failed"
+    assert "forced publish failure" in (publish_failed.error_details or "")
+    assert publish_batch["binding_set_state"] == "proposed"
+    assert publish_set in environment.adapter.confirmed
+    assert await environment.adapter.get_binding_set_state(publish_set) == "confirmed"
+    assert publish_failed.output_path is None
+    assert not list((tmp_path / "publish-failure").rglob("*.sql"))
+
+    confirmed_site = environment.adapter.outcome("site")
+    confirmed_submission = environment.adapter.outcome("submission")
+    assert environment.query("SELECT site_id FROM public.tbl_sites WHERE site_name = %s", (site_name,)) == []
+
+    retry = await environment.deliver(
+        tmp_path / "retry",
+        tables,
+        approved={"site": site_name},
+        scope_name=scope_name,
+        run_id=f"lr{suffix}",
+        submission_name=submission_name,
+    )
+    retry_batch = environment.adapter.batches[-1]
+    assert retry.success is True, retry.error_details
+    assert retry.output_path is not None
+    assert retry_batch["binding_set_state"] in {"proposed", "confirmed"}
+    if retry_batch["binding_set_state"] == "proposed":
+        assert await environment.adapter.get_binding_set_state(retry_batch["binding_set_uuid"]) == "confirmed"
+
+    retry_site = environment.adapter.outcome("site")
+    retry_submission = environment.adapter.outcome("submission")
+    assert retry_site["target_id"] == confirmed_site["target_id"]
+    assert retry_site["tracked_identity_uuid"] == confirmed_site["tracked_identity_uuid"]
+    assert retry_submission["target_id"] == confirmed_submission["target_id"]
+    assert retry_submission["tracked_identity_uuid"] == confirmed_submission["tracked_identity_uuid"]
+    assert retry.deploy_artifact is not None
+    assert 'INSERT INTO "tbl_sites"' in retry.deploy_artifact["deploy_sql"]
+    assert environment.query("SELECT site_id FROM public.tbl_sites WHERE site_name = %s", (site_name,)) == []
+
+
+@pytest.mark.asyncio
+async def test_provider_only_batch_is_proposed_and_dispatch_confirms_it(environment: LocalEnvironment, tmp_path: Path) -> None:
+    suffix = environment.suffix
+    baseline_site_name = f"ss-e2e-provider-site-{suffix}"
+    baseline = await environment.deliver(
+        tmp_path / "provider-baseline",
+        {"site": _site_table(baseline_site_name)},
+        approved={"site": baseline_site_name},
+        scope_name=f"{environment.scope_prefix}provider-baseline-{suffix}",
+        run_id=f"pb{suffix}",
+        submission_name=f"ss-provider-baseline-{suffix}",
+    )
+    environment.deploy(baseline)
+    baseline_site_id = environment.adapter.outcome("site")["target_id"]
+    ((method_id,),) = environment.query("SELECT method_id FROM public.tbl_methods ORDER BY method_id LIMIT 1")
+    group_name = f"ss-e2e-provider-group-{suffix}"
+    tables = {
+        "site": _site_table(baseline_site_name, baseline_site_id),
+        "method": pd.DataFrame({"system_id": [2], "method_id": [method_id]}),
+        "sample_group": pd.DataFrame(
+            {"system_id": [3], "sample_group_id": [None], "site_id": [1], "method_id": [2], "sample_group_name": [group_name]}
+        ),
+    }
+    confirmed_before = len(environment.adapter.confirmed)
+
+    result = await environment.deliver(
+        tmp_path / "provider",
+        tables,
+        scope_name=environment.stable_scope_name,
+        run_id=f"pv{suffix}",
+        submission_name=f"ss-provider-{suffix}",
+    )
+
+    batch = environment.adapter.batches[-1]
+    set_uuid = batch["binding_set_uuid"]
+    assert set(environment.adapter.request_types[-1]) == {"sample_group", "submission"}
+    assert len(environment.adapter.request_types[-1]) == 2
+    assert batch["binding_set_state"] == "proposed"
+    assert result.success is True, result.error_details
+    assert result.output_path is not None
+    assert environment.adapter.confirmed[confirmed_before:] == [set_uuid]
+    assert await environment.adapter.get_binding_set_state(set_uuid) == "confirmed"
+
+
+@pytest.mark.asyncio
+async def test_interrupted_proposal_is_named_by_a_fresh_dispatch(environment: LocalEnvironment, tmp_path: Path) -> None:
+    suffix = environment.suffix
+    site_name = f"ss-e2e-leftover-{suffix}"
+    scope_name = f"{environment.scope_prefix}leftover-{suffix}"
+    submission_name = f"ss-leftover-{suffix}"
+    run_id = f"leftover-run-{suffix}"
+    context = SubmissionContext(
+        submission_name=submission_name,
+        project_name="local-delivery-verification",
+        timestamp=datetime.now(),
+        run_id=run_id,
+        scope_name=scope_name,
+    )
+    item = SimsResolveItem(entity_name="site", row={"site_id": None, "site_name": site_name})
+
+    first_batch = await environment.adapter.resolve_batch([item], context)
+    leftover_set = first_batch["binding_set_uuid"]
+    assert first_batch["binding_set_state"] == "proposed"
+    assert first_batch["outcomes"][0]["target_id"] is not None
+
+    replay_batch = await environment.adapter.resolve_batch([item], context)
+    assert replay_batch["binding_set_uuid"] == leftover_set
+    assert replay_batch["binding_set_state"] == "proposed"
+
+    fresh = await environment.deliver(
+        tmp_path / "leftover",
+        {"site": _site_table(site_name)},
+        approved={"site": site_name},
+        scope_name=scope_name,
+        run_id=f"lf{suffix}",
+        submission_name=submission_name,
+    )
+
+    assert fresh.success is False
+    assert fresh.run_id_conflict is True
+    assert leftover_set in (fresh.error_details or "")
+    assert fresh.output_path is None
+    assert not list((tmp_path / "leftover").rglob("*.sql"))
+    await environment.adapter.reject_binding_set(leftover_set)
+    assert await environment.adapter.get_binding_set_state(leftover_set) == "rejected"
+
+
+@pytest.mark.asyncio
+async def test_trim_loaded_text_default_off_preserves_existing_identity(environment: LocalEnvironment, tmp_path: Path) -> None:
+    padded_site_name = "  trim-loaded-text-v6-baseline  "
+    scope_name = f"{environment.scope_prefix}trim-loaded-text-default-off"
+    expected_business_id = '[1,[["site_name","string","  trim-loaded-text-v6-baseline  "]]]'
+    project = ShapeShiftProject(
+        cfg={
+            "metadata": {"data_provider_code": environment.provider_code, "provider_schema": "delivery-e2e"},
+            "entities": {
+                "site": {
+                    "type": "fixed",
+                    "values": [[padded_site_name]],
+                    "columns": ["site_name"],
+                    "public_id": "site_id",
+                    "keys": ["site_name"],
+                    "depends_on": [],
+                }
+            },
+        },
+        filename=str(tmp_path / "provider-bound-project.yml"),
+    )
+    normalizer = ShapeShifter(project=project)
+    await normalizer.normalize()
+    normalized_site_name = normalizer.table_store["site"].iloc[0]["site_name"]
+
+    assert project.metadata.data["data_provider_code"] == environment.provider_code
+    assert project.metadata.data["provider_schema"] == "delivery-e2e"
+    assert project.options.get("trim_strings") is None
+    assert project.get_table("site").entity_cfg.get("trim_strings") is None
+    assert normalized_site_name == padded_site_name
+    assert business_id_for_row(["site_name"], {"site_name": normalized_site_name}) == expected_business_id
+
+    existing_sites = environment.query(
+        "SELECT site_id, site_uuid::text FROM public.tbl_sites WHERE site_name = %s ORDER BY site_id",
+        (padded_site_name,),
+    )
+    assert len(existing_sites) <= 1
+    if existing_sites:
+        baseline_target_id, baseline_identity_uuid = existing_sites[0]
+    else:
+        baseline = await environment.deliver(
+            tmp_path,
+            {"site": _site_table(normalized_site_name)},
+            approved={"site": normalized_site_name},
+            scope_name=scope_name,
+        )
+        environment.deploy(baseline)
+        baseline_target_id, baseline_identity_uuid = environment.query(
+            "SELECT site_id, site_uuid::text FROM public.tbl_sites WHERE site_name = %s",
+            (padded_site_name,),
+        )[0]
+
+    assert baseline_target_id is not None
+    assert baseline_identity_uuid is not None
+    assert environment.query(
+        "SELECT tracked_identity_uuid::text FROM sead_identity.tracked_identities " + "WHERE entity_type = 'site' AND aggregate_id = %s",
+        (baseline_target_id,),
+    ) == [(baseline_identity_uuid,)]
+
+    first_request_index = len(environment.adapter.serialized_business_ids)
+    saved_mapping_target = baseline_target_id
+    result = await environment.deliver(
+        tmp_path,
+        {"site": _site_table(normalized_site_name, saved_mapping_target)},
+        links={"site": {normalized_site_name: saved_mapping_target}},
+        scope_name=scope_name,
+    )
+    environment.deploy(result)
+
+    site_business_ids = [
+        business_id
+        for entity_name, business_id in environment.adapter.serialized_business_ids[first_request_index:]
+        if entity_name == "site"
+    ]
+    assert site_business_ids == [expected_business_id]
+    assert environment.adapter.scope_names[-1] == scope_name
+    outcome = environment.adapter.outcome("site")
+    assert outcome["target_id"] == saved_mapping_target
+    assert outcome["tracked_identity_uuid"] == baseline_identity_uuid
+    assert environment.query(
+        "SELECT site_id, site_uuid::text FROM public.tbl_sites WHERE site_name = %s",
+        (padded_site_name,),
+    ) == [(saved_mapping_target, baseline_identity_uuid)]

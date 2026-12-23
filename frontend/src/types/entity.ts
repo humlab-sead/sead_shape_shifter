@@ -77,6 +77,7 @@ export interface Entity {
   source?: string | null
   data_source?: string | null
   query?: string | null
+  trim_strings?: boolean
   options?: EntityFileOptions | null
   surrogate_id?: string | null
   keys?: string[] | string

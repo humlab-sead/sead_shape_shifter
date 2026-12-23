@@ -13,6 +13,7 @@ from loguru import logger
 from backend.app.models.shapeshift import PreviewResult
 from backend.app.services import ProjectService, ShapeShiftService
 from backend.app.utils.exceptions import NotFoundError
+from src.loaded_text import trim_loaded_text
 from src.loaders import DataLoader, DataLoaders
 from src.model import DataSourceConfig, ShapeShiftProject, TableConfig
 from src.reconciliation import model as core
@@ -129,8 +130,14 @@ class SqlQueryReconciliationSourceResolver(ReconciliationSourceResolver):
             "data_source": source.data_source,
             "query": source.query,
         }
-        table_cfg: TableConfig = TableConfig(entities_cfg=sql_cfg_dict, entity_name="recon_temp")
+        table_cfg: TableConfig = TableConfig(
+            entities_cfg={"recon_temp": sql_cfg_dict},
+            entity_name="recon_temp",
+            project_options=self.project.options,
+        )
         loader.require_allowed_files(table_cfg, self.project.file_roots)
         custom_data: pd.DataFrame = await loader.load(entity_name=entity_name, table_cfg=table_cfg)
+        if self.project.get_table(entity_name).trim_strings:
+            custom_data = trim_loaded_text(custom_data, entity_name=entity_name)
         logger.debug(f"Custom query returned {len(custom_data)} rows")
         return custom_data.to_dict(orient="records")

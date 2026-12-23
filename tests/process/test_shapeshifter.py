@@ -1343,6 +1343,59 @@ class TestShapeShifter:
         assert pd.isna(normalizer.table_store["sample"]["sample_id"].iloc[1])
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(("sidecar_key", "expected_id"), [("S1", 101), (" S1 ", None)])
+    async def test_normalize_keeps_sidecar_lookup_exact_when_trim_enabled(self, tmp_path: Path, sidecar_key: str, expected_id: int | None):
+        project_dir = tmp_path / "demo-project"
+        project_dir.mkdir()
+        project_file = project_dir / "shapeshifter.yml"
+        project_file.write_text("entities: {}\n", encoding="utf-8")
+        project = ShapeShiftProject(
+            cfg={
+                "entities": {
+                    "sample": {
+                        "type": "fixed",
+                        "values": [[" S1 "]],
+                        "public_id": "sample_id",
+                        "keys": ["sample_code"],
+                        "columns": ["sample_code"],
+                        "trim_strings": True,
+                    }
+                }
+            },
+            filename=str(project_file),
+        )
+        sidecar = MappingCatalog(
+            metadata=Metadata(project="demo-project", created_at=datetime(2026, 1, 1, tzinfo=timezone.utc)),
+            entities={
+                "sample": EntityMapping(
+                    local_key="sample_code",
+                    public_id="sample_id",
+                    links={
+                        sidecar_key: Link(
+                            target_id=101,
+                            source=LinkSource.MANUAL,
+                            created_by="tester",
+                            created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+                            committed_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+                        )
+                    },
+                )
+            },
+        )
+        original_sidecar = sidecar.model_dump()
+        normalizer = ShapeShifter(project=project)
+
+        with patch.object(normalizer.mapping_manager, "load", return_value=sidecar):
+            await normalizer.normalize()
+
+        actual_id = normalizer.table_store["sample"]["sample_id"].iloc[0]
+        if expected_id is None:
+            assert pd.isna(actual_id)
+        else:
+            assert actual_id == expected_id
+        assert sidecar.model_dump() == original_sidecar
+
+    @pytest.mark.asyncio
     async def test_normalize_without_sidecar_keeps_existing_public_id_behavior(self, tmp_path: Path):
         """Normalization without a sidecar should still add an empty public_id column."""
         project_dir = tmp_path / "demo-project"

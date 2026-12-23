@@ -2,13 +2,14 @@
 
 This document gives a high-level view of the core runtime flow in the `sead_change_request` ingester.
 
-The diagrams follow the current implementation in `ingester.py` and `preparation.py`:
+The diagrams follow the current implementation in `ingester.py`, `preparation.py`, and `artifact_writer.py`:
 
 - `validate_tables()` and `ingest_tables()` are the public table entry points; they copy and sanitize the supplied frames before reusing the bundle workflow
 - the public `validate()` and `ingest()` methods reject the retired file input before any preparation
 - the private `_validate_bundle()` and `_ingest_bundle()` methods reuse the same preparation path for an already prepared `SourceTableBundle`
-- the preparation path stops after identity resolution and PK/FK target projection
-- `_ingest_bundle()` continues with collision checks, package assembly, artifact rendering, and bundle emission
+- the preparation path ends after identity resolution, PK/FK target projection, package assembly, and direct-FK and tracked-row diagnostics
+- Validate and Dispatch share the post-preparation checks: preconditions, target collision checks, and in-memory deploy rendering
+- Dispatch stages the complete bundle, confirms a proposed Binding Set, optionally associates the change request name, and then publishes the bundle; Validate never reserves a folder, writes files, confirms a set, or associates a change request name
 
 ## Public Table Input Flow
 
@@ -68,11 +69,13 @@ sequenceDiagram
     participant Planning as Table planning
     participant Prep as prepare_change_request()
     participant Known as Known required values
+    participant Capabilities as Capability preflight
     participant Orch as Identity orchestration
     participant Resolve as Identity resolution
+    participant Staging as Pending deployment
     participant Project as PK/FK target projection
-    participant Confirm as Pending confirmation report
-    participant Reject as Binding Set reject
+    participant Package as Package builder
+    participant Checks as Direct-FK and tracked-row checks
 
     Caller->>Ingester: validate_tables(tables) or _validate_bundle(bundle) or _ingest_bundle(bundle)
     Ingester->>Inputs: resolve_inputs(config, bundle)
@@ -80,32 +83,43 @@ sequenceDiagram
     Ingester->>Planning: plan_bundle(bundle, target_model.entities)
     Planning-->>Ingester: PlannedBundle
     Ingester->>Prep: prepare_change_request(inputs, planned)
-    Prep->>Known: known_required_value_diagnostics(...)
+    Prep->>Known: known_required_value_diagnostics(...) and tracked_model_diagnostics(...)
     Known-->>Prep: diagnostics
 
     alt A required value is known to be missing
         Prep-->>Ingester: PreparationResult (stopped_before_sims, no SIMS call)
+    else Required values are present
+        Prep->>Capabilities: preflight_capabilities(...)
+        Capabilities-->>Prep: CapabilityPreflightResult
+
+        alt Capability preflight has blockers
+            Note right of Prep: No identity orchestration run.<br/>The blockers fail the run later.
+        else Capability preflight passed
+            Prep->>Orch: orchestrate_identity_assignments(...)
+            Orch-->>Prep: assignments, Binding Set UUID and state
+            Note over Orch: proposed and confirmed sets both supply usable IDs;<br/>other states block the rows they assigned.
+        end
+
+        Prep->>Resolve: resolve_planned_tables(...)
+        Resolve-->>Prep: IdentityResolutionResult
+        opt inline_staging
+            Prep->>Staging: collect_pending_deployment(...)
+            Staging-->>Prep: PendingDeploymentMap
+        end
+        Prep->>Project: project_target_ids(...)
+        Project-->>Prep: TargetProjectionResult
+        Prep->>Package: build_change_request_package(...) or build_staging_package(...)
+        Package-->>Prep: ChangeRequestPackage
+        Prep->>Checks: validate_direct_foreign_keys(...) and tracked_row_diagnostics(...)
+        Checks-->>Prep: diagnostics
+
+        opt An exception occurs after SIMS returned a proposed set
+            Prep->>Orch: reject_binding_set(binding_set_uuid) once
+            Note right of Prep: Includes BindingSetRunInterrupted.<br/>The reject outcome is added as a note<br/>on the re-raised exception.
+        end
+
+        Prep-->>Ingester: PreparationResult
     end
-
-    Prep->>Orch: orchestrate_identity_assignments(...)
-    Orch-->>Prep: assignments and Binding Set state
-    Prep->>Resolve: resolve_planned_tables(...)
-    Resolve-->>Prep: IdentityResolutionResult
-    Prep->>Project: project_target_ids(...)
-    Project-->>Prep: TargetProjectionResult
-
-    alt Binding Set is not confirmed and rows remain blocked
-        Prep->>Confirm: build_pending_confirmation_report(...)
-        Confirm-->>Prep: PendingConfirmationReport
-    end
-
-    alt Binding Set is proposed and confirming it would not fix the run
-        Prep->>Reject: reject_binding_set(binding_set_uuid)
-        Reject-->>Prep: rejected or could-not-reject message
-        Note right of Prep: Report removed after a reject. The next run needs a new run_id.
-    end
-
-    Prep-->>Ingester: PreparationResult
 ```
 
 ## Validate Flow
@@ -118,6 +132,8 @@ sequenceDiagram
     actor Caller
     participant Ingester as SeadChangeRequestIngester
     participant Prep as Shared preparation flow
+    participant Checks as Shared package checks
+    participant SIMS as SIMS client
     participant Result as ValidationResult
 
     Caller->>Ingester: validate_tables(tables) or _validate_bundle(bundle)
@@ -125,76 +141,101 @@ sequenceDiagram
     Prep-->>Ingester: PreparationResult
 
     alt Input resolution fails
-        Ingester->>Result: build invalid result from InputResolutionError
-    else Planning or target projection adds errors
-        Ingester->>Result: include diagnostics as validation errors
-    else Identity resolution is blocked
-        Ingester->>Result: include blocked-row diagnostics and pending report
-    else Binding Set was rejected or could not be rejected
-        Ingester->>Result: add the Binding Set message to the errors
-    else Validation succeeds
-        Ingester->>Result: include warnings, infos, and pending report if present
+        Ingester-->>Caller: invalid result from InputResolutionError
+    else Preparation raises an unexpected exception
+        Ingester-->>Caller: invalid result from exception diagnostics and notes
+    else Preparation returns
+        Ingester->>Result: build_validation_result(preparation)
+        opt Validation is still valid
+            Ingester->>Checks: _run_package_checks(preparation)
+            Checks-->>Ingester: PackageCheckOutcome
+            alt Preconditions, collision checks, or deploy rendering fail or raise
+                Ingester->>Result: add check diagnostics and mark invalid
+            end
+        end
+        opt Binding Set is proposed and this is not a dry run
+            Ingester->>SIMS: reject_binding_set(binding_set_uuid) once
+            SIMS-->>Ingester: BindingSetRejection
+            alt Reject succeeded
+                Ingester->>Result: add rejection message to infos
+            else Reject failed
+                Ingester->>Result: add rejection message to errors
+            end
+        end
+        Note right of Ingester: is_valid is true only when errors is empty.<br/>Validate never reserves a folder, writes files,<br/>confirms a set, or associates a change request name.
+        Result-->>Caller: ValidationResult
     end
-
-    Result-->>Caller: ValidationResult
 ```
 
 ## Ingest Flow
 
-This sequence shows the full ingestion path after validation has passed.
+This sequence shows the Dispatch path from input resolution through bundle publication.
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor Caller
     participant Ingester as SeadChangeRequestIngester
-    participant Validate as _validate_bundle()
     participant Prep as Shared preparation flow
-    participant Collisions as Collision checks
-    participant Package as Change package builder
-    participant Render as Deploy artifact renderer
-    participant SIMS as SIMS client
+    participant Checks as Shared package checks
     participant Files as Bundle writer
+    participant SIMS as SIMS client
 
     Caller->>Ingester: ingest_tables(tables, validate_first) or _ingest_bundle(bundle, validate_first)
-
-    alt validate_first is true
-        Ingester->>Validate: _validate_bundle(bundle)
-        Validate-->>Ingester: ValidationResult
-        alt Validation failed
-            Ingester-->>Caller: Failed IngestionResult
-        end
-    end
-
-    Ingester->>Prep: _prepare_change_request(bundle)
-    Prep-->>Ingester: PreparationResult
-
-    alt Planned errors, blocked rows, or target projection diagnostics
+    Ingester->>Ingester: resolve inputs
+    alt Input resolution fails
         Ingester-->>Caller: Failed IngestionResult
-    else Preparation succeeded
-        opt collision_checker is configured
-            Ingester->>Collisions: check_projected_collisions(...)
-            Collisions-->>Ingester: CollisionCheckResult
-        end
-
-        alt collision conflicts found
+    else Inputs resolved
+        Ingester->>Files: reserve_run_folder(output_folder, run_id)
+        alt Run folder collision
             Ingester-->>Caller: Failed IngestionResult
-        else no conflicts
-            Ingester->>Package: build_change_request_package(...)
-            Package-->>Ingester: ChangeRequestPackage
-            Ingester->>Render: build_deploy_artifact(...)
-            Render-->>Ingester: DeployArtifact
-
-            opt Binding Set UUID and CR name are present
-                Ingester->>SIMS: associate_change_request(...)
-                SIMS-->>Ingester: association recorded
+        else Folder reserved
+            Ingester->>Prep: _prepare_resolved_inputs(inputs)
+            Prep-->>Ingester: PreparationResult
+            alt validate_first is true and validation failed
+                Ingester->>Ingester: _fail_before_confirmation(preparation)
+                Ingester-->>Caller: Failed IngestionResult
+            else Validation passed or was skipped
+                Ingester->>Checks: _run_package_checks(preparation)
+                Checks-->>Ingester: PackageCheckOutcome
+                alt Preconditions, collision checks, or deploy rendering fail
+                    Ingester->>Ingester: _fail_before_confirmation(preparation)
+                    Ingester-->>Caller: Failed IngestionResult
+                else Package checks pass
+                    Ingester->>Files: write_artifact_bundle(run_folder, ...)
+                    Files-->>Ingester: StagedArtifactBundle in a temporary directory
+                    opt Binding Set is proposed and this is not a dry run
+                        Ingester->>SIMS: confirm_binding_set(binding_set_uuid)
+                        alt Confirmation failed or returned another state
+                            Ingester->>Ingester: _fail_before_confirmation(preparation)
+                            Ingester-->>Caller: Failed IngestionResult
+                        else Confirmed
+                            SIMS-->>Ingester: confirmed
+                        end
+                    end
+                    opt Binding Set is confirmed and change_request_name is set
+                        Ingester->>SIMS: associate_change_request(binding_set_uuid, change_request_name)
+                        alt Association failed
+                            Ingester->>Ingester: _fail_after_confirmation(preparation)
+                            Ingester-->>Caller: Failed IngestionResult
+                        else Associated
+                            SIMS-->>Ingester: association recorded
+                        end
+                    end
+                    Ingester->>Files: staged.publish()
+                    alt Publication failed
+                        Ingester->>Ingester: _fail_after_confirmation(preparation)
+                        Ingester-->>Caller: Failed IngestionResult
+                    else Published
+                        Files-->>Ingester: published bundle directory
+                        Ingester-->>Caller: Successful IngestionResult
+                    end
+                end
             end
-
-            Ingester->>Files: write_artifact_bundle(...)
-            Files-->>Ingester: artifact directory path
-            Ingester-->>Caller: Successful IngestionResult
         end
     end
+
+    Note over Ingester,SIMS: _fail_before_confirmation rejects a proposed Binding Set once<br/>(except in a dry run) and reports the reject outcome.<br/>_fail_after_confirmation never rejects the set.<br/>Every failed run removes its reserved run folder and reports cleanup errors in error_details.<br/>In a dry run, unexpected exceptions remove the reserved run folder and are re-raised.
 ```
 
 ## Deploy Rendering Rules

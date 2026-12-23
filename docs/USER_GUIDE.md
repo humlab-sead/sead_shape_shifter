@@ -835,6 +835,21 @@ Examples:
 
 ---
 
+## Use a Project Identity Override
+
+Use an identity override when a project already supplies trusted SEAD IDs for existing rows and wants SIMS to handle rows that have no ID, without reviewing each one as a reconciliation decision. The override changes only the project's effective settings; it does not edit the shared target model or create SIMS bindings for supplied IDs.
+
+1. Open the project and select the **Metadata** tab.
+2. Select the target-model entity and set both strategy fields to `tracked` and `allocate`.
+3. Save the metadata. The project must have a readable target model, and the selected entity must use a reconciled strategy in that model. Aggregate children and entities that use database-sequence IDs cannot be overridden.
+4. Run validation, then dispatch as usual. The existing SIMS capability check still applies.
+
+Rows with a nonblank `public_id` continue to reference that ID. Rows without one are sent to SIMS for allocation; SIMS may match an existing identity rather than issue a new ID. Every transformed row, including a row with an existing ID, needs a valid and unique declared business key. A component listed in `nullable_keys` may be missing, but required key components must be present and the complete key cannot be missing.
+
+Resolve or remove the affected reconciliation state before saving the override. Committed New approvals, any mapping-sidecar alias, and saved groups whose parent is New or has no decision block the override. Accepted-parent groups remain usable through their accepted links. See [CONFIGURATION_GUIDE.md](CONFIGURATION_GUIDE.md) for the metadata rules and [TARGET_MODEL_GUIDE.md](TARGET_MODEL_GUIDE.md) for target-model requirements.
+
+---
+
 ## Create a Reconciliation Specification
 
 A reconciliation specification tells Shape Shifter which entity column to match, which remote type and properties to use, and where the rows being matched come from. Create one specification for each entity and search field pair you want to reconcile.
@@ -1090,7 +1105,21 @@ To see what a field is for, point at it or move to it with the Tab key. **Contex
 SEAD Change Request requirements and describes each deploy output.
 
 Enter **Dispatch Timestamp** as `YYYY-MM-DD HH:MM:SS`, for example `2026-12-21 14:30:00`. Keep the same value when you
-rerun after Binding Set confirmation.
+rerun the same submission.
+
+For a SEAD Change Request, reconciliation is the only review of new identities. **Validate** checks the proposed
+IDs and then rejects its Binding Set, whether the checks pass or fail. **Dispatch** confirms the Binding Set only
+after all checks pass and the package files are written under a temporary name, then publishes the package. If
+Dispatch fails before confirmation, it rejects the set and removes the run folder.
+
+If Dispatch fails after confirmation, for example while associating the change request name, the confirmed IDs
+stay in SEAD and no package is published. Run **Dispatch** again for the same submission; the same rows get the
+same IDs, and rows whose IDs are not yet in SEAD are inserted.
+
+If Validate reports that it could not reject its set, or if a run stops before confirmation, a proposed set may
+remain in SIMS. The error names that Binding Set. Reject it in SIMS by hand, then run Validate or Dispatch
+again. The UI uses a fresh run ID for each real Validate or Dispatch action, so a later action does not replay
+the earlier run.
 
 SEAD Change Request uses normalized tables from the saved project and does not need a workbook path or a previous
 **Execute** run. The operator needs **Execute** access to the saved project. The application-level permission to run

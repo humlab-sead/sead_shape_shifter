@@ -46,10 +46,15 @@ entities:          # Entity definitions   (required)
 options:           # Global options (optional)
   translations:    # Column name translations
   data_sources:    # named data sources associated to this project
-  output_expectations:  # Expected counts checked on full-run output
   fixed_entity_types:  # Project-level fixed-entity type conventions (optional)
   mappings:        # (Legacy) Remote entity mappings — use shapeshifter.mapping.yml sidecar instead
 ```
+
+A project folder can also contain fixed-name sidecar files beside `shapeshifter.yml`:
+
+- `shapeshifter.mapping.yml` — remote entity mappings for reconciliation.
+- `shapeshifter.tasks.yml` — entity progress tracking and flags.
+- `shapeshifter.expectations.yml` — output expectations checked on full runs; see [Output Expectations](#output-expectations).
 
 ---
 
@@ -69,6 +74,7 @@ metadata:                             # Metadata definitions (required)
   provider_schema: string              # Registered schema code for that provider (required for new projects)
   default_entity: string              # Default entity for `data` entities (optional)
   target_model: string | dict         # Target model spec reference (optional)
+  identity_overrides: mapping         # Per-entity identity strategy overrides (optional)
 ```
 
 ### Fields
@@ -83,6 +89,18 @@ metadata:                             # Metadata definitions (required)
 - **data_provider_code** and **provider_schema**: A complete pair from the reviewed local provider registry. New projects require both values, and project validation reports missing, partial, blank, or unregistered values on the metadata fields. Once assigned, application saves cannot change or remove either value. Existing checked-in projects may remain unbound until the Phase 4 migration; assigning one requires both registered values. Business-key declarations (`entities.*.keys`) remain editable on a bound project; SIMS enforces the ordered key contract for the provider scope before identity work.
 - **default_entity**: Reference to an existing entity used as the default source for `data` type entities
 - **target_model**: Reference to a target model specification. Accepted as a `@load:` directive pointing to a YAML file (`"@load: resources/target_models/sead_standard_model.yml"`) or as an inline mapping. When present, the **Check Conformance** button in the editor validates the project entities against the spec. See [TARGET_MODEL_GUIDE.md](TARGET_MODEL_GUIDE.md) for the workflow and [TARGET_MODEL_SCHEMA_REFERENCE.md](TARGET_MODEL_SCHEMA_REFERENCE.md) for the generated field-level schema reference.
+- **identity_overrides**: Optional mapping from target-model entity names to the paired `identity_tracking: tracked` and `reconciliation: allocate` values. It supports only an entity whose effective shared-model strategy is `reconciled`; the entity must not be an aggregate child or require a database-sequence ID. A nonempty override requires a readable target model. Removing an entry restores the shared-model strategy, and the shared target-model file is never changed.
+
+  ```yaml
+  metadata:
+    target_model: "@load: resources/target_models/sead_standard_model.yml"
+    identity_overrides:
+      site:
+        identity_tracking: tracked
+        reconciliation: allocate
+  ```
+
+  A nonblank `public_id` remains a reference to that ID. A blank `public_id` is sent to SIMS for allocation without a reconciliation specification or per-row New approval; SIMS may match an existing identity instead of issuing a new ID. Every transformed row must have valid, unique declared business keys, including rows with a supplied `public_id`. The existing `nullable_keys` rules apply: nullable components may be missing, but required components must be present. New tracked inserts still require `public_uuid` and a `submission` entity in the target model, and the runtime SIMS capability check still applies. Committed New approvals, sidecar aliases, and saved groups with a New or undecided parent must be resolved or removed before the override can be saved or used.
 
 Provider and schema values are separate codes. A provider can register more than one schema. For example, the `afl_sth` registry record contains these pairs:
 
@@ -123,6 +141,10 @@ metadata:
   provider_schema: archeobotany/arbodat-pilot
   default_entity: sample_data
   target_model: "@load: resources/target_models/sead_standard_model.yml"
+  identity_overrides:
+    site:
+      identity_tracking: tracked
+      reconciliation: allocate
 ```
 
 ## Entity Section
@@ -2479,6 +2501,25 @@ unnest:
 
 The `options` section contains global configuration for translations, data sources, and other project-wide behaviors.
 
+### Loaded Text Trimming
+
+Set `trim_strings: true` to remove leading and trailing whitespace from loaded text values. The default is `false`. An entity-level value overrides the project option; when both are omitted, trimming stays off.
+
+```yaml
+options:
+  trim_strings: true
+
+entities:
+  site:
+    trim_strings: false # override the project setting for this entity
+```
+
+Trimming applies to values returned by loaders before later processing. Directly loaded append items use their parent entity's effective setting. A reference to an already processed entity is not trimmed again, and values created by later transforms are unchanged. SQL queries run before trimming, so trimming does not change their joins or conditions.
+
+Nonempty text containing only whitespace becomes null. Existing empty strings, nulls, non-text values, and spaces inside text stay unchanged.
+
+The feature keeps exact mapping-key lookup. A fixed-row save with trimming enabled stores a new link under the trimmed key, matching the value normalization uses. Existing padded mapping entries are not rewritten and may no longer match; this setting does not add a whitespace-variant fallback or migrate mapping files. Trimming can also change business-key identity inputs and matching against existing SIMS identities. Reviewing or migrating existing mappings, identities, or SEAD data is separate cutover work and is not part of this feature.
+
 ### Fixed Entity Type Conventions
 
 ```yaml
@@ -2526,33 +2567,37 @@ Runtime behavior is strict only when a type is explicitly active through `column
 
 ### Output Expectations
 
-`options.output_expectations` declares count checks for full-run entity output. These declarations are validated as project configuration before dispatcher execution or project-table ingestion, even when optional pre-run validation is disabled.
+Output expectations are declared in `shapeshifter.expectations.yml` in the project folder beside `shapeshifter.yml`. There is one expectations file per project. The file contains a top-level `expectations` list; unknown top-level keys fail validation. Values are read as written, without `@include`, `@load`, `@value`, or environment variable resolution.
 
-During a full dispatcher run, Shape Shifter measures each configured expectation against the complete normalized output before optional foreign-key removal or column translation. A failed check is an execution validation failure: the run reports every result, writes no dispatcher output, and the CLI exits unsuccessfully. Full execution API responses include `output_expectation_results` on success and on failure; that status stays separate from optional pre-run `validation_passed`.
+If the file is missing, no checks run and no error or warning is reported. Removing the file from the project folder deliberately disables the checks without changing `shapeshifter.yml`. The retired `options.output_expectations` key is an error that names `shapeshifter.expectations.yml`; it is not used as a fallback. A project that exists only in memory (`in-memory-config.yml`) never probes the working directory for a sidecar.
 
-Full project-table ingestion evaluates the same checks against the same pre-translation output and behaves the same way: it reports every result in `output_expectation_results`, ingests no tables when a check fails or when an entity is incomplete, and keeps those results on downstream ingestion failures. Declaration errors stay distinct from execution mismatches, and a passing check does not make downstream writes atomic. Validation-only requests, previews, samples, entity materialization, and partial-entity runs do not evaluate output expectations.
+These declarations are validated as project configuration before dispatcher execution or project-table ingestion, even when optional pre-run validation is disabled. Project validation reports the same declaration errors without evaluating output.
+
+During a full dispatcher run, Shape Shifter reads and parses the sidecar once, validates those declarations, and measures each configured expectation against the complete normalized output before optional foreign-key removal or column translation. A failed check is an execution validation failure: the run reports every result, writes no dispatcher output, and the CLI exits unsuccessfully. Full execution API responses include `output_expectation_results` on success and on failure; that status stays separate from optional pre-run `validation_passed`.
+
+Full project-table ingestion evaluates the same checks against the same pre-translation output and behaves the same way: it reports every result in `output_expectation_results`, ingests no tables when a check fails or when an entity is incomplete, and keeps those results on downstream ingestion failures. A project-table ingestion dry run shares ingestion preparation and reports the same `output_expectation_results`. Declaration errors stay distinct from execution mismatches, and a passing check does not make downstream writes atomic. Validation-only requests, previews, samples, entity materialization, and partial-entity runs do not evaluate output expectations.
 
 ```yaml
-options:
-  output_expectations:
-    - name: expected-site-count
-      entity: site
-      metric: row_count
-      equals: 7
-    - name: dataset-count-range
-      entity: dataset
-      metric: distinct_key_count
-      min: 10
-      max: 15
-    - name: sites-by-project
-      entity: site
-      metric: grouped_row_count
-      column: Projekt
-      groups:
-        "19_0013":
-          min: 1
-        "19_0014":
-          min: 1
+# shapeshifter.expectations.yml
+expectations:
+  - name: expected-site-count
+    entity: site
+    metric: row_count
+    equals: 7
+  - name: dataset-count-range
+    entity: dataset
+    metric: distinct_key_count
+    min: 10
+    max: 15
+  - name: sites-by-project
+    entity: site
+    metric: grouped_row_count
+    column: Projekt
+    groups:
+      "19_0013":
+        min: 1
+      "19_0014":
+        min: 1
 ```
 
 Each expectation must have a unique, non-empty `name`, a configured `entity`, and one supported `metric`:

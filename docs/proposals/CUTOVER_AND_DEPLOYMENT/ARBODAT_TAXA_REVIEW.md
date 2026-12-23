@@ -1,6 +1,6 @@
 # arbodat-taxa: actions needed to generate a SEAD change request
 
-Reviewed 2026-12-20 against `dev` (`c739e8b9`) and a disposable copy of SEAD staging v1.26.0. Updated the same day, after production got Shape Shifter v2.14.0 and its target models. Apart from the version number, the A1 fix is the only change to the application, ingester or target models between the reviewed commit and v2.14.0, so the findings below still apply. The project was checked again later the same day, after `taxa_tree_author` was built from `helper_taxa_to_author`. That check used the code in `dev` with the A2 fix. Updated again in the evening with the result of a dry run (F2) and the live file of 20:21.
+Reviewed 2026-12-20 against `dev` (`c739e8b9`) and a disposable copy of SEAD staging v1.26.0. Updated the same day, after production got Shape Shifter v2.14.0 and its target models. Apart from the version number, the A1 fix is the only change to the application, ingester or target models between the reviewed commit and v2.14.0, so the findings below still apply. The project was checked again later the same day, after `taxa_tree_author` was built from `helper_taxa_to_author`. That check used the code in `dev` with the A2 fix. Updated again in the evening with the result of a dry run (F2) and the live file of 20:21. Section C was extended 2026-12-21 with read-only checks in SEAD staging.
 
 `arbodat-taxa` is a taxa-only project (no sample data). `rebecka-arbodat-2` depends on the taxa it adds.
 
@@ -26,7 +26,7 @@ Files:
 
 `model.yml` is a re-serialized copy of the repo model, so edit the repo model by hand (B) instead of copying it over. `build_draft.py` records how the sheets in `taxa.xlsx` were derived; it expects the scratch folder layout and a SEAD database, so it needs adjusting before a rerun.
 
-Suggested order: the questions in C (specialist) → E4, E5 → the backfill (gate 6) → F → G. The dry run in F2 does not need the backfill. A1, A2, A4, B, D, E1–E3 and E6–E8 are done.
+Suggested order: the questions in C (specialist) → E5 → the backfill (gate 6) → F → G. The dry run in F2 does not need the backfill. A1, A2, A4, B, D, E1–E4 and E6–E8 are done.
 
 ## A. Software
 
@@ -79,38 +79,58 @@ All items here except C6 are about the data and need a specialist. The data stay
 
   | PCODE | Existing `taxon_id` |
   |-------|---------------------|
-  | APIAC | 18059 **or** 39517 |
-  | ASTER | 18092 |
-  | BRASS | 18047 |
-  | CHENO | 18166 |
-  | CYPER | 18169 |
-  | SOLAN | 18028 |
-  | LABIA | 18020 |
-  | POACE | 18009 |
+  | APIAC | 18059 **or** 39517  |
+  | ASTER | 18092               |
+  | BRASS | 18047               |
+  | CHENO | 18166               |
+  | CYPER | 18169               |
+  | SOLAN | 18028               |
+  | LABIA | 18020               |
+  | POACE | 18009               |
+
+  - **Eight more possible duplicates (2026-12-21).** These new species resemble taxa that SEAD has under another genus or with another spelling. The check for existing species compares exact names within the same genus, so it does not find them. POLAP, POPER, POLPE and Oryzm are matched as synonyms, which the specialist needs to confirm.
+
+  | PCODE | In the project | Similar in SEAD | `taxon_id` |
+  |-------|----------------|-----------------|------------|
+  | HOLEP | Hordeum murinum ssp. leporinum | Hordeum murinum ssp leporinum (no full stop, same author) | 3963 |
+  | POLCO | Polygonum convolvulus | Fallopia convolvulus (same author) | 4196 (without author: 18199) |
+  | POLAP | Polygonum lapathifolium agg. | Persicaria lapathifolia | 4211 (without author: 18002) |
+  | POPER | Polygonum persicaria | Persicaria maculosa | 4216 |
+  | POLPE | Polygonum lapathifolium/persicaria | Persicaria lapathifolia/maculosa | 18186 (reverse order: 18135) |
+  | Oryzm | Oryzopsis milliaceum | Piptatherum miliaceum | 4043 |
+  | ECHSE | Setaria/Echinochloa indet. | Setaria/Echinochloa sp. | 39620 |
+  | MEDTR | Medicago/Trifolium indet. | Medicago/Trifolium sp. | 18201 |
+
+  - Of the two rows for APIAC, only 18059 is used in `tbl_abundances` (one row; 2026-12-21).
 
 - [ ] **C2. Should these three new genera use existing ones?** SEAD has Setaria (865), Lamiaceae (9778) and Poaceae (9776). The sheet has Setaria (SEVEV) and Lamiaceae (LABIA) as new, and calls the genus for POACE `indet.`. A dry run stops if Setaria or Lamiaceae is approved as new, because SEAD already has them in the same families. It does not stop the genus for POACE, because the name differs.
-- [ ] **C3. What should the new higher ranks be called?** The sheet has a new order `Gymnospermae`, with a family `indet.` and a genus `indet.` under it, and another new genus `indet.` in Poaceae (C2). The two genera have the same name, so `genus_name` is not unique and validation fails. `Gymnospermae` is also a wider group than an order; is it the right name there? SEAD has no genus or family called `indet.`; for an unidentified genus it uses the family name, such as `Apiaceae`. The names are keys, so this must be decided before the first run.
+- [ ] **C3. What should the new higher ranks be called?** The sheet has a new order `Gymnospermae`, with a family `indet.` and a genus `indet.` under it, and another new genus `indet.` in Poaceae (C2). The two genera have the same name, so `genus_name` is not unique and validation fails. `Gymnospermae` is also a wider group than an order; is it the right name there? SEAD has no genus or family called `indet.`; for an unidentified genus it uses the family name, such as `Apiaceae`. For material that is only identified as a plant or a cereal, it uses the same name for order, family and genus: `Planta` (17997) and `Cerealia` (17995) (2026-12-21). The names are keys, so this must be decided before the first run.
 - [ ] **C4. Can extra spaces be removed?** There is a space after `Gymnospermae ` and `Bolboschoenus `, and before five species names: ` vulgare Nacktgerste` (HOVUN), ` cicera/sativus` (LACIS), ` convolvulus` (POLCO), ` crispus/dentatus` (Rucrden) and ` jujuba` (ZIJUJ). They would become part of the names in SEAD; the SQL from the dry run has `'Gymnospermae '` and `'Bolboschoenus '`.
 - [ ] **C5. Are the ten new authors right?** SEAD has none of these names. The other seven authors the new species use exist there.
   - Joined with `/`, apparently from combined taxa such as `Medicago/Trifolium`: `L./L.`, `P. B./P. B.`, `L./L./L.`, `(L.) P. Beauv./(L.) P. Beauv.`, `L./Schrank`, `L./-/L.`, `-/L.`. Should they be added as authors with these names?
   - Single names: `Haller`, `(Rchb.) Palla`, `Zinn`. SEAD has `Haller f.`, `(L.) Palla` and `(C. C. Gmel.) Palla`, but no Zinn.
+  - SEAD already has 240 other author names with `/` (2026-12-21). The three single names are used only by `sp.` rows (DIGI, SCHO, TARA), so they are not needed if C8 removes the authors from those rows.
 - [x] **C6. Choose the business keys.** Decided 2026-12-20: `family_name` for families, `genus_name` for genera, `pcode` for species. `order_name` and `author_name` are kept for orders and authors.
   - The keys are registered with the identity service in the first run. Changing them later means a new provider schema.
   - No key may be blank or repeated, and this also applies to rows that already exist in SEAD. So existing families and genera need their names, and there can be only one row for each (D4).
   - `genus_name` is not unique yet, because two new genera are called `indet.` (C3).
   - SEAD has genera with the same name in different families. If a later delivery needs two of them, `genus_name` alone is not enough.
 - [ ] **C7. Should species without an author be added without one?** 50 of the 89 new species have none. For 11 of them, the code is not in the author list at all: Polypo, ACAC, Rucrden, Fisyc, Cornilot, Glilot, Aelur, Ficus, Oryzm, Pelaplan, SCORP.
+  - 33 of the 50 are `sp.` or `indet.`, and no plant taxon called `sp.`, `spp.` or `indet.` in SEAD has an author. The question mainly concerns the other 17, which have a species name of their own. In all, 1502 of the 5972 plant taxa in SEAD have no author (2026-12-21).
 - [ ] **C8. Should `sp.` rows have an author?** Some do, for example `Digitaria sp.` with Haller and `Taraxacum sp.` with Zinn. Is that the author of the genus rather than of a species?
+  - 12 of the 34 `sp.` rows have an author, and so do five `indet.` rows: ECHSE, HOSE, LAPIV, MEDTR and PANIC. SEAD has none for such plant taxa (C7), and it has no column for the author of a genus (2026-12-21).
 - [ ] **C9. Are these spellings right?** `Aeluropus lithoralis` (Aelur), `Oryzopsis milliaceum` (Oryzm), `Persicaria lanigera/lapatifolia` (Pelaplan).
+  - SEAD has neither Aeluropus nor Oryzopsis. It has Persicaria `lapathifolia`, but no `lanigera` (2026-12-21). For Oryzm, see also C1.
 - [ ] **C10. Should these be added as species names as they are?**
-  - German or descriptive terms, for example `vulgare 4-zeilig Nacktgerste` and eight other forms of `Hordeum vulgare`, `monococcum, 2-körnig`, `klein-früchtig` (VICKF) and `spec., "new-type"` (TRINT).
+  - German or descriptive terms, for example `vulgare 4-zeilig Nacktgerste` and eight other forms of `Hordeum vulgare`, `monococcum, 2-körnig`, `klein-früchtig` (VICKF) and `spec., "new-type"` (TRINT). SEAD has no species names with these German terms. It has `vulgare var nudum` (18025), which is naked barley and is already linked to HODVN, so HOVUN (`vulgare Nacktgerste`) may be close to it (2026-12-21).
   - Combined species, for example `aest. s.l./dur./turg./spelta` (TRASP) and `verticillata/viridis` (SEVEV).
   - `sp.` for most genera, but `indet.` for Polypogon (Polypo).
-- [ ] **C11. Should these be added as genera?** `Panicoideae` is a subfamily. `Hordeum/Secale`, `Lathyrus/Pisum/Vicia`, `Lithospermum/Buglossoides` and `Medicago/Melilotus` are combinations; SEAD already has some like that, such as `Medicago/Trifolium`.
+- [ ] **C11. Should these be added as genera?** `Panicoideae` is a subfamily. `Hordeum/Secale`, `Lathyrus/Pisum/Vicia`, `Lithospermum/Buglossoides` and `Medicago/Melilotus` are combinations; SEAD already has some like that, such as `Medicago/Trifolium`. It has 15 among the plants, but none of these four, and no subfamilies (2026-12-21).
 - [ ] **C12. Are these existing SEAD links right?**
   - Two taxa are used for several codes: 17997 for ANGMO and INDET, and 39575 for CABIC, CARE and CATRI. This also matters for `rebecka-arbodat-2` (G1).
-  - New species are placed under the genera `Polygonum` (`convolvulus`, `lapathifolium agg.`, `lapathifolium/persicaria`, `persicaria`) and `Persicaria` (`lanigera/lapatifolia`). Is the split intended?
+  - New species are placed under the genera `Polygonum` (`convolvulus`, `lapathifolium agg.`, `lapathifolium/persicaria`, `persicaria`) and `Persicaria` (`lanigera/lapatifolia`). Is the split intended? SEAD has species corresponding to the four under Polygonum in Persicaria and Fallopia instead (C1, 2026-12-21).
   - In SEAD staging, the genus Chaerophyllum (51) is in the family Chenopodiaceae, and Sambucus (9) is in Alismataceae. Both look wrong in SEAD itself. New species are added to both genera (CHAE, SAMB).
+  - **The error in SEAD is systematic (2026-12-21).** All 58 genera with `genus_id` 1–58 have a `family_id` equal to their own ID, so most are in the wrong family: Acer (3) in Acoraceae, Allium (20) in Araliaceae, Daucus (58) in Cornaceae. The pattern stops at 59: genera 59–64 are all in Apiaceae (16). This has to be corrected in SEAD, not in the project (G4).
 
 ### Other open questions
 
@@ -118,11 +138,11 @@ These are not for the specialist.
 
 - [x] **Q1. Should the provider's `contact_id` stay empty?** Yes, for this project (2026-12-20). It is empty in SEAD staging (D9). A later change may let the taxa model add contacts; `contact` is `lookup-only` there now (B1).
 - [x] **Q2. When are the operations for the taxonomy types turned on** in the identity service? As soon as possible (2026-12-20), which depends on the [cutover](SEAD_IDENTITY_CUTOVER.md): the plan was gate 7, but they are on since 2026-12-21 (E3). They work only after the backfill at gate 6. `arbodat-taxa` is one of the two first projects.
-- [ ] **Q3. Should their binding sets be confirmed automatically?** (E4) The alternative is to confirm by hand:
+- [x] **Q3. Should their binding sets be confirmed automatically?** Yes, by Dispatch and not by the identity service (2026-12-21). (E4) Reconciliation is the only review. [Confirm Change Request Identities After Dispatch Checks](../ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION/ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION.md) describes the change. Until it is released, sets are confirmed by hand:
   - The first run stops with "Binding Set Confirmation Required" and shows the set's UUID. Shape Shifter has no button for it.
   - Someone calls `POST /identity/binding-sets/{uuid}/confirm` on the Authority Service, or `.../reject` to discard the set.
   - Rerun from the same open form. Reloading the page starts a new run.
-  - Suggestion: keep it off for the first delivery, so the new IDs and keys can be checked before they are permanent. Rehearse this first: only automatic confirmation has been tested with this data.
+  - Rehearse this if the first delivery comes before that release: only automatic confirmation has been tested with this data.
 - [x] **Q4. When is a Shape Shifter version with the A2 fix released?** v2.15.0, released 2026-12-20 (#1027), and deployed the same day. (E7)
 - [x] **Q5. Should the regenerated `entity_set.yml` be committed** in the Authority Service? Yes, in [sead_authority_service#168](https://github.com/humlab-sead/sead_authority_service/pull/168), merged into `dev` 2026-12-21. (B7) The running service does not read it. The cutover scripts do: identity backfill, coverage check and policy check. Only the recorded model version changed.
 
@@ -203,7 +223,7 @@ Checked against the live `shapeshifter.yml` in the production project folder `pr
   | `taxa` | already on | turn on |
   | `taxa_tree_order`, `taxa_tree_family`, `taxa_tree_genus`, `taxa_tree_author` | turn on | turn on |
 
-- [ ] **E4. Decide on `auto_confirm`** for those types. It is off for all five in the deployed policy. Only tested with it on. With it off, someone has to confirm the binding set (the list of allocated IDs) and rerun.
+- [x] **E4. Decide on `auto_confirm`** for those types. Decided 2026-12-21: it stays off, as in the deployed policy, and Dispatch will confirm the binding set (the list of allocated IDs) itself. Until that is released, someone has to confirm the set and rerun (Q3).
 - [ ] **E5. Set up reconciliation and approve every new row as "New"** after the questions in C are answered. The draft has 127 rows without a SEAD ID: 1 order, 1 family, 19 genera, 17 authors and 89 species. Seven of the authors already exist in SEAD by exact name (checked 2026-12-20) and need linking. How many of the rest are new depends on the answers in C. Species search is not enabled for `taxa_tree_master` in the Authority Service settings. From the code, a "New" approval does not need it.
 - [x] **E6. Copy both target models to production again.** Done 2026-12-20. Both files in `shared/target-models/` are identical to the ones in `dev`: standard model 2.12.2 and taxa model 1.2.0.
 - [x] **E7. Deploy v2.15.0.** Released and deployed 2026-12-20, with the A2 fix and #1023.
@@ -238,9 +258,10 @@ Checked against the live `shapeshifter.yml` in the production project folder `pr
 
 ## G. Follow-ups
 
-- [ ] **G1. `rebecka-arbodat-2`:** map its species to the new IDs and the seven in C1. Note that two existing taxa are each listed under two codes (ANGMO and INDET → 17997; CABIC, CARE and CATRI → 39575). The fix for #830, which blocked it, is deployed with v2.14.0 (#1007). The issue is still open on GitHub.
+- [ ] **G1. `rebecka-arbodat-2`:** map its species to the new IDs and to the existing taxa chosen in C1. Note that two existing taxa are each listed under two codes (ANGMO and INDET → 17997; CABIC, CARE and CATRI → 39575). The fix for #830, which blocked it, is deployed with v2.14.0 (#1007). The issue is still open on GitHub.
 - [ ] **G2. Update issue #977.** Most of the "missing" parents it lists already exist in SEAD.
 - [ ] **G3. Update [PROJECT_PROVIDER_SCOPE_CUTOVER.md](PROJECT_PROVIDER_SCOPE_CUTOVER.md):** close the open question about `submission` in the taxa model, and correct the overview table that marks both projects "Completed".
+- [ ] **G4. Investigate the wrong families for genera 1–58 in SEAD** (C12). Only staging has been checked. Find out whether production has the same error and where it came from, and have a specialist confirm the right families before a change request corrects them.
 
 ## What was and was not tested
 
