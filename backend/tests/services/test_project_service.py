@@ -1548,6 +1548,25 @@ task_list:
         assert "task_list" in sidecar_content
         assert sidecar_content["task_list"] == task_list_data
 
+    def test_save_project_preserves_entity_notes_in_task_sidecar(
+        self, simple_service: ProjectService, project_with_task_list_in_main: Path
+    ):
+        """Test that saving a project preserves entity notes in the task sidecar."""
+        sidecar_file = project_with_task_list_in_main.parent / "shapeshifter.tasks.yml"
+        sidecar_file.write_text("""
+task_list:
+  todo: [sample]
+  done: []
+notes:
+  sample: Keep this note.
+""")
+
+        project = simple_service.load_project("old_project")
+        simple_service.save_project(project)
+
+        sidecar_content = yaml.safe_load(sidecar_file.read_text())
+        assert sidecar_content["notes"] == {"sample": "Keep this note."}
+
     def test_reloading_project_uses_sidecar_after_migration(self, simple_service: ProjectService, project_with_task_list_in_main: Path):
         """Test that reloading project after migration uses sidecar file."""
         project_dir = project_with_task_list_in_main.parent
