@@ -1275,7 +1275,7 @@ When to materialize:
 - the source is no longer available but the output is stable
 - execution time needs to be reduced
 
-The entity shows a **Materialized** badge when cached output is in use. Use the unmaterialize action to clear the cache and return to live queries.
+The entity shows a **Materialized** badge when cached output is in use. Use the unmaterialize action to restore the live definition. The saved output file remains in the project's `materialized/` folder and may contain edits made after materialization.
 
 ---
 
