@@ -75,6 +75,7 @@ CLOSING_KEYWORD_LINE_PATTERN = re.compile(
     re.IGNORECASE,
 )
 ISSUE_REFERENCE_PATTERN = re.compile(r"#(?P<number>[1-9][0-9]*)")
+INCLUDED_PR_LINE_PATTERN = re.compile(r"^\s*[-*]\s+(?:\[#(?P<linked>[1-9][0-9]*)\]\([^)]*\)|#(?P<plain>[1-9][0-9]*))(?:\s|$)")
 
 # Subjects produced by tooling rather than by hand, so matching the text is stable. The
 # release version bump touches `backend/app/__init__.py`, which is inside the product tree,
@@ -1097,25 +1098,47 @@ def list_included_pull_requests(metadata: dict[str, Any], repo: str | None) -> l
         elif isinstance(promotion_merged_at, str) and str(record.get("mergedAt") or "") > promotion_merged_at:
             continue
         if is_promotion_pull_request(record):
-            included.extend(list_included_pull_requests(record, repo) or [record])
+            carried = list_included_pull_requests(record, repo)
+            if not carried:
+                numbers = included_pull_request_numbers(str(record.get("body") or ""))
+                carried = fetch_pull_requests(numbers, repo) if numbers else []
+            included.extend(carried or [record])
         else:
             included.append(record)
     unique = {record.get("number"): record for record in included}.values()
     return sorted(unique, key=lambda record: (str(record.get("mergedAt") or ""), int(record.get("number") or 0)))
 
 
-def summary_section_lines(body: str) -> list[str]:
-    """Return the lines under `## Summary`, up to the next level-two heading."""
+def section_lines(body: str, section_title: str) -> list[str]:
+    """Return the lines under a level-two section heading."""
     lines: list[str] = []
     inside = False
     for line in body.splitlines():
         heading = re.match(r"^##\s+(?P<title>.+?)\s*$", line)
         if heading is not None:
-            inside = heading.group("title").casefold() == "summary"
+            inside = heading.group("title").casefold() == section_title.casefold()
             continue
         if inside:
             lines.append(line)
     return lines
+
+
+def summary_section_lines(body: str) -> list[str]:
+    """Return the lines under `## Summary`, up to the next level-two heading."""
+    return section_lines(body, "Summary")
+
+
+def included_pull_request_numbers(body: str) -> list[int]:
+    """Read pull request numbers from the `## Included PRs` section."""
+    numbers: list[int] = []
+    for line in section_lines(body, "Included PRs"):
+        match = INCLUDED_PR_LINE_PATTERN.match(line)
+        if match is None:
+            continue
+        number = match.group("linked") or match.group("plain")
+        if number is not None:
+            numbers.append(int(number))
+    return list(dict.fromkeys(numbers))
 
 
 def closing_issue_numbers(body: str) -> list[int]:
