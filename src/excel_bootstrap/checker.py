@@ -106,7 +106,10 @@ def _validate_ignored_columns(
         issues.append(
             workbook_issue(
                 "OPTIONS_WILDCARD_SHEET",
-                "The workbook has a sheet named 'wildcard', which cannot be combined with the global " "'ignore.columns.wildcard' option.",
+                (
+                    "The workbook has a sheet named 'wildcard', which cannot be combined with the global "
+                    + "'ignore.columns.wildcard' option."
+                ),
                 sheet="wildcard",
                 value="wildcard",
             )
