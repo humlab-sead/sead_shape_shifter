@@ -569,7 +569,8 @@ class MaterializationService:
         4. Replace the entity config with materialized.source_state
         5. Save project
 
-        Does not delete the saved data file.
+        Leaves the saved data file in ``materialized/`` after restoring the original
+        config. The file may contain edits made after materialization.
         """
         try:
             api_project: Project = self.project_service.load_project(project_name)

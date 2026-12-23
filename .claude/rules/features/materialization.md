@@ -35,12 +35,14 @@ After materialization, the entity config in YAML has:
 - Fails if the entity is not materialized.
 - Fails if other materialized entities depend on it, unless `cascade=True`, which unmaterializes the dependents first.
 - Replaces the entity config with `materialized.source_state` and saves the project.
-- Does not delete the sidecar data file.
+- Leaves the sidecar data file in `materialized/`; the file may contain edits made after materialization.
+- The restored entity no longer references the sidecar file.
 
 ## Sidecar Files
 
 - Path: `materialized/{entity_name}.{extension}` relative to the project folder, built by `_get_materialized_file_path()`.
 - The path is recorded only in the `values: "@load:..."` reference.
+- Unmaterialization leaves the file in this folder, even after the restored entity stops referencing it.
 
 ## Preconditions
 
