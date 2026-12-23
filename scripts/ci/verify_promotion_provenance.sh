@@ -37,9 +37,10 @@
 set -euo pipefail
 
 readonly DEFAULT_PROTECTED_PATHS="scripts/:src/:backend/:frontend/:ingesters/:tests/:.github/workflows/"
-# Files inside a protected path that need no pull request. The release writes the version number to this
-# file, so without the exception a hand-made merge of main into dev fails the next promotion.
-readonly -a UNPROTECTED_FILES=("backend/app/__init__.py")
+# Files inside a protected path whose __version__ assignment needs no pull request. The release
+# writes the version number to this file, so without the exception a hand-made merge of main into
+# dev fails the next promotion. Any other change to the file still needs a pull request.
+readonly -a VERSION_ONLY_FILES=("backend/app/__init__.py")
 readonly PROMOTION_BASE_BRANCHES="staging main"
 readonly LOCAL_COMMIT_BLOCKED_BRANCHES="dev staging main"
 readonly PULL_REQUEST_MERGE_SUBJECT='^Merge pull request #[0-9]+'
@@ -67,7 +68,8 @@ Environment:
   PROTECTED_PATHS   Colon-separated path prefixes that require provenance.
                     Defaults to:
                       scripts/:src/:backend/:frontend/:ingesters/:tests/:.github/workflows/
-                    backend/app/__init__.py, the version file, never requires provenance.
+                    backend/app/__init__.py requires no provenance when the only
+                    change is its __version__ assignment.
 EOF
 }
 
@@ -124,14 +126,44 @@ parent_count() {
 }
 
 is_protected_path() {
-  local path="$1" prefix file
-  for file in "${UNPROTECTED_FILES[@]}"; do
-    [[ "$path" != "$file" ]] || return 1
-  done
+  local path="$1" prefix
   for prefix in "${protected_prefixes[@]}"; do
     [[ -n "$prefix" && "$path" == "${prefix}"* ]] && return 0
   done
   return 1
+}
+
+is_version_only_file() {
+  local path="$1" file
+  for file in "${VERSION_ONLY_FILES[@]}"; do
+    [[ "$path" != "$file" ]] || return 0
+  done
+  return 1
+}
+
+# Return 0 when every changed line is a __version__ string assignment.
+diff_is_version_only() {
+  local diff_text="$1" changed line
+  changed="$(printf '%s\n' "$diff_text" | grep -E '^[+-]' | grep -Ev '^(\+\+\+|---)' || true)"
+  [[ -n "$changed" ]] || return 1
+  while IFS= read -r line; do
+    grep -Eq '^[+-]__version__[[:space:]]*=[[:space:]]*"[^"]*"[[:space:]]*$' <<< "$line" || return 1
+  done <<< "$changed"
+  return 0
+}
+
+# Return 0 when the commit changes a version-only file in no way except its __version__ assignment.
+commit_path_is_version_only() {
+  local sha="$1" path="$2" diff_text
+  diff_text="$(git show --pretty=format: --no-renames -m --first-parent --unified=0 "$sha" -- "$path")" || return 1
+  diff_is_version_only "$diff_text"
+}
+
+# Return 0 when the staged change to a version-only file is only its __version__ assignment.
+staged_path_is_version_only() {
+  local path="$1" diff_text
+  diff_text="$(git diff --cached --no-renames --unified=0 -- "$path")" || return 1
+  diff_is_version_only "$diff_text"
 }
 
 check_local_commit() {
@@ -145,7 +177,11 @@ check_local_commit() {
   esac
 
   while IFS= read -r -d '' path; do
-    is_protected_path "$path" && matched_paths+=("$path")
+    is_protected_path "$path" || continue
+    if is_version_only_file "$path" && staged_path_is_version_only "$path"; then
+      continue
+    fi
+    matched_paths+=("$path")
   done < <(git diff --cached --name-only --no-renames -z)
 
   [[ ${#matched_paths[@]} -gt 0 ]] || return 0
@@ -249,7 +285,11 @@ for sha in "${chain[@]}"; do
 
   matched_paths=()
   while IFS= read -r path; do
-    is_protected_path "$path" && matched_paths+=("$path")
+    is_protected_path "$path" || continue
+    if is_version_only_file "$path" && commit_path_is_version_only "$sha" "$path"; then
+      continue
+    fi
+    matched_paths+=("$path")
   done < <(changed_paths "$sha")
 
   [[ ${#matched_paths[@]} -eq 0 ]] && continue

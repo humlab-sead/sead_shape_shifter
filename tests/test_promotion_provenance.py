@@ -33,18 +33,23 @@ def _run_git(repository: Path, *arguments: str) -> subprocess.CompletedProcess[s
 IDENTITY = ["-c", "user.name=Test", "-c", "user.email=test@example.com"]
 
 
-def _stage(repository: Path, content: str, *relative_paths: str) -> None:
+def _stage_files(repository: Path, files: dict[str, str]) -> None:
     """Write the files and add them to the index."""
-    for relative_path in relative_paths:
+    for relative_path, content in files.items():
         changed = repository / relative_path
         changed.parent.mkdir(parents=True, exist_ok=True)
-        changed.write_text(f"{content}\n", encoding="utf-8")
+        changed.write_text(content, encoding="utf-8")
         _run_git(repository, "add", "--", relative_path)
 
 
-def _commit(repository: Path, message: str, *relative_paths: str) -> None:
+def _stage(repository: Path, content: str, *relative_paths: str) -> None:
+    """Write the same content to the files and add them to the index."""
+    _stage_files(repository, {path: f"{content}\n" for path in relative_paths})
+
+
+def _commit_files(repository: Path, message: str, files: dict[str, str]) -> None:
     """Write the files and commit them with an identity that needs no global git config."""
-    _stage(repository, message, *relative_paths)
+    _stage_files(repository, files)
     _run_git(
         repository,
         *IDENTITY,
@@ -53,6 +58,11 @@ def _commit(repository: Path, message: str, *relative_paths: str) -> None:
         "-m",
         message,
     )
+
+
+def _commit(repository: Path, message: str, *relative_paths: str) -> None:
+    """Write the message to the files and commit them."""
+    _commit_files(repository, message, {path: f"{message}\n" for path in relative_paths})
 
 
 def _write_fake_gh(directory: Path) -> None:
@@ -129,7 +139,9 @@ def test_unknown_base_ref_is_a_usage_error(repository: Path) -> None:
 
 def test_release_merged_back_by_hand_needs_no_pull_request(repository: Path) -> None:
     _run_git(repository, "checkout", "--quiet", "main")
-    _commit(repository, RELEASE_SUBJECT, *RELEASE_FILES)
+    release_content = {path: f"{RELEASE_SUBJECT}\n" for path in RELEASE_FILES}
+    release_content[VERSION_FILE] = '__version__ = "1.0.1"\n'
+    _commit_files(repository, RELEASE_SUBJECT, release_content)
     _run_git(repository, "checkout", "--quiet", "dev")
     _run_git(repository, *IDENTITY, "merge", "--quiet", "--no-ff", "-m", "Merge branch 'main' into dev", "main")
 
@@ -139,7 +151,7 @@ def test_release_merged_back_by_hand_needs_no_pull_request(repository: Path) -> 
 
 
 @pytest.mark.parametrize("path", ["backend/app/main.py", "backend/app/__init__.py.orig", "backend/__init__.py"])
-def test_only_the_version_file_is_exempt(repository: Path, path: str) -> None:
+def test_other_protected_paths_are_not_exempt(repository: Path, path: str) -> None:
     _commit(repository, "fix: change code directly on dev", path)
 
     result = _verify(repository, "--base", "staging", "--base", "main", "--head", "dev")
@@ -148,13 +160,37 @@ def test_only_the_version_file_is_exempt(repository: Path, path: str) -> None:
     assert path in result.stdout
 
 
-def test_local_commit_of_the_version_file_is_allowed_on_dev(repository: Path) -> None:
-    _stage(repository, "new version", VERSION_FILE)
+def test_version_assignment_needs_no_pull_request(repository: Path) -> None:
+    _commit_files(repository, "chore(release): 1.0.1 [skip ci]", {VERSION_FILE: '__version__ = "1.0.1"\n'})
+
+    result = _verify(repository, "--base", "staging", "--base", "main", "--head", "dev")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Verified 0 commit(s) touching protected paths" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        '__version__ = "1.0.1"\n\nVALUE = 1\n',
+        '"""Docstring changed."""\n\n__version__ = "1.0.1"\n',
+    ],
+)
+def test_version_file_change_beyond_the_assignment_needs_a_pull_request(repository: Path, content: str) -> None:
+    _commit_files(repository, "fix: change the version file", {VERSION_FILE: content})
+
+    result = _verify(repository, "--base", "staging", "--base", "main", "--head", "dev")
+
+    assert result.returncode == 1
+    assert VERSION_FILE in result.stdout
+
+
+def test_local_commit_of_only_a_version_assignment_is_allowed_on_dev(repository: Path) -> None:
+    _stage_files(repository, {VERSION_FILE: '__version__ = "1.0.1"\n'})
     version_only = _verify(repository, "--check-local-commit")
-    _stage(repository, "new code", "backend/app/main.py")
+    _stage_files(repository, {VERSION_FILE: '__version__ = "1.0.1"\n\nVALUE = 1\n'})
     with_code = _verify(repository, "--check-local-commit")
 
     assert version_only.returncode == 0, version_only.stderr
     assert with_code.returncode == 1
-    assert "backend/app/main.py" in with_code.stderr
-    assert VERSION_FILE not in with_code.stderr
+    assert VERSION_FILE in with_code.stderr

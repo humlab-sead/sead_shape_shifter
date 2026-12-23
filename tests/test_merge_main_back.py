@@ -67,7 +67,13 @@ elif args[:2] == ["pr", "create"]:
     state["pull_requests"].append(pull | {"body": sys.stdin.read(), "merged": False})
     print(f"https://github.com/{state['repository']}/pull/{number}")
 elif args[:2] == ["pr", "view"]:
-    print(state["check_count"])
+    counts = state.get("check_counts") or []
+    if counts:
+        count = counts.pop(0)
+        state["check_counts"] = counts
+        print(count)
+    else:
+        print(state["check_count"])
 elif args[:2] == ["pr", "checks"]:
     sys.exit(state["checks_exit"])
 elif args[:2] == ["pr", "merge"]:
@@ -301,6 +307,17 @@ def test_leaves_the_pull_request_open_when_checks_fail(repo: Repo) -> None:
     assert repo.state()["pull_requests"][0]["merged"] is False
     assert not repo.contains_main("dev")
     assert "chore/merge-main-back-into-dev-v2.4.0" in repo.refs()
+
+
+def test_waits_for_checks_that_register_after_the_first_poll(repo: Repo) -> None:
+    repo.commit("main", RELEASE)
+    repo.set_state(check_count=0, check_counts=[0, 0, 1], checks_exit=1)
+
+    result = repo.run("dev")
+
+    assert result.returncode != 0
+    assert f"{PR_URL}/1" in result.stderr
+    assert repo.state()["pull_requests"][0]["merged"] is False
 
 
 def test_does_not_move_a_checked_out_local_branch(repo: Repo) -> None:

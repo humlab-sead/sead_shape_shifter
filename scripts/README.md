@@ -979,7 +979,7 @@ The release bot pushes the release commit (`chore(release): <version> [skip ci]`
 
 `scripts/`, `src/`, `backend/`, `frontend/`, `ingesters/`, `tests/`, and `.github/workflows/`. Override with the colon-separated `PROTECTED_PATHS` environment variable, for example `PROTECTED_PATHS="src/:backend/"` to check only backend code.
 
-`backend/app/__init__.py` is the one exception: it never requires a pull request, whatever the path list says. It holds the version number that the release writes, so `main` can be merged back into `dev` by hand without failing the next promotion. Code added to this file is not checked.
+`backend/app/__init__.py` needs no pull request when the only change is its `__version__` assignment. It holds the version number that the release writes, so `main` can be merged back into `dev` by hand without failing the next promotion. Any other change to this file still requires a pull request.
 
 ### Local Commit Hook
 

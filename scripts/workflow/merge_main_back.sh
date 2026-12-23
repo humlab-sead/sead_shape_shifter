@@ -9,8 +9,9 @@ readonly -a all_targets=("staging" "dev")
 readonly -a release_files=(
   "CHANGELOG.md" "pyproject.toml" "uv.lock" "backend/app/__init__.py" "docs/whats-new/v*.md" "docs/whats-new/PENDING.md"
 )
-# Time for GitHub to register the checks of a new pull request before asking which ones there are.
-readonly check_registration_seconds=20
+# How long GitHub has to register the checks of a new pull request before we merge without waiting.
+readonly check_registration_seconds=120
+readonly check_registration_interval_seconds=10
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 readonly script_dir
 repository_root="$(cd -- "${script_dir}/../.." && pwd)"
@@ -111,12 +112,18 @@ sync_local_branch() {
 }
 
 wait_for_checks() {
-  local number="$1" url="$2" count
-  sleep "$check_registration_seconds"
-  count="$(gh pr view "$number" --repo "$repository" --json statusCheckRollup --jq '.statusCheckRollup | length')" \
-    || die "Could not read the checks of ${url}. It is left open."
-  [[ "$count" != "0" ]] || return 0
-  gh pr checks "$number" --repo "$repository" --watch --fail-fast || die "Checks did not pass; ${url} is left open."
+  local number="$1" url="$2" count elapsed=0
+  while (( elapsed < check_registration_seconds )); do
+    sleep "$check_registration_interval_seconds"
+    elapsed=$(( elapsed + check_registration_interval_seconds ))
+    count="$(gh pr view "$number" --repo "$repository" --json statusCheckRollup --jq '.statusCheckRollup | length')" \
+      || die "Could not read the checks of ${url}. It is left open."
+    if [[ "$count" != "0" ]]; then
+      gh pr checks "$number" --repo "$repository" --watch --fail-fast || die "Checks did not pass; ${url} is left open."
+      return 0
+    fi
+  done
+  printf 'No checks registered for %s after %s seconds; merging without waiting.\n' "$url" "$check_registration_seconds"
 }
 
 merge_back() {
