@@ -36,6 +36,7 @@ from backend.app.services.shapeshift_service import ShapeShiftService
 from ingesters.sead_change_request.contracts import FIXED_PROVIDER_TARGET_TABLE
 from src.configuration import resolve_directives
 from src.model import ShapeShiftProject
+from src.sidecars.expectations import load_expectations_sidecar
 from src.specifications import CompositeProjectSpecification, SpecificationIssue
 from src.validation_messages import format_validation_message_with_context
 from src.validators.data_validators import DataValidationIssue
@@ -455,7 +456,8 @@ class ValidationService:
                 ],
             )
 
-        specification = CompositeProjectSpecification(project_cfg)
+        expectations_sidecar = load_expectations_sidecar(source_path)
+        specification = CompositeProjectSpecification(project_cfg, expectations_sidecar=expectations_sidecar)
         specification.is_satisfied_by()
         provider_errors = provider_errors + self._data_provider_errors(project_cfg, provider_errors)
         validation_errors = [self._map_issue(error) for error in specification.errors] + provider_errors

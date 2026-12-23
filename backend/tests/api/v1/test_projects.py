@@ -129,6 +129,7 @@ class TestProjectsGet:
         )
         assert create_response.status_code == 201
         (projects_dir / "test_project" / "model.yml").write_text("model: {}\nentities: {}\n", encoding="utf-8")
+        (projects_dir / "test_project" / "shapeshifter.expectations.yml").write_text("expectations: []\n", encoding="utf-8")
         target_models_dir.mkdir(parents=True)
         (target_models_dir / "model.yml").write_text("model: {}\nentities: {}\n", encoding="utf-8")
 
@@ -1103,6 +1104,22 @@ class TestProjectFileManagement:
         assert response.status_code == 409
         assert "source_data" in response.json()["detail"]["message"]
         assert (tmp_path / "test_project" / "data.csv").exists()
+
+    async def test_delete_project_file_rejects_expectations_sidecar(self, reset_services, tmp_path, monkeypatch, authorized_client):
+        """The generic file delete action must not remove the expectations sidecar."""
+        monkeypatch.setattr(settings, "PROJECTS_DIR", tmp_path)
+        create_response = await authorized_client.post(
+            "/api/v1/projects",
+            json={"name": "test_project", "data_provider_code": "test-provider", "provider_schema": "schema-one"},
+        )
+        assert create_response.status_code == 201
+        sidecar = tmp_path / "test_project" / "shapeshifter.expectations.yml"
+        sidecar.write_text("expectations: []\n", encoding="utf-8")
+
+        response = await authorized_client.delete("/api/v1/projects/test_project/files/shapeshifter.expectations.yml")
+
+        assert response.status_code == 400
+        assert sidecar.exists()
 
     async def test_delete_unused_project_file(self, reset_services, tmp_path, monkeypatch, authorized_client):
         """An unreferenced project file can be deleted."""

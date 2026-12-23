@@ -13,6 +13,7 @@ from uuid import uuid4
 import httpx
 import pandas as pd
 import pytest
+import yaml
 
 from backend.app.authorization.models import Action, AuthorizedResource, Principal, ResourceRecord, ResourceType
 from backend.app.core.config import Settings
@@ -114,9 +115,20 @@ def evaluation_of(*results: OutputExpectationResult) -> OutputExpectationEvaluat
     return OutputExpectationEvaluation(results=list(results), passed=all(result.status == "pass" for result in results))
 
 
-def core_project(*, target_model: dict[str, Any] | None = None) -> SimpleNamespace:
+def core_project(*, target_model: dict[str, Any] | None = None, filename: str | None = None) -> SimpleNamespace:
     """Build a mapped core project with an optional target model."""
-    return SimpleNamespace(cfg={"metadata": {"target_model": target_model}, "entities": {}}, entities={})
+    return SimpleNamespace(
+        cfg={"metadata": {"target_model": target_model}, "entities": {}},
+        entities={},
+        filename=filename,
+    )
+
+
+def write_expectations_sidecar(folder: Path, expectations: list[dict[str, Any]]) -> str:
+    """Write a valid expectations sidecar and return the project file path beside it."""
+    sidecar = folder / "shapeshifter.expectations.yml"
+    sidecar.write_text(yaml.safe_dump({"expectations": expectations}), encoding="utf-8")
+    return str(folder / "shapeshifter.yml")
 
 
 def valid_target_model() -> dict[str, Any]:
@@ -345,7 +357,7 @@ def install_common_mocks(
     monkeypatch.setattr(project_ingester_module.ProjectMapper, "to_core", staticmethod(lambda project: mapped))
 
     class FakeSpecification:
-        def __init__(self, cfg) -> None:  # pylint: disable=unused-argument
+        def __init__(self, cfg, expectations_sidecar=None) -> None:  # pylint: disable=unused-argument
             self.errors = specification_errors or []
             self.warnings = specification_warnings or []
 
@@ -360,7 +372,14 @@ def install_common_mocks(
     )
 
     async def normalize(
-        project, *, translate, drop_foreign_keys, default_entity, env_file, check_output_expectations=False
+        project,
+        *,
+        translate,
+        drop_foreign_keys,
+        default_entity,
+        env_file,
+        check_output_expectations=False,
+        expectations_sidecar=None,
     ):  # pylint: disable=unused-argument
         calls.append(("normalize", (project, translate, drop_foreign_keys, default_entity, env_file)))
         return SimpleNamespace(
@@ -504,7 +523,14 @@ async def test_project_operations_attach_committed_approvals_from_normalization_
     )
 
     async def normalize(
-        project, *, translate, drop_foreign_keys, default_entity, env_file, check_output_expectations=False
+        project,
+        *,
+        translate,
+        drop_foreign_keys,
+        default_entity,
+        env_file,
+        check_output_expectations=False,
+        expectations_sidecar=None,
     ):  # pylint: disable=unused-argument
         calls.append(("normalize", (project, translate, drop_foreign_keys, default_entity, env_file)))
         return SimpleNamespace(
@@ -618,6 +644,7 @@ async def test_project_operations_reject_unverified_local_only_approval(
         default_entity,  # pylint: disable=unused-argument
         env_file,  # pylint: disable=unused-argument
         check_output_expectations=False,  # pylint: disable=unused-argument
+        expectations_sidecar=None,  # pylint: disable=unused-argument
     ):
         return SimpleNamespace(
             table_store={"site": pd.DataFrame({"site_id": [None], "site_name": ["Nordic Site"]})},
@@ -775,7 +802,7 @@ async def test_project_specification_exception_returns_project_error(monkeypatch
         errors = []
         warnings = []
 
-        def __init__(self, cfg) -> None:
+        def __init__(self, cfg, expectations_sidecar=None) -> None:  # pylint: disable=unused-argument
             pass
 
         def is_satisfied_by(self) -> bool:
@@ -1135,7 +1162,7 @@ async def test_saved_direct_fk_map_reaches_validation_and_ingestion_through_real
     seen_maps: list[dict[str, dict[str, str]]] = []
 
     class ValidSpecification:
-        def __init__(self, _cfg) -> None:
+        def __init__(self, _cfg, expectations_sidecar=None) -> None:  # pylint: disable=unused-argument
             self.errors: list[str] = []
             self.warnings: list[str] = []
 
@@ -1145,7 +1172,14 @@ async def test_saved_direct_fk_map_reaches_validation_and_ingestion_through_real
     monkeypatch.setattr(project_ingester_module, "CompositeProjectSpecification", ValidSpecification)
 
     async def normalize(
-        mapped_project, *, translate, drop_foreign_keys, default_entity, env_file, check_output_expectations=False
+        mapped_project,
+        *,
+        translate,
+        drop_foreign_keys,
+        default_entity,
+        env_file,
+        check_output_expectations=False,
+        expectations_sidecar=None,
     ):  # pylint: disable=unused-argument
         assert mapped_project.get_table("location").foreign_keys == []
         return SimpleNamespace(
@@ -1203,13 +1237,15 @@ async def test_saved_direct_fk_map_reaches_validation_and_ingestion_through_real
 
 @pytest.mark.asyncio
 async def test_invalid_output_expectation_stops_ingestion_before_normalization(monkeypatch, tmp_path) -> None:
-    """The real composite check rejects invalid expectations before normalization or writes."""
+    """The real composite check rejects invalid sidecar expectations before normalization or writes."""
+    project_file = write_expectations_sidecar(
+        tmp_path,
+        [{"name": "missing-site", "entity": "missing", "metric": "row_count", "equals": 0}],
+    )
     project = Project(
-        metadata=ProjectMetadata(name="pilot", entity_count=0),
+        metadata=ProjectMetadata(name="pilot", entity_count=0, file_path=project_file),
         entities={},
-        options={
-            "output_expectations": [{"name": "missing-site", "entity": "missing", "metric": "row_count", "equals": 0}],
-        },
+        options={},
     )
     project_service = FakeProjectService(project)
     service = project_ingester_service(project_service, runtime_settings=settings(tmp_path))
@@ -1224,15 +1260,69 @@ async def test_invalid_output_expectation_stops_ingestion_before_normalization(m
 
     assert result.success is False
     assert result.message == "Project validation failed"
-    assert "options.output_expectations" in (result.error_details or "")
+    assert "shapeshifter.expectations.yml: expectations[0].entity" in (result.error_details or "")
     assert not FakeTableIngester.instances
 
 
 @pytest.mark.asyncio
-async def test_valid_output_expectation_reaches_project_ingestion(monkeypatch, tmp_path) -> None:
-    """A valid declaration passes the real mapper and composite check before ingestion."""
+async def test_malformed_sidecar_expectation_stops_ingestion_before_normalization(monkeypatch, tmp_path) -> None:
+    """A file that exists but cannot be parsed blocks ingestion and names the sidecar."""
+    (tmp_path / "shapeshifter.expectations.yml").write_text("expectations: [unclosed\n", encoding="utf-8")
     project = Project(
-        metadata=ProjectMetadata(name="pilot", entity_count=1, target_model=valid_target_model()),
+        metadata=ProjectMetadata(name="pilot", entity_count=0, file_path=str(tmp_path / "shapeshifter.yml")),
+        entities={},
+        options={},
+    )
+    project_service = FakeProjectService(project)
+    service = project_ingester_service(project_service, runtime_settings=settings(tmp_path))
+    monkeypatch.setattr(
+        project_ingester_module,
+        "normalize_project",
+        lambda *args, **kwargs: pytest.fail("Invalid declarations must stop before normalization"),
+    )
+
+    result = await service.ingest_project_tables("sead_change_request", authorized_project(), request())
+
+    assert result.success is False
+    assert result.message == "Project validation failed"
+    assert "shapeshifter.expectations.yml" in (result.error_details or "")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sidecar_exists", [False, True])
+async def test_retired_expectation_options_key_stops_ingestion_before_normalization(monkeypatch, tmp_path, sidecar_exists) -> None:
+    """The retired options key fails with the replacement file named, with or without a sidecar."""
+    expectations = [{"name": "site-count", "entity": "site", "metric": "row_count", "equals": 1}]
+    project_file = write_expectations_sidecar(tmp_path, expectations) if sidecar_exists else str(tmp_path / "shapeshifter.yml")
+    project = Project(
+        metadata=ProjectMetadata(name="pilot", entity_count=0, file_path=project_file),
+        entities={},
+        options={"output_expectations": expectations},
+    )
+    project_service = FakeProjectService(project)
+    service = project_ingester_service(project_service, runtime_settings=settings(tmp_path))
+    monkeypatch.setattr(
+        project_ingester_module,
+        "normalize_project",
+        lambda *args, **kwargs: pytest.fail("Invalid declarations must stop before normalization"),
+    )
+
+    result = await service.ingest_project_tables("sead_change_request", authorized_project(), request())
+
+    assert result.success is False
+    assert "options.output_expectations" in (result.error_details or "")
+    assert "shapeshifter.expectations.yml" in (result.error_details or "")
+
+
+@pytest.mark.asyncio
+async def test_valid_output_expectation_reaches_project_ingestion(monkeypatch, tmp_path) -> None:
+    """A valid sidecar declaration passes the real mapper and composite check before ingestion."""
+    project_file = write_expectations_sidecar(
+        tmp_path,
+        [{"name": "site-count", "entity": "site", "metric": "row_count", "equals": 1}],
+    )
+    project = Project(
+        metadata=ProjectMetadata(name="pilot", entity_count=1, target_model=valid_target_model(), file_path=project_file),
         entities={
             "site": {
                 "type": "sql",
@@ -1244,7 +1334,6 @@ async def test_valid_output_expectation_reaches_project_ingestion(monkeypatch, t
         },
         options={
             "data_sources": {"db1": {"driver": "postgresql"}},
-            "output_expectations": [{"name": "site-count", "entity": "site", "metric": "row_count", "equals": 1}],
         },
     )
     project_service = FakeProjectService(project)
@@ -1280,10 +1369,93 @@ async def test_valid_output_expectation_reaches_project_ingestion(monkeypatch, t
     assert result.success is True
     assert calls[0].get("check_output_expectations", False) is False
     assert calls[1]["check_output_expectations"] is True
+    assert calls[1]["expectations_sidecar"].expectations[0]["name"] == "site-count"
     assert FakeTableIngester.instances[-1].ingestion_call is not None
     assert [item.name for item in result.output_expectation_results] == ["site-count"]
     assert result.output_expectation_results[0].status == "pass"
     assert result.output_expectation_results[0].measured_value == 1
+
+
+@pytest.mark.asyncio
+async def test_expectation_ingestion_loads_sidecar_once_for_validation_and_normalization(monkeypatch, tmp_path) -> None:
+    """Validation and normalization share one sidecar snapshot for a full ingestion run."""
+    from backend.app.services import project_ingester_service as ingester_module  # pylint: disable=reimported,import-outside-toplevel
+
+    project_file = write_expectations_sidecar(
+        tmp_path,
+        [{"name": "site-count", "entity": "site", "metric": "row_count", "equals": 1}],
+    )
+    project = Project(
+        metadata=ProjectMetadata(name="pilot", entity_count=1, target_model=valid_target_model(), file_path=project_file),
+        entities={
+            "site": {
+                "type": "sql",
+                "columns": ["site_key", "site_name"],
+                "keys": ["site_key"],
+                "data_source": "db1",
+                "query": "SELECT 1",
+            }
+        },
+        options={"data_sources": {"db1": {"driver": "postgresql"}}},
+    )
+    real_load = ingester_module.load_expectations_sidecar
+    load_count = 0
+
+    def counting_load(project_filename: str | None):
+        nonlocal load_count
+        load_count += 1
+        return real_load(project_filename)
+
+    monkeypatch.setattr(ingester_module, "load_expectations_sidecar", counting_load)
+    captured: list[dict[str, Any]] = []
+    sidecar_path = tmp_path / "shapeshifter.expectations.yml"
+
+    async def normalize(*_args, **kwargs):
+        captured.append(kwargs)
+        sidecar_path.unlink()
+        return SimpleNamespace(
+            table_store={"site": pd.DataFrame({"site_id": [1]})},
+            mapping_catalog=None,
+            output_expectation_evaluation=evaluation_of(output_expectation_result(name="site-count")),
+            incomplete_entities={},
+        )
+
+    monkeypatch.setattr(project_ingester_module, "normalize_project", normalize)
+    monkeypatch.setattr(project_ingester_module, "get_ingester_registry", lambda: FakeRegistry(FakeTableIngester))
+    monkeypatch.setattr(project_ingester_module, "inject_ingester_runtime_dependencies", lambda _key, extra, _settings: extra)
+    monkeypatch.setattr(project_ingester_module, "inject_ingester_database_dependencies", lambda _key, extra, _config: extra)
+    service = project_ingester_service(FakeProjectService(project), runtime_settings=settings(tmp_path))
+
+    result = await service.ingest_project_tables("sead_change_request", authorized_project(), request())
+
+    assert result.success is True
+    assert load_count == 1
+    assert captured[0]["expectations_sidecar"].expectations[0]["name"] == "site-count"
+    assert not sidecar_path.exists()
+
+
+@pytest.mark.asyncio
+async def test_dry_run_expectation_results_are_reported(monkeypatch, tmp_path) -> None:
+    """A project-table dry run retains its output expectation results."""
+    evaluation = evaluation_of(output_expectation_result(name="sample-count"))
+    project_service, _ = install_common_mocks(monkeypatch, output_expectation_evaluation=evaluation)
+    projects_dir = tmp_path / "projects"
+    projects_dir.mkdir()
+    FakeTableIngester.instances.clear()
+    service = project_ingester_service(
+        project_service,
+        runtime_settings=settings(
+            tmp_path,
+            PROJECTS_DIR=projects_dir,
+            INGEST_OUTPUT_DIR=None,
+            INGEST_STAGING_TARGET_SCHEMA="public",
+        ),
+    )
+
+    result = await service.dry_run_project_tables("sead_change_request", authorized_project(), request())
+
+    assert result.success is True
+    assert [item.name for item in result.output_expectation_results] == ["sample-count"]
 
 
 @pytest.mark.asyncio
@@ -1475,7 +1647,7 @@ async def test_saved_default_and_explicit_system_id_keep_the_core_link_and_confi
     project_service = FakeProjectService(saved_direct_fk_project(value_source=value_source, foreign_keys=[{"entity": "location_type"}]))
 
     class ValidSpecification:
-        def __init__(self, _cfg) -> None:
+        def __init__(self, _cfg, expectations_sidecar=None) -> None:  # pylint: disable=unused-argument
             self.errors: list[str] = []
             self.warnings: list[str] = []
 
@@ -1540,7 +1712,7 @@ async def test_saved_direct_fk_declaration_errors_stop_before_normalization(
     project_service = FakeProjectService(saved_direct_fk_project(columns=columns, foreign_keys=foreign_keys))
 
     class ValidSpecification:
-        def __init__(self, _cfg) -> None:
+        def __init__(self, _cfg, expectations_sidecar=None) -> None:  # pylint: disable=unused-argument
             self.errors: list[str] = []
             self.warnings: list[str] = []
 
@@ -1665,6 +1837,7 @@ def _attach_group_context(
         }
     )
     updated = service._attach_local_only_approvals("sead_change_request", "pilot", config, mapping_catalog)
+    assert updated.extra is not None
     return updated.extra[TRUSTED_PROJECT_CONTEXT_KEY]
 
 

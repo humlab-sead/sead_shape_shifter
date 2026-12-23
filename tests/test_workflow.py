@@ -10,12 +10,22 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pandas as pd
 import pytest
+import yaml
 
 from src.model import ShapeShiftProject
 from src.normalizer import ShapeShifter
+from src.sidecars.expectations import ExpectationsSidecar, load_expectations_sidecar
 from src.workflow import normalize_project, workflow
 
 # pylint: disable=redefined-outer-name
+
+
+def use_sidecar(project: ShapeShiftProject, folder: Path, expectations: list[dict[str, Any]]) -> Path:
+    """Point a project at a real filename and write its expectations sidecar."""
+    project.filename = str(folder / "shapeshifter.yml")
+    sidecar = folder / "shapeshifter.expectations.yml"
+    sidecar.write_text(yaml.safe_dump({"expectations": expectations}), encoding="utf-8")
+    return sidecar
 
 
 @pytest.fixture
@@ -117,18 +127,22 @@ class TestNormalizeProject:
     @pytest.mark.asyncio
     @pytest.mark.parametrize(("translate", "drop_foreign_keys"), OPTION_COMBINATIONS)
     async def test_evaluates_expectations_before_optional_output_transformations(
-        self, workflow_project: ShapeShiftProject, translate: bool, drop_foreign_keys: bool
+        self, workflow_project: ShapeShiftProject, translate: bool, drop_foreign_keys: bool, tmp_path: Path
     ) -> None:
         """Metrics use normalized columns before foreign-key removal and translation."""
-        workflow_project.cfg["options"]["output_expectations"] = [
-            {
-                "name": "children-by-name",
-                "entity": "child",
-                "metric": "grouped_row_count",
-                "column": "child_name",
-                "groups": {"first": {"equals": 1}, "second": {"equals": 1}},
-            }
-        ]
+        use_sidecar(
+            workflow_project,
+            tmp_path,
+            [
+                {
+                    "name": "children-by-name",
+                    "entity": "child",
+                    "metric": "grouped_row_count",
+                    "column": "child_name",
+                    "groups": {"first": {"equals": 1}, "second": {"equals": 1}},
+                }
+            ],
+        )
 
         result = await normalize_project(
             workflow_project,
@@ -147,11 +161,13 @@ class TestNormalizeProject:
         assert ("parent_ref" in child.columns) is (not drop_foreign_keys)
 
     @pytest.mark.asyncio
-    async def test_incomplete_expected_entity_has_no_measurement(self, workflow_project: ShapeShiftProject) -> None:
+    async def test_incomplete_expected_entity_has_no_measurement(self, workflow_project: ShapeShiftProject, tmp_path: Path) -> None:
         """Evaluation records incomplete entities instead of measuring a partial table."""
-        workflow_project.cfg["options"]["output_expectations"] = [
-            {"name": "child-count", "entity": "child", "metric": "row_count", "equals": 2}
-        ]
+        use_sidecar(
+            workflow_project,
+            tmp_path,
+            [{"name": "child-count", "entity": "child", "metric": "row_count", "equals": 2}],
+        )
 
         with patch("src.workflow.ShapeShifter") as shapeshifter_cls:
             instance = shapeshifter_cls.return_value
@@ -226,12 +242,16 @@ class TestWorkflowContract:
     """workflow() keeps its file output and returns results only when expectations are configured."""
 
     @pytest.mark.asyncio
-    async def test_invalid_output_expectations_stop_before_normalization(self, workflow_project_config: dict[str, Any]) -> None:
+    async def test_invalid_output_expectations_stop_before_normalization(
+        self, workflow_project_config: dict[str, Any], tmp_path: Path
+    ) -> None:
         """Invalid declarations fail before the full workflow starts normalization."""
-        workflow_project_config["options"]["output_expectations"] = [
-            {"name": "missing-site", "entity": "missing", "metric": "row_count", "equals": 0}
-        ]
         project = ShapeShiftProject(cfg=workflow_project_config)
+        use_sidecar(
+            project,
+            tmp_path,
+            [{"name": "missing-site", "entity": "missing", "metric": "row_count", "equals": 0}],
+        )
         normalize = AsyncMock()
 
         with patch("src.workflow.normalize_project", normalize):
@@ -247,11 +267,34 @@ class TestWorkflowContract:
         normalize.assert_not_awaited()
 
     @pytest.mark.asyncio
-    async def test_valid_output_expectation_declaration_allows_workflow(self, workflow_project: ShapeShiftProject) -> None:
-        """A valid declaration leaves the existing normalize-and-store flow available."""
-        workflow_project.cfg["options"]["output_expectations"] = [
-            {"name": "child-count", "entity": "child", "metric": "row_count", "min": 1, "max": 2}
+    async def test_retired_options_key_stops_before_normalization(self, workflow_project_config: dict[str, Any]) -> None:
+        """The retired options key fails declaration validation with the replacement file named."""
+        workflow_project_config["options"]["output_expectations"] = [
+            {"name": "child-count", "entity": "child", "metric": "row_count", "equals": 2}
         ]
+        project = ShapeShiftProject(cfg=workflow_project_config)
+        normalize = AsyncMock()
+
+        with patch("src.workflow.normalize_project", normalize):
+            with pytest.raises(ValueError, match="shapeshifter.expectations.yml"):
+                await workflow(
+                    project,
+                    target="unused-target",
+                    translate=False,
+                    target_type="csv",
+                    drop_foreign_keys=False,
+                )
+
+        normalize.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_valid_output_expectation_declaration_allows_workflow(self, workflow_project: ShapeShiftProject, tmp_path: Path) -> None:
+        """A valid declaration leaves the existing normalize-and-store flow available."""
+        use_sidecar(
+            workflow_project,
+            tmp_path,
+            [{"name": "child-count", "entity": "child", "metric": "row_count", "min": 1, "max": 2}],
+        )
         normalized = Mock()
         evaluation = Mock()
         evaluation.passed = True
@@ -272,23 +315,30 @@ class TestWorkflowContract:
         call_args = normalize.await_args
         assert call_args is not None
         assert call_args.kwargs["check_output_expectations"] is True
+        sidecar = call_args.kwargs["expectations_sidecar"]
+        assert isinstance(sidecar, ExpectationsSidecar)
+        assert sidecar.expectations[0]["name"] == "child-count"
         normalized.store.assert_called_once_with(target="unused-target", mode="csv")
         assert returned is evaluation
 
     @pytest.mark.asyncio
     async def test_failed_expectations_prevent_store_and_shape_log(self, workflow_project: ShapeShiftProject, tmp_path: Path) -> None:
         """Every failing result is returned and neither writer runs."""
-        workflow_project.cfg["options"]["output_expectations"] = [
-            {"name": "parent-count", "entity": "parent", "metric": "row_count", "equals": 99},
-            {"name": "child-count", "entity": "child", "metric": "row_count", "equals": 99},
-            {
-                "name": "children-by-name",
-                "entity": "child",
-                "metric": "grouped_row_count",
-                "column": "child_name",
-                "groups": {"first": {"equals": 1}, "second": {"equals": 1}},
-            },
-        ]
+        use_sidecar(
+            workflow_project,
+            tmp_path,
+            [
+                {"name": "parent-count", "entity": "parent", "metric": "row_count", "equals": 99},
+                {"name": "child-count", "entity": "child", "metric": "row_count", "equals": 99},
+                {
+                    "name": "children-by-name",
+                    "entity": "child",
+                    "metric": "grouped_row_count",
+                    "column": "child_name",
+                    "groups": {"first": {"equals": 1}, "second": {"equals": 1}},
+                },
+            ],
+        )
         target = tmp_path / "out"
 
         with (
@@ -322,9 +372,11 @@ class TestWorkflowContract:
         self, workflow_project: ShapeShiftProject, translate: bool, drop_foreign_keys: bool, tmp_path: Path
     ) -> None:
         """Optional output transformations cannot allow output after a failed check."""
-        workflow_project.cfg["options"]["output_expectations"] = [
-            {"name": "child-count", "entity": "child", "metric": "row_count", "equals": 99}
-        ]
+        use_sidecar(
+            workflow_project,
+            tmp_path,
+            [{"name": "child-count", "entity": "child", "metric": "row_count", "equals": 99}],
+        )
         target = tmp_path / "out"
 
         with (
@@ -346,11 +398,13 @@ class TestWorkflowContract:
         assert not target.exists()
 
     @pytest.mark.asyncio
-    async def test_incomplete_expected_entity_prevents_write(self, workflow_project: ShapeShiftProject) -> None:
+    async def test_incomplete_expected_entity_prevents_write(self, workflow_project: ShapeShiftProject, tmp_path: Path) -> None:
         """An expected entity that did not finish normalization blocks both writers."""
-        workflow_project.cfg["options"]["output_expectations"] = [
-            {"name": "child-count", "entity": "child", "metric": "row_count", "equals": 2}
-        ]
+        use_sidecar(
+            workflow_project,
+            tmp_path,
+            [{"name": "child-count", "entity": "child", "metric": "row_count", "equals": 2}],
+        )
 
         with patch("src.workflow.ShapeShifter") as shapeshifter_cls:
             instance = shapeshifter_cls.return_value
@@ -376,11 +430,13 @@ class TestWorkflowContract:
         instance.log_shapes.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_unconfigured_incomplete_entity_fails_before_dispatch(self, workflow_project: ShapeShiftProject) -> None:
+    async def test_unconfigured_incomplete_entity_fails_before_dispatch(self, workflow_project: ShapeShiftProject, tmp_path: Path) -> None:
         """A partial run fails even when every configured check passes."""
-        workflow_project.cfg["options"]["output_expectations"] = [
-            {"name": "parent-count", "entity": "parent", "metric": "row_count", "equals": 2}
-        ]
+        use_sidecar(
+            workflow_project,
+            tmp_path,
+            [{"name": "parent-count", "entity": "parent", "metric": "row_count", "equals": 2}],
+        )
 
         with patch("src.workflow.ShapeShifter") as shapeshifter_cls:
             instance = shapeshifter_cls.return_value
@@ -401,6 +457,80 @@ class TestWorkflowContract:
 
         instance.store.assert_not_called()
         instance.log_shapes.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_sidecar_changed_after_validation_keeps_validated_declarations(
+        self, workflow_project: ShapeShiftProject, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """One read per full run means a later file change cannot alter the evaluated checks."""
+        sidecar_path = use_sidecar(
+            workflow_project,
+            tmp_path,
+            [{"name": "child-count", "entity": "child", "metric": "row_count", "equals": 2}],
+        )
+        load_count = 0
+        real_load = load_expectations_sidecar
+
+        def counting_load(project_filename: str | None) -> ExpectationsSidecar:
+            nonlocal load_count
+            load_count += 1
+            return real_load(project_filename)
+
+        monkeypatch.setattr("src.workflow.load_expectations_sidecar", counting_load)
+
+        async def mutate_during_normalization(**_kwargs: Any) -> None:
+            sidecar_path.unlink()
+            sidecar_path.write_text(
+                yaml.safe_dump({"expectations": [{"name": "child-count", "entity": "child", "metric": "row_count", "equals": 99}]}),
+                encoding="utf-8",
+            )
+
+        with patch("src.workflow.ShapeShifter") as shapeshifter_cls:
+            instance = shapeshifter_cls.return_value
+            instance.table_store = {"child": pd.DataFrame({"child_name": ["first", "second"]})}
+            instance.incomplete_entities = {}
+            instance.normalize = AsyncMock(side_effect=mutate_during_normalization)
+            instance.store = Mock()
+            instance.log_shapes = Mock()
+
+            returned = await workflow(
+                workflow_project,
+                target="unused-target",
+                translate=False,
+                target_type="csv",
+                drop_foreign_keys=False,
+            )
+
+        assert load_count == 1
+        assert returned is not None
+        assert returned.passed is True
+        assert returned.results[0].measured_value == 2
+        instance.store.assert_called_once()
+        instance.log_shapes.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_in_memory_project_never_probes_working_directory_sidecar(
+        self, workflow_project: ShapeShiftProject, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The default in-memory filename ignores a sidecar placed in the working directory."""
+        sidecar = tmp_path / "shapeshifter.expectations.yml"
+        sidecar.write_text(
+            yaml.safe_dump({"expectations": [{"name": "child-count", "entity": "child", "metric": "row_count", "equals": 99}]}),
+            encoding="utf-8",
+        )
+        monkeypatch.chdir(tmp_path)
+        target = tmp_path / "out"
+
+        returned = await workflow(
+            workflow_project,
+            target=str(target),
+            translate=False,
+            target_type="csv",
+            drop_foreign_keys=False,
+        )
+
+        assert returned is None
+        assert (target / "child.csv").exists()
 
     @pytest.mark.asyncio
     async def test_workflow_writes_csv_output_and_shape_log(self, workflow_project: ShapeShiftProject, tmp_path: Path) -> None:

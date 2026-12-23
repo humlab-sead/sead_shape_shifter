@@ -19,6 +19,7 @@ from backend.app.services.validation_service import ValidationService
 from src.dispatch import Dispatchers
 from src.model import ShapeShiftProject
 from src.path_resolution import resolve_contained_path
+from src.sidecars.expectations import ExpectationsSidecar, load_expectations_sidecar
 from src.specifications import CompositeProjectSpecification
 from src.specifications.output_expectations import OutputExpectationsSpecification
 from src.workflow import workflow
@@ -91,12 +92,13 @@ class ExecuteService:
 
             # Convert to core project using mapper (resolves file paths based on location field)
             core_project: ShapeShiftProject = ProjectMapper.to_core(project)
+            expectations_sidecar: ExpectationsSidecar = load_expectations_sidecar(core_project.filename)
 
             dispatcher_meta: DispatcherMetadata = next(d for d in self.get_dispatchers() if d.key == request.dispatcher_key)
             target_type = dispatcher_meta.target_type
 
             if request.run_validation:
-                is_satisfied, validation_errors = await self._validate_project(core_project)
+                is_satisfied, validation_errors = await self._validate_project(core_project, expectations_sidecar)
                 if not is_satisfied:
                     error_details = "\n".join(validation_errors) if validation_errors else "Project configuration validation failed"
                     return ExecuteResult(
@@ -111,7 +113,7 @@ class ExecuteService:
                         download_path=None,
                     )
             else:
-                expectation_specification = OutputExpectationsSpecification(core_project.cfg)
+                expectation_specification = OutputExpectationsSpecification(core_project.cfg, expectations_sidecar)
                 if not expectation_specification.is_satisfied_by():
                     error_details = "\n".join(str(error) for error in expectation_specification.errors)
                     for error in expectation_specification.errors:
@@ -147,6 +149,7 @@ class ExecuteService:
                 drop_foreign_keys=request.drop_foreign_keys,
                 default_entity=request.default_entity,
                 env_file=None,  # Already resolved in project
+                expectations_sidecar=expectations_sidecar,
             )
 
             output_expectation_results = OutputExpectationMapper.to_api_results(expectation_evaluation)
@@ -197,17 +200,22 @@ class ExecuteService:
                 download_path=None,
             )
 
-    async def _validate_project(self, project: ShapeShiftProject) -> tuple[bool, list[str]]:
+    async def _validate_project(
+        self,
+        project: ShapeShiftProject,
+        expectations_sidecar: ExpectationsSidecar,
+    ) -> tuple[bool, list[str]]:
         """Run project validation.
 
         Args:
             project: Project to validate
+            expectations_sidecar: Declarations loaded once for this run
 
         Returns:
             Tuple of (validation_passed, list_of_error_messages)
         """
         try:
-            specification = CompositeProjectSpecification(project.cfg)
+            specification = CompositeProjectSpecification(project.cfg, expectations_sidecar=expectations_sidecar)
             is_valid: bool = specification.is_satisfied_by()
 
             if not is_valid:

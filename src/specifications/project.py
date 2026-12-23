@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any
 from loguru import logger
 
 from src.model import TableConfig
+from src.sidecars.expectations import ExpectationsSidecar
 from src.specifications.output_expectations import OutputExpectationsSpecification
 from src.utility import dotget
 
@@ -259,9 +260,11 @@ class CompositeProjectSpecification(ProjectSpecification):
         project_cfg: dict[str, Any],
         specifications: list[ProjectSpecification] | None = None,
         mapping_catalog: MappingCatalog | None = None,
+        expectations_sidecar: ExpectationsSidecar | None = None,
     ) -> None:
         super().__init__(project_cfg)
         self._mapping_catalog: MappingCatalog | None = mapping_catalog
+        self._expectations_sidecar: ExpectationsSidecar | None = expectations_sidecar
         self.specifications: list[ProjectSpecification] = specifications or self.get_default_specifications()
 
     def get_default_specifications(self) -> list[ProjectSpecification]:
@@ -274,7 +277,7 @@ class CompositeProjectSpecification(ProjectSpecification):
         """
         return [
             EntitiesSpecification(self.project_cfg),
-            OutputExpectationsSpecification(self.project_cfg),
+            OutputExpectationsSpecification(self.project_cfg, self._expectations_sidecar),
             CircularDependencySpecification(self.project_cfg),
             DataSourceExistsSpecification(self.project_cfg),
             ForeignKeyValueSourceSpecification(self.project_cfg),

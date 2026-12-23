@@ -3977,7 +3977,7 @@ class TestDryRunUnexpectedFailureCleanup:
             with pytest.raises(RuntimeError, match="planning broke"):
                 await ingest_bundle(ingester, validate_first=False)
 
-        assert sims_client.resolve_items == []
+        assert not sims_client.resolve_items
         assert not list(tmp_path.iterdir())
 
     @pytest.mark.asyncio

@@ -46,9 +46,11 @@ from backend.app.services.reconciliation.mapping_manager import EntityMappingMan
 from ingesters.sead_change_request.contracts import TrustedProjectContext
 from ingesters.sead_change_request.input_resolution import STAGING_TARGET_SCHEMA_KEY, TRUSTED_PROJECT_CONTEXT_KEY
 from ingesters.sead_change_request.sql_builder import INLINE_STAGING_DEPLOY_ARTIFACT_STRATEGY
+from src.model import ShapeShiftProject
 from src.path_resolution import resolve_contained_path
 from src.reconciliation.mapping_model import Alias, Link, LinkOwner, LinkSource, LocalOnlyApproval, MappingCatalog
 from src.reconciliation.model import DecisionStatus, EntityResolutionCatalog
+from src.sidecars.expectations import ExpectationsSidecar, load_expectations_sidecar
 from src.specifications import CompositeProjectSpecification
 from src.target_model.conformance import ConformanceIssue, ForeignKeyValueSourceConformanceValidator
 from src.target_model.models import TargetModel
@@ -92,7 +94,7 @@ class ProjectIngesterService:
     ) -> ValidateResponse:
         """Validate normalized tables from the authorized saved project."""
         project_name = self._guard_project_call(authorized_project, request)
-        project, core_project, project_warnings, project_error = self._load_validated_project(project_name)
+        project, core_project, project_warnings, project_error, _ = self._load_validated_project(project_name)
         if project_error:
             return ValidateResponse(is_valid=False, errors=project_error, warnings=project_warnings)
 
@@ -241,7 +243,7 @@ class ProjectIngesterService:
 
         Uses INGEST_OUTPUT_DIR when ``output_folder`` is not given.
         """
-        project, core_project, project_warnings, project_error = self._load_validated_project(project_name)
+        project, core_project, project_warnings, project_error, expectations_sidecar = self._load_validated_project(project_name)
         if project_error:
             return self._ingestion_failure("Project validation failed", project_error)
 
@@ -261,6 +263,7 @@ class ProjectIngesterService:
             default_entity=request.default_entity,
             env_file=None,
             check_output_expectations=True,
+            expectations_sidecar=expectations_sidecar,
         )
         evaluation = shapeshifter.output_expectation_evaluation
         expectation_results = OutputExpectationMapper.to_api_results(evaluation)
@@ -326,22 +329,27 @@ class ProjectIngesterService:
     def _load_validated_project(
         self,
         project_name: str,
-    ) -> tuple[Project, Any, list[str], list[str]]:
-        """Load and validate one saved project before normalization or ingester work."""
+    ) -> tuple[Project, Any, list[str], list[str], ExpectationsSidecar]:
+        """Load and validate one saved project before normalization or ingester work.
+
+        Returns the API project, mapped core project, validation messages, and the
+        expectations sidecar loaded once for the caller.
+        """
         project = self.project_service.load_project(project_name)
         try:
-            core_project = ProjectMapper.to_core(project)
-            specification = CompositeProjectSpecification(core_project.cfg)
-            is_valid = specification.is_satisfied_by()
-            errors = [str(error) for error in specification.errors]
-            warnings = [str(warning) for warning in specification.warnings]
+            core_project: ShapeShiftProject = ProjectMapper.to_core(project)
+            expectations_sidecar: ExpectationsSidecar = load_expectations_sidecar(core_project.filename)
+            specification = CompositeProjectSpecification(core_project.cfg, expectations_sidecar=expectations_sidecar)
+            is_valid: bool = specification.is_satisfied_by()
+            errors: list[str] = [str(error) for error in specification.errors]
+            warnings: list[str] = [str(warning) for warning in specification.warnings]
         except Exception as exc:  # pylint: disable=broad-except
             logger.exception("Project validation failed for '{}'", project_name)
-            return project, None, [], [f"Project configuration validation failed: {exc}"]
+            return project, None, [], [f"Project configuration validation failed: {exc}"], ExpectationsSidecar()
 
         if not is_valid or errors:
-            return project, core_project, warnings, errors or ["Project configuration validation failed"]
-        return project, core_project, warnings, []
+            return project, core_project, warnings, errors or ["Project configuration validation failed"], expectations_sidecar
+        return project, core_project, warnings, [], expectations_sidecar
 
     @staticmethod
     def _get_table_ingester(key: str) -> type[ConfiguredTableIngester] | ValidateResponse:

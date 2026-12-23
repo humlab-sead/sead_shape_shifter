@@ -1,15 +1,18 @@
 """Tests for mandatory output expectation declaration checks during execution."""
 
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, Literal
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+import yaml
 
 from backend.app.authorization.models import Action, AuthorizedResource, Principal, ResourceRecord, ResourceType
 from backend.app.models.execute import DispatcherMetadata, ExecuteRequest
 from backend.app.models.project import Project, ProjectMetadata
+from backend.app.services import execute_service
 from backend.app.services.execute_service import ExecuteService
 from src.output_expectations import OutputExpectationEvaluation, OutputExpectationResult
 
@@ -25,13 +28,20 @@ class FakeProjectService:
         return self.project
 
 
-def api_project(*, output_expectations: list[dict] | None) -> Project:
-    """Build a project that passes the existing structural checks."""
+def api_project(
+    tmp_path: Path,
+    *,
+    sidecar_expectations: list[dict] | None = None,
+    retired_expectations: list[dict] | None = None,
+) -> Project:
+    """Build a project with a real filename and optional sidecar or retired options key."""
     options: dict[str, Any] = {"data_sources": {"db1": {"driver": "postgresql"}}}
-    if output_expectations is not None:
-        options["output_expectations"] = output_expectations or []
+    if retired_expectations is not None:
+        options["output_expectations"] = retired_expectations
+    if sidecar_expectations is not None:
+        (tmp_path / "shapeshifter.expectations.yml").write_text(yaml.safe_dump({"expectations": sidecar_expectations}), encoding="utf-8")
     return Project(
-        metadata=ProjectMetadata(name="pilot", entity_count=1),
+        metadata=ProjectMetadata(name="pilot", entity_count=1, file_path=str(tmp_path / "shapeshifter.yml")),
         entities={
             "site": {
                 "type": "sql",
@@ -105,13 +115,50 @@ def configure_execution_mocks(monkeypatch: pytest.MonkeyPatch, service: ExecuteS
 @pytest.mark.parametrize(("run_validation", "expected_validation"), [(False, None), (True, False)])
 async def test_invalid_expectations_fail_before_output_target_or_workflow(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
     run_validation: bool,
     expected_validation: bool | None,
 ) -> None:
     """Declaration errors stop output setup whether optional validation is enabled or not."""
     service = ExecuteService(
         project_service=FakeProjectService(  # type: ignore
-            api_project(output_expectations=[{"name": "missing-site", "entity": "missing", "metric": "row_count", "equals": 0}])
+            api_project(
+                tmp_path,
+                sidecar_expectations=[{"name": "missing-site", "entity": "missing", "metric": "row_count", "equals": 0}],
+            )
+        )
+    )
+    workflow = AsyncMock()
+    resolved_targets = configure_execution_mocks(monkeypatch, service, workflow)
+
+    result = await service.execute_workflow(authorized_project(), request(run_validation=run_validation))
+
+    assert result.success is False
+    assert result.validation_passed is expected_validation
+    assert "shapeshifter.expectations.yml: expectations[0].entity" in (result.error_details or "")
+    assert not resolved_targets
+    workflow.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("run_validation", "expected_validation"), [(False, None), (True, False)])
+@pytest.mark.parametrize("sidecar_exists", [False, True])
+async def test_retired_expectation_options_key_fails_before_output_target_or_workflow(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    run_validation: bool,
+    expected_validation: bool | None,
+    sidecar_exists: bool,
+) -> None:
+    """The retired options key fails with the replacement named, with or without a sidecar."""
+    expectations = [{"name": "site-count", "entity": "site", "metric": "row_count", "equals": 1}]
+    service = ExecuteService(
+        project_service=FakeProjectService(  # type: ignore
+            api_project(
+                tmp_path,
+                sidecar_expectations=expectations if sidecar_exists else None,
+                retired_expectations=expectations,
+            )
         )
     )
     workflow = AsyncMock()
@@ -122,8 +169,69 @@ async def test_invalid_expectations_fail_before_output_target_or_workflow(
     assert result.success is False
     assert result.validation_passed is expected_validation
     assert "options.output_expectations" in (result.error_details or "")
+    assert "shapeshifter.expectations.yml" in (result.error_details or "")
     assert not resolved_targets
     workflow.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_malformed_sidecar_expectation_fails_with_validation_disabled(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """A broken sidecar blocks execution with optional validation off and names the file."""
+    (tmp_path / "shapeshifter.expectations.yml").write_text("expectations: [unclosed\n", encoding="utf-8")
+    service = ExecuteService(project_service=FakeProjectService(api_project(tmp_path)))  # type: ignore
+    workflow = AsyncMock()
+    resolved_targets = configure_execution_mocks(monkeypatch, service, workflow)
+
+    result = await service.execute_workflow(authorized_project(), request(run_validation=False))
+
+    assert result.success is False
+    assert "shapeshifter.expectations.yml" in (result.error_details or "")
+    assert not resolved_targets
+    workflow.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_expectation_sidecar_snapshot_is_shared_between_validation_and_workflow(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A full run reads the sidecar once, and a later file deletion cannot change the run."""
+    service = ExecuteService(
+        project_service=FakeProjectService(  # type: ignore
+            api_project(
+                tmp_path,
+                sidecar_expectations=[{"name": "site-count", "entity": "site", "metric": "row_count", "equals": 1}],
+            )
+        )
+    )
+    workflow = AsyncMock(return_value=None)
+    configure_execution_mocks(monkeypatch, service, workflow)
+    sidecar_path = tmp_path / "shapeshifter.expectations.yml"
+    real_load = execute_service.load_expectations_sidecar
+    load_count = 0
+
+    def counting_load(project_filename: str | None):
+        nonlocal load_count
+        load_count += 1
+        return real_load(project_filename)
+
+    real_validate = ExecuteService._validate_project
+
+    async def validating_then_removing(self, project, expectations_sidecar):
+        validation = await real_validate(self, project, expectations_sidecar)
+        sidecar_path.unlink()
+        return validation
+
+    monkeypatch.setattr(execute_service, "load_expectations_sidecar", counting_load)
+    monkeypatch.setattr(ExecuteService, "_validate_project", validating_then_removing)
+
+    result = await service.execute_workflow(authorized_project(), request(run_validation=True))
+
+    assert result.success is True
+    assert load_count == 1
+    assert workflow.await_args is not None
+    passed_snapshot = workflow.await_args.kwargs["expectations_sidecar"]
+    assert passed_snapshot.expectations[0]["name"] == "site-count"
+    assert not sidecar_path.exists()
 
 
 @pytest.mark.asyncio
@@ -138,12 +246,13 @@ async def test_invalid_expectations_fail_before_output_target_or_workflow(
 )
 async def test_valid_or_absent_expectations_preserve_execution_validation_behavior(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
     expectations: list[dict] | None,
     run_validation: bool,
     expected_validation: bool | None,
 ) -> None:
     """Valid declarations do not alter normal execution or optional validation status."""
-    service = ExecuteService(project_service=FakeProjectService(api_project(output_expectations=expectations)))  # type: ignore
+    service = ExecuteService(project_service=FakeProjectService(api_project(tmp_path, sidecar_expectations=expectations)))  # type: ignore
     workflow = AsyncMock()
     workflow.return_value = None
     resolved_targets = configure_execution_mocks(monkeypatch, service, workflow)
@@ -161,13 +270,17 @@ async def test_valid_or_absent_expectations_preserve_execution_validation_behavi
 @pytest.mark.parametrize(("run_validation", "expected_validation"), [(False, None), (True, True)])
 async def test_expectation_mismatch_returns_failed_execution_with_all_results(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
     run_validation: bool,
     expected_validation: bool | None,
 ) -> None:
     """A failed check reports every result, no download path, and unchanged validation status."""
     service = ExecuteService(
         project_service=FakeProjectService(  # type: ignore
-            api_project(output_expectations=[{"name": "site-count", "entity": "site", "metric": "row_count", "equals": 1}])
+            api_project(
+                tmp_path,
+                sidecar_expectations=[{"name": "site-count", "entity": "site", "metric": "row_count", "equals": 1}],
+            )
         )
     )
     workflow = AsyncMock()
@@ -219,11 +332,14 @@ async def test_expectation_mismatch_returns_failed_execution_with_all_results(
 
 
 @pytest.mark.asyncio
-async def test_passing_expectations_return_results_on_success(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_passing_expectations_return_results_on_success(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """A passing run still returns every result with its measurement and limit."""
     service = ExecuteService(
         project_service=FakeProjectService(  # type: ignore
-            api_project(output_expectations=[{"name": "site-count", "entity": "site", "metric": "row_count", "min": 1, "max": 3}])
+            api_project(
+                tmp_path,
+                sidecar_expectations=[{"name": "site-count", "entity": "site", "metric": "row_count", "min": 1, "max": 3}],
+            )
         )
     )
     workflow = AsyncMock()

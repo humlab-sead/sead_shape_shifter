@@ -241,13 +241,19 @@ class TestFileManager:
 
         assert not project_file.exists()
 
-    @pytest.mark.parametrize("filename", ["../outside.xlsx", "shapeshifter.yml"])
+    @pytest.mark.parametrize("filename", ["../outside.xlsx", "shapeshifter.yml", "shapeshifter.expectations.yml"])
     def test_delete_project_file_rejects_paths_and_project_config(self, file_manager: FileManager, sample_project: Path, filename: str):
-        """Deletion cannot escape the project directory or remove its configuration."""
+        """Deletion cannot escape the project directory or remove project configuration files."""
+        protected_file = sample_project / filename
+        if filename == "shapeshifter.expectations.yml":
+            protected_file.write_text("expectations: []\n", encoding="utf-8")
+
         with pytest.raises(BadRequestError):
             file_manager.delete_project_file("test_project", filename)
 
         assert (sample_project / "shapeshifter.yml").exists()
+        if filename == "shapeshifter.expectations.yml":
+            assert protected_file.exists()
 
     def test_delete_project_file_missing_file_raises_not_found(self, file_manager: FileManager, sample_project: Path):
         """Deleting a missing project file returns a not-found error."""
