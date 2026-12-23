@@ -67,7 +67,6 @@ declare module 'vue' {
     ReconciliationInfoTable: typeof import('./components/reconciliation/ReconciliationInfoTable.vue')['default']
     ReconciliationProgressDialog: typeof import('./components/reconciliation/ReconciliationProgressDialog.vue')['default']
     ReconciliationReview: typeof import('./components/reconciliation/ReconciliationReview.vue')['default']
-    ReconciliationStatsCard: typeof import('./components/reconciliation/ReconciliationStatsCard.vue')['default']
     ReconciliationView: typeof import('./components/reconciliation/ReconciliationView.vue')['default']
     RecordBrowsePanel: typeof import('./components/reconciliation/RecordBrowsePanel.vue')['default']
     RecordSearchPanel: typeof import('./components/reconciliation/RecordSearchPanel.vue')['default']
