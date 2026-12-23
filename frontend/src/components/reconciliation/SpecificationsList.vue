@@ -19,13 +19,8 @@
 
         <!-- Empty State -->
         <v-alert v-else-if="specifications.length === 0" type="info" variant="tonal" class="mb-4">
-          <div class="d-flex align-center">
-            <v-icon start>mdi-information</v-icon>
-            <div>
-              <div class="font-weight-bold">No specifications configured</div>
-              <div class="text-caption">Add your first reconciliation specification to get started</div>
-            </div>
-          </div>
+          <div class="font-weight-bold">No specifications configured</div>
+          <div class="text-caption">Add your first reconciliation specification to get started</div>
         </v-alert>
 
         <!-- Data Table -->

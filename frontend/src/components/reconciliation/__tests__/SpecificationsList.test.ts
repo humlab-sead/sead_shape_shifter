@@ -145,6 +145,16 @@ describe('SpecificationsList', () => {
     apiMocks.listSpecifications.mockReset()
   })
 
+  it('shows one icon in the notice for an empty list', async () => {
+    reconciliationStore.specifications = []
+
+    const wrapper = await mountList()
+
+    const notice = wrapper.findComponent(components.VAlert)
+    expect(notice.text()).toContain('No specifications configured')
+    expect(notice.findAllComponents(components.VIcon)).toHaveLength(1)
+  })
+
   it('reports the actual number of removed owned links', async () => {
     const wrapper = await mountList()
 
