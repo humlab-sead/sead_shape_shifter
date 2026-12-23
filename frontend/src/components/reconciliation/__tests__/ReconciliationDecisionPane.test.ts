@@ -552,7 +552,7 @@ describe('ReconciliationDecisionPane', () => {
       expect(drafts.rowDrafts.value.B?.notes).toBe(note)
 
       await click('pane-tab-browse')
-      expect(pane.find('[data-testid="pane-notes"] textarea').element.value).toBe(note)
+      expect(pane.get<HTMLTextAreaElement>('[data-testid="pane-notes"] textarea').element.value).toBe(note)
     })
 
     async function search(query: string) {
