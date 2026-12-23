@@ -35,12 +35,7 @@
 
     <!-- Data Sources List -->
     <v-list v-else>
-      <v-list-item
-        v-for="source in connectedSources"
-        :key="source.name"
-        :title="source.name"
-        :subtitle="source.reference"
-      >
+      <v-list-item v-for="source in connectedSources" :key="source.name">
         <template #prepend>
           <v-avatar :color="getSourceColor(source.reference)" variant="tonal">
             <v-icon :icon="getSourceIcon(source.reference)" />
@@ -66,14 +61,18 @@
           </div>
         </template>
 
-        <v-list-item-subtitle v-if="source.details" class="mt-1">
-          <v-chip size="x-small" variant="outlined" class="mr-1">
-            {{ source.details.driver }}
-          </v-chip>
-          <span v-if="source.details.host" class="text-caption">
-            {{ source.details.host }}
-          </span>
-        </v-list-item-subtitle>
+        <div class="d-flex align-center flex-wrap ga-3">
+          <v-list-item-title>{{ source.name }}</v-list-item-title>
+          <v-list-item-subtitle>{{ source.reference }}</v-list-item-subtitle>
+          <template v-if="source.details">
+            <v-chip size="x-small" variant="outlined">
+              {{ source.details.driver }}
+            </v-chip>
+            <span v-if="source.details.host" class="text-caption text-medium-emphasis">
+              {{ source.details.host }}
+            </span>
+          </template>
+        </div>
       </v-list-item>
     </v-list>
 
