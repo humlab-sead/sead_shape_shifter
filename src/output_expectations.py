@@ -1,6 +1,6 @@
 """Measure configured output expectations against normalized tables."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -36,11 +36,12 @@ def evaluate_output_expectations(
     project: ShapeShiftProject,
     tables: Mapping[str, pd.DataFrame],
     incomplete_entities: Mapping[str, str],
+    expectations: Sequence[Mapping[str, Any]],
 ) -> OutputExpectationEvaluation:
     """Measure configured expectations from completed in-memory entity tables."""
     results: list[OutputExpectationResult] = []
 
-    for expectation in project.options.get("output_expectations", []):
+    for expectation in expectations:
         name: str = expectation["name"]
         entity: str = expectation["entity"]
         metric: str = expectation["metric"]

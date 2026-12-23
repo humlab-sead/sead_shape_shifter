@@ -46,10 +46,15 @@ entities:          # Entity definitions   (required)
 options:           # Global options (optional)
   translations:    # Column name translations
   data_sources:    # named data sources associated to this project
-  output_expectations:  # Expected counts checked on full-run output
   fixed_entity_types:  # Project-level fixed-entity type conventions (optional)
   mappings:        # (Legacy) Remote entity mappings — use shapeshifter.mapping.yml sidecar instead
 ```
+
+A project folder can also contain fixed-name sidecar files beside `shapeshifter.yml`:
+
+- `shapeshifter.mapping.yml` — remote entity mappings for reconciliation.
+- `shapeshifter.tasks.yml` — entity progress tracking and flags.
+- `shapeshifter.expectations.yml` — output expectations checked on full runs; see [Output Expectations](#output-expectations).
 
 ---
 
@@ -2562,33 +2567,37 @@ Runtime behavior is strict only when a type is explicitly active through `column
 
 ### Output Expectations
 
-`options.output_expectations` declares count checks for full-run entity output. These declarations are validated as project configuration before dispatcher execution or project-table ingestion, even when optional pre-run validation is disabled.
+Output expectations are declared in `shapeshifter.expectations.yml` in the project folder beside `shapeshifter.yml`. There is one expectations file per project. The file contains a top-level `expectations` list; unknown top-level keys fail validation. Values are read as written, without `@include`, `@load`, `@value`, or environment variable resolution.
 
-During a full dispatcher run, Shape Shifter measures each configured expectation against the complete normalized output before optional foreign-key removal or column translation. A failed check is an execution validation failure: the run reports every result, writes no dispatcher output, and the CLI exits unsuccessfully. Full execution API responses include `output_expectation_results` on success and on failure; that status stays separate from optional pre-run `validation_passed`.
+If the file is missing, no checks run and no error or warning is reported. Removing the file from the project folder deliberately disables the checks without changing `shapeshifter.yml`. The retired `options.output_expectations` key is an error that names `shapeshifter.expectations.yml`; it is not used as a fallback. A project that exists only in memory (`in-memory-config.yml`) never probes the working directory for a sidecar.
 
-Full project-table ingestion evaluates the same checks against the same pre-translation output and behaves the same way: it reports every result in `output_expectation_results`, ingests no tables when a check fails or when an entity is incomplete, and keeps those results on downstream ingestion failures. Declaration errors stay distinct from execution mismatches, and a passing check does not make downstream writes atomic. Validation-only requests, previews, samples, entity materialization, and partial-entity runs do not evaluate output expectations.
+These declarations are validated as project configuration before dispatcher execution or project-table ingestion, even when optional pre-run validation is disabled. Project validation reports the same declaration errors without evaluating output.
+
+During a full dispatcher run, Shape Shifter reads and parses the sidecar once, validates those declarations, and measures each configured expectation against the complete normalized output before optional foreign-key removal or column translation. A failed check is an execution validation failure: the run reports every result, writes no dispatcher output, and the CLI exits unsuccessfully. Full execution API responses include `output_expectation_results` on success and on failure; that status stays separate from optional pre-run `validation_passed`.
+
+Full project-table ingestion evaluates the same checks against the same pre-translation output and behaves the same way: it reports every result in `output_expectation_results`, ingests no tables when a check fails or when an entity is incomplete, and keeps those results on downstream ingestion failures. A project-table ingestion dry run shares ingestion preparation and reports the same `output_expectation_results`. Declaration errors stay distinct from execution mismatches, and a passing check does not make downstream writes atomic. Validation-only requests, previews, samples, entity materialization, and partial-entity runs do not evaluate output expectations.
 
 ```yaml
-options:
-  output_expectations:
-    - name: expected-site-count
-      entity: site
-      metric: row_count
-      equals: 7
-    - name: dataset-count-range
-      entity: dataset
-      metric: distinct_key_count
-      min: 10
-      max: 15
-    - name: sites-by-project
-      entity: site
-      metric: grouped_row_count
-      column: Projekt
-      groups:
-        "19_0013":
-          min: 1
-        "19_0014":
-          min: 1
+# shapeshifter.expectations.yml
+expectations:
+  - name: expected-site-count
+    entity: site
+    metric: row_count
+    equals: 7
+  - name: dataset-count-range
+    entity: dataset
+    metric: distinct_key_count
+    min: 10
+    max: 15
+  - name: sites-by-project
+    entity: site
+    metric: grouped_row_count
+    column: Projekt
+    groups:
+      "19_0013":
+        min: 1
+      "19_0014":
+        min: 1
 ```
 
 Each expectation must have a unique, non-empty `name`, a configured `entity`, and one supported `metric`:

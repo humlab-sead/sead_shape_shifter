@@ -174,6 +174,46 @@ class TestMaterializeEntity:
                     mock_project_service.save_project.assert_called_once()
 
     @pytest.mark.asyncio
+    async def test_materialize_inline_explicit_expectation_sidecar_is_not_evaluated(
+        self,
+        materialization_service,
+        mock_project_service,
+        mock_api_project,
+        mock_core_project,
+        mock_table_config,
+        sample_dataframe,
+        tmp_path,
+        monkeypatch,
+    ):
+        """Materialization never evaluates full-run output expectations."""
+        (tmp_path / "shapeshifter.expectations.yml").write_text(
+            "expectations:\n  - name: location-count\n    entity: location\n    metric: row_count\n    equals: 99\n",
+            encoding="utf-8",
+        )
+        mock_core_project.filename = str(tmp_path / "shapeshifter.yml")
+        mock_project_service.load_project.return_value = mock_api_project
+        mock_project_service.save_project = Mock()
+
+        def fail_evaluation(*_args, **_kwargs):
+            raise AssertionError("Materialization must not evaluate output expectations")
+
+        monkeypatch.setattr("src.output_expectations.evaluate_output_expectations", fail_evaluation)
+        monkeypatch.setattr("src.workflow.evaluate_output_expectations", fail_evaluation)
+        mock_spec = MagicMock(spec=CanMaterializeSpecification)
+        mock_spec.is_satisfied_by.return_value = True
+        mock_shapeshifter = MagicMock(spec=ShapeShifter)
+        mock_shapeshifter.table_store = {"location": sample_dataframe}
+
+        with patch.object(ProjectMapper, "to_core", return_value=mock_core_project):
+            with patch("backend.app.services.materialization_service.CanMaterializeSpecification", return_value=mock_spec):
+                with patch("backend.app.services.materialization_service.ShapeShifter", return_value=mock_shapeshifter):
+                    result = await materialization_service.materialize_entity("test-project", "location", "inline")
+
+        assert result.success
+        assert result.entity_name == "location"
+        mock_project_service.save_project.assert_called_once()
+
+    @pytest.mark.asyncio
     async def test_materialize_snapshots_api_form_into_source_state(
         self, materialization_service, mock_project_service, mock_api_project, mock_core_project, mock_table_config, sample_dataframe
     ):

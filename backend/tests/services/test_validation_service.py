@@ -34,6 +34,22 @@ FIXED_PROVIDER_ENTITY = {
 """Fixed data provider row required of every project bound to a provider-schema pair."""
 
 
+def valid_project_configuration() -> dict:
+    """Build a minimal project configuration that passes structural validation."""
+    return {
+        "metadata": {
+            "type": "shapeshifter-project",
+            "name": "test",
+            "data_provider_code": "test-provider",
+            "provider_schema": "schema-one",
+        },
+        "entities": {
+            "data_provider": FIXED_PROVIDER_ENTITY,
+            "site": {"type": "entity", "keys": ["site_id"], "columns": ["site_id", "name"]},
+        },
+    }
+
+
 @pytest.fixture
 def validation_service():
     """Create ValidationService instance."""
@@ -111,6 +127,71 @@ class TestValidationServiceBasic:
 
         assert result.is_valid is True
         assert result.error_count == 0
+
+    def test_reports_sidecar_expectation_declaration_errors_with_file_field_paths(self, validation_service, tmp_path):
+        """Explicit validation reports the same sidecar field path as a full-run check."""
+        sidecar = tmp_path / "shapeshifter.expectations.yml"
+        sidecar.write_text(
+            "expectations:\n  - name: bad\n    entity: missing\n    metric: row_count\n    equals: 1\n",
+            encoding="utf-8",
+        )
+
+        result = validation_service.validate_project(valid_project_configuration(), source_path=str(tmp_path / "shapeshifter.yml"))
+
+        assert result.is_valid is False
+        issue = next(error for error in result.errors if error.code == "OUTPUT_EXPECTATION_INVALID")
+        assert issue.field == "shapeshifter.expectations.yml: expectations[0].entity"
+
+    def test_reports_malformed_sidecar_expectation_with_file_field(self, validation_service, tmp_path):
+        """A broken sidecar is reported as a declaration error naming the file."""
+        (tmp_path / "shapeshifter.expectations.yml").write_text("expectations: [unclosed\n", encoding="utf-8")
+
+        result = validation_service.validate_project(valid_project_configuration(), source_path=str(tmp_path / "shapeshifter.yml"))
+
+        assert result.is_valid is False
+        issue = next(error for error in result.errors if error.code == "OUTPUT_EXPECTATION_INVALID")
+        assert issue.field == "shapeshifter.expectations.yml"
+        assert "shapeshifter.expectations.yml" in issue.message
+
+    def test_reports_retired_expectation_options_key_with_replacement_file(self, validation_service):
+        """The retired options key fails validation and names the sidecar replacement."""
+        config = valid_project_configuration()
+        config["options"] = {"output_expectations": []}
+
+        result = validation_service.validate_project(config)
+
+        assert result.is_valid is False
+        issue = next(error for error in result.errors if error.code == "OUTPUT_EXPECTATION_INVALID")
+        assert issue.field == "options.output_expectations"
+        assert "shapeshifter.expectations.yml" in issue.message
+
+    def test_sidecar_expectation_validation_without_source_path_does_not_probe_working_directory(
+        self, validation_service, tmp_path, monkeypatch
+    ):
+        """A missing source path must not read a sidecar from the working directory."""
+        (tmp_path / "shapeshifter.expectations.yml").write_text("expectations: [unclosed\n", encoding="utf-8")
+        monkeypatch.chdir(tmp_path)
+
+        result = validation_service.validate_project(valid_project_configuration())
+
+        assert result.is_valid is True
+
+    def test_expectation_validation_reports_sidecar_errors_without_evaluating_output(self, validation_service, tmp_path, monkeypatch):
+        """Explicit project validation never measures output tables."""
+        (tmp_path / "shapeshifter.expectations.yml").write_text(
+            "expectations:\n  - name: site-count\n    entity: site\n    metric: row_count\n    equals: 1\n",
+            encoding="utf-8",
+        )
+
+        def fail_evaluation(*_args, **_kwargs):
+            raise AssertionError("Validation must not evaluate output expectations")
+
+        monkeypatch.setattr("src.output_expectations.evaluate_output_expectations", fail_evaluation)
+        monkeypatch.setattr("src.workflow.evaluate_output_expectations", fail_evaluation)
+
+        result = validation_service.validate_project(valid_project_configuration(), source_path=str(tmp_path / "shapeshifter.yml"))
+
+        assert result.is_valid is True
 
 
 class TestValidationServiceErrors:

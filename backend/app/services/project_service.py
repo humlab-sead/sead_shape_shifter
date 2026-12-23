@@ -33,6 +33,7 @@ from backend.app.services.project_provider_binding_service import (
 from backend.app.services.task_list_sidecar_manager import TaskListSidecarManager
 from backend.app.services.yaml_service import YamlLoadError, YamlSaveError, YamlService, get_yaml_service
 from src.path_resolution import resolve_contained_path
+from src.sidecars.expectations import SIDECAR_FILENAME as EXPECTATIONS_SIDECAR_FILENAME
 
 
 class ProjectYamlSpecification:
@@ -1112,6 +1113,7 @@ class ProjectService:
                 location="project",
             )
             for file in local_files
+            if file.name != EXPECTATIONS_SIDECAR_FILENAME
         ]
         shared_dir: Path = Path(settings.GLOBAL_TARGET_MODEL_DIR)
 

@@ -23,7 +23,7 @@ Specifications live in `src/specifications/` — pure Core with no backend impor
 | `foreign_key.py` | FK configuration integrity |
 | `materialize.py` | `CanMaterializeSpecification` — pre-flight check before materialization |
 | `fd.py` | Functional dependency checks |
-| `output_expectations.py` | Checks `options.output_expectations` declarations |
+| `output_expectations.py` | Checks `shapeshifter.expectations.yml` declarations and rejects the retired `options.output_expectations` key |
 
 ## Base Classes
 

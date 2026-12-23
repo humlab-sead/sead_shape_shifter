@@ -1,5 +1,3 @@
-from typing import Any
-
 import pandas as pd
 import pytest
 
@@ -7,7 +5,7 @@ from src.model import ShapeShiftProject
 from src.output_expectations import evaluate_output_expectations
 
 
-def project_with(expectations: list[dict[str, Any]]) -> ShapeShiftProject:
+def project_with() -> ShapeShiftProject:
     """Build an in-memory project with valid business-key declarations."""
     return ShapeShiftProject(
         cfg={
@@ -16,18 +14,19 @@ def project_with(expectations: list[dict[str, Any]]) -> ShapeShiftProject:
                 "missing": {"keys": ["site_key"]},
                 "incomplete": {"keys": ["site_key"]},
             },
-            "options": {"output_expectations": expectations},
         }
     )
 
 
 def test_row_count_includes_rows_with_null_values() -> None:
-    project = project_with([{"name": "sites", "entity": "site", "metric": "row_count", "equals": 3}])
+    project = project_with()
+    expectations = [{"name": "sites", "entity": "site", "metric": "row_count", "equals": 3}]
 
     evaluation = evaluate_output_expectations(
         project,
         {"site": pd.DataFrame({"site_key": ["a", "b", None], "project_key": [1, 2, 3]})},
         {},
+        expectations,
     )
 
     assert evaluation.passed is True
@@ -42,7 +41,8 @@ def test_row_count_includes_rows_with_null_values() -> None:
 
 
 def test_distinct_key_count_excludes_rows_with_any_null_key_component() -> None:
-    project = project_with([{"name": "site-identities", "entity": "site", "metric": "distinct_key_count", "equals": 2}])
+    project = project_with()
+    expectations = [{"name": "site-identities", "entity": "site", "metric": "distinct_key_count", "equals": 2}]
     table = pd.DataFrame(
         {
             "site_key": ["a", "a", "a", "b", pd.NA],
@@ -50,7 +50,7 @@ def test_distinct_key_count_excludes_rows_with_any_null_key_component() -> None:
         }
     )
 
-    evaluation = evaluate_output_expectations(project, {"site": table}, {})
+    evaluation = evaluate_output_expectations(project, {"site": table}, {}, expectations)
 
     assert evaluation.passed is True
     assert evaluation.results[0].measured_value == 2
@@ -61,9 +61,9 @@ def test_distinct_key_count_counts_a_missing_value_in_a_nullable_key_column_as_o
     project = ShapeShiftProject(
         cfg={
             "entities": {"sample": {"keys": ["sample_name", "material"], "nullable_keys": ["material"]}},
-            "options": {"output_expectations": [{"name": "samples", "entity": "sample", "metric": "distinct_key_count", "equals": 3}]},
         }
     )
+    expectations = [{"name": "samples", "entity": "sample", "metric": "distinct_key_count", "equals": 3}]
     table = pd.DataFrame(
         {
             "sample_name": ["a", "a", "a", "a", "b", pd.NA],
@@ -71,7 +71,7 @@ def test_distinct_key_count_counts_a_missing_value_in_a_nullable_key_column_as_o
         }
     )
 
-    evaluation = evaluate_output_expectations(project, {"sample": table}, {})
+    evaluation = evaluate_output_expectations(project, {"sample": table}, {}, expectations)
 
     # (a, wood), (a, missing) and (b, missing). Every kind of missing material counts as one value,
     # and the row without the undeclared key sample_name is not counted.
@@ -83,36 +83,35 @@ def test_distinct_key_count_with_a_numeric_nullable_key_column_does_not_change_t
     project = ShapeShiftProject(
         cfg={
             "entities": {"sample": {"keys": ["sample_name", "depth"], "nullable_keys": ["depth"]}},
-            "options": {"output_expectations": [{"name": "samples", "entity": "sample", "metric": "distinct_key_count", "equals": 3}]},
         }
     )
+    expectations = [{"name": "samples", "entity": "sample", "metric": "distinct_key_count", "equals": 3}]
     table = pd.DataFrame({"sample_name": ["a", "a", "a", "b"], "depth": [1.5, None, float("nan"), None]})
 
-    evaluation = evaluate_output_expectations(project, {"sample": table}, {})
+    evaluation = evaluate_output_expectations(project, {"sample": table}, {}, expectations)
 
     assert evaluation.results[0].measured_value == 3
     assert table["depth"].dtype == "float64"
 
 
 def test_grouped_count_evaluates_only_configured_groups_including_null() -> None:
-    project = project_with(
-        [
-            {
-                "name": "sites-by-project",
-                "entity": "site",
-                "metric": "grouped_row_count",
-                "column": "project",
-                "groups": {
-                    None: {"equals": 2},
-                    "north": {"min": 2},
-                    "missing": {"equals": 0},
-                },
-            }
-        ]
-    )
+    project = project_with()
+    expectations = [
+        {
+            "name": "sites-by-project",
+            "entity": "site",
+            "metric": "grouped_row_count",
+            "column": "project",
+            "groups": {
+                None: {"equals": 2},
+                "north": {"min": 2},
+                "missing": {"equals": 0},
+            },
+        }
+    ]
     table = pd.DataFrame({"project": [None, pd.NA, "north", "north", "south"]})
 
-    evaluation = evaluate_output_expectations(project, {"site": table}, {})
+    evaluation = evaluate_output_expectations(project, {"site": table}, {}, expectations)
 
     assert evaluation.passed is True
     assert evaluation.results[0].name == "sites-by-project"
@@ -129,23 +128,23 @@ def test_grouped_count_evaluates_only_configured_groups_including_null() -> None
 
 
 def test_present_empty_table_measures_rows_and_configured_groups_as_zero() -> None:
-    project = project_with(
-        [
-            {"name": "site-total", "entity": "site", "metric": "row_count", "equals": 0},
-            {
-                "name": "sites-by-project",
-                "entity": "site",
-                "metric": "grouped_row_count",
-                "column": "project",
-                "groups": {None: {"equals": 0}, "north": {"equals": 0}},
-            },
-        ]
-    )
+    project = project_with()
+    expectations = [
+        {"name": "site-total", "entity": "site", "metric": "row_count", "equals": 0},
+        {
+            "name": "sites-by-project",
+            "entity": "site",
+            "metric": "grouped_row_count",
+            "column": "project",
+            "groups": {None: {"equals": 0}, "north": {"equals": 0}},
+        },
+    ]
 
     evaluation = evaluate_output_expectations(
         project,
         {"site": pd.DataFrame(columns=["project", "site_key", "project_key"])},
         {},
+        expectations,
     )
 
     assert evaluation.passed is True
@@ -153,23 +152,23 @@ def test_present_empty_table_measures_rows_and_configured_groups_as_zero() -> No
 
 
 def test_absent_and_incomplete_entities_fail_without_measurements() -> None:
-    project = project_with(
-        [
-            {"name": "missing-site", "entity": "missing", "metric": "row_count", "equals": 0},
-            {
-                "name": "incomplete-sites",
-                "entity": "incomplete",
-                "metric": "grouped_row_count",
-                "column": "project",
-                "groups": {"north": {"min": 0}, None: {"equals": 0}},
-            },
-        ]
-    )
+    project = project_with()
+    expectations = [
+        {"name": "missing-site", "entity": "missing", "metric": "row_count", "equals": 0},
+        {
+            "name": "incomplete-sites",
+            "entity": "incomplete",
+            "metric": "grouped_row_count",
+            "column": "project",
+            "groups": {"north": {"min": 0}, None: {"equals": 0}},
+        },
+    ]
 
     evaluation = evaluate_output_expectations(
         project,
         {"incomplete": pd.DataFrame({"project": ["north"], "site_key": ["a"]})},
         {"incomplete": "source query failed"},
+        expectations,
     )
 
     assert evaluation.passed is False
@@ -181,19 +180,18 @@ def test_absent_and_incomplete_entities_fail_without_measurements() -> None:
 
 
 def test_missing_metric_column_fails_without_a_measurement() -> None:
-    project = project_with(
-        [
-            {
-                "name": "sites-by-project",
-                "entity": "site",
-                "metric": "grouped_row_count",
-                "column": "project",
-                "groups": {"north": {"equals": 1}},
-            }
-        ]
-    )
+    project = project_with()
+    expectations = [
+        {
+            "name": "sites-by-project",
+            "entity": "site",
+            "metric": "grouped_row_count",
+            "column": "project",
+            "groups": {"north": {"equals": 1}},
+        }
+    ]
 
-    evaluation = evaluate_output_expectations(project, {"site": pd.DataFrame({"site_key": ["a"]})}, {})
+    evaluation = evaluate_output_expectations(project, {"site": pd.DataFrame({"site_key": ["a"]})}, {}, expectations)
 
     assert evaluation.passed is False
     assert evaluation.results[0].measured_value is None
@@ -202,9 +200,10 @@ def test_missing_metric_column_fails_without_a_measurement() -> None:
 
 
 def test_missing_business_key_column_fails_without_a_measurement() -> None:
-    project = project_with([{"name": "site-identities", "entity": "site", "metric": "distinct_key_count", "equals": 0}])
+    project = project_with()
+    expectations = [{"name": "site-identities", "entity": "site", "metric": "distinct_key_count", "equals": 0}]
 
-    evaluation = evaluate_output_expectations(project, {"site": pd.DataFrame({"site_key": ["a"]})}, {})
+    evaluation = evaluate_output_expectations(project, {"site": pd.DataFrame({"site_key": ["a"]})}, {}, expectations)
 
     assert evaluation.passed is False
     assert evaluation.results[0].measured_value is None
@@ -225,12 +224,20 @@ def test_missing_business_key_column_fails_without_a_measurement() -> None:
     ],
 )
 def test_comparison_limits_are_applied_inclusively(comparison: dict[str, int], passed: bool) -> None:
-    project = project_with([{"name": "sites", "entity": "site", "metric": "row_count", **comparison}])
+    project = project_with()
+    expectations = [{"name": "sites", "entity": "site", "metric": "row_count", **comparison}]
 
-    evaluation = evaluate_output_expectations(project, {"site": pd.DataFrame(index=range(3))}, {})
+    evaluation = evaluate_output_expectations(project, {"site": pd.DataFrame(index=range(3))}, {}, expectations)
 
     result = evaluation.results[0]
     assert evaluation.passed is passed
     assert result.measured_value == 3
     assert result.expected_limit == comparison
     assert (result.failure_reason is None) is passed
+
+
+def test_empty_declarations_produce_an_empty_passing_evaluation() -> None:
+    evaluation = evaluate_output_expectations(project_with(), {}, {}, [])
+
+    assert not evaluation.results
+    assert evaluation.passed is True

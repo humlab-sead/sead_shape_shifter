@@ -1312,6 +1312,73 @@ class TestNormalizeProject:
         assert shapeshift_service.cache.get_dataframe("test_project", "users", project_version=3) is not None
 
     @pytest.mark.asyncio
+    async def test_preview_expectation_sidecar_is_not_evaluated(
+        self,
+        shapeshift_service: ShapeShiftService,
+        sample_project: ShapeShiftProject,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        """Preview requests never evaluate output expectations even when the sidecar exists."""
+        sample_project.filename = str(tmp_path / "shapeshifter.yml")
+        (tmp_path / "shapeshifter.expectations.yml").write_text(
+            "expectations:\n  - name: users-count\n    entity: users\n    metric: row_count\n    equals: 99\n",
+            encoding="utf-8",
+        )
+
+        def fail_evaluation(*_args, **_kwargs):
+            raise AssertionError("Preview must not evaluate output expectations")
+
+        monkeypatch.setattr("src.output_expectations.evaluate_output_expectations", fail_evaluation)
+        monkeypatch.setattr("src.workflow.evaluate_output_expectations", fail_evaluation)
+        users_df = pd.DataFrame({"user_id": [1], "username": ["alice"], "email": [None]})
+        mock_normalizer = MagicMock()
+        mock_normalizer.normalize = AsyncMock()
+        mock_normalizer.table_store = {"users": users_df}
+
+        with (
+            patch("backend.app.services.shapeshift_service.ShapeShifter", return_value=mock_normalizer),
+            patch.object(shapeshift_service.project_cache, "get_project", return_value=sample_project),
+        ):
+            result = await shapeshift_service.preview_entity("test_project", "users", 50)
+
+        assert result.entity_name == "users"
+        assert result.total_rows_in_preview == 1
+
+    @pytest.mark.asyncio
+    async def test_normalize_project_expectation_sidecar_is_not_evaluated(
+        self,
+        shapeshift_service: ShapeShiftService,
+        sample_project: ShapeShiftProject,
+        sample_dataframe: pd.DataFrame,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        """Sample and partial-entity normalization do not evaluate output expectations."""
+        sample_project.filename = str(tmp_path / "shapeshifter.yml")
+        (tmp_path / "shapeshifter.expectations.yml").write_text(
+            "expectations:\n  - name: users-count\n    entity: users\n    metric: row_count\n    equals: 99\n",
+            encoding="utf-8",
+        )
+
+        def fail_evaluation(*_args, **_kwargs):
+            raise AssertionError("Sample normalization must not evaluate output expectations")
+
+        monkeypatch.setattr("src.output_expectations.evaluate_output_expectations", fail_evaluation)
+        monkeypatch.setattr("src.workflow.evaluate_output_expectations", fail_evaluation)
+        normalizer = self._normalizer_mock(TableStore({"users": sample_dataframe}))
+
+        with (
+            patch.object(shapeshift_service.project_cache, "get_project", new=AsyncMock(return_value=sample_project)),
+            patch.object(shapeshift_service, "get_project_version", return_value=1),
+            patch.object(shapeshift_service, "_normalize_batch", new=AsyncMock(return_value=normalizer)),
+        ):
+            result = await shapeshift_service.normalize_project("test_project", entity_names=["users"])
+
+        assert "users" in result.table_store
+        assert result.incomplete_entities == {}
+
+    @pytest.mark.asyncio
     async def test_normalize_project_reports_incomplete_entities(
         self,
         shapeshift_service: ShapeShiftService,
