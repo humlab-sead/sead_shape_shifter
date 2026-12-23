@@ -34,6 +34,51 @@ class TestUnnest:
 
         pd.testing.assert_frame_equal(result, table)
 
+    @pytest.mark.parametrize(
+        "table",
+        [
+            pd.DataFrame({"id": [1], "w": [1], "h": [2]}),
+            pd.DataFrame({"id": [1], "var": ["w"], "w": [1], "h": [2]}),
+        ],
+    )
+    def test_unnest_raises_when_output_names_match(self, table):
+        """Test invalid output names raise even when the value column already exists."""
+        entity = "test_entity"
+        config = {
+            "test_entity": {
+                "columns": table.columns.tolist(),
+                "unnest": {"id_vars": ["id"], "value_vars": ["w", "h"], "var_name": "var", "value_name": "var"},
+            }
+        }
+        table_cfg = TableConfig(entities_cfg=config, entity_name=entity)
+
+        with pytest.raises(ValueError, match="`var_name` and `value_name` must be different"):
+            unnest(entity, table, table_cfg)
+
+    @pytest.mark.parametrize(
+        ("id_var", "var_name", "value_name"),
+        [("variable", "variable", "value"), ("value", "variable", "value")],
+    )
+    def test_unnest_raises_when_output_name_matches_id_var(self, id_var, var_name, value_name):
+        """Test output names cannot overwrite or duplicate an identifier column."""
+        entity = "test_entity"
+        table = pd.DataFrame({id_var: [1], "measure": [2]})
+        config = {
+            "test_entity": {
+                "columns": table.columns.tolist(),
+                "unnest": {
+                    "id_vars": [id_var],
+                    "value_vars": ["measure"],
+                    "var_name": var_name,
+                    "value_name": value_name,
+                },
+            }
+        }
+        table_cfg = TableConfig(entities_cfg=config, entity_name=entity)
+
+        with pytest.raises(ValueError, match="Output names must not match `id_vars`"):
+            unnest(entity, table, table_cfg)
+
     def test_unnest_raises_when_var_name_missing(self):
         """Test that unnest raises ValueError when var_name is None or empty."""
         entity = "test_entity"
