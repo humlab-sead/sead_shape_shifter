@@ -149,17 +149,7 @@
                             :readonly="Boolean(selectedTargetEntity)"
                             variant="outlined"
                             required
-                          >
-                            <template #message>
-                              <span class="text-caption">
-                                {{
-                                  selectedTargetEntity
-                                    ? 'Target entity name is fixed until you clear the selection'
-                                    : 'Unique identifier for this entity'
-                                }}
-                              </span>
-                            </template>
-                          </v-text-field>
+                          />
                         </v-col>
 
                         <v-col cols="4" class="px-1">
@@ -202,13 +192,24 @@
                             clearable
                             persistent-placeholder
                           >
-                            <template #message>
-                              <span class="text-caption">Parent entity to derive this entity from</span>
-                              <span v-if="sourceReferenceColumn" class="text-caption d-block mt-1">
-                                Selecting <strong>{{ sourceReferenceColumn }}</strong> in Columns adds a parent
-                                reference. Values come from the source entity's <strong>system_id</strong>, matching FK
-                                behavior.
-                              </span>
+                            <template v-if="sourceReferenceColumn" #append-inner>
+                              <v-tooltip location="top" max-width="400">
+                                <template #activator="{ props }">
+                                  <v-icon
+                                    v-bind="props"
+                                    icon="mdi-help-circle-outline"
+                                    size="small"
+                                    class="text-medium-emphasis field-help-icon"
+                                    tabindex="0"
+                                    data-testid="source-entity-help"
+                                  />
+                                </template>
+                                <div class="text-body-2">
+                                  Selecting <strong>{{ sourceReferenceColumn }}</strong> in Columns adds a parent
+                                  reference. Values come from the source entity's <strong>system_id</strong>, matching
+                                  FK behavior.
+                                </div>
+                              </v-tooltip>
                             </template>
                           </v-autocomplete>
 
@@ -221,11 +222,7 @@
                             :rules="formData.type === 'sql' ? requiredRule : []"
                             variant="outlined"
                             clearable
-                          >
-                            <template #message>
-                              <span class="text-caption">Name of the data source connection</span>
-                            </template>
-                          </v-autocomplete>
+                          />
                         </v-col>
                       </v-row>
                     </div>
@@ -430,9 +427,6 @@
                                 </div>
                               </v-tooltip>
                             </template>
-                            <template #message>
-                              <span class="text-caption">Local auto-incrementing ID (always "system_id")</span>
-                            </template>
                           </v-text-field>
                         </v-col>
 
@@ -464,9 +458,6 @@
                                 </div>
                               </v-tooltip>
                             </template>
-                            <!-- <template #message>
-                              <span class="text-caption">Target PK name + FK column name pattern</span>
-                            </template> -->
                           </v-text-field>
                         </v-col>
 
@@ -490,9 +481,6 @@
                                 :entities="completedCacheEntities"
                               />
                               <v-chip v-else v-bind="chipProps">{{ item.title }}</v-chip>
-                            </template>
-                            <template #message>
-                              <span class="text-caption">Natural key columns that uniquely identify records</span>
                             </template>
                           </v-combobox>
                         </v-col>
@@ -518,122 +506,83 @@
                       </span>
                     </v-alert>
 
-                    <!-- Columns (for entity/fixed/file/merged types) with Depends On -->
+                    <!-- Columns (for entity/fixed/file/merged types) -->
                     <div
                       class="form-row"
                       v-if="formData.type === 'entity' || formData.type === 'fixed' || isFileType || isMergedEntityType"
                     >
-                      <v-row no-gutters>
-                        <v-col cols="8" class="pr-2">
-                          <v-combobox
-                            ref="columnsField"
-                            v-model="formData.columns"
-                            :items="
-                              formData.type === 'fixed'
-                                ? (columnAvailability?.columns ?? [])
-                                : getReferenceAwareItems(columnAvailability?.columns ?? [])
-                            "
-                            label="Columns"
-                            variant="outlined"
-                            multiple
-                            chips
-                            closable-chips
-                            persistent-placeholder
-                            :rules="formData.type === 'fixed' ? columnsRules : []"
-                          >
-                            <template #chip="{ item, props: chipProps }">
-                              <ValueReferenceChip
-                                v-if="
-                                  formData.type !== 'fixed' &&
-                                  typeof item.raw === 'string' &&
-                                  item.raw.trim().startsWith('@value:')
-                                "
-                                :value="item.raw"
-                                :chip-props="chipProps"
-                                :entities="completedCacheEntities"
+                      <v-combobox
+                        ref="columnsField"
+                        v-model="formData.columns"
+                        :items="
+                          formData.type === 'fixed'
+                            ? (columnAvailability?.columns ?? [])
+                            : getReferenceAwareItems(columnAvailability?.columns ?? [])
+                        "
+                        label="Columns"
+                        variant="outlined"
+                        multiple
+                        chips
+                        closable-chips
+                        persistent-placeholder
+                        :rules="formData.type === 'fixed' ? columnsRules : []"
+                      >
+                        <template v-if="formData.type === 'fixed' || isMergedEntityType" #append-inner>
+                          <v-tooltip location="top" max-width="400">
+                            <template #activator="{ props }">
+                              <v-icon
+                                v-bind="props"
+                                icon="mdi-help-circle-outline"
+                                size="small"
+                                class="text-medium-emphasis"
+                                tabindex="0"
+                                data-testid="columns-help"
                               />
-                              <v-chip v-else v-bind="chipProps">{{ item.title }}</v-chip>
                             </template>
-                            <template #message>
-                              <span class="text-caption" v-if="formData.type === 'fixed'">
+                            <div class="text-body-2">
+                              <span v-if="formData.type === 'fixed'">
                                 Fixed values grid fields. Business keys select produced fields but do not add grid
                                 columns; system_id and public_id stay implicit in the stored schema.
                               </span>
-                              <span class="text-caption" v-else-if="isMergedEntityType">
+                              <span v-else>
                                 Optional post-merge column restriction. Leave empty to keep the full union returned by
                                 all branches.
                               </span>
-                              <span class="text-caption" v-else-if="formData.type === 'entity'">
-                                Select from source columns or add new names (type to filter suggestions)
-                              </span>
-                              <span class="text-caption" v-else-if="isExcelType">
-                                Select from sheet columns (auto-detected from file)
-                              </span>
-                              <span class="text-caption" v-else>Column names to extract or create</span>
-                            </template>
-                          </v-combobox>
-                        </v-col>
-                        <v-col cols="4" class="pl-2">
-                          <v-combobox
-                            v-model="formData.depends_on"
-                            label="Depends On"
-                            :items="availableSourceEntities"
-                            variant="outlined"
-                            multiple
-                            chips
-                            closable-chips
-                            persistent-placeholder
-                          >
-                            <template #message>
-                              <span class="text-caption">Entities processed before this one</span>
-                            </template>
-                          </v-combobox>
-                        </v-col>
-                      </v-row>
+                            </div>
+                          </v-tooltip>
+                        </template>
+                        <template #chip="{ item, props: chipProps }">
+                          <ValueReferenceChip
+                            v-if="
+                              formData.type !== 'fixed' &&
+                              typeof item.raw === 'string' &&
+                              item.raw.trim().startsWith('@value:')
+                            "
+                            :value="item.raw"
+                            :chip-props="chipProps"
+                            :entities="completedCacheEntities"
+                          />
+                          <v-chip v-else v-bind="chipProps">{{ item.title }}</v-chip>
+                        </template>
+                      </v-combobox>
                     </div>
 
-                    <!-- Detected Columns (for sql type, readonly display) with Depends On -->
+                    <!-- Detected Columns (for sql type, readonly display) -->
                     <div
                       class="form-row"
                       v-if="formData.type === 'sql' && (columnsOptions.length > 0 || columnsLoading)"
                     >
-                      <v-row no-gutters>
-                        <v-col cols="8" class="pr-2">
-                          <v-combobox
-                            ref="columnsField"
-                            :model-value="columnsOptions"
-                            label="Detected Columns"
-                            variant="outlined"
-                            multiple
-                            chips
-                            readonly
-                            :loading="columnsLoading"
-                            persistent-placeholder
-                          >
-                            <template #message>
-                              <span class="text-caption"
-                                >Columns detected from your SQL query. Saved with the entity when you save.</span
-                              >
-                            </template>
-                          </v-combobox>
-                        </v-col>
-                        <v-col cols="4" class="pl-2">
-                          <v-combobox
-                            v-model="formData.depends_on"
-                            label="Depends On"
-                            :items="availableSourceEntities"
-                            variant="outlined"
-                            multiple
-                            chips
-                            closable-chips
-                            persistent-placeholder
-                          >
-                            <template #message>
-                              <span class="text-caption">Entities processed before this one</span>
-                            </template>
-                          </v-combobox>
-                        </v-col>
-                      </v-row>
+                      <v-combobox
+                        ref="columnsField"
+                        :model-value="columnsOptions"
+                        label="Detected Columns"
+                        variant="outlined"
+                        multiple
+                        chips
+                        readonly
+                        :loading="columnsLoading"
+                        persistent-placeholder
+                      />
 
                       <v-alert
                         v-if="sqlColumnSyncPending"
@@ -665,62 +614,93 @@
                       </v-alert>
                     </div>
 
-                    <!-- Direct target IDs (foreign_key_value_sources) -->
-                    <div class="form-row" v-if="directTargetIdsVisible" data-testid="direct-target-ids">
-                      <v-select
-                        v-if="directTargetIdsUiState !== 'unresolvable' && directTargetIdsUiState !== 'error'"
-                        v-model="selectedDirectTargetIds"
-                        label="Direct target IDs"
-                        :items="directForeignKeyItems"
-                        item-title="title"
-                        item-value="value"
-                        variant="outlined"
-                        multiple
-                        chips
-                        closable-chips
-                        :disabled="directTargetIdsUiState !== 'ready'"
-                        :loading="directTargetIdsUiState === 'loading'"
-                        persistent-placeholder
-                      />
-                      <span v-if="directTargetIdsUiState === 'not_configured'" class="text-caption">
-                        Select a target model for this project to configure direct target IDs.
-                      </span>
-                      <span v-else-if="directTargetIdsUiState === 'empty'" class="text-caption">
-                        The target model does not declare a direct foreign key for this entity.
-                      </span>
-                      <span v-else-if="directTargetIdsUiState === 'ready'" class="text-caption">
-                        Sets foreign_key_value_sources.&lt;target&gt; to public_id. Project Foreign Keys are not
-                        created.
-                      </span>
+                    <!-- Depends On and Direct target IDs (foreign_key_value_sources) on same row -->
+                    <div class="form-row">
+                      <v-row no-gutters>
+                        <v-col cols="4" class="pr-2">
+                          <v-combobox
+                            v-model="formData.depends_on"
+                            label="Depends On"
+                            :items="availableSourceEntities"
+                            variant="outlined"
+                            multiple
+                            chips
+                            closable-chips
+                            persistent-placeholder
+                          />
+                        </v-col>
+                        <v-col v-if="directTargetIdsVisible" cols="8" class="pl-2" data-testid="direct-target-ids">
+                          <v-select
+                            v-if="directTargetIdsUiState !== 'unresolvable' && directTargetIdsUiState !== 'error'"
+                            v-model="selectedDirectTargetIds"
+                            label="Direct target IDs"
+                            :items="directForeignKeyItems"
+                            item-title="title"
+                            item-value="value"
+                            variant="outlined"
+                            multiple
+                            chips
+                            closable-chips
+                            :disabled="directTargetIdsUiState !== 'ready'"
+                            :loading="directTargetIdsUiState === 'loading'"
+                            persistent-placeholder
+                          >
+                            <template v-if="directTargetIdsUiState === 'ready'" #append-inner>
+                              <v-tooltip
+                                location="top"
+                                max-width="400"
+                                text="Sets foreign_key_value_sources.&lt;target&gt; to public_id. Project Foreign Keys are not created."
+                              >
+                                <template #activator="{ props }">
+                                  <v-icon
+                                    v-bind="props"
+                                    icon="mdi-help-circle-outline"
+                                    size="small"
+                                    class="text-medium-emphasis"
+                                    tabindex="0"
+                                    data-testid="direct-target-ids-help"
+                                  />
+                                </template>
+                              </v-tooltip>
+                            </template>
+                          </v-select>
+                          <span v-if="directTargetIdsUiState === 'not_configured'" class="text-caption">
+                            Select a target model for this project to configure direct target IDs.
+                          </span>
+                          <span v-else-if="directTargetIdsUiState === 'empty'" class="text-caption">
+                            The target model does not declare a direct foreign key for this entity.
+                          </span>
 
-                      <v-alert
-                        v-if="directTargetIdsUiState === 'unresolvable'"
-                        type="error"
-                        variant="tonal"
-                        density="compact"
-                      >
-                        The project target model could not be resolved. Direct target IDs are unavailable.
-                      </v-alert>
-                      <v-alert
-                        v-else-if="directTargetIdsUiState === 'error'"
-                        type="error"
-                        variant="tonal"
-                        density="compact"
-                      >
-                        {{ directForeignKeysError }}
-                      </v-alert>
+                          <v-alert
+                            v-if="directTargetIdsUiState === 'unresolvable'"
+                            type="error"
+                            variant="tonal"
+                            density="compact"
+                          >
+                            The project target model could not be resolved. Direct target IDs are unavailable.
+                          </v-alert>
+                          <v-alert
+                            v-else-if="directTargetIdsUiState === 'error'"
+                            type="error"
+                            variant="tonal"
+                            density="compact"
+                          >
+                            {{ directForeignKeysError }}
+                          </v-alert>
 
-                      <div
-                        v-if="preservedValueSourceEntries.length > 0"
-                        class="mt-2"
-                        data-testid="direct-target-ids-preserved"
-                      >
-                        <div class="text-caption text-medium-emphasis">Preserved value sources</div>
-                        <div v-for="entry in preservedValueSourceEntries" :key="entry.target" class="text-caption">
-                          <code>{{ entry.target }}</code
-                          >: {{ entry.reason }}
-                        </div>
-                      </div>
+                          <div
+                            v-if="preservedValueSourceEntries.length > 0"
+                            class="mt-2"
+                            data-testid="direct-target-ids-preserved"
+                          >
+                            <div class="text-caption text-medium-emphasis">Preserved value sources</div>
+                            <div v-for="entry in preservedValueSourceEntries" :key="entry.target" class="text-caption">
+                              <code>{{ entry.target }}</code
+                              >: {{ entry.reason }}
+                            </div>
+                          </div>
+                        </v-col>
+                      </v-row>
                     </div>
 
                     <!-- Fixed Values Grid (only for fixed type) -->
@@ -790,32 +770,6 @@
                       </v-alert>
                     </div>
 
-                    <!-- Depends On (standalone when no columns field is shown) -->
-                    <div
-                      class="form-row"
-                      v-if="
-                        formData.type !== 'entity' &&
-                        formData.type !== 'fixed' &&
-                        !isFileType &&
-                        !(formData.type === 'sql' && (columnsOptions.length > 0 || columnsLoading))
-                      "
-                    >
-                      <v-combobox
-                        v-model="formData.depends_on"
-                        label="Depends On"
-                        :items="availableSourceEntities"
-                        variant="outlined"
-                        multiple
-                        chips
-                        closable-chips
-                        persistent-placeholder
-                      >
-                        <template #message>
-                          <span class="text-caption">Entities that must be processed before this entity</span>
-                        </template>
-                      </v-combobox>
-                    </div>
-
                     <!-- Drop Duplicates and Drop Empty Rows on same row -->
                     <div class="form-row">
                       <v-row no-gutters>
@@ -848,6 +802,7 @@
                             chips
                             closable-chips
                             persistent-placeholder
+                            :placeholder="formData.drop_duplicates.enabled ? 'All columns' : undefined"
                             :disabled="!formData.drop_duplicates.enabled"
                           >
                             <template #chip="{ item, props: chipProps }">
@@ -858,9 +813,6 @@
                                 :entities="completedCacheEntities"
                               />
                               <v-chip v-else v-bind="chipProps">{{ item.title }}</v-chip>
-                            </template>
-                            <template #message>
-                              <span class="text-caption">Columns to use for deduplication (empty = all columns)</span>
                             </template>
                           </v-combobox>
                         </v-col>
@@ -885,6 +837,7 @@
                             chips
                             closable-chips
                             persistent-placeholder
+                            :placeholder="formData.drop_empty_rows.enabled ? 'All columns' : undefined"
                             :disabled="!formData.drop_empty_rows.enabled"
                           >
                             <template #chip="{ item, props: chipProps }">
@@ -895,9 +848,6 @@
                                 :entities="completedCacheEntities"
                               />
                               <v-chip v-else v-bind="chipProps">{{ item.title }}</v-chip>
-                            </template>
-                            <template #message>
-                              <span class="text-caption">Columns to check for empty values (empty = all columns)</span>
                             </template>
                           </v-combobox>
                         </v-col>
@@ -4981,6 +4931,11 @@ watch(
 /* Consistent spacing for all form rows */
 .form-row {
   margin-bottom: 4px;
+}
+
+/* Source Entity is disabled when editing, and its help tooltip must still open. */
+.field-help-icon {
+  pointer-events: auto;
 }
 
 :deep(.v-field__input) {

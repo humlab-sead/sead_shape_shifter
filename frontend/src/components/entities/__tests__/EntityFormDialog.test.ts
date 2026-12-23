@@ -179,14 +179,15 @@ const childStubs = {
   VAutocomplete: {
     name: 'VAutocomplete',
     props: ['modelValue', 'label', 'items', 'disabled', 'clearable', 'loading', 'itemTitle', 'itemValue'],
-    template: '<div class="v-autocomplete-stub" :data-label="label" :data-disabled="String(disabled)"><slot /></div>',
+    template:
+      '<div class="v-autocomplete-stub" :data-label="label" :data-disabled="String(disabled)"><slot name="append-inner" /><slot /></div>',
   },
   VCombobox: {
     name: 'VCombobox',
     props: ['modelValue', 'label', 'items', 'disabled'],
     methods: { focus: mockState.focusCombobox },
     template:
-      '<div class="v-combobox-stub" :data-label="label" :data-disabled="String(disabled)"><slot v-for="(item, index) in modelValue" name="chip" :item="{ raw: item, title: item }" :props="{ closable: true }" :key="index" /><slot /></div>',
+      '<div class="v-combobox-stub" :data-label="label" :data-disabled="String(disabled)"><slot v-for="(item, index) in modelValue" name="chip" :item="{ raw: item, title: item }" :props="{ closable: true }" :key="index" /><slot name="append-inner" /><slot /></div>',
   },
   ValueReferenceChip: {
     name: 'ValueReferenceChip',
@@ -2692,5 +2693,95 @@ describe('EntityFormDialog', () => {
     expect(saveButton?.element.disabled).toBe(true)
     vi.mocked(api.excelMetadata.fetch).mockReset()
     vi.mocked(api.excelMetadata.fetch).mockResolvedValue({ sheets: [], columns: [] })
+  })
+
+  it('shows the validation message for an invalid entity name', async () => {
+    const wrapper = mountEntityFormDialog()
+    await flushPromises()
+
+    const nameField = findTextFieldByLabel(wrapper, 'Entity Name *')!
+    await nameField.find('input').setValue('My Site')
+    await flushPromises()
+    await nextTick()
+
+    expect(nameField.text()).toContain('Name must be lowercase snake_case')
+  })
+
+  it('shows the validation message for a missing data source', async () => {
+    const { VAutocomplete: _stubbed, ...stubs } = childStubs
+    const query = createEntity('query_result', {
+      type: 'sql',
+      query: 'select 1',
+      public_id: 'query_result_id',
+      keys: [],
+    })
+    const wrapper = mountEntityFormDialog({ mode: 'edit', entity: query }, stubs)
+    await flushPromises()
+
+    await wrapper.findComponent(components.VForm).vm.validate()
+    await flushPromises()
+
+    const dataSourceField = wrapper
+      .findAllComponents(components.VAutocomplete)
+      .find((component) => component.props('label') === 'Data Source *')!
+    expect(dataSourceField.text()).toContain('This field is required')
+  })
+
+  it.each([
+    ['fixed', fixedEntity, 'Business keys select produced fields but do not add grid columns'],
+    ['merged', mergedEntity, 'Leave empty to keep the full union returned by all branches'],
+  ])('explains the Columns field of a %s entity in a tooltip', async (_type, entity, help) => {
+    const wrapper = mountEntityFormDialog({ mode: 'edit', entity })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="columns-help"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain(help)
+  })
+
+  it('explains the parent reference column in a tooltip on Source Entity', async () => {
+    const child = createEntity('child', {
+      type: 'entity',
+      source: 'abundance_source',
+      public_id: 'child_id',
+      keys: ['sample_name'],
+      columns: ['sample_name'],
+    })
+    const wrapper = mountEntityFormDialog({ mode: 'edit', entity: child })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="source-entity-help"]').exists()).toBe(true)
+    expect(wrapper.text().replace(/\s+/g, ' ')).toContain('Selecting abundance_id in Columns adds a parent reference')
+    expect(wrapper.find('[data-testid="columns-help"]').exists()).toBe(false)
+  })
+
+  it.each([
+    ['Deduplication Columns', 'drop_duplicates', 'Drop Duplicates'],
+    ['Columns to Check for Empty Values', 'drop_empty_rows', 'Drop Empty Rows'],
+  ])('shows "All columns" in an empty %s field only while its option is on', async (label, option, checkboxLabel) => {
+    const { VCombobox: _stubbed, ...stubs } = childStubs
+    const child = createEntity('child', {
+      type: 'entity',
+      source: 'abundance_source',
+      public_id: 'child_id',
+      keys: [],
+      columns: ['sample_name'],
+      [option]: true,
+    })
+    const wrapper = mountEntityFormDialog({ mode: 'edit', entity: child }, stubs)
+    await flushPromises()
+
+    const field = wrapper
+      .findAllComponents(components.VCombobox)
+      .find((component) => component.props('label') === label)!
+    expect(field.find('input').attributes('placeholder')).toBe('All columns')
+
+    const checkbox = wrapper
+      .findAllComponents(components.VCheckbox)
+      .find((component) => component.props('label') === checkboxLabel)!
+    checkbox.vm.$emit('update:modelValue', false)
+    await flushPromises()
+    await nextTick()
+
+    expect(field.find('input').attributes('placeholder')).toBeUndefined()
   })
 })
