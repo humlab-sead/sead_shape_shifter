@@ -75,7 +75,7 @@ Reading:
 ## Branches and Promotion
 
 - Changes flow `dev` to `staging` to `main`.
-- Protected paths are `scripts/`, `src/`, `backend/`, `frontend/`, `ingesters/`, `tests/` and `.github/workflows/`. Changes to them must reach `dev` through a pull request, or promotion fails. The pre-commit hook blocks such commits on `dev`, `staging` and `main`. `backend/app/__init__.py`, which holds the version number the release writes, is the one exception.
+- Protected paths are `scripts/`, `src/`, `backend/`, `frontend/`, `ingesters/`, `tests/` and `.github/workflows/`. Changes to them must reach `dev` through a pull request, or promotion fails. The pre-commit hook blocks such commits on `dev`, `staging` and `main`. `backend/app/__init__.py` is exempt only for its `__version__` assignment, which the release writes; any other change to that file still requires a pull request.
 - If you change the protected path list, update the script, the README section and this file together.
 - To open a change pull request, use `scripts/workflow/create_change_pr.py`; start with `--dry-run`. It does not run checks, so `--default-validation` is only correct after you ran them.
 - Promote with `scripts/workflow/promote.sh <staging|main>`; `make promote-dev-to-staging` runs its first step into `staging`. See `scripts/README.md`.

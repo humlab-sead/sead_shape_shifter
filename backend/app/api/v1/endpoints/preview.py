@@ -22,6 +22,24 @@ from src.specifications.constraints import ForeignKeyConstraintViolation, Foreig
 router = APIRouter()
 
 
+def _raise_sql_column_mismatch_error(error: SQLColumnMismatchError, entity_name: str) -> NoReturn:
+    """Raise a structured ValidationError for a SQL query that misses configured columns."""
+    logger.warning(f"SQL query column mismatch for entity '{entity_name}': {error}")
+    raise ValidationError(
+        message=error.message,
+        error_code="SQL_COLUMN_MISMATCH",
+        tips=["Correct the SQL query so it returns the missing columns, or update the entity's saved columns to match the query result."],
+        context={
+            "entity": error.entity_name,
+            "validation": "sql_column_mismatch",
+            "configured_columns": error.configured_columns,
+            "missing_columns": error.missing_columns,
+            "detected_columns": error.detected_columns,
+        },
+        recoverable=True,
+    ) from error
+
+
 def _raise_fd_validation_error(error: FunctionalDependencyError, entity_name: str) -> NoReturn:
     """Raise a structured ValidationError for typed FD failures."""
     tips: list[str] = [
@@ -159,22 +177,7 @@ async def preview_entity(
     except (ForeignKeyNullConstraintViolation, ForeignKeyConstraintViolation) as e:
         _raise_fk_constraint_validation_error(e, entity_name)
     except SQLColumnMismatchError as e:
-        logger.warning(f"SQL query column mismatch while previewing '{entity_name}': {e}")
-        raise ValidationError(
-            message=e.message,
-            error_code="SQL_COLUMN_MISMATCH",
-            tips=[
-                "Correct the SQL query so it returns the missing columns, or update the entity's saved columns to match the query result."
-            ],
-            context={
-                "entity": e.entity_name,
-                "validation": "sql_column_mismatch",
-                "configured_columns": e.configured_columns,
-                "missing_columns": e.missing_columns,
-                "detected_columns": e.detected_columns,
-            },
-            recoverable=True,
-        ) from e
+        _raise_sql_column_mismatch_error(e, entity_name)
     except ValueError as e:
         logger.warning(f"Preview request failed: {e}")
         raise NotFoundError(str(e)) from e
@@ -187,6 +190,7 @@ async def preview_entity(
     description="Get a larger sample of entity data for validation or testing",
     responses={
         200: {"description": "Sample data retrieved successfully"},
+        400: {"description": "Entity configuration or data is invalid"},
         404: {"description": "Project or entity not found"},
         500: {"description": "Sample generation failed"},
     },
@@ -214,6 +218,8 @@ async def get_entity_sample(
         _raise_fd_validation_error(e, entity_name)
     except (ForeignKeyNullConstraintViolation, ForeignKeyConstraintViolation) as e:
         _raise_fk_constraint_validation_error(e, entity_name)
+    except SQLColumnMismatchError as e:
+        _raise_sql_column_mismatch_error(e, entity_name)
     except ValueError as e:
         logger.warning(f"Sample request failed: {e}")
         raise NotFoundError(str(e)) from e
