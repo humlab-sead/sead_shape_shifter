@@ -1,3 +1,26 @@
+# [2.18.0](https://github.com/humlab-sead/sead_shape_shifter/compare/v2.17.0...v2.18.0) (2026-12-23)
+
+
+### Bug Fixes
+
+* **ingesters:** clean up dry-run run folders and refresh diagrams ([286fa6b](https://github.com/humlab-sead/sead_shape_shifter/commit/286fa6b246ecd62b2b690111f50bb3297321e3b9))
+* **trim:** preserve trim behavior in edge cases ([fa26956](https://github.com/humlab-sead/sead_shape_shifter/commit/fa269561940fee8bafbe69bf3a96aa6b9a3dcf48))
+* **unnest:** report incomplete unnest configuration ([3e6b05c](https://github.com/humlab-sead/sead_shape_shifter/commit/3e6b05c1d588562bcac153a6e52464aca22a8757)), closes [#1058](https://github.com/humlab-sead/sead_shape_shifter/issues/1058)
+* **ingesters:** send a new run ID when SIMS refuses the old one ([d5d11fd](https://github.com/humlab-sead/sead_shape_shifter/commit/d5d11fd3f367c5616c0c52b7aaf4599e61e7d810))
+
+
+### Features
+
+* **identity:** add project identity strategy overrides ([2e491d9](https://github.com/humlab-sead/sead_shape_shifter/commit/2e491d9ed1293e11d09355b4d90f0823ca3c0e1c))
+* confirm change request identities after dispatch checks ([2a526f7](https://github.com/humlab-sead/sead_shape_shifter/commit/2a526f779f65af396c79bf2612f8840b31494e66))
+* **workflow:** harden change workflow and add Python skills ([c56a9bb](https://github.com/humlab-sead/sead_shape_shifter/commit/c56a9bb88bd74377b5a1bf0be19747fded528059))
+* **frontend:** make the dispatch form more compact ([8226da4](https://github.com/humlab-sead/sead_shape_shifter/commit/8226da4c8f877c555f335d207da45b0c9a3f91d9))
+* move output expectations to project sidecar ([dc19028](https://github.com/humlab-sead/sead_shape_shifter/commit/dc1902865aa9ceb2d4460452e3aceea424c3c815))
+* **project:** report padded mapping values ([f42fdb5](https://github.com/humlab-sead/sead_shape_shifter/commit/f42fdb5c7bb93f633e0ba5a8381d4fdfc6f20065))
+* **frontend:** shorten the dispatch help texts ([d96f4a3](https://github.com/humlab-sead/sead_shape_shifter/commit/d96f4a351df0b5318f39b3b9b28d6c57d88bf718))
+* **workflow:** support feature branches in create_change_pr ([ea7579b](https://github.com/humlab-sead/sead_shape_shifter/commit/ea7579bf57a6e5d88eaef8b206ac8f7f388d8441))
+* **loaders:** trim surrounding whitespace from loaded text ([95744ca](https://github.com/humlab-sead/sead_shape_shifter/commit/95744cac1faa1e30c8a208ca682463e4e33b96a2))
+
 # [2.17.0](https://github.com/humlab-sead/sead_shape_shifter/compare/v2.16.0...v2.17.0) (2026-12-21)
 
 
