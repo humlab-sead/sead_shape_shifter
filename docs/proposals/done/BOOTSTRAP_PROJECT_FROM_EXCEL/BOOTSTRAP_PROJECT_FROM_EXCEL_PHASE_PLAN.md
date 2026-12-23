@@ -154,7 +154,8 @@ Complete. See the [Phase 2 task plan](BOOTSTRAP_PROJECT_FROM_EXCEL_PHASE_2_TASK_
 ## Cross-Phase Rules
 
 - Never assign, infer or rewrite a `system_id`, public ID or foreign key value, and do not repair workbooks.
-- The options file only maps sheet names. It cannot exclude sheets or change which findings block.
+- The options file maps sheets and can ignore columns under the rules in the proposal. It cannot exclude sheets or change which findings block.
+- Explicit column ignores omit only non-protected, non-required columns from project output and column-level checks. Sheet-level checks still apply.
 - A workbook rule that fails a real workbook is changed in the proposal first, not relaxed in code.
 - Do not change the target model, existing-row validation or the change request ingester as part of this work.
 - Keep curated workbooks out of Git. Build test workbooks from small made-up data.

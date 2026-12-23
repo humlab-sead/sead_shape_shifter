@@ -104,4 +104,4 @@ graphify-out/ holds a local knowledge graph of the codebase. It is git-ignored. 
 
 ## rtk (Token Optimization)
 
-Prefix shell commands with `rtk` to compress output and reduce token usage (saves 60–90%), except for shell built-ins, interactive commands and commands where you need the raw output. If `rtk` fails, retry without it. Examples: `rtk uv run pytest`, `rtk make test`, `rtk git log -10`. Use `rtk gain` for analytics and `rtk proxy <cmd>` for raw output. See `RTK.md` for details.
+If `rtk` is installed (`command -v rtk`), prefix shell commands with it to compress output and reduce token usage (saves 60–90%), except for shell built-ins, interactive commands and commands where you need the raw output. If `rtk` is unavailable or a command fails with it, run the command without `rtk`. Examples: `rtk uv run pytest`, `rtk make test`, `rtk git log -10`. Use `rtk gain` for analytics and `rtk proxy <cmd>` for raw output. See `RTK.md` for details.

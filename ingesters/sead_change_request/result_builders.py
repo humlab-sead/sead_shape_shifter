@@ -82,6 +82,11 @@ def build_validation_infos(preparation: PreparationResult) -> list[str]:
             f"Projected tables: {len(preparation.projection_result.tables)}",
         ]
     )
+    if preparation.inputs.submission_context.dry_run:
+        infos.append(
+            "Identity resolution used a local SIMS stand-in. Validate did not check whether SIMS would reuse existing "
+            "identities, accept the business-key contract or batch, or require Binding Set confirmation."
+        )
     return infos
 
 

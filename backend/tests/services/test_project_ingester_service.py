@@ -868,6 +868,31 @@ async def test_warning_only_project_continues_and_table_validation_results_are_p
 
 
 @pytest.mark.asyncio
+async def test_project_validation_uses_standin_dependencies_without_changing_dispatch(monkeypatch, tmp_path) -> None:
+    """Only project Validate receives the local SIMS and sequence stand-ins."""
+    project_service, _calls = install_common_mocks(monkeypatch)
+    FakeTableIngester.instances.clear()
+    output_folder = tmp_path / "generated/change-requests"
+    service = project_ingester_service(
+        project_service,
+        runtime_settings=settings(tmp_path, INGEST_OUTPUT_DIR=output_folder),
+    )
+
+    validation = await service.validate_project_tables("sead_change_request", authorized_project(), request())
+    validation_config = FakeTableIngester.instances[-1].config
+    assert validation.is_valid is True
+    assert validation_config.extra["dry_run"] is True
+    assert isinstance(validation_config.extra["collision_checker"], DryRunTargetChecker)
+    assert not output_folder.exists()
+
+    await service.ingest_project_tables("sead_change_request", authorized_project(), request())
+    dispatch_config = FakeTableIngester.instances[-1].config
+
+    assert "dry_run" not in dispatch_config.extra
+    assert not isinstance(dispatch_config.extra["collision_checker"], DryRunTargetChecker)
+
+
+@pytest.mark.asyncio
 async def test_file_only_ingester_returns_file_input_error_without_normalization(monkeypatch) -> None:
     """A registered file-only ingester gets a clear table-capability error."""
     project_service, calls = install_common_mocks(monkeypatch, registry_ingester=FakeFileIngester)

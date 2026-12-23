@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from src.excel_bootstrap.options import BootstrapOptions, load_options
+from src.excel_bootstrap.options import BootstrapOptions, IgnoreOptions, load_options
 from src.issues import CoreIssue
 
 
@@ -27,6 +27,15 @@ def test_valid_options_file_is_loaded(tmp_path: Path) -> None:
     path: Path = write_options(tmp_path, "sheets:\n  a: tbl_a\n  b: site\n")
 
     assert load_options(path) == BootstrapOptions(sheets={"a": "tbl_a", "b": "site"})
+
+
+def test_column_ignore_options_are_loaded(tmp_path: Path) -> None:
+    path: Path = write_options(
+        tmp_path,
+        "ignore:\n  columns:\n    site: [review_note]\n    wildcard: [helper_column]\n",
+    )
+
+    assert load_options(path) == BootstrapOptions(ignore=IgnoreOptions(columns={"site": ["review_note"], "wildcard": ["helper_column"]}))
 
 
 def test_directives_and_environment_variables_are_not_resolved(tmp_path: Path) -> None:
@@ -52,6 +61,8 @@ def test_directives_and_environment_variables_are_not_resolved(tmp_path: Path) -
         pytest.param("public_ids:\n  b: b_id\n", id="removed-public-ids-key"),
         pytest.param("sheets:\n  - a\n", id="sheets-not-a-map"),
         pytest.param("sheets:\n", id="sheets-without-value"),
+        pytest.param("ignore:\n  columns:\n    site: review_note\n", id="ignore-columns-not-a-list"),
+        pytest.param("ignore:\n  columns:\n    site: [1]\n", id="ignore-column-not-text"),
     ],
 )
 def test_invalid_options_file_gives_one_issue(tmp_path: Path, text: str) -> None:

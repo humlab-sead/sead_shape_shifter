@@ -1135,6 +1135,33 @@ class TestUnnestSpecification:
         assert result is False
         assert len(spec.errors) > 0
 
+    @pytest.mark.parametrize(
+        ("unnest", "message"),
+        [
+            (
+                {"value_vars": ["col1"], "var_name": "value", "value_name": "value"},
+                "`var_name` and `value_name` to be different",
+            ),
+            (
+                {"id_vars": ["variable"], "value_vars": ["col1"], "var_name": "variable", "value_name": "value"},
+                "must not match `id_vars`",
+            ),
+            (
+                {"id_vars": ["value"], "value_vars": ["col1"], "var_name": "variable", "value_name": "value"},
+                "must not match `id_vars`",
+            ),
+        ],
+    )
+    def test_output_names_cannot_conflict(self, unnest, message):
+        """Test validation rejects duplicate output names and id_vars collisions."""
+        project_cfg = {"entities": {"test_entity": {"unnest": unnest}}}
+        spec = UnnestSpecification(project_cfg)
+
+        result = spec.is_satisfied_by(entity_name="test_entity")
+
+        assert result is False
+        assert any(message in error.message for error in spec.errors)
+
 
 class TestDropDuplicatesSpecification:
     """Tests for DropDuplicatesSpecification."""

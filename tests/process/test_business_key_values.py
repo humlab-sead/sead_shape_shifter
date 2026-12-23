@@ -245,13 +245,15 @@ class TestKeyCheckAfterDropEmptyRows:
         assert excinfo.value.missing_keys == ["EVNr"]
 
     @pytest.mark.asyncio
-    async def test_whitespace_only_key_is_kept_and_fails(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """`drop_empty_rows` does not treat whitespace-only text as empty, so the row stays and fails the key check."""
+    async def test_whitespace_only_key_is_dropped_before_check(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """`drop_empty_rows` treats whitespace-only text as empty before the key check."""
         source = pd.DataFrame({"Fustel": ["A", "B"], "EVNr": ["1", "  "]})
         normalizer = _normalizer(["Fustel", "EVNr"], source, monkeypatch, entity_config={"drop_empty_rows": ["EVNr"]})
 
-        with pytest.raises(MissingBusinessKeyError):
-            await _process_site(normalizer)
+        output = await _process_site(normalizer)
+
+        assert output["Fustel"].tolist() == ["A"]
+        assert output["EVNr"].tolist() == ["1"]
 
     @pytest.mark.asyncio
     async def test_repeated_key_on_kept_rows_still_fails(self, monkeypatch: pytest.MonkeyPatch) -> None:

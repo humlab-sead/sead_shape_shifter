@@ -103,7 +103,7 @@ def drop_empty_rows(
     subset: bool | Sequence[str] | Mapping[str, Sequence[Any]] | None = None,
     treat_empty_strings_as_na: bool = True,
 ) -> pd.DataFrame:
-    """Drop rows that are completely empty (NA/None/empty strings) in the DataFrame or a subset.
+    """Drop rows that are completely empty (NA/None/empty or whitespace-only strings) in the DataFrame or a subset.
 
     subset:
       - False        : do nothing
@@ -147,7 +147,7 @@ def drop_empty_rows(
                     out[col] = out[col].where(~mask, pd.NA)  # type: ignore[arg-type]
 
         if treat_empty_strings_as_na:
-            out[subset_columns] = out[subset_columns].replace("", pd.NA)
+            out[subset_columns] = out[subset_columns].replace(r"^\s*$", pd.NA, regex=True)
 
         keep_mask = ~out[subset_columns].isna().all(axis=1)
         return out.loc[keep_mask]
@@ -156,7 +156,7 @@ def drop_empty_rows(
     out: pd.DataFrame = data
     if treat_empty_strings_as_na:
         out = data.copy()
-        out[subset_columns] = out[subset_columns].replace("", pd.NA)
+        out[subset_columns] = out[subset_columns].replace(r"^\s*$", pd.NA, regex=True)
 
     keep_mask = ~out[subset_columns].isna().all(axis=1)
     return out.loc[keep_mask]

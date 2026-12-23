@@ -674,6 +674,29 @@ class UnnestSpecification(ProjectSpecification):
         self.check_fields(entity_name, ["unnest.value_vars"], "is_string_list/E")
         self.check_fields(entity_name, ["unnest.var_name", "unnest.value_name"], "not_empty_string/E")
 
+        unnest_cfg = self.get_entity_cfg(entity_name).get("unnest")
+        if isinstance(unnest_cfg, dict):
+            var_name = unnest_cfg.get("var_name")
+            value_name = unnest_cfg.get("value_name")
+            id_vars = unnest_cfg.get("id_vars")
+
+            if isinstance(var_name, str) and isinstance(value_name, str):
+                if var_name == value_name:
+                    self.add_error(
+                        "Unnest configuration requires `var_name` and `value_name` to be different.",
+                        entity=entity_name,
+                        field="unnest.value_name",
+                    )
+
+                if isinstance(id_vars, list):
+                    conflicting_id_vars = {name for name in (var_name, value_name) if name in id_vars}
+                    if conflicting_id_vars:
+                        self.add_error(
+                            f"Unnest output names must not match `id_vars`: {sorted(conflicting_id_vars)}.",
+                            entity=entity_name,
+                            field="unnest.id_vars",
+                        )
+
         return not self.has_errors()
 
 

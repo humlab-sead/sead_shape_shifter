@@ -33,6 +33,7 @@ from backend.app.services.project_provider_binding_service import (
 from backend.app.services.task_list_sidecar_manager import TaskListSidecarManager
 from backend.app.services.yaml_service import YamlLoadError, YamlSaveError, YamlService, get_yaml_service
 from src.path_resolution import resolve_contained_path
+from src.sidecars import TaskList
 from src.sidecars.expectations import SIDECAR_FILENAME as EXPECTATIONS_SIDECAR_FILENAME
 
 
@@ -402,7 +403,7 @@ class ProjectService:
             if task_list_data:
                 try:
                     sidecar_path = self.sidecar_manager.get_sidecar_path(file_path)
-                    self.yaml_service.save({"task_list": task_list_data}, sidecar_path)
+                    self.sidecar_manager.save_task_list(file_path, TaskList(task_list_data))
                     logger.debug(f"Saved task_list to sidecar: {sidecar_path}")
                 except Exception as e:  # noqa: PERF203 ; pylint: disable=broad-exception-caught
                     logger.error(f"Failed to save task_list to sidecar: {e}")

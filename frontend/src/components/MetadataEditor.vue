@@ -12,21 +12,51 @@
     <!-- Metadata Form -->
     <v-card-text v-else>
       <v-form ref="formRef" @submit.prevent="handleSave">
-        <v-text-field
-          v-model="formData.name"
-          label="Project Name"
-          hint="Project name is determined by the filename and cannot be edited here"
-          persistent-hint
-          variant="outlined"
-          density="comfortable"
-          readonly
-          :rules="[rules.required]"
-          class="mb-4"
-        >
-          <template #prepend-inner>
-            <v-icon icon="mdi-lock-outline" size="small" />
-          </template>
-        </v-text-field>
+        <v-row dense>
+          <v-col cols="12" sm="8">
+            <v-text-field
+              v-model="formData.name"
+              label="Project Name"
+              variant="outlined"
+              density="comfortable"
+              readonly
+              :rules="[rules.required]"
+              class="mb-4"
+            >
+              <template #prepend-inner>
+                <v-icon icon="mdi-lock-outline" size="small" />
+              </template>
+              <template #append-inner>
+                <v-tooltip
+                  location="top"
+                  max-width="400"
+                  text="Project name is determined by the filename and cannot be edited here"
+                >
+                  <template #activator="{ props }">
+                    <v-icon
+                      v-bind="props"
+                      icon="mdi-help-circle-outline"
+                      size="small"
+                      class="text-medium-emphasis"
+                      tabindex="0"
+                    />
+                  </template>
+                </v-tooltip>
+              </template>
+            </v-text-field>
+          </v-col>
+          <v-col cols="12" sm="4">
+            <v-text-field
+              v-model="formData.version"
+              label="Version"
+              persistent-hint
+              variant="outlined"
+              density="comfortable"
+              :rules="[rules.version]"
+              class="mb-4"
+            />
+          </v-col>
+        </v-row>
 
         <v-textarea
           v-model="formData.description"
@@ -38,114 +68,149 @@
           class="mb-4"
         />
 
-        <v-text-field
-          v-model="formData.version"
-          label="Version"
-          persistent-hint
-          variant="outlined"
-          density="comfortable"
-          :rules="[rules.version]"
-          class="mb-4"
-        />
-
-        <div v-if="hasProviderBinding" class="mb-4">
-          <v-text-field
-            :model-value="providerDisplay"
-            label="Data Provider"
-            variant="outlined"
-            density="comfortable"
-            readonly
-            class="mb-4"
-          />
-          <v-text-field
-            :model-value="formData.provider_schema"
-            label="Provider Schema"
-            variant="outlined"
-            density="comfortable"
-            readonly
-          />
+        <div v-if="hasProviderBinding">
+          <v-row dense>
+            <v-col cols="12" sm="6">
+              <v-text-field
+                :model-value="providerDisplay"
+                label="Data Provider"
+                variant="outlined"
+                density="comfortable"
+                readonly
+                class="mb-4"
+              />
+            </v-col>
+            <v-col cols="12" sm="6">
+              <v-text-field
+                :model-value="formData.provider_schema"
+                label="Provider Schema"
+                variant="outlined"
+                density="comfortable"
+                readonly
+                class="mb-4"
+              />
+            </v-col>
+          </v-row>
         </div>
-        <div v-else class="mb-4">
-          <v-select
-            v-model="formData.data_provider_code"
-            :items="providerOptions"
-            :loading="providersLoading"
-            :rules="[rules.required]"
-            label="Data Provider"
-            item-title="title"
-            item-value="value"
-            variant="outlined"
-            density="comfortable"
-            clearable
-            class="mb-4"
-          />
-          <v-select
-            v-model="formData.provider_schema"
-            :items="schemaOptions"
-            :disabled="!formData.data_provider_code || providersLoading || schemaOptions.length === 0"
-            :rules="[rules.required]"
-            label="Provider Schema"
-            item-title="title"
-            item-value="value"
-            variant="outlined"
-            density="comfortable"
-            clearable
-          />
-          <v-alert v-if="providerListError" type="error" variant="tonal" class="mt-3">
+        <div v-else>
+          <v-row dense>
+            <v-col cols="12" sm="6">
+              <v-select
+                v-model="formData.data_provider_code"
+                :items="providerOptions"
+                :loading="providersLoading"
+                :rules="[rules.required]"
+                label="Data Provider"
+                item-title="title"
+                item-value="value"
+                variant="outlined"
+                density="comfortable"
+                clearable
+                class="mb-4"
+              />
+            </v-col>
+            <v-col cols="12" sm="6">
+              <v-select
+                v-model="formData.provider_schema"
+                :items="schemaOptions"
+                :disabled="!formData.data_provider_code || providersLoading || schemaOptions.length === 0"
+                :rules="[rules.required]"
+                label="Provider Schema"
+                item-title="title"
+                item-value="value"
+                variant="outlined"
+                density="comfortable"
+                clearable
+                class="mb-4"
+              />
+            </v-col>
+          </v-row>
+          <v-alert v-if="providerListError" type="error" variant="tonal" class="mb-4">
             {{ providerListError }}
           </v-alert>
         </div>
 
-        <v-select
-          v-model="formData.default_entity"
-          :items="availableEntities"
-          label="Default Entity"
-          persistent-hint
-          variant="outlined"
-          density="comfortable"
-          clearable
-          class="mb-4"
-        >
-          <template #prepend-inner>
-            <v-icon icon="mdi-cube-outline" />
-          </template>
-        </v-select>
-
-        <v-combobox
-          v-model="formData.target_model"
-          :items="targetModelItems"
-          item-title="label"
-          item-value="value"
-          :return-object="false"
-          :loading="yamlFilesLoading"
-          label="Target Model"
-          hint="Select a project-local or shared YAML target model, or type an @load: path. Shared models are read-only."
-          persistent-hint
-          variant="outlined"
-          density="comfortable"
-          clearable
-          class="mb-4"
-          placeholder="@load: target_model.yml"
-        >
-          <template #prepend-inner>
-            <v-icon icon="mdi-check-decagram-outline" size="small" />
-          </template>
-          <template #no-data>
-            <v-list-item>
-              <v-list-item-title class="text-caption text-grey">
-                {{ yamlFilesLoading ? 'Loading files...' : 'No YAML files found — type a path manually' }}
-              </v-list-item-title>
-            </v-list-item>
-          </template>
-        </v-combobox>
+        <v-row dense>
+          <v-col cols="12" sm="6">
+            <v-select
+              v-model="formData.default_entity"
+              :items="availableEntities"
+              label="Default Entity"
+              persistent-hint
+              variant="outlined"
+              density="comfortable"
+              clearable
+              class="mb-4"
+            >
+              <template #prepend-inner>
+                <v-icon icon="mdi-cube-outline" />
+              </template>
+            </v-select>
+          </v-col>
+          <v-col cols="12" sm="6">
+            <v-combobox
+              v-model="formData.target_model"
+              :items="targetModelItems"
+              item-title="label"
+              item-value="value"
+              :return-object="false"
+              :loading="yamlFilesLoading"
+              label="Target Model"
+              variant="outlined"
+              density="comfortable"
+              clearable
+              class="mb-4"
+              placeholder="@load: target_model.yml"
+            >
+              <template #prepend-inner>
+                <v-icon icon="mdi-check-decagram-outline" size="small" />
+              </template>
+              <template #append-inner>
+                <v-tooltip
+                  location="top"
+                  max-width="400"
+                  text="Select a project-local or shared YAML target model, or type an @load: path. Shared models are read-only."
+                >
+                  <template #activator="{ props }">
+                    <v-icon
+                      v-bind="props"
+                      icon="mdi-help-circle-outline"
+                      size="small"
+                      class="text-medium-emphasis"
+                      tabindex="0"
+                    />
+                  </template>
+                </v-tooltip>
+              </template>
+              <template #no-data>
+                <v-list-item>
+                  <v-list-item-title class="text-caption text-grey">
+                    {{ yamlFilesLoading ? 'Loading files...' : 'No YAML files found — type a path manually' }}
+                  </v-list-item-title>
+                </v-list-item>
+              </template>
+            </v-combobox>
+          </v-col>
+        </v-row>
 
         <v-divider class="my-4" />
-        <div class="mb-4">
-          <h3 class="text-subtitle-1 mb-1">Identity strategy overrides</h3>
-          <p class="text-body-2 text-medium-emphasis">
-            Override a reconciled target entity with the paired tracked/allocate strategy. The shared target model is
-            not changed.
-          </p>
+        <div class="d-flex align-center ga-1 mb-4">
+          <h3 class="text-subtitle-1">Identity strategy overrides</h3>
+          <v-tooltip
+            location="top"
+            max-width="400"
+            text="Override a reconciled target entity with the paired tracked/allocate strategy. The shared target model is not changed."
+          >
+            <template #activator="{ props }">
+              <v-icon
+                v-bind="props"
+                icon="mdi-help-circle-outline"
+                size="small"
+                class="text-medium-emphasis"
+                tabindex="0"
+              />
+            </template>
+          </v-tooltip>
         </div>
 
         <v-alert v-if="hasUnsavedTargetModel" type="info" variant="tonal" class="mb-4">
