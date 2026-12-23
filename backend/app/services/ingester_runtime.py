@@ -267,6 +267,10 @@ class SeadChangeRequestSimsAdapter:
         The trusted provider-scope contract is registered and checked before the
         resolve request. A rejected registration returns an ``error`` entry so the
         caller blocks every item in the batch.
+
+        ``run_id_conflict`` is True when SIMS answers the resolve request with HTTP 409.
+        SIMS does so when the run ID was used for other data or for a rejected Binding Set,
+        and also when an approved ID cannot be bound.
         """
         request = ResolveRequest(
             scope_name=self._build_scope_name(submission_context),
@@ -303,6 +307,7 @@ class SeadChangeRequestSimsAdapter:
                 "binding_set_uuid": None,
                 "binding_set_state": None,
                 "error": f"SIMS rejected the batch (HTTP {exc.response.status_code}): {exc.response.text}",
+                "run_id_conflict": exc.response.status_code == httpx.codes.CONFLICT,
             }
         return {
             "outcomes": [

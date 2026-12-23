@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   updateMetadata: vi.fn(),
   listProviders: vi.fn(),
   listTargetModels: vi.fn(),
+  getTargetModelEntityOptions: vi.fn(),
 }))
 
 vi.mock('@/api', () => ({
@@ -17,7 +18,10 @@ vi.mock('@/api', () => ({
 }))
 
 vi.mock('@/api/projects', () => ({
-  projectsApi: { listTargetModels: mocks.listTargetModels },
+  projectsApi: {
+    listTargetModels: mocks.listTargetModels,
+    getTargetModelEntityOptions: mocks.getTargetModelEntityOptions,
+  },
 }))
 
 vi.mock('@/api/data-providers', () => ({
@@ -110,7 +114,7 @@ const VBtnStub = defineComponent({
   props: ['disabled', 'loading'],
   setup(props, { slots }) {
     const attrs = useAttrs()
-    return () => h('button', { disabled: props.disabled, onClick: attrs.onClick }, slots.default?.())
+    return () => h('button', { ...attrs, disabled: props.disabled, onClick: attrs.onClick }, slots.default?.())
   },
 })
 
@@ -145,7 +149,12 @@ function selectForLabel(wrapper: ReturnType<typeof shallowMount>, label: string)
   return field.get('select')
 }
 
-function createProject(providerCode: string | null, providerSchema: string | null, targetModel: string | null = null) {
+function createProject(
+  providerCode: string | null,
+  providerSchema: string | null,
+  targetModel: string | Record<string, unknown> | null = null,
+  identityOverrides: Record<string, { identity_tracking: 'tracked'; reconciliation: 'allocate' }> | null = null
+) {
   return {
     metadata: {
       name: 'legacy-project',
@@ -155,6 +164,7 @@ function createProject(providerCode: string | null, providerSchema: string | nul
       data_provider_code: providerCode,
       provider_schema: providerSchema,
       target_model: targetModel,
+      identity_overrides: identityOverrides,
     },
     entities: {},
   }
@@ -166,6 +176,21 @@ describe('MetadataEditor', () => {
     mocks.updateMetadata.mockReset()
     mocks.listProviders.mockReset().mockResolvedValue(providers)
     mocks.listTargetModels.mockReset().mockResolvedValue([])
+    mocks.getTargetModelEntityOptions.mockReset().mockResolvedValue({
+      configured: true,
+      entities: [
+        {
+          name: 'term',
+          role: 'lookup',
+          required: false,
+          description: null,
+          target_table: null,
+          public_id: 'term_id',
+          required_columns: [],
+          required_links: [],
+        },
+      ],
+    })
   })
 
   it('assigns an unbound project once using the selected registered pair', async () => {
@@ -261,6 +286,68 @@ describe('MetadataEditor', () => {
         target_model: targetModel.value,
       })
     )
+  })
+
+  it('saves paired overrides without clearing an inline target model', async () => {
+    const inlineModel = { model: { name: 'Inline model', version: '1.0.0' }, entities: { term: { role: 'lookup' } } }
+    const store = useProjectStore()
+    store.selectedProject = createProject('provider-a', 'schema-one', inlineModel)
+    mocks.updateMetadata.mockResolvedValue(
+      createProject('provider-a', 'schema-one', inlineModel, {
+        term: { identity_tracking: 'tracked', reconciliation: 'allocate' },
+      })
+    )
+
+    const wrapper = shallowMount(MetadataEditor, {
+      props: { projectName: 'legacy-project' },
+      global: { renderStubDefaultSlot: true, stubs: globalStubs },
+    })
+    await flushPromises()
+
+    await selectForLabel(wrapper, 'Target-model entity').setValue('term')
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Add')
+      ?.trigger('click')
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Save Metadata')
+      ?.trigger('click')
+    await flushPromises()
+
+    expect(mocks.getTargetModelEntityOptions).toHaveBeenCalledWith('legacy-project', true)
+    expect(mocks.updateMetadata).toHaveBeenCalledWith(
+      'legacy-project',
+      expect.objectContaining({
+        identity_overrides: {
+          term: { identity_tracking: 'tracked', reconciliation: 'allocate' },
+        },
+      })
+    )
+    expect(mocks.updateMetadata.mock.calls[0]?.[1]).not.toHaveProperty('target_model')
+  })
+
+  it('does not offer saved-model entities while a new target model is unsaved', async () => {
+    const store = useProjectStore()
+    store.selectedProject = createProject('provider-a', 'schema-one', '@load: old-model.yml')
+    mocks.listTargetModels.mockResolvedValue([
+      {
+        name: 'new-model.yml',
+        label: 'Project-local: new-model.yml',
+        value: '@load: new-model.yml',
+        location: 'project',
+      },
+    ])
+
+    const wrapper = shallowMount(MetadataEditor, {
+      props: { projectName: 'legacy-project' },
+      global: { renderStubDefaultSlot: true, stubs: globalStubs },
+    })
+    await flushPromises()
+    await selectForLabel(wrapper, 'Target Model').setValue('@load: new-model.yml')
+
+    expect(wrapper.text()).toContain('Save the target model selection before choosing identity override entities.')
+    expect(wrapper.findAll('label').some((label) => label.text().startsWith('Target-model entity'))).toBe(false)
   })
 
   it('clears the selected schema when an unbound project changes provider', async () => {

@@ -28,8 +28,8 @@ class IdentityOrchestrationResult:
     binding_set_state: str | None = None
     referenced_existing_rows: dict[str, dict[object, int]] = field(default_factory=dict)
     target_id_existence_results: dict[tuple[str, str, int], bool] = field(default_factory=dict)
-    assignments_if_confirmed: dict[str, dict[object, IdentityAssignment]] | None = None
-    """Assignments before rows were blocked for an unconfirmed Binding Set; None when the set is confirmed or absent."""
+    run_id_conflict: bool = False
+    """Whether SIMS refused the request with HTTP 409, so a run ID that was used before cannot be used again."""
 
 
 class BindingSetRunInterrupted(Exception):
@@ -43,9 +43,9 @@ class BindingSetRunInterrupted(Exception):
         self.binding_set_state = binding_set_state
 
 
-def binding_set_confirmation_note(binding_set_uuid: str | None, binding_set_state: str | None) -> str:
-    """Returns the note that blocks a row until its Binding Set is confirmed."""
-    return f"Binding Set '{binding_set_uuid}' is in state '{binding_set_state}' and must be confirmed before generation"
+def binding_set_state_block_note(binding_set_uuid: str | None, binding_set_state: str | None) -> str:
+    """Returns the note that blocks a row assigned by a Binding Set whose state cannot be used."""
+    return f"Binding Set '{binding_set_uuid}' is in state '{binding_set_state}' and cannot be used"
 
 
 class SimsClientPort(Protocol):
@@ -110,7 +110,8 @@ async def orchestrate_identity_assignments(
     binding_set_uuid: str | None = submission_context.binding_set_uuid
     binding_set_state: str | None = None
     sequence_reservation_failed = False
-    assignments_if_confirmed: dict[str, dict[object, IdentityAssignment]] | None = None
+    run_id_conflict = False
+    usable_binding_set_states = {"proposed", "confirmed"}
 
     for planned_table in planned_tables:
         entity_assignments = assignments.setdefault(planned_table.entity_name, {})
@@ -307,6 +308,7 @@ async def orchestrate_identity_assignments(
     if sims_items and sims_client is not None:
         batch = await sims_client.resolve_batch(sims_items, submission_context)
         batch_error = batch.get("error")
+        run_id_conflict = bool(batch.get("run_id_conflict"))
         if batch_error is not None:
             for entity_name, row_index in sims_targets:
                 assignments.setdefault(entity_name, {})[row_index] = IdentityAssignment(
@@ -419,12 +421,11 @@ async def orchestrate_identity_assignments(
             except Exception as exc:  # pylint: disable=broad-exception-caught
                 raise BindingSetRunInterrupted(binding_set_uuid, None) from exc
 
-        if binding_set_state != "confirmed":
-            assignments_if_confirmed = {entity_name: dict(entity_assignments) for entity_name, entity_assignments in assignments.items()}
+        if binding_set_state not in usable_binding_set_states:
             for entity_name, row_index in sims_assigned_rows:
                 assignments.setdefault(entity_name, {})[row_index] = IdentityAssignment(
                     state=ChangeRowState.BLOCKED_UNRESOLVED,
-                    note=binding_set_confirmation_note(binding_set_uuid, binding_set_state),
+                    note=binding_set_state_block_note(binding_set_uuid, binding_set_state),
                 )
                 referenced_rows = referenced_existing_rows.get(entity_name)
                 if referenced_rows is not None:
@@ -438,7 +439,7 @@ async def orchestrate_identity_assignments(
         binding_set_state=binding_set_state,
         referenced_existing_rows=referenced_existing_rows,
         target_id_existence_results=target_id_existence_results,
-        assignments_if_confirmed=assignments_if_confirmed,
+        run_id_conflict=run_id_conflict,
     )
 
 

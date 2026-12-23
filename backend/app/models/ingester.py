@@ -81,6 +81,10 @@ class ValidateResponse(BaseModel):
         default=None,
         description="Pending confirmation report when Binding Set confirmation blocks progress",
     )
+    run_id_conflict: bool = Field(
+        default=False,
+        description="Whether SIMS answered HTTP 409, so a run ID that was used before cannot be used again",
+    )
 
 
 class IngestRequest(BaseModel):
@@ -193,6 +197,10 @@ class IngestResponse(BaseModel):
     pending_confirmation_report: dict[str, Any] | None = Field(
         default=None,
         description="Pending confirmation report when Binding Set confirmation blocks progress",
+    )
+    run_id_conflict: bool = Field(
+        default=False,
+        description="Whether SIMS answered HTTP 409, so a run ID that was used before cannot be used again",
     )
     output_expectation_results: list[OutputExpectationResult] = Field(
         default_factory=list,

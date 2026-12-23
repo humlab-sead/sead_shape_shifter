@@ -16,6 +16,7 @@ from loguru import logger
 from src.model import ShapeShiftProject
 from src.normalizer import ShapeShifter
 from src.output_expectations import OutputExpectationEvaluation, evaluate_output_expectations
+from src.sidecars.expectations import ExpectationsSidecar, load_expectations_sidecar
 from src.specifications import CompositeProjectSpecification
 from src.specifications.output_expectations import OutputExpectationsSpecification
 from src.transforms.translate import extract_translation_map
@@ -51,6 +52,7 @@ async def normalize_project(
     default_entity: str | None = None,
     env_file: str | None = None,
     check_output_expectations: bool = False,
+    expectations_sidecar: ExpectationsSidecar | None = None,
 ) -> ShapeShifter:
     """Normalize a project's tables and return the completed ShapeShifter without writing output.
 
@@ -62,14 +64,20 @@ async def normalize_project(
 
     shapeshifter: ShapeShifter = ShapeShifter(project=resolved_project, default_entity=default_entity)
 
-    should_evaluate_expectations = check_output_expectations and bool(resolved_project.options.get("output_expectations"))
-    if should_evaluate_expectations:
-        await shapeshifter.normalize(continue_on_error=True)
-        shapeshifter.output_expectation_evaluation = evaluate_output_expectations(
-            project=resolved_project,
-            tables=shapeshifter.table_store,
-            incomplete_entities=shapeshifter.incomplete_entities,
-        )
+    if check_output_expectations:
+        sidecar = expectations_sidecar if expectations_sidecar is not None else load_expectations_sidecar(resolved_project.filename)
+        if not sidecar.valid:
+            raise ValueError(_invalid_expectations_message(sidecar))
+        if sidecar.configured:
+            await shapeshifter.normalize(continue_on_error=True)
+            shapeshifter.output_expectation_evaluation = evaluate_output_expectations(
+                project=resolved_project,
+                tables=shapeshifter.table_store,
+                incomplete_entities=shapeshifter.incomplete_entities,
+                expectations=sidecar.expectations,
+            )
+        else:
+            await shapeshifter.normalize()
     else:
         await shapeshifter.normalize()
 
@@ -93,10 +101,12 @@ async def workflow(
     drop_foreign_keys: bool,
     default_entity: str | None = None,
     env_file: str | None = None,
+    expectations_sidecar: ExpectationsSidecar | None = None,
 ) -> OutputExpectationEvaluation | None:
     """Normalize and store tables, then return any output expectation results."""
     resolved_project = resolve_config(project, env_file=env_file)
-    expectation_specification = OutputExpectationsSpecification(resolved_project.cfg)
+    sidecar = expectations_sidecar if expectations_sidecar is not None else load_expectations_sidecar(resolved_project.filename)
+    expectation_specification = OutputExpectationsSpecification(resolved_project.cfg, sidecar)
     if not expectation_specification.is_satisfied_by():
         error_details = "\n".join(str(error) for error in expectation_specification.errors)
         raise ValueError(f"Invalid output expectation declarations:\n{error_details}")
@@ -108,6 +118,7 @@ async def workflow(
         default_entity=default_entity,
         env_file=None,
         check_output_expectations=True,
+        expectations_sidecar=sidecar,
     )
 
     evaluation: OutputExpectationEvaluation | None = shapeshifter.output_expectation_evaluation
@@ -133,6 +144,12 @@ def _incomplete_output_message(incomplete_entities: Mapping[str, str]) -> str:
     return f"Full-run output is incomplete and was not written: {details}"
 
 
+def _invalid_expectations_message(sidecar: ExpectationsSidecar) -> str:
+    """Describe why the output expectations sidecar cannot be used."""
+    details = "\n".join(f"{issue.field}: {issue.message}" for issue in sidecar.issues)
+    return f"Invalid output expectation declarations:\n{details}"
+
+
 def validate_project(project: str | ShapeShiftProject) -> bool:
     """Validate the project configuration against specifications."""
     if isinstance(project, str):
@@ -141,7 +158,8 @@ def validate_project(project: str | ShapeShiftProject) -> bool:
 
         project = ShapeShiftProject.from_file(project, env_prefix="SHAPE_SHIFTER", env_file=".env")
 
-    specification = CompositeProjectSpecification(project.cfg)
+    sidecar = load_expectations_sidecar(project.filename)
+    specification = CompositeProjectSpecification(project.cfg, expectations_sidecar=sidecar)
     is_satisfied: bool = specification.is_satisfied_by()
     if specification.has_errors():
         logger.error(f"Configuration validation failed with errors:\n{specification.get_report()}")

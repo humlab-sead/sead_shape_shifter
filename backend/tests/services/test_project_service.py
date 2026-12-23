@@ -10,6 +10,7 @@ import yaml
 
 from backend.app.core.config import settings
 from backend.app.exceptions import ConfigurationError, ResourceConflictError, ResourceNotFoundError, SchemaValidationError
+from backend.app.mappers.project_mapper import ProjectMapper
 from backend.app.models.entity import Entity
 from backend.app.models.project import Project, ProjectMetadata
 from backend.app.services.project.entity_operations import EntityOperations
@@ -24,6 +25,7 @@ from backend.app.services.project_service import (
     get_project_service,
 )
 from backend.app.utils.exceptions import BadRequestError
+from src.sidecars.expectations import load_expectations_sidecar
 
 # pylint: disable=redefined-outer-name, unused-argument
 
@@ -1252,6 +1254,31 @@ options: {}
         with open(target_dir / "shapeshifter.yml", encoding="utf-8") as f:
             config = yaml.safe_load(f)
             assert config["metadata"]["name"] == "copied_project"
+
+    def test_copy_project_keeps_sidecar_and_resolution_after_source_removal(self, service: ProjectService, sample_project_with_files: Path):
+        """Copying keeps the sidecar; deleting it from the source disables only the source checks."""
+        source_sidecar = sample_project_with_files / "shapeshifter.expectations.yml"
+        source_sidecar.write_text(
+            "expectations:\n  - name: sample-count\n    entity: sample\n    metric: row_count\n    equals: 1\n",
+            encoding="utf-8",
+        )
+        source_yaml = (sample_project_with_files / "shapeshifter.yml").read_bytes()
+
+        service.copy_project("test_project", "copied_project")
+
+        copied_dir = service.projects_dir / "copied_project"
+        copied_sidecar = copied_dir / "shapeshifter.expectations.yml"
+        assert copied_sidecar.read_bytes() == source_sidecar.read_bytes()
+        copied_project = service.load_project("copied_project")
+        copied_core = ProjectMapper.to_core(copied_project)
+        assert [item["name"] for item in load_expectations_sidecar(copied_core.filename).expectations] == ["sample-count"]
+
+        source_sidecar.unlink()
+        source_project = service.load_project("test_project", force_reload=True)
+        source_core = ProjectMapper.to_core(source_project)
+        assert not load_expectations_sidecar(source_core.filename).expectations
+        assert copied_sidecar.exists()
+        assert (sample_project_with_files / "shapeshifter.yml").read_bytes() == source_yaml
 
     def test_copy_project_source_not_found(self, service: ProjectService):
         """Test copying non-existent project raises error."""

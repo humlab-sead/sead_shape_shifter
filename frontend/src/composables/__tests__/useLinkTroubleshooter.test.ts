@@ -572,7 +572,8 @@ describe('useLinkTroubleshooter', () => {
     expect(state.rowsError.value).toBeNull()
   })
 
-  it('drops loaded rows when the context closes', async () => {    vi.mocked(linkTroubleshooterApi.open).mockResolvedValue(contextResponse())
+  it('drops loaded rows when the context closes', async () => {
+    vi.mocked(linkTroubleshooterApi.open).mockResolvedValue(contextResponse())
     vi.mocked(linkTroubleshooterApi.exceptionRows).mockResolvedValue(
       rowsPage({ total_count: 1, returned_count: 1, rows: [exceptionRow(0)] })
     )

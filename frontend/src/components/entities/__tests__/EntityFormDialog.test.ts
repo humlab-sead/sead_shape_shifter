@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { nextTick, type Component } from 'vue'
+import { nextTick, type Component, type SetupContext } from 'vue'
 import { createVuetify } from 'vuetify'
 import { load as loadYaml } from 'js-yaml'
 import * as components from 'vuetify/components'
@@ -27,6 +27,7 @@ const mockState = vi.hoisted(() => ({
   debouncedPreviewEntity: vi.fn(),
   getSuggestionsForEntity: vi.fn(),
   columnAvailability: null as ColumnAvailabilityResponse | null,
+  columnAvailabilityError: null as { message: string; tips?: string[] } | null,
   refreshColumnAvailability: vi.fn(),
   showError: vi.fn(),
   showWarning: vi.fn(),
@@ -60,7 +61,7 @@ vi.mock('@/composables', async () => {
     useColumnAvailability: () => ({
       availability: vue.ref(mockState.columnAvailability),
       loading: vue.ref(false),
-      error: vue.ref(null),
+      error: vue.ref(mockState.columnAvailabilityError),
       refresh: mockState.refreshColumnAvailability,
     }),
     useEntityPreview: () => ({
@@ -136,7 +137,17 @@ const childStubs = {
       '<div class="v-dialog-stub" :data-location="location" :data-offset="offset" :data-height="height"><slot /></div>',
   },
   VTabs: {
-    template: '<div class="v-tabs-stub"><slot /></div>',
+    props: ['modelValue'],
+    emits: ['update:modelValue'],
+    setup(_props: Record<string, unknown>, { emit }: SetupContext) {
+      return {
+        handleTabClick: (event: MouseEvent) => {
+          const tabValue = (event.target as HTMLElement).closest<HTMLElement>('[data-tab-value]')?.dataset.tabValue
+          if (tabValue) emit('update:modelValue', tabValue)
+        },
+      }
+    },
+    template: '<div class="v-tabs-stub" @click="handleTabClick"><slot /></div>',
   },
   VTab: {
     name: 'VTab',
@@ -540,6 +551,7 @@ describe('EntityFormDialog', () => {
     mockState.debouncedPreviewEntity.mockClear()
     mockState.getSuggestionsForEntity.mockReset()
     mockState.columnAvailability = null
+    mockState.columnAvailabilityError = null
     mockState.refreshColumnAvailability.mockReset()
     mockState.showError.mockReset()
     mockState.showWarning.mockReset()
@@ -550,6 +562,23 @@ describe('EntityFormDialog', () => {
     mockState.setMappingSyncPending.mockReset()
     mockState.syncCachedEntity.mockReset()
     mockState.focusCombobox.mockReset()
+  })
+
+  it('shows column availability errors outside the entity tabs', async () => {
+    mockState.columnAvailabilityError = {
+      message: 'Invalid unnest configuration for entity child.',
+      tips: ['Enter var_name and value_name.'],
+    }
+
+    const wrapper = mountEntityFormDialog()
+    await flushPromises()
+
+    const alert = wrapper.find('[data-testid="column-availability-error"]')
+    expect(alert.exists()).toBe(true)
+    expect(alert.element.closest('[data-window-value]')).toBeNull()
+    expect(alert.text()).toContain('Invalid unnest configuration for entity child.')
+    expect(alert.text()).toContain('Enter var_name and value_name.')
+    wrapper.unmount()
   })
 
   it('loads target options when create mode opens but not in edit mode', async () => {
@@ -1452,6 +1481,57 @@ describe('EntityFormDialog', () => {
       reloadedWrapper.findComponent({ name: 'YamlEditor' }).props('modelValue') as string
     ) as Record<string, any>
     expect(reloadedYaml.foreign_key_value_sources).toEqual(mixedValueSources)
+  })
+
+  it.each([
+    { label: 'false', trimStrings: false },
+    { label: 'true', trimStrings: true },
+    { label: 'omitted', trimStrings: undefined },
+  ])('preserves trim_strings when it is $label through a YAML tab switch, save and reload', async ({ trimStrings }) => {
+    mockState.update.mockResolvedValue({ warnings: [] })
+    const entityData = {
+      type: 'entity',
+      public_id: 'location_id',
+      keys: ['location_name'],
+      columns: ['location_name'],
+      ...(trimStrings === undefined ? {} : { trim_strings: trimStrings }),
+    }
+    const wrapper = mountEntityFormDialog({ mode: 'edit', entity: createEntity('location', entityData) })
+
+    await flushPromises()
+    await nextTick()
+    await setTextFieldValue(wrapper, 'Public ID *', 'location_alt_id')
+    await wrapper.get('button[data-tab-value="yaml"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('button[data-tab-value="basic"]').trigger('click')
+    await flushPromises()
+
+    const saveButton = wrapper.findAll('button').find((button) => button.text().trim() === 'Save')
+    expect(saveButton?.element.disabled).toBe(false)
+    await saveButton!.trigger('click')
+    await flushPromises()
+
+    const savedPayload = mockState.update.mock.calls.at(-1)?.[1] as { entity_data: Record<string, unknown> }
+    if (trimStrings === undefined) {
+      expect(savedPayload.entity_data).not.toHaveProperty('trim_strings')
+    } else {
+      expect(savedPayload.entity_data.trim_strings).toBe(trimStrings)
+    }
+
+    const reloadedWrapper = mountEntityFormDialog({
+      mode: 'edit',
+      entity: createEntity('location', savedPayload.entity_data),
+    })
+    await flushPromises()
+    await nextTick()
+    const reloadedYaml = loadYaml(
+      reloadedWrapper.findComponent({ name: 'YamlEditor' }).props('modelValue') as string
+    ) as Record<string, unknown>
+    if (trimStrings === undefined) {
+      expect(reloadedYaml).not.toHaveProperty('trim_strings')
+    } else {
+      expect(reloadedYaml.trim_strings).toBe(trimStrings)
+    }
   })
 
   it('keeps a YAML-authored value-source map when the YAML tab is invalid', async () => {

@@ -4,6 +4,7 @@ from typing import Any
 
 import pytest
 
+from src.exceptions import UnnestConfigurationError
 from src.model import ShapeShiftProject, TableConfig, UnnestConfig
 from src.utility import dotget, dotset, env2dict, normalize_text, recursive_filter_dict, replace_env_vars
 
@@ -49,6 +50,30 @@ class TestUnnestConfig:
 
 class TestTableConfig:
     """Tests for TableConfig class."""
+
+    def test_incomplete_unnest_error_identifies_entity_and_missing_fields(self):
+        table = TableConfig(
+            entities_cfg={
+                "analysis_value": {
+                    "unnest": {
+                        "id_vars": [],
+                        "value_vars": [],
+                        "var_name": "",
+                        "value_name": "",
+                    }
+                }
+            },
+            entity_name="analysis_value",
+        )
+
+        with pytest.raises(UnnestConfigurationError) as exc_info:
+            _ = table.unnest
+
+        assert isinstance(exc_info.value, ValueError)
+        assert exc_info.value.entity_name == "analysis_value"
+        assert exc_info.value.missing_fields == ["var_name", "value_name"]
+        assert "analysis_value" in str(exc_info.value)
+        assert "var_name, value_name" in str(exc_info.value)
 
     def test_basic_table_config(self):
         """Test creating a basic table configuration."""

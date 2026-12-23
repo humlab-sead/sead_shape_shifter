@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal, Type
 
-from pydantic import BaseModel, Field, field_serializer
+from pydantic import BaseModel, ConfigDict, Field, field_serializer
 from pydantic.json_schema import GenerateJsonSchema
 
 from backend.app.models.validation import ValidationError
@@ -101,6 +101,21 @@ class TargetModelDirectForeignKeysResponse(BaseModel):
     )
 
 
+class ProjectIdentityOverride(BaseModel):
+    """Supported project override for a reconciled target-model entity."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    identity_tracking: Literal["tracked"] = Field(
+        ...,
+        description="Use a tracked identity for rows that need a new target ID.",
+    )
+    reconciliation: Literal["allocate"] = Field(
+        ...,
+        description="Request allocation for rows without a target ID.",
+    )
+
+
 class ProjectMetadata(BaseModel):
     """Metadata about a project."""
 
@@ -121,6 +136,10 @@ class ProjectMetadata(BaseModel):
     is_valid: bool = Field(default=True, description="Whether project is valid")
     default_entity: str | None = Field(default=None, description="Default source entity name")
     target_model: str | dict[str, Any] | None = Field(default=None, description="Target model spec: inline dict or @load: path string")
+    identity_overrides: dict[str, ProjectIdentityOverride] | None = Field(
+        default=None,
+        description=("Project-specific identity strategy overrides. The first supported transition is " "reconciled to tracked/allocate."),
+    )
 
     @field_serializer("created_at", "modified_at")
     def serialize_timestamp(self, value: float) -> str | None:

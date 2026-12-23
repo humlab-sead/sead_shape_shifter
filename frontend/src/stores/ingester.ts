@@ -72,6 +72,22 @@ export const useIngesterStore = defineStore('ingester', () => {
     projectAttemptRunId = null
   }
 
+  /**
+   * Takes the run ID for one real request and retires it.
+   *
+   * SIMS may have stored data for the ID even if the request or its response is lost, and a
+   * successful validation may have rejected its Binding Set. Every later real action therefore
+   * sends a fresh ID. Dry run does not consume the ID because SIMS never sees it.
+   */
+  function takeProjectAttempt(request: ProjectIngesterRequest): {
+    request: ProjectIngesterRequest
+    runId: string
+  } {
+    const attempt = projectRequestForAttempt(request)
+    resetProjectAttempt()
+    return attempt
+  }
+
   // Actions
   async function fetchIngesters() {
     loading.value = true
@@ -137,13 +153,13 @@ export const useIngesterStore = defineStore('ingester', () => {
       return
     }
 
-    const projectRequest = projectRequestForAttempt(request).request
     loading.value = true
     error.value = null
     validationResult.value = null
 
     try {
-      validationResult.value = await ingesterApi.validateProject(projectRequest)
+      const attempt = takeProjectAttempt(request)
+      validationResult.value = await ingesterApi.validateProject(attempt.request)
     } catch (e: any) {
       error.value = e.response?.data?.detail || e.message || 'Validation failed'
       console.error('Validation error:', e)
@@ -158,16 +174,13 @@ export const useIngesterStore = defineStore('ingester', () => {
       return
     }
 
-    const attempt = projectRequestForAttempt(request)
     loading.value = true
     error.value = null
     ingestionResult.value = null
 
     try {
+      const attempt = takeProjectAttempt(request)
       ingestionResult.value = await ingesterApi.ingestProject(attempt.request)
-      if (ingestionResult.value.success && projectAttemptRunId === attempt.runId) {
-        resetProjectAttempt()
-      }
     } catch (e: any) {
       error.value = e.response?.data?.detail || e.message || 'Ingestion failed'
       console.error('Ingestion error:', e)

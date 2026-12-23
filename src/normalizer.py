@@ -14,6 +14,7 @@ from src.business_keys import find_missing_key_values, is_missing_key_value, is_
 from src.dispatch import Dispatcher, Dispatchers
 from src.exceptions import MissingBusinessKeyError
 from src.extract import SubsetService
+from src.loaded_text import trim_loaded_text
 from src.loaders import DataLoader
 from src.loaders.base_loader import DataLoaders, LoaderType
 from src.loaders.duckdb_loader import DuckDbWorkspace
@@ -147,7 +148,10 @@ class ShapeShifter:
             self.loaders.apply_local_file_options(table_cfg, loader)
             loader.require_allowed_files(table_cfg, self.project.file_roots)
             logger.trace(f"{table_cfg.entity_name}[source]: Loading data using loader '{loader.__class__.__name__}'...")
-            return await loader.load(entity_name=table_cfg.entity_name, table_cfg=table_cfg)
+            data = await loader.load(entity_name=table_cfg.entity_name, table_cfg=table_cfg)
+            if table_cfg.trim_strings:
+                data = trim_loaded_text(data, entity_name=table_cfg.entity_name)
+            return data
 
         source_table: str | None = table_cfg.source or self.default_entity
         if source_table and source_table in self.table_store:
@@ -192,7 +196,6 @@ class ShapeShifter:
             if non_empty_dfs
             else pd.DataFrame(columns=table_cfg.keys_columns_and_fks) if len(dfs) == 0 else dfs[0]
         )
-
         return data
 
     async def normalize(self, continue_on_error: bool = False) -> Self:
@@ -441,7 +444,8 @@ class ShapeShifter:
         # (None, NaN, empty text, whitespace) becomes NA, so the repeated-key check below sees one value.
         declared: list[str] = [key for key in table_cfg.nullable_keys if key in available_keys]
         if declared:
-            data = normalize_missing_key_values(data, declared)
+            normalized = normalize_missing_key_values(data, declared)
+            data = normalized
             self.table_store[entity] = data
 
         for missing in find_missing_key_values(data, available_keys):

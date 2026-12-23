@@ -1,0 +1,90 @@
+taken_at,database_name,server_version
+2026-12-21 15:22:02.361415+00,sead_staging,18.6 (Debian 18.6-1.pgdg13+2)
+table_name,id_column,row_count,highest_id
+tbl_abundance_elements,abundance_element_id,49,49
+tbl_activity_types,activity_type_id,10,10
+tbl_age_types,age_type_id,1,1
+tbl_alt_ref_types,alt_ref_type_id,14,14
+tbl_biblio,biblio_id,8943,10738
+tbl_chronologies,chronology_id,0,
+tbl_colours,colour_id,0,
+tbl_contacts,contact_id,434,763
+tbl_contact_types,contact_type_id,8,8
+tbl_coordinate_method_dimensions,coordinate_method_dimension_id,32,32
+tbl_data_providers,TABLE OR ID MISSING,,
+tbl_dataset_masters,master_set_id,6,12
+tbl_datasets,dataset_id,59052,91923
+tbl_dataset_submission_types,submission_type_id,14,15
+tbl_data_type_groups,data_type_group_id,8,19
+tbl_data_types,data_type_id,17,46
+tbl_dating_labs,dating_lab_id,234,918
+tbl_dating_material,dating_material_id,0,
+tbl_dating_uncertainty,dating_uncertainty_id,8,8
+tbl_dendro_lookup,dendro_lookup_id,22,142
+tbl_dimensions,dimension_id,43,44
+tbl_ecocode_definitions,ecocode_definition_id,322,344
+tbl_ecocode_groups,ecocode_group_id,18,18
+tbl_ecocode_systems,ecocode_system_id,4,4
+tbl_features,feature_id,2669,4819
+tbl_feature_types,feature_type_id,156,618
+tbl_horizons,horizon_id,122,125
+tbl_identification_levels,identification_level_id,6,6
+tbl_languages,language_id,2,2
+tbl_locations,location_id,3404,6266
+tbl_location_types,location_type_id,14,20
+tbl_method_groups,method_group_id,15,22
+tbl_methods,method_id,135,176
+tbl_modification_types,modification_type_id,10,10
+tbl_physical_samples,physical_sample_id,43186,63819
+tbl_projects,project_id,507,507
+tbl_project_stages,project_stage_id,7,7
+tbl_project_types,project_type_id,6,9
+tbl_property_type_groups,TABLE OR ID MISSING,,
+tbl_property_types,property_type_id,0,
+tbl_rdb_systems,rdb_system_id,3,4
+tbl_record_types,record_type_id,23,22
+tbl_relative_ages,relative_age_id,1164,1167
+tbl_relative_age_types,relative_age_type_id,14,14
+tbl_sample_description_types,sample_description_type_id,11,36
+tbl_sample_group_description_types,sample_group_description_type_id,59,81
+tbl_sample_groups,sample_group_id,6533,13956
+tbl_sample_group_sampling_contexts,sampling_context_id,17,19
+tbl_sample_location_types,sample_location_type_id,9,79
+tbl_sample_types,sample_type_id,18,22
+tbl_seasons,season_id,20,21
+tbl_season_types,season_type_id,3,10
+tbl_sites,site_id,3462,6486
+tbl_site_type_groups,site_type_group_id,16,16
+tbl_site_types,site_type_id,36,36
+tbl_species_association_types,association_type_id,108,120
+tbl_submissions,TABLE OR ID MISSING,,
+tbl_submission_states,TABLE OR ID MISSING,,
+tbl_submission_tasks,TABLE OR ID MISSING,,
+tbl_submission_task_types,TABLE OR ID MISSING,,
+tbl_taxa_tree_authors,author_id,4828,6138
+tbl_taxa_tree_families,family_id,541,1992
+tbl_taxa_tree_genera,genus_id,5234,16751
+tbl_taxa_tree_master,taxon_id,23981,47009
+tbl_taxa_tree_orders,order_id,57,140
+tbl_taxonomic_order_systems,taxonomic_order_system_id,3,3
+tbl_units,unit_id,15,16
+tbl_value_classes,value_class_id,54,54
+tbl_value_qualifiers,qualifier_id,13,13
+tbl_value_qualifier_symbols,qualifier_symbol_id,43,43
+tbl_value_types,value_type_id,18,17
+project,last_deployed_change,committed_at,number_of_changes
+facet,20261002_DML_ANALYSIS_ENTITY_AGES_PLAIN_BP,2026-12-03 10:46:48.151632+00,34
+radiocarbon,20250401_RADIOCARBON_PILOT__COMMIT,2026-12-03 10:46:34.214224+00,1
+adna,20260201_DML_ADNA_ACCESSION_LINK,2026-12-03 10:46:32.537234+00,3
+sead_model,SEAD_MODEL_COMMENTS,2026-12-03 10:46:29.980246+00,13
+utility,20250526_COUNTRY_CODES,2026-12-03 10:46:29.423161+00,16
+dendrochronology,20241031_DML_MIGRATE_DENDRO_SUBMISSION,2026-12-03 10:46:13.271838+00,9
+subsystem,20241127_DDL_CLEARINGHOUSE_IMPORT_TABLES,2026-12-03 10:45:55.534322+00,5
+ceramics,20221206_DML_QUALITY_CONTROL_DATASETS_CERAMICS_UPDATES,2026-12-03 10:45:55.072844+00,5
+bugs,20240602_DML_RRB_KOCH_UPDATE,2026-12-03 10:45:54.629996+00,13
+mal,20240602_DML_MAL_CONTACT_UPDATE,2026-12-03 10:45:53.39711+00,10
+general,20241028_DML_UPDATE_INCORRECT_COORDINATES,2026-12-03 10:45:52.907772+00,38
+sead_api,20221117_DML_RESTAPI_GENERATE_SCHEMA,2026-12-03 10:44:52.851358+00,6
+archaeobotany,20221206_DML_SITE_DESCRIPTION_HOGDAL_UPDATE,2026-12-03 10:44:50.132725+00,4
+isotope,20191213_DML_ISOTOPE_LOOKUP,2026-12-03 10:44:01.866089+00,2
+security,20190622_DDL_FACET_USERS,2026-12-03 10:43:57.892053+00,1

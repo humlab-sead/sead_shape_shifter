@@ -22,6 +22,7 @@ from datetime import datetime
 from typing import Any, Sequence
 
 from src.business_keys import is_missing_key_value
+from src.loaded_text import trim_loaded_string
 from src.reconciliation.mapping_model import EntityMapping, EntityType, Link, LinkSource, MappingCatalog, encode_local_key
 from src.types.fixed_entity_types import is_missing_fixed_entity_value, is_valid_fixed_entity_value
 
@@ -166,6 +167,7 @@ def compute_fixed_row_change_set(
     existing_entry: EntityMapping | None,
     previous: RowSnapshot | None,
     current: RowSnapshot | None,
+    trim_strings: bool = False,
 ) -> FixedRowChangeSet:
     """Return the mapping changes implied by two saved-row snapshots.
 
@@ -173,7 +175,9 @@ def compute_fixed_row_change_set(
     entry proposes a new entry using the ordered ``safe_keys`` default; if no
     business keys are configured, it returns no sync work. Any other fixed
     entity with no entry also returns no sync work. When an entry exists, its
-    stored ``local_key`` and ``public_id`` remain authoritative.
+    stored ``local_key`` and ``public_id`` remain authoritative. When trimming
+    is enabled, string key values are trimmed before their mapping keys are
+    encoded, matching normalization.
 
     Raises:
         FixedEntityMappingChangeError: When a required stored column is absent,
@@ -203,8 +207,8 @@ def compute_fixed_row_change_set(
     local_key = existing_entry.local_key
     stored_public_id = existing_entry.public_id
 
-    previous_index = build_row_index(entity_name, previous, local_key, stored_public_id)
-    current_index = build_row_index(entity_name, current, local_key, stored_public_id)
+    previous_index = build_row_index(entity_name, previous, local_key, stored_public_id, trim_strings=trim_strings)
+    current_index = build_row_index(entity_name, current, local_key, stored_public_id, trim_strings=trim_strings)
 
     ordered_keys: list[str] = list(previous_index.keys())
     ordered_keys.extend(key for key in current_index if key not in previous_index)
@@ -352,6 +356,8 @@ def build_row_index(
     snapshot: RowSnapshot | None,
     local_key: str | list[str],
     public_id: str,
+    *,
+    trim_strings: bool = False,
 ) -> dict[str, IndexedRow]:
     """Return a mapping of encoded key to saved ID for a non-empty snapshot.
 
@@ -387,6 +393,9 @@ def build_row_index(
             )
 
         key_values = [row[position] for position in key_positions]
+        if trim_strings:
+            key_values = [trim_loaded_string(value) if isinstance(value, str) else value for value in key_values]
+
         for column, value in zip(key_columns, key_values):
             if is_missing_key_value(value):
                 raise FixedEntityMappingChangeError(

@@ -34,6 +34,7 @@ from backend.app.services.change_request_dry_run import (
     reserve_dry_run_folder,
     write_request_files,
 )
+from backend.app.services.identity_override_guard import IdentityOverrideGuard, IdentityOverrideGuardError
 from backend.app.services.ingester_runtime import (
     inject_ingester_database_dependencies,
     inject_ingester_runtime_dependencies,
@@ -45,9 +46,11 @@ from backend.app.services.reconciliation.mapping_manager import EntityMappingMan
 from ingesters.sead_change_request.contracts import TrustedProjectContext
 from ingesters.sead_change_request.input_resolution import STAGING_TARGET_SCHEMA_KEY, TRUSTED_PROJECT_CONTEXT_KEY
 from ingesters.sead_change_request.sql_builder import INLINE_STAGING_DEPLOY_ARTIFACT_STRATEGY
+from src.model import ShapeShiftProject
 from src.path_resolution import resolve_contained_path
 from src.reconciliation.mapping_model import Alias, Link, LinkOwner, LinkSource, LocalOnlyApproval, MappingCatalog
 from src.reconciliation.model import DecisionStatus, EntityResolutionCatalog
+from src.sidecars.expectations import ExpectationsSidecar, load_expectations_sidecar
 from src.specifications import CompositeProjectSpecification
 from src.target_model.conformance import ConformanceIssue, ForeignKeyValueSourceConformanceValidator
 from src.target_model.models import TargetModel
@@ -77,6 +80,7 @@ class ProjectIngesterService:
         self.project_service = project_service or get_project_service()
         self.project_data_provider_service = project_data_provider_service or ProjectDataProviderService()
         self.settings = settings or get_settings()
+        self.identity_override_guard = IdentityOverrideGuard(self.project_service, Path(self.settings.PROJECTS_DIR))
         self.reconciliation_catalog_manager = EntityMappingManager(
             project_service=self.project_service,
             config_dir=Path(self.settings.PROJECTS_DIR),
@@ -90,7 +94,7 @@ class ProjectIngesterService:
     ) -> ValidateResponse:
         """Validate normalized tables from the authorized saved project."""
         project_name = self._guard_project_call(authorized_project, request)
-        project, core_project, project_warnings, project_error = self._load_validated_project(project_name)
+        project, core_project, project_warnings, project_error, _ = self._load_validated_project(project_name)
         if project_error:
             return ValidateResponse(is_valid=False, errors=project_error, warnings=project_warnings)
 
@@ -125,6 +129,7 @@ class ProjectIngesterService:
             warnings=project_warnings + result.warnings,
             infos=result.infos,
             pending_confirmation_report=result.pending_confirmation_report,
+            run_id_conflict=result.run_id_conflict,
         )
 
     async def ingest_project_tables(
@@ -158,6 +163,7 @@ class ProjectIngesterService:
             run_id=result.run_id,
             deploy_artifact=result.deploy_artifact,
             pending_confirmation_report=result.pending_confirmation_report,
+            run_id_conflict=result.run_id_conflict,
             output_expectation_results=prepared.expectation_results,
         )
 
@@ -237,7 +243,7 @@ class ProjectIngesterService:
 
         Uses INGEST_OUTPUT_DIR when ``output_folder`` is not given.
         """
-        project, core_project, project_warnings, project_error = self._load_validated_project(project_name)
+        project, core_project, project_warnings, project_error, expectations_sidecar = self._load_validated_project(project_name)
         if project_error:
             return self._ingestion_failure("Project validation failed", project_error)
 
@@ -257,6 +263,7 @@ class ProjectIngesterService:
             default_entity=request.default_entity,
             env_file=None,
             check_output_expectations=True,
+            expectations_sidecar=expectations_sidecar,
         )
         evaluation = shapeshifter.output_expectation_evaluation
         expectation_results = OutputExpectationMapper.to_api_results(evaluation)
@@ -322,22 +329,27 @@ class ProjectIngesterService:
     def _load_validated_project(
         self,
         project_name: str,
-    ) -> tuple[Project, Any, list[str], list[str]]:
-        """Load and validate one saved project before normalization or ingester work."""
+    ) -> tuple[Project, Any, list[str], list[str], ExpectationsSidecar]:
+        """Load and validate one saved project before normalization or ingester work.
+
+        Returns the API project, mapped core project, validation messages, and the
+        expectations sidecar loaded once for the caller.
+        """
         project = self.project_service.load_project(project_name)
         try:
-            core_project = ProjectMapper.to_core(project)
-            specification = CompositeProjectSpecification(core_project.cfg)
-            is_valid = specification.is_satisfied_by()
-            errors = [str(error) for error in specification.errors]
-            warnings = [str(warning) for warning in specification.warnings]
+            core_project: ShapeShiftProject = ProjectMapper.to_core(project)
+            expectations_sidecar: ExpectationsSidecar = load_expectations_sidecar(core_project.filename)
+            specification = CompositeProjectSpecification(core_project.cfg, expectations_sidecar=expectations_sidecar)
+            is_valid: bool = specification.is_satisfied_by()
+            errors: list[str] = [str(error) for error in specification.errors]
+            warnings: list[str] = [str(warning) for warning in specification.warnings]
         except Exception as exc:  # pylint: disable=broad-except
             logger.exception("Project validation failed for '{}'", project_name)
-            return project, None, [], [f"Project configuration validation failed: {exc}"]
+            return project, None, [], [f"Project configuration validation failed: {exc}"], ExpectationsSidecar()
 
         if not is_valid or errors:
-            return project, core_project, warnings, errors or ["Project configuration validation failed"]
-        return project, core_project, warnings, []
+            return project, core_project, warnings, errors or ["Project configuration validation failed"], expectations_sidecar
+        return project, core_project, warnings, [], expectations_sidecar
 
     @staticmethod
     def _get_table_ingester(key: str) -> type[ConfiguredTableIngester] | ValidateResponse:
@@ -405,6 +417,11 @@ class ProjectIngesterService:
             TRUSTED_PROJECT_CONTEXT_KEY: trusted_context,
             "submission_context": submission_context,
         }
+        if project.metadata and project.metadata.identity_overrides:
+            extra["identity_overrides"] = {
+                entity_name: override.model_dump(mode="python", exclude_none=True, exclude_unset=True)
+                for entity_name, override in project.metadata.identity_overrides.items()
+            }
         if key == "sead_change_request" and foreign_key_value_sources:
             extra["foreign_key_value_sources"] = foreign_key_value_sources
         if request.deploy_strategy is not None:
@@ -462,14 +479,28 @@ class ProjectIngesterService:
         mapping_catalog: MappingCatalog | None,
     ) -> IngesterConfig:
         """Verify and attach committed reconciliation links, local-only approvals and group aliases."""
-        if key != "sead_change_request" or mapping_catalog is None:
+        if key != "sead_change_request":
+            return config
+        extra: dict[str, Any] = config.extra or {}
+        identity_overrides = extra.get("identity_overrides")
+        if identity_overrides:
+            project_path = self.project_service._resolve_project_file_path(project_name)
+            try:
+                self.identity_override_guard.validate_saved_state(
+                    project_name,
+                    project_path,
+                    identity_overrides,
+                    mapping_catalog,
+                )
+            except IdentityOverrideGuardError as exc:
+                raise ProjectIngesterConfigurationError(str(exc)) from exc
+        if mapping_catalog is None:
             return config
         if mapping_catalog.metadata.project != project_name:
             raise ProjectIngesterConfigurationError(
                 f"Mapping sidecar project '{mapping_catalog.metadata.project}' does not match authorized project '{project_name}'"
             )
 
-        extra: dict[str, Any] = config.extra or {}
         trusted_context = extra.get(TRUSTED_PROJECT_CONTEXT_KEY)
         if not isinstance(trusted_context, TrustedProjectContext):
             raise ProjectIngesterConfigurationError("Change Request approvals require backend-owned trusted project context")

@@ -4,6 +4,7 @@ import math
 from typing import Any
 
 from src.model import TableConfig
+from src.sidecars.expectations import EXPECTATION_INVALID_CODE, EXPECTATIONS_FIELD, ExpectationsSidecar
 from src.specifications.base import ProjectSpecification
 
 
@@ -16,25 +17,35 @@ class OutputExpectationsSpecification(ProjectSpecification):
     _COMPARISONS = {"equals", "min", "max"}
     _COMMON_FIELDS = {"name", "entity", "metric"}
 
+    def __init__(
+        self,
+        project_cfg: dict[str, Any],
+        expectations_sidecar: ExpectationsSidecar | None = None,
+    ) -> None:
+        super().__init__(project_cfg)
+        self._expectations_sidecar: ExpectationsSidecar = (
+            expectations_sidecar if expectations_sidecar is not None else ExpectationsSidecar()
+        )
+
     def is_satisfied_by(self, **kwargs: Any) -> bool:
         """Check declaration shapes, entity references, metrics, columns, and limits."""
         self.clear()
         options = self.project_cfg.get("options", {})
-        if not isinstance(options, dict) or "output_expectations" not in options:
-            return True
-
-        expectations = options["output_expectations"]
-        if not isinstance(expectations, list):
+        if isinstance(options, dict) and "output_expectations" in options:
             self._add_error(
-                "Output expectations must be a list.",
+                "options.output_expectations is no longer supported. "
+                "Declare output expectations in shapeshifter.expectations.yml instead.",
                 field="options.output_expectations",
             )
-            return False
 
+        for issue in self._expectations_sidecar.issues:
+            self._add_error(issue.message, field=issue.field, code=issue.code)
+
+        expectations = self._expectations_sidecar.expectations
         entities = self.project_cfg.get("entities", {})
         seen_names: set[str] = set()
         for index, expectation in enumerate(expectations):
-            field = f"options.output_expectations[{index}]"
+            field = f"{EXPECTATIONS_FIELD}[{index}]"
             if not isinstance(expectation, dict):
                 self._add_error("Each output expectation must be a mapping.", field=field)
                 continue
@@ -239,6 +250,7 @@ class OutputExpectationsSpecification(ProjectSpecification):
         field: str,
         entity: str | None = None,
         column: str | None = None,
+        code: str = EXPECTATION_INVALID_CODE,
     ) -> None:
         """Add a structural issue tied to the output expectation declaration."""
         self.add_error(
@@ -246,5 +258,5 @@ class OutputExpectationsSpecification(ProjectSpecification):
             entity=entity,
             field=field,
             column=column,
-            code="OUTPUT_EXPECTATION_INVALID",
+            code=code,
         )

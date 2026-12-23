@@ -169,7 +169,7 @@ describe('useIngesterStore project actions', () => {
     expect(store.loading).toBe(false)
   })
 
-  it('reuses attempt IDs through validation and retries, then resets after success or identity change', async () => {
+  it('uses a fresh attempt ID for every real action after validate, failure, or lost response', async () => {
     const store = useIngesterStore()
     store.ingesters = [
       { key: 'sead_change_request', name: 'SEAD Change Request', description: '', version: '', supported_formats: [] },
@@ -180,7 +180,8 @@ describe('useIngesterStore project actions', () => {
       .mockResolvedValueOnce({
         success: false,
         records_processed: 0,
-        message: 'Binding Set confirmation incomplete',
+        message: 'Validation failed',
+        error_details: "Binding Set 'binding-123' was rejected",
         output_expectation_results: [],
       })
       .mockRejectedValueOnce(new Error('Temporary connection failure'))
@@ -193,9 +194,9 @@ describe('useIngesterStore project actions', () => {
     await store.ingestProject(projectRequest)
 
     expect(ingesterApi.validateProject).toHaveBeenCalledWith(requestWithRunId('attempt-1'))
-    expect(ingesterApi.ingestProject).toHaveBeenNthCalledWith(1, requestWithRunId('attempt-1'))
-    expect(ingesterApi.ingestProject).toHaveBeenNthCalledWith(2, requestWithRunId('attempt-1'))
-    expect(ingesterApi.ingestProject).toHaveBeenNthCalledWith(3, requestWithRunId('attempt-1'))
+    expect(ingesterApi.ingestProject).toHaveBeenNthCalledWith(1, requestWithRunId('attempt-2'))
+    expect(ingesterApi.ingestProject).toHaveBeenNthCalledWith(2, requestWithRunId('attempt-3'))
+    expect(ingesterApi.ingestProject).toHaveBeenNthCalledWith(3, requestWithRunId('attempt-4'))
 
     const changedIdentityRequest: ProjectIngesterRequest = {
       ...projectRequest,
@@ -203,11 +204,112 @@ describe('useIngesterStore project actions', () => {
     }
     vi.mocked(ingesterApi.validateProject).mockClear()
     await store.validateProject(changedIdentityRequest)
-    expect(ingesterApi.validateProject).toHaveBeenCalledWith(requestWithRunId('attempt-2', changedIdentityRequest))
+    expect(ingesterApi.validateProject).toHaveBeenCalledWith(requestWithRunId('attempt-5', changedIdentityRequest))
 
     vi.mocked(ingesterApi.validateProject).mockClear()
     await store.validateProject(projectRequest)
-    expect(ingesterApi.validateProject).toHaveBeenCalledWith(requestWithRunId('attempt-3'))
+    expect(ingesterApi.validateProject).toHaveBeenCalledWith(requestWithRunId('attempt-6'))
+  })
+
+  describe('when SIMS refuses the run ID', () => {
+    const conflictedValidation: ValidateResponse = {
+      is_valid: false,
+      errors: [
+        "Entity 'sample' row '0': SIMS rejected the batch (HTTP 409): unresolved proposed binding in binding set leftover-set-1",
+      ],
+      warnings: [],
+      infos: [],
+      run_id_conflict: true,
+    }
+    const conflictedIngestion: IngestResponse = {
+      success: false,
+      records_processed: 0,
+      message: 'Identity resolution incomplete',
+      error_details: 'SIMS rejected the batch (HTTP 409): unresolved proposed binding in binding set leftover-set-1',
+      run_id_conflict: true,
+      output_expectation_results: [],
+    }
+
+    beforeEach(() => {
+      vi.mocked(ingesterApi.validateProject).mockReset()
+      vi.mocked(ingesterApi.ingestProject).mockReset()
+    })
+
+    function changeRequestStore() {
+      const store = useIngesterStore()
+      store.ingesters = [
+        {
+          key: 'sead_change_request',
+          name: 'SEAD Change Request',
+          description: '',
+          version: '',
+          supported_formats: [],
+        },
+      ]
+      store.selectIngester('sead_change_request')
+      return store
+    }
+
+    it('shows the ingestion conflict once with the fresh ID after validation', async () => {
+      const store = changeRequestStore()
+      vi.mocked(ingesterApi.validateProject).mockResolvedValue(validResult)
+      vi.mocked(ingesterApi.ingestProject).mockResolvedValue(conflictedIngestion)
+
+      await store.validateProject(projectRequest)
+      await store.ingestProject(projectRequest)
+
+      expect(ingesterApi.validateProject).toHaveBeenCalledWith(requestWithRunId('attempt-1'))
+      expect(ingesterApi.ingestProject).toHaveBeenCalledTimes(1)
+      expect(ingesterApi.ingestProject).toHaveBeenCalledWith(requestWithRunId('attempt-2'))
+      expect(store.ingestionResult).toEqual(conflictedIngestion)
+      expect(store.ingestionResult?.error_details).toContain('leftover-set-1')
+      expect(store.loading).toBe(false)
+    })
+
+    it('shows a validation conflict without repeating and uses a new ID for the next action', async () => {
+      const store = changeRequestStore()
+      vi.mocked(ingesterApi.validateProject)
+        .mockResolvedValueOnce(validResult)
+        .mockResolvedValueOnce(conflictedValidation)
+        .mockResolvedValueOnce(validResult)
+      vi.mocked(ingesterApi.ingestProject).mockResolvedValue(ingestedResult)
+
+      await store.validateProject(projectRequest)
+      await store.validateProject(projectRequest)
+
+      expect(ingesterApi.validateProject).toHaveBeenCalledTimes(2)
+      expect(ingesterApi.validateProject).toHaveBeenNthCalledWith(1, requestWithRunId('attempt-1'))
+      expect(ingesterApi.validateProject).toHaveBeenNthCalledWith(2, requestWithRunId('attempt-2'))
+      expect(store.validationResult).toEqual(conflictedValidation)
+      expect(store.validationResult?.errors.join(' ')).toContain('leftover-set-1')
+
+      await store.ingestProject(projectRequest)
+      expect(ingesterApi.ingestProject).toHaveBeenCalledWith(requestWithRunId('attempt-3'))
+      expect(store.ingestionResult).toEqual(ingestedResult)
+    })
+
+    it('reports a conflict on a fresh validation ID without retrying', async () => {
+      const store = changeRequestStore()
+      vi.mocked(ingesterApi.validateProject).mockResolvedValue(conflictedValidation)
+
+      await store.validateProject(projectRequest)
+
+      expect(ingesterApi.validateProject).toHaveBeenCalledTimes(1)
+      expect(ingesterApi.validateProject).toHaveBeenCalledWith(requestWithRunId('attempt-1'))
+      expect(store.validationResult).toEqual(conflictedValidation)
+    })
+
+    it('does not repeat a conflicted ingestion even when the next ID is fresh', async () => {
+      const store = changeRequestStore()
+      vi.mocked(ingesterApi.ingestProject).mockResolvedValue(conflictedIngestion)
+
+      await store.ingestProject(projectRequest)
+
+      expect(ingesterApi.ingestProject).toHaveBeenCalledTimes(1)
+      expect(ingesterApi.ingestProject).toHaveBeenCalledWith(requestWithRunId('attempt-1'))
+      expect(store.ingestionResult).toEqual(conflictedIngestion)
+      expect(store.error).toBeNull()
+    })
   })
 
   it('stores dry-run results and keeps the run ID for the next run', async () => {

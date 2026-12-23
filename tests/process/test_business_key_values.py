@@ -272,7 +272,7 @@ class TestKeyCheckAfterDropEmptyRows:
 
         output = await _process_site(normalizer)
 
-        assert BusinessKeyValuesValidator.validate(output, ["Fustel", "EVNr"], "site", bound=True) == []
+        assert not BusinessKeyValuesValidator.validate(output, ["Fustel", "EVNr"], "site", bound=True)
 
     @pytest.mark.asyncio
     async def test_data_validation_reports_missing_key_without_drop_empty_rows(self, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -734,6 +734,38 @@ class TestGetSubTablesConfigs:
             "columns": ["id", "name"],
         }
 
+    def test_append_inherits_effective_trim_strings_setting(self):
+        project_enabled = TableConfig(
+            entities_cfg={
+                "test_entity": {
+                    "columns": ["name"],
+                    "append": [{"type": "fixed", "values": [["  append  "]]}],
+                }
+            },
+            entity_name="test_entity",
+            project_options={"trim_strings": True},
+        )
+        project_enabled_configs = list(project_enabled.get_sub_table_configs())
+
+        assert project_enabled.trim_strings is True
+        assert project_enabled_configs[1].trim_strings is True
+
+        entity_disabled = TableConfig(
+            entities_cfg={
+                "test_entity": {
+                    "columns": ["name"],
+                    "trim_strings": False,
+                    "append": [{"type": "fixed", "values": [["  append  "]], "trim_strings": True}],
+                }
+            },
+            entity_name="test_entity",
+            project_options={"trim_strings": True},
+        )
+        entity_disabled_configs = list(entity_disabled.get_sub_table_configs())
+
+        assert entity_disabled.trim_strings is False
+        assert entity_disabled_configs[1].trim_strings is False
+
     def test_base_plus_multiple_append(self):
         """Test entity with multiple append items."""
         cfg = {

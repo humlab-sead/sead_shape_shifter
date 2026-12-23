@@ -13,6 +13,7 @@ from backend.app.models.project import ProjectFileInfo
 from backend.app.utils.excel_utils import get_excel_metadata as extract_excel_metadata
 from backend.app.utils.exceptions import BadRequestError
 from src.path_resolution import resolve_contained_path
+from src.sidecars.expectations import SIDECAR_FILENAME as EXPECTATIONS_SIDECAR_FILENAME
 
 DEFAULT_ALLOWED_UPLOAD_EXTENSIONS: set[str] = {".xlsx", ".xls"}
 MAX_PROJECT_UPLOAD_SIZE_MB: int = 50
@@ -301,7 +302,7 @@ class FileManager:
         """Delete a file from a project's uploads directory."""
         self._ensure_project_exists(project_name)
         safe_filename = self._sanitize_filename(filename)
-        if safe_filename != filename or safe_filename == "shapeshifter.yml":
+        if safe_filename != filename or safe_filename in {"shapeshifter.yml", EXPECTATIONS_SIDECAR_FILENAME}:
             raise BadRequestError("A valid project data filename is required")
 
         upload_dir = self._get_project_upload_dir(project_name)

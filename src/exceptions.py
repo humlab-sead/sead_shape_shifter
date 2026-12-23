@@ -47,3 +47,15 @@ class MissingBusinessKeyError(ValueError, ShapeShifterCoreError):
         self.message = message
         self.entity_name = entity_name
         self.missing_keys = missing_keys or []
+
+
+class UnnestConfigurationError(ValueError, ShapeShifterCoreError):
+    """Raised when an unnest configuration omits its output column names."""
+
+    def __init__(self, *, missing_fields: list[str], entity_name: str | None = None) -> None:
+        self.entity_name = entity_name
+        self.missing_fields = list(missing_fields)
+        entity_context = f" for entity '{entity_name}'" if entity_name else ""
+        fields = ", ".join(self.missing_fields)
+        self.message = f"Invalid unnest configuration{entity_context}: missing required field(s): {fields}"
+        super().__init__(self.message)

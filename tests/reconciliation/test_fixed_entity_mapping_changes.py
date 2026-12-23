@@ -82,6 +82,7 @@ def _compute(
     public_id: str | None = PUBLIC_ID,
     materialized: bool = False,
     entity_type: str | None = "fixed",
+    trim_strings: bool = False,
 ):
     if existing_entry is _UNSET:
         existing_entry = _entry()
@@ -96,6 +97,7 @@ def _compute(
         existing_entry=existing_entry,  # type: ignore[arg-type]
         previous=previous,
         current=current,
+        trim_strings=trim_strings,
     )
 
 
@@ -338,6 +340,11 @@ class TestChangeClassification:
         )
 
         assert [upsert.key for upsert in result.upserts] == ["A"]
+
+    def test_trim_enabled_uses_trimmed_values_for_saved_mapping_keys(self) -> None:
+        result = _compute(None, _snapshot([[5, " S ", " A "]]), trim_strings=True)
+
+        assert [upsert.key for upsert in result.upserts] == [_key("S", "A")]
 
     def test_input_entry_links_are_not_mutated(self) -> None:
         link = _link(5)

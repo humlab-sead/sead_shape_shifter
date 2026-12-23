@@ -5,6 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from src.sidecars.expectations import ExpectationsSidecar, SidecarIssue
 from src.specifications.base import ProjectSpecification, SpecificationIssue
 from src.specifications.foreign_key import ForeignKeyRemotePublicIdSpecification
 from src.specifications.output_expectations import OutputExpectationsSpecification
@@ -39,9 +40,8 @@ class TestOutputExpectationsSpecification:
                     },
                 },
             },
-            "options": {"output_expectations": expectations},
         }
-        return OutputExpectationsSpecification(project_cfg)
+        return OutputExpectationsSpecification(project_cfg, ExpectationsSidecar(expectations=tuple(expectations)))
 
     def test_accepts_all_metrics_and_comparison_modes(self):
         spec = self.make_spec(
@@ -136,7 +136,7 @@ class TestOutputExpectationsSpecification:
         assert spec.is_satisfied_by() is False
         issue = next(issue for issue in spec.errors if "JSON scalar" in issue.message)
         assert issue.entity == "site"
-        assert issue.field == f"options.output_expectations[0].groups[{group_value!r}]"
+        assert issue.field == f"shapeshifter.expectations.yml: expectations[0].groups[{group_value!r}]"
 
     def test_absent_expectations_are_valid(self):
         spec = OutputExpectationsSpecification({"entities": {"site": {}}})
@@ -144,11 +144,38 @@ class TestOutputExpectationsSpecification:
         assert spec.is_satisfied_by() is True
         assert not spec.errors
 
+    def test_reports_sidecar_shape_issue_with_file_field(self):
+        sidecar = ExpectationsSidecar(issues=(SidecarIssue("Sidecar file must contain a mapping with one 'expectations' list."),))
+        spec = OutputExpectationsSpecification({"entities": {"site": {}}}, sidecar)
+
+        assert spec.is_satisfied_by() is False
+        issue = next(issue for issue in spec.errors if issue.field == "shapeshifter.expectations.yml")
+        assert issue.code == "OUTPUT_EXPECTATION_INVALID"
+        assert "shapeshifter.expectations.yml" in issue.message or issue.field == "shapeshifter.expectations.yml"
+
+    @pytest.mark.parametrize(
+        "expectations",
+        [
+            [],
+            [{"name": "site-count", "entity": "site", "metric": "row_count", "equals": 1}],
+        ],
+    )
+    def test_rejects_retired_options_key_even_when_sidecar_is_used(self, expectations):
+        project_cfg = {
+            "entities": {"site": {"type": "sql", "keys": ["site_key"], "columns": ["site_key"]}},
+            "options": {"output_expectations": expectations},
+        }
+        spec = OutputExpectationsSpecification(project_cfg, ExpectationsSidecar(expectations=tuple(expectations)))
+
+        assert spec.is_satisfied_by() is False
+        assert any(
+            issue.field == "options.output_expectations" and "shapeshifter.expectations.yml" in issue.message for issue in spec.errors
+        )
+
     @pytest.mark.parametrize(
         ("expectations", "expected_field"),
         [
-            ({"name": "bad"}, "options.output_expectations"),
-            ([None], "options.output_expectations[0]"),
+            ([None], "shapeshifter.expectations.yml: expectations[0]"),
             ([{"name": "bad", "entity": "missing", "metric": "row_count", "equals": 0}], ".entity"),
             ([{"name": "bad", "entity": "site", "metric": "unsupported", "equals": 0}], ".metric"),
             ([{"name": "bad", "entity": "no_keys", "metric": "distinct_key_count", "equals": 0}], ".metric"),
@@ -160,7 +187,7 @@ class TestOutputExpectationsSpecification:
                 [{"name": "bad", "entity": "wide", "metric": "grouped_row_count", "column": "amount", "groups": {"x": {"min": 0}}}],
                 ".column",
             ),
-            ([{"name": "bad", "entity": "site", "metric": "row_count"}], "options.output_expectations[0]"),
+            ([{"name": "bad", "entity": "site", "metric": "row_count"}], "shapeshifter.expectations.yml: expectations[0]"),
             (
                 [{"name": "bad", "entity": "site", "metric": "grouped_row_count", "column": "Projekt", "groups": {}}],
                 ".groups",
@@ -188,7 +215,7 @@ class TestOutputExpectationsSpecification:
         spec = self.make_spec([{"name": "bad", "entity": "site", "metric": "row_count", "equals": limit}])
 
         assert spec.is_satisfied_by() is False
-        assert any(issue.field == "options.output_expectations[0].equals" for issue in spec.errors)
+        assert any(issue.field == "shapeshifter.expectations.yml: expectations[0].equals" for issue in spec.errors)
 
     def test_rejects_conflicting_bounds_and_reversed_ranges(self):
         for comparison in (
@@ -576,17 +603,19 @@ class TestCompositeProjectSpecification:
         assert "foreign key #1" in issue.message
 
     def test_composite_validation_reports_invalid_output_expectations(self, valid_project_cfg):
-        project_cfg = {
-            **valid_project_cfg,
-            "options": {
-                **valid_project_cfg["options"],
-                "output_expectations": [{"name": "missing-site", "entity": "missing", "metric": "row_count", "equals": 0}],
-            },
-        }
-        spec = CompositeProjectSpecification(project_cfg)
+        expectations = [{"name": "missing-site", "entity": "missing", "metric": "row_count", "equals": 0}]
+        spec = CompositeProjectSpecification(
+            valid_project_cfg,
+            expectations_sidecar=ExpectationsSidecar(expectations=tuple(expectations)),
+        )
 
         assert spec.is_satisfied_by() is False
         assert any(issue.code == "OUTPUT_EXPECTATION_INVALID" for issue in spec.errors)
+        assert any(
+            (issue.field or "").startswith("shapeshifter.expectations.yml: expectations[0]")
+            for issue in spec.errors
+            if issue.code == "OUTPUT_EXPECTATION_INVALID"
+        )
 
     def test_default_specifications_used(self, valid_project_cfg):
         """Test that default specifications are used."""

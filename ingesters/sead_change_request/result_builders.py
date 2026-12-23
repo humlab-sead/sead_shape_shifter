@@ -1,5 +1,8 @@
 """Validation and ingestion result builders for the SEAD change request ingester."""
 
+from dataclasses import dataclass
+from typing import Any
+
 from loguru import logger
 
 from backend.app.ingesters.protocol import IngestionResult, ValidationResult
@@ -35,6 +38,7 @@ def build_validation_result(preparation: PreparationResult) -> ValidationResult:
         warnings=warnings,
         infos=build_validation_infos(preparation),
         pending_confirmation_report=preparation.pending_confirmation_report,
+        run_id_conflict=preparation.orchestration_result.run_id_conflict,
     )
 
 
@@ -112,49 +116,70 @@ def build_ingestion_input_failure(exc: InputResolutionError) -> IngestionResult:
     return IngestionResult.create_failed_result(message=exc.ingest_message, details=exc.user_message)
 
 
-def check_ingestion_preconditions(preparation: PreparationResult) -> IngestionResult | None:
-    """Return a failed ingestion result when preparation did not reach a deployable state."""
+@dataclass(frozen=True, slots=True)
+class PreconditionFailure:
+    """A preparation precondition failure with its message and diagnostics."""
+
+    message: str
+    diagnostics: list[str]
+    pending_confirmation_report: dict[str, Any] | None = None
+
+
+def find_precondition_failure(preparation: PreparationResult) -> PreconditionFailure | None:
+    """Return the first preparation precondition failure, if any."""
     if preparation.preflight_result is not None and preparation.preflight_result.has_blockers:
-        return IngestionResult.create_failed_result(
+        return PreconditionFailure(
             message="SIMS capability preflight failed",
-            details=failure_details(preparation.preflight_result.diagnostics + preparation.binding_set_diagnostics),
+            diagnostics=list(preparation.preflight_result.diagnostics + preparation.binding_set_diagnostics),
         )
 
     if preparation.planned.errors:
-        return IngestionResult.create_failed_result(
+        return PreconditionFailure(
             message="Validation failed",
-            details=failure_details(preparation.planned.errors + preparation.binding_set_diagnostics),
+            diagnostics=list(preparation.planned.errors + preparation.binding_set_diagnostics),
         )
 
     if preparation.direct_fk_diagnostics:
-        return IngestionResult.create_failed_result(
+        return PreconditionFailure(
             message="Direct foreign-key validation failed",
-            details=failure_details(preparation.direct_fk_diagnostics + preparation.binding_set_diagnostics),
+            diagnostics=list(preparation.direct_fk_diagnostics + preparation.binding_set_diagnostics),
         )
 
     if preparation.tracked_row_diagnostics:
-        return IngestionResult.create_failed_result(
+        return PreconditionFailure(
             message="Tracked rows cannot be written",
-            details=failure_details(preparation.tracked_row_diagnostics + preparation.binding_set_diagnostics),
+            diagnostics=list(preparation.tracked_row_diagnostics + preparation.binding_set_diagnostics),
         )
 
     if preparation.resolution_result.blocked_rows:
-        return IngestionResult.create_failed_result(
+        return PreconditionFailure(
             message=_identity_resolution_message(
                 preparation.resolution_result.diagnostics,
                 preparation.pending_confirmation_report,
             ),
-            details=failure_details(preparation.resolution_result.diagnostics + preparation.binding_set_diagnostics),
+            diagnostics=list(preparation.resolution_result.diagnostics + preparation.binding_set_diagnostics),
             pending_confirmation_report=preparation.pending_confirmation_report,
         )
 
     if preparation.projection_result.diagnostics:
-        return IngestionResult.create_failed_result(
+        return PreconditionFailure(
             message="PK/FK projection incomplete",
-            details=failure_details(preparation.projection_result.diagnostics + preparation.binding_set_diagnostics),
+            diagnostics=list(preparation.projection_result.diagnostics + preparation.binding_set_diagnostics),
         )
 
     return None
+
+
+def check_ingestion_preconditions(preparation: PreparationResult) -> IngestionResult | None:
+    """Return a failed ingestion result when preparation did not reach a deployable state."""
+    failure = find_precondition_failure(preparation)
+    if failure is None:
+        return None
+    return IngestionResult.create_failed_result(
+        message=failure.message,
+        details=failure_details(failure.diagnostics),
+        pending_confirmation_report=failure.pending_confirmation_report,
+    )
 
 
 def failure_details(diagnostics: list[str]) -> str:

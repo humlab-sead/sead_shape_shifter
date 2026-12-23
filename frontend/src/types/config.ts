@@ -5,6 +5,11 @@
 import type { Entity } from './entity'
 import type { ValidationError } from './validation'
 
+export interface ProjectIdentityOverride {
+  identity_tracking: 'tracked'
+  reconciliation: 'allocate'
+}
+
 export interface ProjectMetadata {
   name: string
   description?: string | null
@@ -17,7 +22,8 @@ export interface ProjectMetadata {
   modified_at?: string | null
   is_valid?: boolean
   default_entity?: string | null
-  target_model?: string | null
+  target_model?: string | Record<string, unknown> | null
+  identity_overrides?: Record<string, ProjectIdentityOverride> | null
 }
 
 export interface SeadChangeRequestDefaults {

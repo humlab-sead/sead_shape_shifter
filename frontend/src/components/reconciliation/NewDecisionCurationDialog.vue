@@ -1,9 +1,5 @@
 <template>
-  <v-dialog
-    :model-value="modelValue"
-    max-width="760"
-    @update:model-value="emit('update:modelValue', $event)"
-  >
+  <v-dialog :model-value="modelValue" max-width="760" @update:model-value="emit('update:modelValue', $event)">
     <v-card>
       <v-card-title>Review New decision</v-card-title>
       <v-card-subtitle>{{ originalLabel }}</v-card-subtitle>
@@ -75,7 +71,13 @@
         <v-alert v-if="formError" type="error" variant="tonal" class="mt-3" data-testid="curation-form-error">
           {{ formError }}
         </v-alert>
-        <v-alert v-if="localNameDuplicate" type="warning" variant="tonal" class="mt-3" data-testid="curation-local-name-warning">
+        <v-alert
+          v-if="localNameDuplicate"
+          type="warning"
+          variant="tonal"
+          class="mt-3"
+          data-testid="curation-local-name-warning"
+        >
           Another saved or staged New row in this specification uses the same name.
         </v-alert>
         <v-alert
@@ -117,13 +119,7 @@
       <v-card-actions>
         <v-spacer />
         <v-btn variant="text" @click="emit('update:modelValue', false)">Cancel</v-btn>
-        <v-btn
-          data-testid="confirm-new"
-          variant="tonal"
-          color="warning"
-          :disabled="Boolean(formError)"
-          @click="save"
-        >
+        <v-btn data-testid="confirm-new" variant="tonal" color="warning" :disabled="Boolean(formError)" @click="save">
           Save as New
         </v-btn>
       </v-card-actions>
@@ -205,7 +201,8 @@ function formatValue(value: unknown): string {
 }
 
 function toInputValue(value: unknown): CuratedScalar {
-  if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return value
+  if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
+    return value
   return value === undefined ? '' : String(value)
 }
 
