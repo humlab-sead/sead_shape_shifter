@@ -177,6 +177,17 @@ def test_ignored_columns_have_no_duplicate_formula_or_value_checks(tmp_path: Pat
     assert [issue.code for issue in issues] == ["COLUMN_IGNORED"] * 3
 
 
+def test_configured_ignored_columns_skip_duplicate_and_formula_checks(tmp_path: Path) -> None:
+    sheets = read_workbook(write_workbook(tmp_path, {"s": [["system_id", "review_note", "review_note"], [1, "=1+0", "text"]]}))
+    assert isinstance(sheets, list)
+
+    layout, issues = check_layout(sheets[0], NAMES, {"review_note"})
+
+    assert [column.header for column in layout.columns.values()] == ["system_id"]
+    assert [issue.code for issue in issues] == ["COLUMN_IGNORED", "COLUMN_IGNORED"]
+    assert all("options file" in issue.message for issue in issues)
+
+
 def test_row_with_data_only_in_an_ignored_column_is_empty(tmp_path: Path) -> None:
     rows: list[list[Any]] = [["system_id", "a note"], [1, "x"], [None, "only here"], [None, "=1+0"]]
 

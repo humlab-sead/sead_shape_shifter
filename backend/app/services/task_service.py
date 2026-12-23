@@ -638,16 +638,9 @@ class TaskService:
                 logger.warning(f"Failed to get dependency order: {e}. Using all entities.")
                 required_entities = entity_names
 
-        # Initialize task list
-        project.cfg["task_list"] = {
-            "required_entities": required_entities,
-            "completed": [],
-            "ignored": [],
-        }
-
-        # Convert back to API layer and save
-        updated_api_project: Project = ProjectMapper.to_api_config(project.cfg, project_name)
-        self.project_service.save_project(updated_api_project)
+        project_file_path = self._get_project_file_path(project_name)
+        task_list = TaskList({"todo": required_entities})
+        self.sidecar_manager.save_task_list(project_file_path, task_list)
 
         logger.info(
             f"Initialized task list for '{project_name}' with strategy '{strategy}': " f"{len(required_entities)} required entities"

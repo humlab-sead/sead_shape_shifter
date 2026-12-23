@@ -27,7 +27,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, useId, watch } from 'vue'
+import { onBeforeUnmount, ref, useId, watch } from 'vue'
 import { VueMonacoEditor } from '@guolao/vue-monaco-editor'
 import * as yaml from 'js-yaml'
 import { setupYamlIntelligence } from '@/composables/useMonacoYamlIntelligence'
@@ -67,6 +67,7 @@ const editor = ref<monacoType.editor.IStandaloneCodeEditor | null>(null)
 const model = ref<monacoType.editor.ITextModel | null>(null)
 const monacoInstance = ref<typeof monacoType | null>(null)
 const intelligenceInitialized = ref(false)
+let completionProviderDisposable: ReturnType<typeof registerProjectCompletions> | null = null
 
 // Monaco editor options
 const editorOptions = {
@@ -100,8 +101,12 @@ function handleMount(editorInstance: monacoType.editor.IStandaloneCodeEditor, mo
       context: props.validationContext,
     })
 
-    if (props.mode !== 'reconciliation') {
-      registerProjectCompletions(monacoRef, props.validationContext ? () => props.validationContext : undefined)
+    if (props.mode !== 'reconciliation' && model.value) {
+      completionProviderDisposable = registerProjectCompletions(
+        monacoRef,
+        model.value,
+        props.validationContext ? () => props.validationContext : undefined
+      )
     }
 
     intelligenceInitialized.value = true
@@ -169,6 +174,10 @@ watch(
   },
   { deep: true }
 )
+
+onBeforeUnmount(() => {
+  completionProviderDisposable?.dispose()
+})
 </script>
 
 <style scoped>

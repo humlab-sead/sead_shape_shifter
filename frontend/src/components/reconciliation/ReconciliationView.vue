@@ -43,11 +43,22 @@
               <h3 class="text-h6 mb-4">
                 <v-icon start>mdi-file-document-edit</v-icon>
                 Reconciliation Specifications
+                <v-tooltip
+                  location="top"
+                  max-width="400"
+                  text="Configure reconciliation specifications for your entities. Click the reconcile button on any specification to start."
+                >
+                  <template #activator="{ props }">
+                    <v-icon
+                      v-bind="props"
+                      icon="mdi-help-circle-outline"
+                      size="small"
+                      class="text-medium-emphasis ml-1"
+                      tabindex="0"
+                    />
+                  </template>
+                </v-tooltip>
               </h3>
-              <p class="text-grey mb-4">
-                Configure reconciliation specifications for your entities. Click the reconcile button on any
-                specification to start.
-              </p>
               <specifications-list
                 :project-name="projectName"
                 :manifest-result="manifestResult"

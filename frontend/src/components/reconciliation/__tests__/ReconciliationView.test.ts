@@ -1156,4 +1156,14 @@ describe('ReconciliationView', () => {
       })
     })
   })
+
+  it('shows the specifications help only in a tooltip', async () => {
+    const help =
+      'Configure reconciliation specifications for your entities. Click the reconcile button on any specification to start.'
+
+    const wrapper = await mountView()
+
+    expect(wrapper.text()).not.toContain(help)
+    expect(wrapper.findAllComponents(components.VTooltip).map((tooltip) => tooltip.props('text'))).toContain(help)
+  })
 })

@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import pandas as pd
 import pytest
 
+from src.exceptions import SQLColumnMismatchError
 from src.loaders.base_loader import LoaderType
 from src.loaders.sql_loaders import (
     CoreSchema,
@@ -777,8 +778,15 @@ class TestSqlLoaderCore:
             entity_name="sql_entity",
         )
 
-        with pytest.raises(ValueError, match="Auto-detected SQL columns do not satisfy stored schema"):
+        with pytest.raises(SQLColumnMismatchError) as exc_info:
             await loader.load(entity_name="sql_entity", table_cfg=table_cfg)
+
+        error = exc_info.value
+        assert error.entity_name == "sql_entity"
+        assert error.configured_columns == ["col_a", "col_c"]
+        assert error.missing_columns == ["col_c"]
+        assert error.detected_columns == ["col_a", "col_b"]
+        assert "Correct the query to return these columns" in str(error)
 
     @pytest.mark.asyncio
     async def test_load_auto_detect_accepts_detected_superset_of_stored_schema(self, monkeypatch: pytest.MonkeyPatch):

@@ -1294,7 +1294,7 @@ Benefits include:
 
 ## Direct Target IDs
 
-Use **Direct target IDs** when your source already contains the target database ID for a direct target-model relationship. The entity editor shows this control on the **Basic** tab and lists every direct relationship the target model declares for the entity. With no target model configured, the control stays disabled.
+Use **Direct target IDs** when your source already contains the target database ID for a direct target-model relationship. The entity editor shows this control on the **Basic** tab and lists every direct relationship the target model declares for the entity. The control is hidden when there is nothing to choose: the project has no target model, or the model declares no direct foreign key for the entity.
 
 Selecting a target stores a `public_id` value source for it; clearing the selection removes only that entry. The control creates no project Foreign Keys or dependencies, and a choice whose target already has a project Foreign Key is disabled until that link is removed.
 

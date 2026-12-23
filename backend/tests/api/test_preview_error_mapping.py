@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from backend.app.api.v1.endpoints import columns as columns_endpoint
 from backend.app.api.v1.endpoints.preview import _raise_fk_constraint_validation_error, preview_entity
 from backend.app.exceptions import ConstraintViolationError, ValidationError
+from src.exceptions import SQLColumnMismatchError
 from src.specifications.constraints import ForeignKeyConstraintViolation, ForeignKeyNullConstraintViolation
 
 
@@ -81,6 +82,38 @@ async def test_preview_returns_structured_fixed_entity_validation_error() -> Non
     detail = _error_detail(exc_info.value)
     assert detail["error_code"] == "FIXED_ENTITY_SHAPE_INVALID"
     assert detail["message"] == "Entity 'data_provider' row 0 has an invalid number of values."
+
+
+@pytest.mark.asyncio
+async def test_preview_returns_actionable_sql_column_mismatch() -> None:
+    preview_service = Mock()
+    preview_service.preview_entity = AsyncMock(
+        side_effect=SQLColumnMismatchError(
+            entity_name="measurement",
+            configured_columns=["measurement_value", "measurement_unit"],
+            missing_columns=["measurement_unit"],
+            detected_columns=["measurement_value"],
+        )
+    )
+    authorized_project = SimpleNamespace(resource=SimpleNamespace(locator="test_project"))
+
+    with pytest.raises(HTTPException) as exc_info:
+        await preview_entity(
+            authorized_project=authorized_project,
+            project_name="test_project",
+            entity_name="measurement",
+            body=None,
+            limit=50,
+            preview_service=preview_service,
+        )
+
+    assert exc_info.value.status_code == 400
+    detail = _error_detail(exc_info.value)
+    assert detail["error_code"] == "SQL_COLUMN_MISMATCH"
+    assert detail["context"]["entity"] == "measurement"
+    assert detail["context"]["missing_columns"] == ["measurement_unit"]
+    assert "Correct the query" in detail["message"]
+    assert any("update the entity's saved columns" in tip for tip in detail["tips"])
 
 
 @pytest.mark.asyncio

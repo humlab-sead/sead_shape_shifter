@@ -92,7 +92,8 @@ worked examples.
 | `generate_whats_new.py` | Build a versioned What's New note and the rolling `PENDING.md` snapshot from merged pull requests. |
 | `generate_user_release_notes.py` | Build a release-note draft from `CHANGELOG.md` entries. |
 | `prepare_copilot_release_notes.py` | Produce a heuristic release-note draft plus a ready-to-paste Copilot CLI prompt. |
-| `promote_dev_to_staging.sh` | Verify provenance, open a draft promotion pull request, and write its description to GitHub. |
+| `promote.sh` | Promote `dev` into `staging`, or `staging` into `main`, through a pull request. |
+| `merge_main_back.sh` | Merge `main` back into `staging` and `dev` through pull requests after a release. |
 
 ### `project/`
 
@@ -394,7 +395,7 @@ uv run python scripts/project/bootstrap_project_from_excel.py WORKBOOK OUTPUT_DI
 | `OUTPUT_DIRECTORY` | The new project directory. It must not exist, or be an empty directory that is not a symbolic link. Its parent must exist. |
 | `--name` | Project name. |
 | `--data-provider-code`, `--provider-schema` | Written to `metadata`. The command does not check that they are a registered pair; project validation does. |
-| `--options` | Optional YAML file that maps sheet names. |
+| `--options` | Optional YAML file that maps sheet names and lists columns to ignore. |
 
 The three option values must not be blank or contain a directive such as `${...}` or `@value:`.
 
@@ -406,10 +407,24 @@ The command writes `shapeshifter.yml` and one `materialized/<entity>.parquet` fi
 sheets:                       # sheet name: target model table or entity name
   tbl_s_g_descriptions: tbl_sample_group_descriptions
   tbl_genera: tbl_taxa_tree_genera
+ignore:
+  columns:                    # exact, case-sensitive headers after trimming
+    tbl_notes: [review_note]  # only this sheet
+    wildcard: [review_note]   # every sheet; may be absent from any or all sheets
 ```
 
-`sheets` is the only key. An entry for a sheet that is not in the workbook blocks the run.
-The file cannot exclude sheets or change which findings block.
+An entry under `sheets` for a sheet that is not in the workbook blocks the run. Under
+`ignore.columns`, a named sheet and each column listed for it must exist; `wildcard` applies
+its exact column names to every sheet, and those columns may be absent from any or all sheets.
+Column names are case-sensitive and are matched after header whitespace is trimmed. Names
+are not patterns. A workbook sheet named `wildcard` cannot be combined with a non-empty
+global `wildcard` list.
+
+The command blocks attempts to ignore `system_id`, a public ID, a column checked as a foreign
+key or public-ID reference, or a target-model required column. Other explicitly ignored columns
+are omitted from the project and column-level checks, just like columns with invalid names.
+Sheet-level checks still apply. The options file cannot exclude sheets or change which findings
+block.
 
 ### Target model
 
@@ -426,7 +441,8 @@ A `GLOBAL_TARGET_MODEL_DIR` variable without the prefix takes precedence when it
   name. Other sheets are skipped.
 - Surrounding whitespace is removed from headers. A column is loaded if its name starts with
   a letter or `_` and continues with letters, `_` or the digits 0-9. Other named columns are
-  ignored. For example, the header `dataset name` drops the column.
+  ignored. For example, the header `dataset name` drops the column. A valid column can also be
+  ignored by listing it under `ignore.columns`.
 - A skipped sheet or ignored column is not checked or loaded. Only a warning reports it.
 - A missing public ID column is added. When every row of a sheet has a public ID, missing
   required columns are added too. Added columns are empty.
@@ -461,8 +477,9 @@ or IDs invented without notice.
 
 | Blocks the run |
 | --- |
-| The workbook cannot be read, or the options file is invalid or names a missing sheet. |
-| Two columns of a sheet have the same name, or two sheets have the same entity or public ID name. |
+| The workbook cannot be read, or the options file is invalid, names a missing sheet or per-sheet column, or conflicts with a sheet named `wildcard`. |
+| Two non-ignored columns of a sheet have the same name, or two sheets have the same entity or public ID name. |
+| An ignored column is an identity, foreign key, public-ID reference or target-model required column. |
 | A matched target model entity has no usable public ID name. |
 | A `system_id`, public ID or reference value is not an integer from -2^53 to 2^53. Loading would round a larger one. |
 | A sheet with rows has no `system_id` column. |
@@ -731,7 +748,7 @@ python3 scripts/workflow/update_pr_descriptions.py 620-634 --publish
 
 Use `--update-promotion` for promotion pull requests. It writes the description to the pull request on GitHub and stores nothing under `docs/whats-new/PRs/`; review or edit the description on GitHub. It refuses pull requests that are not promotions. `--draft` still writes draft files for promotions too, so the bulk backfill in `draft_all_pr_descriptions.py` never changes GitHub.
 
-Promotion pull requests (`dev` into `staging`, or `staging` into `main`) are drafted from branch history without a model, listing the pull requests merged into the source branch and absent from the target branch. Issues resolved by those pull requests are listed as `Closes #<issue>` lines in `Summary`, so merging the promotion into `main` closes them; they are kept out of `Included PRs`, which the release generator reads as pull request numbers. GitHub records no closing reference for a pull request into `dev`, so the issues come from `Closes` lines at the start of a line in each included pull request's `Summary`, with any recorded reference used as well. A keyword quoted inside a sentence is ignored.
+Promotion pull requests (`dev` into `staging`, or `staging` into `main`) are drafted from branch history without a model, listing the pull requests merged into the source branch and absent from the target branch. If an included pull request is itself a promotion, the draft expands it into the pull requests it carried using that promotion's own base and merge commits. If ancestry does not identify any carried pull requests, the draft reads their numbers from that promotion's `## Included PRs` section. Duplicate pull requests are removed and the final list is ordered by merge time. Issues resolved by the included pull requests are listed as `Closes #<issue>` lines in `Summary`, so merging the promotion into `main` closes them; they are kept out of `Included PRs`, which the release generator reads as pull request numbers. GitHub records no closing reference for a pull request into `dev`, so the issues come from `Closes` lines at the start of a line in each included pull request's `Summary`, with any recorded reference used as well. A keyword quoted inside a sentence is ignored.
 
 `--include-orphaned` appends a `Detected orphaned commits` section covering the commits pushed to the base branch between the previous merged pull request and this one. Generated output, release bookkeeping, documentation-only commits, and contributor configuration are filtered out of that section by default, and the filtered counts stay visible in the section and on standard error. See [the What's New workflow](../docs/whats-new/README.md#recording-commits-without-a-pull-request).
 
@@ -956,11 +973,13 @@ scripts/ci/verify_promotion_provenance.sh --base 7a90e566 --head f4c8a177
 
 ### Why `main` Is a Second Base
 
-The release bot pushes the release commit (`chore(release): <version> [skip ci]`) straight to `main`, which the repository ruleset allows for that bot only. `main` then merges back into `dev`. A dev into staging promotion therefore names `origin/main` as a second base: those commits already passed the strictest gate and cannot carry a pull request of their own. Without it, every promotion after a release reports the release commits as missing provenance.
+The release bot pushes the release commit (`chore(release): <version> [skip ci]`) straight to `main`, which the repository ruleset allows for that bot only. `main` then merges back into `dev`. A dev into staging promotion therefore names `origin/main` as a second base: those commits already passed the strictest gate and cannot carry a pull request of their own, so the check does not look at them again.
 
 ### Protected Paths
 
 `scripts/`, `src/`, `backend/`, `frontend/`, `ingesters/`, `tests/`, and `.github/workflows/`. Override with the colon-separated `PROTECTED_PATHS` environment variable, for example `PROTECTED_PATHS="src/:backend/"` to check only backend code.
+
+`backend/app/__init__.py` is the one exception: it never requires a pull request, whatever the path list says. It holds the version number that the release writes, so `main` can be merged back into `dev` by hand without failing the next promotion. Code added to this file is not checked.
 
 ### Local Commit Hook
 
@@ -984,52 +1003,74 @@ Squash and rebase merges pass only if GitHub still associates the resulting comm
 
 A pull request cannot repair an earlier direct push. Opening a pull request from a branch that contains the pushed commit associates that commit with the pull request while the branch exists, but the association disappears once the branch is merged and deleted. Fix a reported commit by reverting it through a pull request and re-applying the change on its own branch, or promote it with an explicit override.
 
-## Promoting `dev` to `staging`
+## Promoting a branch
 
-Use `make promote-dev-to-staging` or `promote_dev_to_staging.sh` to verify
-commit provenance, create a draft promotion pull request, and prepare its
-description from branch history:
-
-```bash
-# Create the draft PR and write its description to GitHub
-make promote-dev-to-staging
-
-# Or run the script directly
-scripts/workflow/promote_dev_to_staging.sh prepare
-
-# Review or edit the description on GitHub, then mark the PR ready for review
-scripts/workflow/promote_dev_to_staging.sh publish <pull-request-number>
-```
-
-No draft file is written. `publish` checks commit provenance again and keeps the
-description as it is on GitHub, including your edits.
-
-For `staging` into `main`, open a draft pull request and write its description
-the same way:
+`promote.sh` moves `dev` into `staging`, and `staging` into `main`. Name the
+branch you are promoting into:
 
 ```bash
-gh pr create --draft --base main --head staging --title "chore: promote staging into main" --body "<!-- promotion-pr -->"
-.venv/bin/python scripts/workflow/update_pr_descriptions.py <pull-request-number> --update-promotion
+scripts/workflow/promote.sh staging prepare               # dev into staging
+scripts/workflow/promote.sh staging publish <pr-number>
+scripts/workflow/promote.sh staging merge <pr-number>
+
+scripts/workflow/promote.sh main prepare                  # staging into main
+scripts/workflow/promote.sh main publish <pr-number>
+scripts/workflow/promote.sh main merge <pr-number>
 ```
 
-Until promotions are expanded automatically (#793), a `staging` into `main` draft
-lists the `dev` into `staging` promotions; add `--included-prs` with the change
-pull requests they carried.
+`prepare` verifies commit provenance, creates a draft promotion pull request and
+writes its description to GitHub from branch history. No draft file is written.
+`publish` checks provenance again and marks the pull request ready, keeping the
+description as it is on GitHub, including your edits. `merge` merges with a merge
+commit once the pull request checks pass.
+
+`make promote-dev-to-staging` runs `promote.sh staging prepare`.
+
+`promote.sh`, `merge_main_back.sh` and their tests read the repository from the
+`origin` remote. SEAD Authority Service keeps identical copies, so change both
+repositories together.
+
+### Before merging into `main`
+
+Merging into `main` starts the release. Test the `staging` commit you intend to
+release, and name that commit (at least 7 characters) and the results in the
+Validation section of the pull request. `main merge` refuses to merge if the
+description does not name the current `staging` commit.
+
+If `staging` moves while the pull request is open, rewrite the description, then
+test and record the new commit:
+
+```bash
+.venv/bin/python scripts/workflow/update_pr_descriptions.py <pr-number> --update-promotion
+```
+
+After the merge, `main merge` waits for the Release workflow and then runs
+`merge_main_back.sh dev`. If the release fails, nothing is merged back: fix the
+release, then run that command yourself. To merge without the back merge, use
+`gh pr merge <pr-number> --merge`.
 
 The script requires authenticated `gh` access, the repository `.venv`, and an
-`origin` remote pointing to `humlab-sead/sead_shape_shifter`. It does not merge
-the pull request. After required reviews and checks pass, merge it with:
+`origin` remote pointing to `humlab-sead/sead_shape_shifter`.
+
+## Merging `main` back after a release
+
+The release bot commits the version number, changelog and release notes to
+`main`. `merge_main_back.sh` brings that commit back to `staging` and `dev`:
 
 ```bash
-gh pr merge <pull-request-number> --merge
+scripts/workflow/merge_main_back.sh --dry-run   # show what would be merged
+scripts/workflow/merge_main_back.sh             # staging, then dev
+scripts/workflow/merge_main_back.sh dev         # one branch only
 ```
 
-If `dev` changes after the description draft is generated, regenerate and review
-the draft before publishing it:
+It skips a branch that already contains `main`, or where no file would change. It
+stops on a merge conflict, or when the merge would change a file that the
+release does not commit. The list of
+those files is `release_files` in the script; keep it in step with the
+`@semantic-release/git` assets in `.releaserc.json`.
 
-```bash
-.venv/bin/python scripts/workflow/update_pr_descriptions.py <pull-request-number> --draft --force
-```
+Each pull request comes from a temporary branch that holds the merge commit, so
+the pull request checks run. The script deletes the branch after merging.
 
 ## Deployment Scripts (kept outside this directory)
 

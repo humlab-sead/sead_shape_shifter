@@ -101,23 +101,24 @@ def sheet_issue(code: str, message: str, names: SheetNames, *, column: str | Non
     return workbook_issue(code, message, entity=names.entity_name, column=column, sheet=names.sheet_name, **metadata)
 
 
-def check_layout(sheet: SheetData, names: SheetNames) -> tuple[SheetLayout, list[CoreIssue]]:
+def check_layout(sheet: SheetData, names: SheetNames, explicitly_ignored: set[str] | None = None) -> tuple[SheetLayout, list[CoreIssue]]:
     """Trims headers, ignores columns with invalid names, and checks the header row, columns, empty rows and formulas.
 
-    An ignored column is treated as absent: it is not checked, and its cells do not make a row non-empty.
+    Explicitly ignored columns are treated like columns with invalid names: they are not checked, and their cells
+    do not make a row non-empty.
     """
     has_header_row: bool = any(
         column.header is not None or (HEADER_ROW_NUMBER, position) in sheet.unsaved_formulas
         for position, column in enumerate(sheet.columns)
     )
-    columns, ignored = _select_columns(sheet)
+    columns, ignored, configured = _select_columns(sheet, explicitly_ignored or set())
     block, extra_rows = _split_at_first_empty_row(sheet, ignored)
     layout = SheetLayout(names=names, columns=columns, rows=block, unsaved_formulas=sheet.unsaved_formulas, has_header_row=has_header_row)
 
     issues: list[CoreIssue] = []
     if not has_header_row:
         issues.append(sheet_issue("HEADER_ROW_MISSING", f"Sheet '{names.sheet_name}' has no headers in row 1.", names))
-    issues.extend(_report_ignored_columns(sheet, names, ignored))
+    issues.extend(_report_ignored_columns(sheet, names, ignored, configured))
     issues.extend(_check_repeated_headers(layout))
     issues.extend(_check_columns_without_header(sheet, names))
     if extra_rows:
@@ -135,30 +136,43 @@ def check_layout(sheet: SheetData, names: SheetNames) -> tuple[SheetLayout, list
     return layout, issues
 
 
-def _select_columns(sheet: SheetData) -> tuple[dict[int, SheetColumn], dict[int, SheetColumn]]:
-    """Returns the columns with a valid name and the ignored columns, by position and with trimmed headers."""
+def _select_columns(sheet: SheetData, explicitly_ignored: set[str]) -> tuple[dict[int, SheetColumn], dict[int, SheetColumn], set[int]]:
+    """Returns the loaded columns, ignored columns and configured ignores by position, with trimmed headers."""
     columns: dict[int, SheetColumn] = {}
     ignored: dict[int, SheetColumn] = {}
+    configured: set[int] = set()
 
     for position, column in enumerate(sheet.columns):
         if column.header is None:
             continue
         header: str = column.header.strip()
-        (columns if is_valid_column_name(header) else ignored)[position] = SheetColumn(letter=column.letter, header=header)
+        if header in explicitly_ignored:
+            ignored[position] = SheetColumn(letter=column.letter, header=header)
+            configured.add(position)
+        elif is_valid_column_name(header):
+            columns[position] = SheetColumn(letter=column.letter, header=header)
+        else:
+            ignored[position] = SheetColumn(letter=column.letter, header=header)
 
-    return columns, ignored
+    return columns, ignored, configured
 
 
-def _report_ignored_columns(sheet: SheetData, names: SheetNames, ignored: dict[int, SheetColumn]) -> list[CoreIssue]:
+def _report_ignored_columns(sheet: SheetData, names: SheetNames, ignored: dict[int, SheetColumn], configured: set[int]) -> list[CoreIssue]:
     issues: list[CoreIssue] = []
 
     for position, column in ignored.items():
         count: int = sum(1 for row in sheet.rows if _has_data(sheet, row, position))
-        message: str = (
-            f"Sheet '{names.sheet_name}' column {column.letter} ('{column.header}') is ignored, with {count} non-blank "
-            f"{'cell' if count == 1 else 'cells'}. A column name starts with a letter or '_' and continues with letters, "
-            "'_' or the digits 0-9."
-        )
+        if position in configured:
+            message: str = (
+                f"Sheet '{names.sheet_name}' column {column.letter} ('{column.header}') is ignored by the options file, "
+                f"with {count} non-blank {'cell' if count == 1 else 'cells'}."
+            )
+        else:
+            message = (
+                f"Sheet '{names.sheet_name}' column {column.letter} ('{column.header}') is ignored, with {count} non-blank "
+                f"{'cell' if count == 1 else 'cells'}. A column name starts with a letter or '_' and continues with letters, "
+                "'_' or the digits 0-9."
+            )
         issues.append(
             sheet_issue("COLUMN_IGNORED", message, names, column=column.header, value=column.header, column_letters=[column.letter])
         )

@@ -69,10 +69,10 @@ Reading:
 ## Branches and Promotion
 
 - Changes flow `dev` to `staging` to `main`.
-- Protected paths are `scripts/`, `src/`, `backend/`, `frontend/`, `ingesters/`, `tests/` and `.github/workflows/`. Changes to them must reach `dev` through a pull request, or promotion fails. The pre-commit hook blocks such commits on `dev`, `staging` and `main`.
+- Protected paths are `scripts/`, `src/`, `backend/`, `frontend/`, `ingesters/`, `tests/` and `.github/workflows/`. Changes to them must reach `dev` through a pull request, or promotion fails. The pre-commit hook blocks such commits on `dev`, `staging` and `main`. `backend/app/__init__.py`, which holds the version number the release writes, is the one exception.
 - If you change the protected path list, update the script, the README section and this file together.
 - To open a change pull request, use `scripts/workflow/create_change_pr.py`; start with `--dry-run`. It does not run checks, so `--default-validation` is only correct after you ran them.
-- Promote with `make promote-dev-to-staging`. See `scripts/README.md`.
+- Promote with `scripts/workflow/promote.sh <staging|main>`; `make promote-dev-to-staging` runs its first step into `staging`. See `scripts/README.md`.
 - Commit messages follow Conventional Commits. `semantic-release` reads them to choose the version. See `github-workflow.instructions.md`.
 - Commit, push, open or merge pull requests, and promote only when the user asks.
 

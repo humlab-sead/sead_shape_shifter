@@ -186,7 +186,7 @@
         </template>
 
         <v-alert
-          v-if="validationPendingConfirmationReport"
+          v-if="!isSeadChangeRequest && validationPendingConfirmationReport"
           type="warning"
           variant="tonal"
           class="mt-4"

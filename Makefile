@@ -670,7 +670,7 @@ release-notes-ai:
 # Create a draft dev-to-staging promotion PR and prepare its description.
 .PHONY: promote-dev-to-staging
 promote-dev-to-staging:
-	@scripts/workflow/promote_dev_to_staging.sh prepare
+	@scripts/workflow/promote.sh staging prepare
 
 # Fast-track: stage every pending change, let Copilot draft the commit subject and the PR
 # description, and merge into dev. The commit type comes from the drafted subject, so review

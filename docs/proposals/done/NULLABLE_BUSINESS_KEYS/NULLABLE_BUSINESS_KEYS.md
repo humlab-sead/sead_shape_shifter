@@ -111,7 +111,7 @@ abundance:
 
 ### 3. Order of the key check
 
-The normalizer runs `_check_duplicate_keys` after `drop_empty_rows`, for entities with and without unnest. A row the project has asked to drop is no longer checked. Every row that remains is checked as today. `drop_empty_rows` treats nulls and empty text as empty, so a project can drop a row built from such a missing value without listing the column in `nullable_keys`. It does not treat whitespace-only text as empty. A row whose value is whitespace-only is kept and still fails the key check, unless the project lists that exact value in the mapping form of `drop_empty_rows`. Issue [#955](https://github.com/humlab-sead/sead_shape_shifter/issues/955) tracks whether `drop_empty_rows` should treat whitespace-only text as empty.
+The normalizer runs `_check_duplicate_keys` after `drop_empty_rows`, for entities with and without unnest. A row the project has asked to drop is no longer checked. Every row that remains is checked as today. With the default `treat_empty_strings_as_na` behavior, `drop_empty_rows` treats nulls, empty text, and whitespace-only text as empty, so a project can drop a row built from such a missing value without listing the column in `nullable_keys`. The mapping form can also list additional exact values to treat as empty. This resolves the behavior tracked by issue [#955](https://github.com/humlab-sead/sead_shape_shifter/issues/955).
 
 ### 4. Business ID encoding
 

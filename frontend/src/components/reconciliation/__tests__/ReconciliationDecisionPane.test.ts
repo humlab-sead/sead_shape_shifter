@@ -538,6 +538,23 @@ describe('ReconciliationDecisionPane', () => {
       return mountPane(1)
     }
 
+    it('starts notes at one line and keeps multiline notes in Search and Browse', async () => {
+      await mountSearch()
+
+      const notes = pane.findComponent({ name: 'VTextarea' })
+      const textarea = pane.find('[data-testid="pane-notes"] textarea')
+      expect(textarea.attributes('rows')).toBe('1')
+      expect(notes.props('autoGrow')).toBe(true)
+      expect(notes.props('maxRows')).toBe('3')
+
+      const note = 'First line\nSecond line'
+      await textarea.setValue(note)
+      expect(drafts.rowDrafts.value.B?.notes).toBe(note)
+
+      await click('pane-tab-browse')
+      expect(pane.get<HTMLTextAreaElement>('[data-testid="pane-notes"] textarea').element.value).toBe(note)
+    })
+
     async function search(query: string) {
       await type('workspace-search-input', query)
     }

@@ -35,12 +35,7 @@
 
     <!-- Data Sources List -->
     <v-list v-else>
-      <v-list-item
-        v-for="source in connectedSources"
-        :key="source.name"
-        :title="source.name"
-        :subtitle="source.reference"
-      >
+      <v-list-item v-for="source in connectedSources" :key="source.name">
         <template #prepend>
           <v-avatar :color="getSourceColor(source.reference)" variant="tonal">
             <v-icon :icon="getSourceIcon(source.reference)" />
@@ -66,33 +61,65 @@
           </div>
         </template>
 
-        <v-list-item-subtitle v-if="source.details" class="mt-1">
-          <v-chip size="x-small" variant="outlined" class="mr-1">
-            {{ source.details.driver }}
-          </v-chip>
-          <span v-if="source.details.host" class="text-caption">
-            {{ source.details.host }}
-          </span>
-        </v-list-item-subtitle>
+        <div class="d-flex align-center flex-wrap ga-3">
+          <v-list-item-title>{{ source.name }}</v-list-item-title>
+          <v-list-item-subtitle>{{ source.reference }}</v-list-item-subtitle>
+          <template v-if="source.details">
+            <v-chip size="x-small" variant="outlined">
+              {{ source.details.driver }}
+            </v-chip>
+            <span v-if="source.details.host" class="text-caption text-medium-emphasis">
+              {{ source.details.host }}
+            </span>
+          </template>
+        </div>
       </v-list-item>
     </v-list>
 
     <!-- Connect Data Source Dialog -->
     <v-dialog v-model="showConnectDialog" max-width="600">
       <v-card>
-        <v-card-title>Connect Data Source</v-card-title>
-        <v-card-subtitle> Select a global data source file to connect to this project </v-card-subtitle>
+        <v-card-title class="d-flex align-center ga-2">
+          Connect Data Source
+          <v-tooltip location="top" max-width="400" text="Select a global data source file to connect to this project">
+            <template #activator="{ props }">
+              <v-icon
+                v-bind="props"
+                icon="mdi-help-circle-outline"
+                size="small"
+                class="text-medium-emphasis"
+                tabindex="0"
+              />
+            </template>
+          </v-tooltip>
+        </v-card-title>
 
         <v-card-text>
           <v-text-field
             v-model="newSourceName"
             label="Source Name"
-            hint="Name to use in this project (e.g., 'sead', 'arbodat_data')"
-            persistent-hint
             variant="outlined"
             density="comfortable"
             class="mb-4"
-          />
+          >
+            <template #append-inner>
+              <v-tooltip
+                location="top"
+                max-width="400"
+                text="Name to use in this project (e.g., 'sead', 'arbodat_data')"
+              >
+                <template #activator="{ props }">
+                  <v-icon
+                    v-bind="props"
+                    icon="mdi-help-circle-outline"
+                    size="small"
+                    class="text-medium-emphasis"
+                    tabindex="0"
+                  />
+                </template>
+              </v-tooltip>
+            </template>
+          </v-text-field>
 
           <v-select
             v-model="selectedSourceFile"
@@ -100,11 +127,22 @@
             item-title="display"
             item-value="filename"
             label="Data Source File"
-            hint="Select from available global data source files"
-            persistent-hint
             variant="outlined"
             density="comfortable"
           >
+            <template #append-inner>
+              <v-tooltip location="top" max-width="400" text="Select from available global data source files">
+                <template #activator="{ props }">
+                  <v-icon
+                    v-bind="props"
+                    icon="mdi-help-circle-outline"
+                    size="small"
+                    class="text-medium-emphasis"
+                    tabindex="0"
+                  />
+                </template>
+              </v-tooltip>
+            </template>
             <template #item="{ props, item }">
               <v-list-item v-bind="props">
                 <template #prepend>

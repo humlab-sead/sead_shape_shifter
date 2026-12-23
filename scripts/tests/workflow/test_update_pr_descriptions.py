@@ -1415,3 +1415,160 @@ def test_main_rejects_zero_attempts(monkeypatch: pytest.MonkeyPatch, capsys: pyt
 
     assert update_pr_descriptions.main() == 2
     assert "--attempts must be at least 1." in capsys.readouterr().err
+
+
+def _fake_merged_pull_requests(monkeypatch: pytest.MonkeyPatch, by_base: dict[str, list[dict]]) -> None:
+    """Answer `gh pr list --base <branch>` with only the JSON fields asked for, as GitHub does."""
+
+    def run_command(command: list[str], **_: object) -> str:
+        fields = command[command.index("--json") + 1].split(",")
+        records = by_base.get(command[command.index("--base") + 1], [])
+        return json.dumps([{key: value for key, value in record.items() if key in fields} for record in records])
+
+    monkeypatch.setattr(update_pr_descriptions, "run_command", run_command)
+
+
+STAGING_PROMOTION = {
+    "number": 1065,
+    "title": "chore: promote dev into staging",
+    "body": "<!-- promotion-pr -->",
+    "headRefName": "dev",
+    "baseRefName": "staging",
+    "baseRefOid": "staging-before",
+    "mergeCommit": {"oid": "promotion"},
+    "mergedAt": "2026-12-23T09:36:00Z",
+}
+
+
+def test_staging_to_main_draft_expands_multiple_promotions_and_deduplicates(monkeypatch: pytest.MonkeyPatch) -> None:
+    shared_change = {
+        "number": 1048,
+        "title": "Shared change",
+        "body": "## Summary\nShared change.\n\nCloses #741",
+        "headRefName": "fix/shared",
+        "baseRefName": "dev",
+        "mergeCommit": {"oid": "shared"},
+        "mergedAt": "2026-12-20T08:00:00Z",
+    }
+    first_change = {
+        "number": 1063,
+        "title": "First change",
+        "body": "## Summary\nFirst change.\n\nCloses #742",
+        "headRefName": "fix/first",
+        "baseRefName": "dev",
+        "mergeCommit": {"oid": "first"},
+        "mergedAt": "2026-12-21T08:00:00Z",
+    }
+    second_change = {
+        "number": 1070,
+        "title": "Second change",
+        "body": "## Summary\nSecond change.\n\nCloses #743",
+        "headRefName": "fix/second",
+        "baseRefName": "dev",
+        "mergeCommit": {"oid": "second"},
+        "mergedAt": "2026-12-22T08:00:00Z",
+    }
+    first_promotion = STAGING_PROMOTION | {
+        "number": 1065,
+        "baseRefOid": "staging-before-first",
+        "mergeCommit": {"oid": "promotion-first"},
+        "mergedAt": "2026-12-22T10:00:00Z",
+    }
+    second_promotion = STAGING_PROMOTION | {
+        "number": 1080,
+        "baseRefOid": "staging-before-second",
+        "mergeCommit": {"oid": "promotion-second"},
+        "mergedAt": "2026-12-23T09:00:00Z",
+    }
+    _fake_merged_pull_requests(
+        monkeypatch,
+        {
+            "staging": [first_promotion, second_promotion],
+            "dev": [shared_change, first_change, second_change],
+        },
+    )
+    commits = {
+        "main-tip": set(),
+        "staging-main-promotion": {"promotion-first", "promotion-second"},
+        "staging-before-first": set(),
+        "staging-before-second": set(),
+        "promotion-first": {"shared", "first"},
+        "promotion-second": {"shared", "second"},
+    }
+    monkeypatch.setattr(update_pr_descriptions, "local_commit_set", commits.get)
+
+    context = {
+        "metadata": {
+            "body": update_pr_descriptions.PROMOTION_MARKER,
+            "headRefName": "staging",
+            "baseRefName": "main",
+            "baseRefOid": "main-tip",
+            "mergeCommit": {"oid": "staging-main-promotion"},
+            "url": "https://github.com/humlab-sead/sead_shape_shifter/pull/1090",
+        }
+    }
+    draft = update_pr_descriptions.build_draft(context, None)
+    included_section = draft["body"].split("## Included PRs", 1)[1].split("## User-facing release note", 1)[0]
+
+    included_positions = [included_section.index(f"- [#{number}]") for number in (1048, 1063, 1070)]
+    assert included_positions == sorted(included_positions)
+    assert included_section.count("- [#1048]") == 1
+    assert "#1065" not in included_section
+    assert "#1080" not in included_section
+    assert "Closes #741" in draft["body"]
+    assert "Closes #742" in draft["body"]
+    assert "Closes #743" in draft["body"]
+
+
+def test_promotion_falls_back_to_its_included_pr_section(monkeypatch: pytest.MonkeyPatch) -> None:
+    promotion = STAGING_PROMOTION | {
+        "body": (
+            f"{update_pr_descriptions.PROMOTION_MARKER}\n\n## Included PRs\n\n"
+            "- [#1063](https://github.com/humlab-sead/sead_shape_shifter/pull/1063) Second change\n"
+            "- #1048 First change\n"
+        )
+    }
+    _fake_merged_pull_requests(monkeypatch, {"staging": [promotion], "dev": []})
+    commits = {
+        "main-tip": set(),
+        "staging-main-promotion": {"promotion"},
+        "staging-before": set(),
+        "promotion": set(),
+    }
+    monkeypatch.setattr(update_pr_descriptions, "local_commit_set", commits.get)
+
+    fetched_numbers: list[int] = []
+    records = {
+        1048: {"number": 1048, "title": "First change", "mergedAt": "2026-12-21T08:00:00Z"},
+        1063: {"number": 1063, "title": "Second change", "mergedAt": "2026-12-22T08:00:00Z"},
+    }
+
+    def fetch_pull_requests(numbers: list[int], repo: str | None) -> list[dict]:
+        fetched_numbers.extend(numbers)
+        return [records[number] for number in numbers]
+
+    monkeypatch.setattr(update_pr_descriptions, "fetch_pull_requests", fetch_pull_requests)
+
+    included = update_pr_descriptions.list_included_pull_requests(
+        {
+            "headRefName": "staging",
+            "baseRefName": "main",
+            "baseRefOid": "main-tip",
+            "mergeCommit": {"oid": "staging-main-promotion"},
+        },
+        None,
+    )
+
+    assert fetched_numbers == [1063, 1048]
+    assert [record["number"] for record in included] == [1048, 1063]
+
+
+def test_promotion_that_cannot_be_expanded_stays_in_the_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    _fake_merged_pull_requests(monkeypatch, {"staging": [STAGING_PROMOTION]})
+    monkeypatch.setattr(update_pr_descriptions, "local_commit_set", {"main-tip": set()}.get)
+
+    included = update_pr_descriptions.list_included_pull_requests(
+        {"headRefName": "staging", "baseRefName": "main", "baseRefOid": "main-tip"}, None
+    )
+
+    assert [record["number"] for record in included] == [1065]

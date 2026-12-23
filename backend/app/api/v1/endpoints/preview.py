@@ -16,7 +16,7 @@ from backend.app.services.shapeshift_service import ShapeShiftService, get_shape
 from backend.app.services.validate_fk_service import ValidateForeignKeyService
 from backend.app.utils.error_handlers import handle_endpoint_errors
 from backend.app.utils.exceptions import BadRequestError, NotFoundError
-from src.exceptions import FunctionalDependencyError
+from src.exceptions import FunctionalDependencyError, SQLColumnMismatchError
 from src.specifications.constraints import ForeignKeyConstraintViolation, ForeignKeyNullConstraintViolation
 
 router = APIRouter()
@@ -158,6 +158,23 @@ async def preview_entity(
         _raise_fd_validation_error(e, entity_name)
     except (ForeignKeyNullConstraintViolation, ForeignKeyConstraintViolation) as e:
         _raise_fk_constraint_validation_error(e, entity_name)
+    except SQLColumnMismatchError as e:
+        logger.warning(f"SQL query column mismatch while previewing '{entity_name}': {e}")
+        raise ValidationError(
+            message=e.message,
+            error_code="SQL_COLUMN_MISMATCH",
+            tips=[
+                "Correct the SQL query so it returns the missing columns, or update the entity's saved columns to match the query result."
+            ],
+            context={
+                "entity": e.entity_name,
+                "validation": "sql_column_mismatch",
+                "configured_columns": e.configured_columns,
+                "missing_columns": e.missing_columns,
+                "detected_columns": e.detected_columns,
+            },
+            recoverable=True,
+        ) from e
     except ValueError as e:
         logger.warning(f"Preview request failed: {e}")
         raise NotFoundError(str(e)) from e
