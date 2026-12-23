@@ -37,11 +37,23 @@ def test_treat_empty_strings_as_na_all_columns():
     assert out.reset_index(drop=True).equals(df.loc[[1]].reset_index(drop=True))
 
 
+def test_treat_whitespace_only_text_as_na_all_columns():
+    df = pd.DataFrame({"a": ["  ", "x", " \t ", None], "b": [None, None, 0, None]})
+    out = drop_empty_rows(data=df, entity_name="X", subset=True, treat_empty_strings_as_na=True)
+    assert out.index.tolist() == [1, 2]
+
+
 def test_do_not_treat_empty_strings_as_na_all_columns():
     df = pd.DataFrame({"a": ["", "x"], "b": [None, None]})
     out = drop_empty_rows(data=df, entity_name="X", subset=None, treat_empty_strings_as_na=False)
     # empty string is not NA => row 0 is NOT all-empty => kept
     assert out.reset_index(drop=True).equals(df.reset_index(drop=True))
+
+
+def test_do_not_treat_whitespace_only_text_as_na():
+    df = pd.DataFrame({"a": ["  ", None]})
+    out = drop_empty_rows(data=df, entity_name="X", subset=["a"], treat_empty_strings_as_na=False)
+    assert out.index.tolist() == [0]
 
 
 def test_subset_list_only_considers_given_columns():
@@ -73,6 +85,12 @@ def test_subset_list_treat_empty_strings_as_na_within_subset_only():
     assert out.reset_index(drop=True).equals(df.loc[[1]].reset_index(drop=True))
 
 
+def test_subset_list_treats_whitespace_only_text_as_na():
+    df = pd.DataFrame({"a": ["  ", "\t\n", "\u00a0", "x", None]})
+    out = drop_empty_rows(data=df, entity_name="X", subset=["a"], treat_empty_strings_as_na=True)
+    assert out.index.tolist() == [3]
+
+
 def test_subset_dict_replaces_specified_values_and_drops_all_empty_in_subset():
     df = pd.DataFrame(
         {
@@ -92,6 +110,17 @@ def test_subset_dict_replaces_specified_values_and_drops_all_empty_in_subset():
     # row 1: a="ok", b="-" -> b becomes NA but a non-empty => kept
     # row 2: a="ok", b="v" => kept
     assert out.index.tolist() == [1, 2]
+
+
+def test_subset_dict_treats_whitespace_only_text_as_na():
+    df = pd.DataFrame({"a": ["  ", "custom-empty", "value"], "b": [None, None, None]})
+    out = drop_empty_rows(
+        data=df,
+        entity_name="X",
+        subset={"a": ["custom-empty"]},
+        treat_empty_strings_as_na=True,
+    )
+    assert out.index.tolist() == [2]
 
 
 def test_subset_dict_without_treating_empty_strings_as_na():

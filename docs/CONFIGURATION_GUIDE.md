@@ -1212,19 +1212,19 @@ When the result is used for a foreign-key link, the existing FK linker still cre
 #### `drop_empty_rows`
 - **Type**: `bool | list[string] | dict[string, list[any]]`
 - **Required**: No (defaults to `false`)
-- **Description**: Controls empty row removal. Empty values include `NaN`, `None`, and empty strings (`""`):
-  - `true`: Drop rows where all columns are empty
+- **Description**: Controls empty row removal. Empty values include `NaN`, `None`, empty strings (`""`), and strings containing only whitespace:
+  - `true`: Drop rows where all columns are empty or whitespace-only
   - `false`: Keep all rows
-  - `list[string]`: Drop rows where all specified columns are empty
+  - `list[string]`: Drop rows where all specified columns are empty or whitespace-only
   - `dict[string, list[any]]`: Drop rows where specified columns contain the given values. Keys are column names, values are lists of values to treat as empty for that column (e.g., `[null, ""]`)
 - **Stage**: For an entity with unnesting, a list or mapping subset runs after unnest and before the second foreign-key link when all selected columns are present. An enabled `true` setting, or a list or mapping whose columns are not all present at that point, runs during final cleanup after linking and post-unnest filters. This allows configured empty rows to be removed before strict foreign-key null validation when the cleanup columns are available. The business key check runs after `drop_empty_rows`, so a removed row is not checked for missing or repeated keys.
-- **Note**: Empty strings are automatically treated as `pd.NA` before checking for empty rows (unless using dict format with custom empty values). Text that contains only whitespace is **not** treated as empty, so such a row is kept.
+- **Note**: When `treat_empty_strings_as_na` is enabled (the default), empty and whitespace-only strings in the checked columns are treated as `pd.NA`. In dict format, this applies in addition to the explicitly listed empty values. If a direct Core caller disables this option, these strings are not automatically treated as empty; values listed in a dict mapping still are.
 - **Example**:
   ```yaml
-  # Drop completely empty rows (including rows with only empty strings)
+  # Drop completely empty rows (including rows with only empty or whitespace-only strings)
   drop_empty_rows: true
   
-  # Drop rows where specific columns are all empty or empty strings
+  # Drop rows where specific columns are all empty or whitespace-only
   drop_empty_rows: ["name", "description"]
   
   # Drop rows where specific columns contain custom "empty" values
