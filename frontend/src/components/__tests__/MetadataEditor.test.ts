@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, shallowMount } from '@vue/test-utils'
+import { flushPromises, mount, shallowMount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { createVuetify } from 'vuetify'
+import * as components from 'vuetify/components'
+import * as directives from 'vuetify/directives'
 import { defineComponent, h, onMounted, useAttrs, type PropType } from 'vue'
 import type { TargetModelFileOption } from '@/api/projects'
 import { useProjectStore } from '@/stores/project'
@@ -370,5 +373,23 @@ describe('MetadataEditor', () => {
         .findAll('option')
         .map((option) => option.element.value)
     ).toEqual(['', 'schema-three'])
+  })
+
+  it.each([
+    'Project name is determined by the filename and cannot be edited here',
+    'Select a project-local or shared YAML target model, or type an @load: path. Shared models are read-only.',
+    'Override a reconciled target entity with the paired tracked/allocate strategy. The shared target model is not changed.',
+  ])('shows this help only in a tooltip: %s', async (help) => {
+    const store = useProjectStore()
+    store.selectedProject = createProject('provider-a', 'schema-one')
+
+    const wrapper = mount(MetadataEditor, {
+      props: { projectName: 'legacy-project' },
+      global: { plugins: [createVuetify({ components, directives })] },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain(help)
+    expect(wrapper.findAllComponents(components.VTooltip).map((tooltip) => tooltip.props('text'))).toContain(help)
   })
 })
