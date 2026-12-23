@@ -321,7 +321,7 @@ Here, `location.location_type_id` contains existing SEAD `location_type_id` valu
 - Missing values follow the target-model FK rules, including `required`, `required_when`, and `nullable`. Rows excluded from the package do not need a direct-ID lookup.
 - The package manifest lists direct-ID FKs under `direct_target_id_foreign_keys`. Supplied FK values do not become mapping-sidecar links.
 
-In the entity editor, open the **Basic** tab and use **Direct target IDs** to set these entries without editing YAML.
+In the entity editor, open the **Basic** tab and use **Direct target IDs** to set these entries without editing YAML. The control is shown only when the target model declares a direct foreign key for the entity.
 
 - Selecting a target writes `foreign_key_value_sources.<target>: public_id`; clearing it removes only that entry. The control never creates a project `foreign_keys` link or dependency, and it lists every direct target-model FK the target model declares, whether or not the source currently outputs the ID column.
 - A choice whose target already has a project `foreign_keys` link is disabled until that link is removed. With no target model configured, the control stays disabled.

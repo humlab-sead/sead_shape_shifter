@@ -631,7 +631,7 @@
                         </v-col>
                         <v-col v-if="directTargetIdsVisible" cols="8" class="pl-2" data-testid="direct-target-ids">
                           <v-select
-                            v-if="directTargetIdsUiState !== 'unresolvable' && directTargetIdsUiState !== 'error'"
+                            v-if="directTargetIdsUiState === 'ready'"
                             v-model="selectedDirectTargetIds"
                             label="Direct target IDs"
                             :items="directForeignKeyItems"
@@ -641,11 +641,9 @@
                             multiple
                             chips
                             closable-chips
-                            :disabled="directTargetIdsUiState !== 'ready'"
-                            :loading="directTargetIdsUiState === 'loading'"
                             persistent-placeholder
                           >
-                            <template v-if="directTargetIdsUiState === 'ready'" #append-inner>
+                            <template #append-inner>
                               <v-tooltip
                                 location="top"
                                 max-width="400"
@@ -664,13 +662,6 @@
                               </v-tooltip>
                             </template>
                           </v-select>
-                          <span v-if="directTargetIdsUiState === 'not_configured'" class="text-caption">
-                            Select a target model for this project to configure direct target IDs.
-                          </span>
-                          <span v-else-if="directTargetIdsUiState === 'empty'" class="text-caption">
-                            The target model does not declare a direct foreign key for this entity.
-                          </span>
-
                           <v-alert
                             v-if="directTargetIdsUiState === 'unresolvable'"
                             type="error"
@@ -3166,10 +3157,8 @@ interface PreservedValueSourceEntry {
   reason: string
 }
 
-const directTargetIdsVisible = computed(() => currentDirectTargetEntityName().length > 0)
-
 const directTargetIdsUiState = computed<DirectTargetIdsUiState>(() => {
-  if (!directTargetIdsVisible.value) return 'idle'
+  if (currentDirectTargetEntityName().length === 0) return 'idle'
   if (directForeignKeysError.value) return 'error'
   if (directForeignKeysLoading.value || directForeignKeys.value === null) return 'loading'
   if (directForeignKeys.value.state === 'not_configured') return 'not_configured'
@@ -3252,6 +3241,21 @@ const preservedValueSourceEntries = computed<PreservedValueSourceEntry[]>(() => 
   }
 
   return entries
+})
+
+// Hidden until there is a direct foreign key to choose. Load errors and stored
+// value sources are still shown, so that neither goes unnoticed.
+const directTargetIdsVisible = computed(() => {
+  switch (directTargetIdsUiState.value) {
+    case 'idle':
+    case 'loading':
+      return false
+    case 'not_configured':
+    case 'empty':
+      return preservedValueSourceEntries.value.length > 0
+    default:
+      return true
+  }
 })
 
 const entityTypeOptionsForSelection = computed(() => {

@@ -469,10 +469,8 @@ async function waitForDirectForeignKeys(wrapper: ReturnType<typeof mountEntityFo
   await vi.waitFor(() => expect(mockState.getTargetModelDirectForeignKeys).toHaveBeenCalled())
   // Prior dialog instances can leave a debounced call pending, so wait for this
   // wrapper's own request to settle instead of only for the shared mock.
-  await vi.waitFor(() => {
-    const select = findSelectByLabel(wrapper, 'Direct target IDs')
-    expect(select ? select.props('loading') : false).toBe(false)
-  })
+  // The control is not rendered while loading, so read the state from the component.
+  await vi.waitFor(() => expect((wrapper.vm as any).directTargetIdsUiState).not.toBe('loading'))
   await flushPromises()
   await nextTick()
 }
@@ -1635,7 +1633,6 @@ describe('EntityFormDialog', () => {
 
     const select = findSelectByLabel(wrapper, 'Direct target IDs')
     expect(select).toBeTruthy()
-    expect(select!.props('disabled')).toBe(false)
 
     const items = select!.props('items') as Array<{ title: string; value: string; props: Record<string, unknown> }>
     expect(items.map((item) => item.title)).toEqual([
@@ -1652,22 +1649,32 @@ describe('EntityFormDialog', () => {
     expect(items.find((item) => item.value === 'weather_type')?.props.disabled).toBeUndefined()
   })
 
-  it('disables direct target IDs when the project has no target model', async () => {
-    mockState.getTargetModelDirectForeignKeys.mockResolvedValue({ state: 'not_configured', relationships: [] })
+  it.each([
+    ['the project has no target model', { state: 'not_configured', relationships: [] }],
+    ['the target model declares no direct foreign key', { state: 'resolved', relationships: [] }],
+  ])('hides direct target IDs when %s', async (_reason, response) => {
+    mockState.getTargetModelDirectForeignKeys.mockResolvedValue(response)
 
     const wrapper = mountEntityFormDialog({ mode: 'edit', entity: createLocationEntity() })
     await flushPromises()
     await waitForDirectForeignKeys(wrapper)
 
-    const select = findSelectByLabel(wrapper, 'Direct target IDs')
-    expect(select).toBeTruthy()
-    expect(select!.props('disabled')).toBe(true)
-    expect(wrapper.text()).toContain('Select a target model for this project')
+    expect(Boolean(findSelectByLabel(wrapper, 'Direct target IDs'))).toBe(false)
+    expect(wrapper.find('[data-testid="direct-target-ids"]').exists()).toBe(false)
+  })
 
-    select!.vm.$emit('update:modelValue', ['location_type'])
-    await nextTick()
+  it('still lists stored value sources when there is no direct foreign key to choose', async () => {
+    mockState.getTargetModelDirectForeignKeys.mockResolvedValue({ state: 'not_configured', relationships: [] })
 
-    expect(select!.props('modelValue')).toEqual([])
+    const wrapper = mountEntityFormDialog({ mode: 'edit', entity: createLocationEntity(mixedValueSources) })
+    await flushPromises()
+    await waitForDirectForeignKeys(wrapper)
+
+    expect(Boolean(findSelectByLabel(wrapper, 'Direct target IDs'))).toBe(false)
+    const preserved = wrapper.find('[data-testid="direct-target-ids-preserved"]')
+    expect(preserved.exists()).toBe(true)
+    expect(preserved.text()).toContain('location_type')
+    expect(preserved.text()).toContain('stale_target')
   })
 
   it('shows an error when the target model cannot be resolved or the request fails', async () => {
@@ -1780,7 +1787,6 @@ describe('EntityFormDialog', () => {
     await waitForDirectForeignKeys(wrapper)
 
     const select = findSelectByLabel(wrapper, 'Direct target IDs')
-    expect(select!.props('disabled')).toBe(false)
     expect(select!.props('modelValue')).toEqual(['location_type'])
 
     const text = wrapper.text()
@@ -1802,7 +1808,7 @@ describe('EntityFormDialog', () => {
     expect(savedPayload.entity_data.depends_on).toEqual(locationDependsOn)
   })
 
-  it('disables direct target IDs while the metadata request is pending', async () => {
+  it('hides direct target IDs until the metadata request returns', async () => {
     let resolveDirectForeignKeys: ((value: TargetModelDirectForeignKeysResponse) => void) | undefined
     mockState.getTargetModelDirectForeignKeys.mockImplementation(
       () =>
@@ -1811,21 +1817,19 @@ describe('EntityFormDialog', () => {
         })
     )
 
-    const wrapper = mountEntityFormDialog({ mode: 'edit', entity: createLocationEntity() })
+    const wrapper = mountEntityFormDialog({ mode: 'edit', entity: createLocationEntity(mixedValueSources) })
     await flushPromises()
-    await vi.waitFor(() => expect(mockState.getTargetModelDirectForeignKeys).toHaveBeenCalled())
+    await vi.waitFor(() => expect((wrapper.vm as any).directForeignKeysLoading).toBe(true))
     await nextTick()
 
-    const pendingSelect = findSelectByLabel(wrapper, 'Direct target IDs')
-    expect(pendingSelect).toBeTruthy()
-    expect(pendingSelect!.props('disabled')).toBe(true)
-    expect(pendingSelect!.props('loading')).toBe(true)
+    expect(Boolean(findSelectByLabel(wrapper, 'Direct target IDs'))).toBe(false)
+    expect(wrapper.find('[data-testid="direct-target-ids"]').exists()).toBe(false)
 
     resolveDirectForeignKeys?.({ state: 'resolved', relationships: directFkRelationships })
     await flushPromises()
     await nextTick()
 
-    expect(pendingSelect!.props('disabled')).toBe(false)
+    expect(findSelectByLabel(wrapper, 'Direct target IDs')).toBeTruthy()
   })
 
   it('uses the shape of a valid YAML edit for subsequent saves', async () => {
