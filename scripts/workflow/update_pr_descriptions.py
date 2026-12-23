@@ -62,7 +62,7 @@ PROMOTION_HEADINGS: list[str] = [
 ACCEPTED_HEADING_SETS: tuple[list[str], ...] = (EXPECTED_HEADINGS, PROMOTION_HEADINGS)
 PROMOTION_MARKER = "<!-- promotion-pr -->"
 PROMOTION_ROUTES = frozenset({("dev", "staging"), ("staging", "main")})
-PROMOTION_JSON_FIELDS = "number,title,mergedAt,mergeCommit,closingIssuesReferences,body"
+PROMOTION_JSON_FIELDS = "number,title,mergedAt,mergeCommit,closingIssuesReferences,body,headRefName,baseRefName,baseRefOid"
 ORPHANED_HEADING = "## Detected orphaned commits"
 ORPHANED_COMMIT_LIMIT = 50
 MERGED_PULL_REQUEST_FIELDS = "number,mergedAt,mergeCommit"
@@ -1056,6 +1056,10 @@ def list_included_pull_requests(metadata: dict[str, Any], repo: str | None) -> l
     The comparison uses commit ancestry and the promotion pull request's recorded base and merge
     commits, so a historical promotion lists the pull requests it actually carried rather than
     every pull request the target branch has absorbed since.
+
+    A carried pull request that is itself a promotion is replaced by the pull requests it
+    carried, so a `staging` to `main` promotion lists the changes rather than the promotions.
+    A promotion whose changes cannot be read stays in the list.
     """
     head_ref = metadata.get("headRefName") or ""
     base_ref = metadata.get("baseRefName") or ""
@@ -1092,8 +1096,12 @@ def list_included_pull_requests(metadata: dict[str, Any], repo: str | None) -> l
                 continue
         elif isinstance(promotion_merged_at, str) and str(record.get("mergedAt") or "") > promotion_merged_at:
             continue
-        included.append(record)
-    return sorted(included, key=lambda record: (str(record.get("mergedAt") or ""), int(record.get("number") or 0)))
+        if is_promotion_pull_request(record):
+            included.extend(list_included_pull_requests(record, repo) or [record])
+        else:
+            included.append(record)
+    unique = {record.get("number"): record for record in included}.values()
+    return sorted(unique, key=lambda record: (str(record.get("mergedAt") or ""), int(record.get("number") or 0)))
 
 
 def summary_section_lines(body: str) -> list[str]:

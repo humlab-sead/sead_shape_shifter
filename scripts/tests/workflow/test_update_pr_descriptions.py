@@ -1415,3 +1415,60 @@ def test_main_rejects_zero_attempts(monkeypatch: pytest.MonkeyPatch, capsys: pyt
 
     assert update_pr_descriptions.main() == 2
     assert "--attempts must be at least 1." in capsys.readouterr().err
+
+
+def _fake_merged_pull_requests(monkeypatch: pytest.MonkeyPatch, by_base: dict[str, list[dict]]) -> None:
+    """Answer `gh pr list --base <branch>` with only the JSON fields asked for, as GitHub does."""
+
+    def run_command(command: list[str], **_: object) -> str:
+        fields = command[command.index("--json") + 1].split(",")
+        records = by_base.get(command[command.index("--base") + 1], [])
+        return json.dumps([{key: value for key, value in record.items() if key in fields} for record in records])
+
+    monkeypatch.setattr(update_pr_descriptions, "run_command", run_command)
+
+
+STAGING_PROMOTION = {
+    "number": 1065,
+    "title": "chore: promote dev into staging",
+    "body": "<!-- promotion-pr -->",
+    "headRefName": "dev",
+    "baseRefName": "staging",
+    "baseRefOid": "staging-before",
+    "mergeCommit": {"oid": "promotion"},
+    "mergedAt": "2026-12-23T09:36:00Z",
+}
+
+
+def test_staging_to_main_lists_the_changes_carried_by_dev_to_staging_promotions(monkeypatch: pytest.MonkeyPatch) -> None:
+    change = {"headRefName": "fix/a", "baseRefName": "dev"}
+    _fake_merged_pull_requests(
+        monkeypatch,
+        {
+            "staging": [STAGING_PROMOTION],
+            "dev": [
+                change | {"number": 1063, "mergeCommit": {"oid": "second"}, "mergedAt": "2026-12-22T22:00:00Z"},
+                change | {"number": 1048, "mergeCommit": {"oid": "first"}, "mergedAt": "2026-12-21T08:00:00Z"},
+                change | {"number": 1070, "mergeCommit": {"oid": "not-promoted"}, "mergedAt": "2026-12-23T11:00:00Z"},
+            ],
+        },
+    )
+    commits = {"main-tip": set(), "staging-before": set(), "promotion": {"first", "second", "promotion"}}
+    monkeypatch.setattr(update_pr_descriptions, "local_commit_set", commits.get)
+
+    included = update_pr_descriptions.list_included_pull_requests(
+        {"headRefName": "staging", "baseRefName": "main", "baseRefOid": "main-tip"}, None
+    )
+
+    assert [record["number"] for record in included] == [1048, 1063]
+
+
+def test_promotion_that_cannot_be_expanded_stays_in_the_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    _fake_merged_pull_requests(monkeypatch, {"staging": [STAGING_PROMOTION]})
+    monkeypatch.setattr(update_pr_descriptions, "local_commit_set", {"main-tip": set()}.get)
+
+    included = update_pr_descriptions.list_included_pull_requests(
+        {"headRefName": "staging", "baseRefName": "main", "baseRefOid": "main-tip"}, None
+    )
+
+    assert [record["number"] for record in included] == [1065]

@@ -92,7 +92,8 @@ worked examples.
 | `generate_whats_new.py` | Build a versioned What's New note and the rolling `PENDING.md` snapshot from merged pull requests. |
 | `generate_user_release_notes.py` | Build a release-note draft from `CHANGELOG.md` entries. |
 | `prepare_copilot_release_notes.py` | Produce a heuristic release-note draft plus a ready-to-paste Copilot CLI prompt. |
-| `promote_dev_to_staging.sh` | Verify provenance, open a draft promotion pull request, and write its description to GitHub. |
+| `promote.sh` | Promote `dev` into `staging`, or `staging` into `main`, through a pull request. |
+| `merge_main_back.sh` | Merge `main` back into `staging` and `dev` through pull requests after a release. |
 
 ### `project/`
 
@@ -956,11 +957,13 @@ scripts/ci/verify_promotion_provenance.sh --base 7a90e566 --head f4c8a177
 
 ### Why `main` Is a Second Base
 
-The release bot pushes the release commit (`chore(release): <version> [skip ci]`) straight to `main`, which the repository ruleset allows for that bot only. `main` then merges back into `dev`. A dev into staging promotion therefore names `origin/main` as a second base: those commits already passed the strictest gate and cannot carry a pull request of their own. Without it, every promotion after a release reports the release commits as missing provenance.
+The release bot pushes the release commit (`chore(release): <version> [skip ci]`) straight to `main`, which the repository ruleset allows for that bot only. `main` then merges back into `dev`. A dev into staging promotion therefore names `origin/main` as a second base: those commits already passed the strictest gate and cannot carry a pull request of their own, so the check does not look at them again.
 
 ### Protected Paths
 
 `scripts/`, `src/`, `backend/`, `frontend/`, `ingesters/`, `tests/`, and `.github/workflows/`. Override with the colon-separated `PROTECTED_PATHS` environment variable, for example `PROTECTED_PATHS="src/:backend/"` to check only backend code.
+
+`backend/app/__init__.py` is the one exception: it never requires a pull request, whatever the path list says. It holds the version number that the release writes, so `main` can be merged back into `dev` by hand without failing the next promotion. Code added to this file is not checked.
 
 ### Local Commit Hook
 
@@ -984,52 +987,70 @@ Squash and rebase merges pass only if GitHub still associates the resulting comm
 
 A pull request cannot repair an earlier direct push. Opening a pull request from a branch that contains the pushed commit associates that commit with the pull request while the branch exists, but the association disappears once the branch is merged and deleted. Fix a reported commit by reverting it through a pull request and re-applying the change on its own branch, or promote it with an explicit override.
 
-## Promoting `dev` to `staging`
+## Promoting a branch
 
-Use `make promote-dev-to-staging` or `promote_dev_to_staging.sh` to verify
-commit provenance, create a draft promotion pull request, and prepare its
-description from branch history:
-
-```bash
-# Create the draft PR and write its description to GitHub
-make promote-dev-to-staging
-
-# Or run the script directly
-scripts/workflow/promote_dev_to_staging.sh prepare
-
-# Review or edit the description on GitHub, then mark the PR ready for review
-scripts/workflow/promote_dev_to_staging.sh publish <pull-request-number>
-```
-
-No draft file is written. `publish` checks commit provenance again and keeps the
-description as it is on GitHub, including your edits.
-
-For `staging` into `main`, open a draft pull request and write its description
-the same way:
+`promote.sh` moves `dev` into `staging`, and `staging` into `main`. Name the
+branch you are promoting into:
 
 ```bash
-gh pr create --draft --base main --head staging --title "chore: promote staging into main" --body "<!-- promotion-pr -->"
-.venv/bin/python scripts/workflow/update_pr_descriptions.py <pull-request-number> --update-promotion
+scripts/workflow/promote.sh staging prepare               # dev into staging
+scripts/workflow/promote.sh staging publish <pr-number>
+scripts/workflow/promote.sh staging merge <pr-number>
+
+scripts/workflow/promote.sh main prepare                  # staging into main
+scripts/workflow/promote.sh main publish <pr-number>
+scripts/workflow/promote.sh main merge <pr-number>
 ```
 
-Until promotions are expanded automatically (#793), a `staging` into `main` draft
-lists the `dev` into `staging` promotions; add `--included-prs` with the change
-pull requests they carried.
+`prepare` verifies commit provenance, creates a draft promotion pull request and
+writes its description to GitHub from branch history. No draft file is written.
+`publish` checks provenance again and marks the pull request ready, keeping the
+description as it is on GitHub, including your edits. `merge` merges with a merge
+commit once the pull request checks pass.
+
+`make promote-dev-to-staging` runs `promote.sh staging prepare`.
+
+### Before merging into `main`
+
+Merging into `main` starts the release. Test the `staging` commit you intend to
+release, and name that commit (at least 7 characters) and the results in the
+Validation section of the pull request. `main merge` refuses to merge if the
+description does not name the current `staging` commit.
+
+If `staging` moves while the pull request is open, rewrite the description, then
+test and record the new commit:
+
+```bash
+.venv/bin/python scripts/workflow/update_pr_descriptions.py <pr-number> --update-promotion
+```
+
+After the merge, `main merge` waits for the Release workflow and then runs
+`merge_main_back.sh dev`. If the release fails, nothing is merged back: fix the
+release, then run that command yourself. To merge without the back merge, use
+`gh pr merge <pr-number> --merge`.
 
 The script requires authenticated `gh` access, the repository `.venv`, and an
-`origin` remote pointing to `humlab-sead/sead_shape_shifter`. It does not merge
-the pull request. After required reviews and checks pass, merge it with:
+`origin` remote pointing to `humlab-sead/sead_shape_shifter`.
+
+## Merging `main` back after a release
+
+The release bot commits the version number, changelog and release notes to
+`main`. `merge_main_back.sh` brings that commit back to `staging` and `dev`:
 
 ```bash
-gh pr merge <pull-request-number> --merge
+scripts/workflow/merge_main_back.sh --dry-run   # show what would be merged
+scripts/workflow/merge_main_back.sh             # staging, then dev
+scripts/workflow/merge_main_back.sh dev         # one branch only
 ```
 
-If `dev` changes after the description draft is generated, regenerate and review
-the draft before publishing it:
+It skips a branch that already contains `main`, or where no file would change. It
+stops on a merge conflict, or when the merge would change a file that the
+release does not commit. The list of
+those files is `release_files` in the script; keep it in step with the
+`@semantic-release/git` assets in `.releaserc.json`.
 
-```bash
-.venv/bin/python scripts/workflow/update_pr_descriptions.py <pull-request-number> --draft --force
-```
+Each pull request comes from a temporary branch that holds the merge commit, so
+the pull request checks run. The script deletes the branch after merging.
 
 ## Deployment Scripts (kept outside this directory)
 

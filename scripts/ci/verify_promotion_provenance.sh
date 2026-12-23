@@ -37,6 +37,9 @@
 set -euo pipefail
 
 readonly DEFAULT_PROTECTED_PATHS="scripts/:src/:backend/:frontend/:ingesters/:tests/:.github/workflows/"
+# Files inside a protected path that need no pull request. The release writes the version number to this
+# file, so without the exception a hand-made merge of main into dev fails the next promotion.
+readonly -a UNPROTECTED_FILES=("backend/app/__init__.py")
 readonly PROMOTION_BASE_BRANCHES="staging main"
 readonly LOCAL_COMMIT_BLOCKED_BRANCHES="dev staging main"
 readonly PULL_REQUEST_MERGE_SUBJECT='^Merge pull request #[0-9]+'
@@ -64,6 +67,7 @@ Environment:
   PROTECTED_PATHS   Colon-separated path prefixes that require provenance.
                     Defaults to:
                       scripts/:src/:backend/:frontend/:ingesters/:tests/:.github/workflows/
+                    backend/app/__init__.py, the version file, never requires provenance.
 EOF
 }
 
@@ -120,7 +124,10 @@ parent_count() {
 }
 
 is_protected_path() {
-  local path="$1" prefix
+  local path="$1" prefix file
+  for file in "${UNPROTECTED_FILES[@]}"; do
+    [[ "$path" != "$file" ]] || return 1
+  done
   for prefix in "${protected_prefixes[@]}"; do
     [[ -n "$prefix" && "$path" == "${prefix}"* ]] && return 0
   done

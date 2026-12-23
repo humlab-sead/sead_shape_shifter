@@ -182,7 +182,7 @@ if git rev-parse -q --verify origin/dev >/dev/null && git rev-parse -q --verify 
   dev_ahead=$(ahead origin/staging origin/dev)
   staging_ahead=$(ahead origin/main origin/staging)
   if [[ "$dev_ahead" != "0" ]]; then
-    action "dev has $dev_ahead commit(s) not in staging" "scripts/workflow/promote_dev_to_staging.sh prepare"
+    action "dev has $dev_ahead commit(s) not in staging" "scripts/workflow/promote.sh staging prepare"
   else
     ok "staging contains everything in dev"
   fi
