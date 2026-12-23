@@ -1255,6 +1255,20 @@ options: {}
             config = yaml.safe_load(f)
             assert config["metadata"]["name"] == "copied_project"
 
+    def test_copy_project_preserves_task_notes(self, service: ProjectService, sample_project_with_files: Path):
+        """Copy task notes with their project."""
+        sidecar = sample_project_with_files / "shapeshifter.tasks.yml"
+        sidecar.write_text(
+            yaml.safe_dump({"task_list": {"todo": ["sample"]}, "notes": {"sample": "Check the source data."}}),
+            encoding="utf-8",
+        )
+
+        service.copy_project("test_project", "copied_project")
+
+        copied_sidecar = service.projects_dir / "copied_project" / "shapeshifter.tasks.yml"
+        copied_data = yaml.safe_load(copied_sidecar.read_text(encoding="utf-8"))
+        assert copied_data["notes"] == {"sample": "Check the source data."}
+
     def test_copy_project_keeps_sidecar_and_resolution_after_source_removal(self, service: ProjectService, sample_project_with_files: Path):
         """Copying keeps the sidecar; deleting it from the source disables only the source checks."""
         source_sidecar = sample_project_with_files / "shapeshifter.expectations.yml"
