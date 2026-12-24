@@ -48,6 +48,7 @@ from ingesters.sead_change_request.contracts import TrustedProjectContext
 from ingesters.sead_change_request.input_resolution import STAGING_TARGET_SCHEMA_KEY, TRUSTED_PROJECT_CONTEXT_KEY
 from ingesters.sead_change_request.sql_builder import INLINE_STAGING_DEPLOY_ARTIFACT_STRATEGY
 from src.model import ShapeShiftProject
+from src.normalizer import ShapeShifter
 from src.path_resolution import resolve_contained_path
 from src.reconciliation.mapping_model import Alias, Link, LinkOwner, LinkSource, LocalOnlyApproval, MappingCatalog
 from src.reconciliation.model import DecisionStatus, EntityResolutionCatalog
@@ -78,9 +79,9 @@ class ProjectIngesterService:
         project_data_provider_service: ProjectDataProviderService | None = None,
         settings: Settings | None = None,
     ) -> None:
-        self.project_service = project_service or get_project_service()
-        self.project_data_provider_service = project_data_provider_service or ProjectDataProviderService()
-        self.settings = settings or get_settings()
+        self.project_service: ProjectService = project_service or get_project_service()
+        self.project_data_provider_service: ProjectDataProviderService = project_data_provider_service or ProjectDataProviderService()
+        self.settings: Settings = settings or get_settings()
         self.identity_override_guard = IdentityOverrideGuard(self.project_service, Path(self.settings.PROJECTS_DIR))
         self.reconciliation_catalog_manager = EntityMappingManager(
             project_service=self.project_service,
@@ -94,7 +95,7 @@ class ProjectIngesterService:
         request: ProjectIngesterRequest,
     ) -> ValidateResponse:
         """Validate normalized tables from the authorized saved project."""
-        project_name = self._guard_project_call(authorized_project, request)
+        project_name: str = self._guard_project_call(authorized_project, request)
         project, core_project, project_warnings, project_error, _ = self._load_validated_project(project_name)
         if project_error:
             return ValidateResponse(is_valid=False, errors=project_error, warnings=project_warnings)
@@ -104,11 +105,11 @@ class ProjectIngesterService:
             return ingester_class
 
         try:
-            config = self._create_trusted_config(key, project, core_project, request)
+            config: IngesterConfig = self._create_trusted_config(key, project, core_project, request)
         except (ConfigurationError, ProjectDataProviderError, PydanticValidationError, ProjectIngesterConfigurationError) as exc:
             return ValidateResponse(is_valid=False, errors=[str(exc)], warnings=project_warnings)
 
-        shapeshifter = await normalize_project(
+        shapeshifter: ShapeShifter = await normalize_project(
             core_project,
             translate=request.translate,
             drop_foreign_keys=request.drop_foreign_keys,
