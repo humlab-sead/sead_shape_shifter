@@ -185,12 +185,12 @@ class ColumnExistsValidator:
         df: pd.DataFrame, configured_columns: list[str], entity_name: str, entity_config: dict[str, Any] | None = None
     ) -> list[DataValidationIssue]:
         """
-        Check that all configured columns exist in DataFrame.
+        Check that the expected columns exist in the normalized DataFrame.
 
         For entities with unnest configuration:
-        - id_vars columns MUST exist (they survive the melt)
-        - var_name and value_name columns MUST exist (created by melt)
-        - value_vars columns should NOT be validated (they're melted into rows)
+        - id_vars columns must exist because they survive the melt.
+        - var_name and value_name columns must exist because the melt creates them.
+        - Other source columns are not expected to survive the melt.
 
         For entities without unnest: all configured columns must exist.
 
@@ -206,36 +206,16 @@ class ColumnExistsValidator:
         if not configured_columns or df.empty:
             return []
 
-        # Get unnest configuration if present
         unnest_config = entity_config.get("unnest", {}) if entity_config else {}
 
         if unnest_config:
-            # For unnested entities, check:
-            # 1. id_vars (columns that survive melt)
-            # 2. var_name and value_name (created by melt)
-            # Skip value_vars (they're melted into rows)
-            id_vars = unnest_config.get("id_vars", [])
-            var_name = unnest_config.get("var_name")
-            value_name = unnest_config.get("value_name")
-            value_vars = unnest_config.get("value_vars", [])
-
-            # Expected columns after unnest: id_vars + var_name + value_name
-            expected_after_unnest = set(id_vars)
-            if var_name:
-                expected_after_unnest.add(var_name)
-            if value_name:
-                expected_after_unnest.add(value_name)
-
-            # Only validate columns that should exist after unnest
-            # (exclude value_vars from configured_columns)
-            columns_to_check = [col for col in configured_columns if col not in value_vars]
+            columns_to_check = set(unnest_config.get("id_vars") or [])
+            columns_to_check.update(name for name in (unnest_config.get("var_name"), unnest_config.get("value_name")) if name)
         else:
-            # No unnest: validate all configured columns
-            columns_to_check = configured_columns
+            columns_to_check = set(configured_columns)
 
         actual_columns = set(df.columns)
-        configured_set = set(columns_to_check)
-        missing_columns = configured_set - actual_columns
+        missing_columns = columns_to_check - actual_columns
 
         return [
             DataValidationIssue(
@@ -244,8 +224,14 @@ class ColumnExistsValidator:
                 field="columns",
                 message=f"Column '{col}' is configured but does not exist in data",
                 code="COLUMN_NOT_FOUND",
-                suggestion=f"Remove '{col}' from columns list or fix the data source. "
-                f"Available columns: {', '.join(sorted(actual_columns))}",
+                suggestion=(
+                    (
+                        "Check the unnest configuration and normalized data. "
+                        if unnest_config
+                        else f"Remove '{col}' from columns list or fix the data source. "
+                    )
+                    + f"Available columns: {', '.join(sorted(actual_columns))}"
+                ),
                 category="data",
                 priority="high",
                 auto_fixable=False,
