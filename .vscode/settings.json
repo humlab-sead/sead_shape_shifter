@@ -29,6 +29,7 @@
             "approveResponse": false
         }
     },
+    "chat.agent.thinkingStyle": "collapsed",
     "chat.viewSessions.orientation": "stacked",
     "editor.hover.delay": 1400,
     "editor.minimap.enabled": false,
