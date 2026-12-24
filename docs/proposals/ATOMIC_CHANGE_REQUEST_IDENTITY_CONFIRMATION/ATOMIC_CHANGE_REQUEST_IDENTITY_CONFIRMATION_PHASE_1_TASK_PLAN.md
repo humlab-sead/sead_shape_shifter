@@ -119,10 +119,11 @@ Shape Shifter must be deployed before SIMS stops auto-confirming the five affect
   - **Implementation:** Extend the two-delivery fixture with a stable test scope/submission, explicit run IDs, and recording of set state and outcomes. Use an approved new site plus the derived submission for the main sequence. Use the fixture's provider-owned sample group/submission inputs, with required dependencies supplied as existing SEAD lookups, for the provider-only case; assert the actual SIMS request types. Inject a check failure before confirmation and a publication failure after confirmation in Shape Shifter, not in the live SIMS service. Leave the confirmed package unapplied when checking ID reuse. Use a separate source key for the interrupted/proposed case: leave a set with the real adapter, verify explicit same-ID resolve still replays it, then verify a fresh Dispatch stops and names it. Reject that leftover proposal during test cleanup.
   - **Constraints:** Update the older reject fixture's second-run assumption: if it initially gets `proposed`, a successful Dispatch now confirms it. Do not leave a manual reject at the end for a confirmed set. Keep loopback guards and skip-on-missing-config; a skip is not a validation pass.
   - **Validation:** `V-3`: assert the exact state, package absence/presence, UUID and aggregate-ID reuse, and whether the retry emits the expected insert.
-- [ ] `T4.3` **Change:** Apply the policy after verifying the Shape Shifter release and other clients.
+- [ ] `T4.3` **Change:** Verify the applied policy and combined workflow after rollout.
   - **Target:** Effective policy for the approved SIMS cutover environment; follow Authority Service `docs/OPERATIONS.md` and `docs/SIMS/OPERATIONS.md`.
-  - **Implementation:** Record the Shape Shifter version with Areas 1–3 deployed. Confirm the affected SIMS instance's other clients are compatible or do not depend on auto-confirmation. Apply the intended policy without overwriting unrelated mounted settings. Verify the effective policy and exercise the combined workflow in the approved staging environment. Do not roll Shape Shifter back to the old workflow while the five switches are off; restore the prior policy first if that rollback is necessary.
+  - **Implementation:** The policy has been applied (per user report). Record the Shape Shifter version deployed before the policy change and confirm the affected SIMS instance's other clients are compatible or do not depend on auto-confirmation. Verify the effective policy and exercise the combined workflow in the approved staging environment. Do not roll Shape Shifter back to the old workflow while the five switches are off; restore the prior policy first if that rollback is necessary.
   - **Validation:** `V-5`: record the deployment order and observed settings, and check staging Validate and Dispatch using approved test data. No shared production imports are part of this task.
+  - **Status:** Remains open until deployment order, other-client compatibility, effective settings, and staging results are recorded.
 
 **Completion evidence:** The disposable run proves actual set transitions and ID reuse, and the cutover record shows Shape Shifter was updated before the five settings took effect.
 
@@ -147,7 +148,7 @@ Run Shape Shifter commands from its root except where stated. Baseline results a
 | `V-2` | UI retry and messaging (`VM-1`) | From `frontend/`: `pnpm test:run --cache=false src/stores/__tests__/ingester.test.ts src/components/ingester/__tests__/IngesterForm.test.ts`; `pnpm exec vue-tsc --noEmit --incremental false` | Fresh real-action IDs, no automatic replay, diagnostics visible, and types check. | Pass: 35 tests and type check. |
 | `V-3` | Disposable SIMS and SEAD (`VM-2`) | `uv run pytest -n 0 -m integration backend/tests/ingesters/test_sead_change_request_{two_deliveries,reject}_sims_integration.py`. Use the loopback fixtures' setup and environment variables as described below. | The state/file/ID assertions in `T4.2` pass with no skips; provider-only batch is proposed and Dispatch confirms it. | Not run: needs a disposable database, local service, and candidate policy. |
 | `V-4` | Authority Service candidate policy (`VM-2`) | From `sead_authority_service`: `uv run --no-sync python -m src.scripts.check_identity_policy`. Review `git diff -- config/identity_policy.yml` against the pre-change version (or compare revisions if already committed). | No checker findings; only the five booleans change. | Pass: checker reported no findings against the existing policy. All five switches were `true`. |
-| `V-5` | Cutover verification (`VM-2`) | Verify deployed Shape Shifter version first. On the designated Authority Service, inspect `GET /identity/capabilities`: require each of the five `entity_type` entries to report `auto_confirm: false`. Use the Dispatch tab in staging for an approved Validate→Dispatch run and compare the two Binding Set states. | Capability output and version record confirm the order. Validate rejects; Dispatch confirms and returns a final bundle without a manual confirmation step. | Not run: deployment is outside planning; live policy and client compatibility have not been checked. |
+| `V-5` | Cutover verification (`VM-2`) | Verify deployed Shape Shifter version first. On the designated Authority Service, inspect `GET /identity/capabilities`: require each of the five `entity_type` entries to report `auto_confirm: false`. Use the Dispatch tab in staging for an approved Validate→Dispatch run and compare the two Binding Set states. | Capability output and version record confirm the order. Validate rejects; Dispatch confirms and returns a final bundle without a manual confirmation step. | Not run: policy application is reported, but deployment order, client compatibility, effective settings, and staging behavior are not recorded. |
 | `V-6` | Quality and docs | `make check-doc-links check-layer-imports`; run `uv run ruff check` on changed Python files, and `pnpm exec eslint` on changed frontend files from `frontend/` (without `--fix`). | Links/import boundaries and changed-file lint pass. | Link and layer checks passed. Changed-file lint not run during planning. |
 
 For `V-3`, follow the setup in [the two-delivery fixture](../../../backend/tests/ingesters/test_sead_change_request_two_deliveries_sims_integration.py#L1): restore a disposable SEAD database built from `sead_change_control` v1.26.0 or later, seed the SIMS database and allocators with the documented state/backfill steps, and start a loopback Authority Service with a scratch `IDENTITY_POLICY_FILE`. Keep the fixture's `record_type` override and apply the five candidate settings. If running the reject fixture on the same instance, also follow [its setup](../../../backend/tests/ingesters/test_sead_change_request_reject_sims_integration.py#L1) for the `feature_type` allocator and caller scopes; choose non-overlapping test scope prefixes. Set `SEAD_DISPOSABLE_POSTGRES_*`, `SIMS_DELIVERY_E2E_*`, and `SIMS_REJECT_E2E_*` as required by the fixtures. Verify `GET /identity/capabilities` before running. These tests allocate permanent IDs and can leave rows; never point them at a shared database or service.
@@ -173,13 +174,13 @@ All targets exist. Paths are relative to the Shape Shifter root unless named oth
 | 1. Proposed IDs and shared checks | Done | Existing SIMS operations | T1.1 and T1.2 implemented; `V-1` passes. |
 | 2. Package confirmation and publication | Done | Area 1 | T2.1 and T2.2 implemented; ordering and failure tests pass in `V-1`. |
 | 3. Retry and help | Done | Area 2 result semantics for final validation | T3.1 and T3.2 implemented; `V-2` and `V-6` pass. |
-| 4. SIMS verification and policy | In progress | Areas 1–3 for integration; compatibility and deployment gates for applying policy | T4.1 policy change passes `V-4`; T4.2 passes `V-3` against a disposable Podman container and loopback Authority Service (7 passed, no skips); T4.3 deployment/cutover not performed. |
+| 4. SIMS verification and policy | In progress | Areas 1–3 for integration; compatibility and deployment gates for policy application | T4.1 policy change passes `V-4`; T4.2 passes `V-3` against a disposable Podman container and loopback Authority Service (7 passed, no skips); policy application is reported, but T4.3 cutover verification remains open. |
 
 ## Execution Record (2026-12-22)
 
 - **Completed tasks:** `T1.1`, `T1.2`, `T2.1`, `T2.2`, `T3.1`, `T3.2`, `T4.1`, `T4.2`.
-- **Incomplete tasks:** `T4.3` (deployment and cutover require the approved staging environment and are outside this workspace change).
-- **Acceptance criteria supported by validation evidence:** `PH1-AC-1` through `PH1-AC-5` by `V-1`, `V-2`, and `V-3`; `PH1-AC-6` provider-only batch behavior by `V-3` and policy file state by `V-4`. `V-5` cutover verification is not demonstrated.
+- **Incomplete tasks:** `T4.3` (policy application is reported; rollout order and cutover verification require deployment evidence and the approved staging environment).
+- **Acceptance criteria supported by validation evidence:** `PH1-AC-1` through `PH1-AC-5` by `V-1`, `V-2`, and `V-3`; `PH1-AC-6` provider-only batch behavior by `V-3` and policy file state by `V-4`. Policy application is reported, but `V-5` cutover verification is not demonstrated.
 
 ### Validation Results
 
@@ -194,15 +195,15 @@ All targets exist. Paths are relative to the Shape Shifter root unless named oth
 
 ### Deferred Work
 
-- Perform `T4.3` and `V-5` cutover verification: deploy Shape Shifter first, confirm other SIMS clients, apply the five policy settings without a bulk config sync, and verify capabilities plus Validate and Dispatch in staging.
+- Complete `T4.3` and `V-5` cutover verification: record the deployed Shape Shifter version and other-client compatibility, verify the effective policy, and test Validate and Dispatch in staging.
 - `Definition Of Done` items that depend on the cutover remain incomplete.
 
 ## Definition of Done
 
-- [ ] Every `PH1-AC-*` has its mapped validation results. The disposable-service tests ran without skips.
+- [ ] The Phase 1 implementation and disposable-service checks have validation evidence. The staging cutover check `V-5` is carried by Phase 8 (`PH8-AC-5`/`VM-19`) in the [SEAD identity cutover phase plan](../CUTOVER_AND_DEPLOYMENT/SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md) and remains pending there.
 - [ ] Dispatch returns only the final path on success; failed runs preserve the original diagnostic and report any SIMS or filesystem cleanup failure.
 - [ ] Validate and dry run preserve their distinct contracts; already-confirmed sets, explicit API replay and the existing SEAD reference path still work.
-- [ ] The docs, UI help and progress tracker match the delivered behavior. Record the Shape Shifter version, five effective policy values and cutover result.
+- [ ] The docs, UI help and progress tracker match the delivered behavior. Record the deployed Shape Shifter version, effective five-type policy and staging Validate/Dispatch result under Phase 8 `VM-19`, not in this task plan.
 - [ ] Record justified deviations and any deferred deployment as incomplete. If repository state conflicts with this plan, stop and report the difference rather than changing the design or scope.
 
 ## Risks and Open Questions

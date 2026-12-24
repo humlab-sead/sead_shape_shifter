@@ -2,9 +2,9 @@
 
 ## Summary
 
-This plan orders the delivery of the [cutover proposal](SEAD_IDENTITY_CUTOVER.md) and the three design proposals it sequences: the [backfill](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), the [identity lifecycle after cutover](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md) and the [project checklist](PROJECT_PROVIDER_SCOPE_CUTOVER.md). Phase N is gate N of the cutover proposal. The proposal records the decisions about the order, the freeze and regenerated change requests; this plan holds what each gate delivers and when it passes.
+This plan orders the delivery of the [cutover proposal](SEAD_IDENTITY_CUTOVER.md) and the three design proposals it sequences: the [backfill](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), the [identity lifecycle after cutover](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md) and the [project checklist](PROJECT_PROVIDER_SCOPE_CUTOVER.md). Phase N is gate N of the cutover proposal. The proposal records the decisions about the order, the freeze and regenerated change requests; this plan holds what each gate delivers and when it passes. Phase 8 also includes the staging verification (`V-5`) for the deployed [atomic Change Request identity-confirmation feature](../ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION/ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION.md).
 
-Acceptance criteria name their source proposal with a prefix: `CUT` for the cutover proposal, `BF` for the backfill, `LC` for the identity lifecycle and `PS` for the project checklist. For example, `BF P-AC-1` is `P-AC-1` of the backfill proposal.
+Acceptance criteria name their source proposal with a prefix: `CUT` for the cutover proposal, `BF` for the backfill, `LC` for the identity lifecycle, `PS` for the project checklist and `ACR` for the atomic Change Request identity-confirmation proposal. For example, `BF P-AC-1` is `P-AC-1` of the backfill proposal.
 
 The cutover proposal and the three design proposals are approved. Phases that depend on their open questions are marked as requiring a decision.
 
@@ -40,6 +40,7 @@ Checked on 2026-12-17 unless stated otherwise:
 - The backfill, the coverage check and the identity policy check are released in `sead_authority_service` v2.2.0 (`D11`, 2026-12-20). On a local copy of `sead_staging` prepared as the starting point, the backfill registered 269,524 rows and the coverage check reported nothing.
 - Gate 3 passed on 2026-12-21 after both the [Authority Service task plan](SEAD_IDENTITY_CUTOVER_PHASE_3_AUTHORITY_SERVICE_TASK_PLAN.md) and [Shape Shifter task plan](SEAD_IDENTITY_CUTOVER_PHASE_3_TASK_PLAN.md) recorded their areas complete and their release and validation evidence.
 - Gate 4 passed on 2026-12-21 (Roger Mähler). The freeze started at 16:20:41 +01:00; see the [freeze start record](freeze/FREEZE_START_STATE.md).
+- Stated by the user, not independently verified: the atomic Change Request identity-confirmation feature is deployed and its SIMS policy is applied. Its staging Validate→Dispatch verification (`V-5`) remains to be recorded in phase 8.
 - Stated by the user, not rechecked here: one Authority Service instance runs, and it already uses the shared identity database. The identity schema was installed from a `dev` checkout; `schema/sql/identity/` in v2.2.0 does not differ from that commit (checked 2026-12-20). The host `identity_policy.yml` had no local changes against v2.1.0 and was replaced by the v2.2.0 file on 2026-12-20 and by the v2.3.0 file on 2026-12-21. Both operations are therefore on for the five taxonomy types before gate 7, which Roger Mähler decided to keep.
 
 ## Phase Plan
@@ -389,12 +390,14 @@ Enable projects one at a time with the [project checklist](PROJECT_PROVIDER_SCOP
 **Focus**
 
 - the one-time check of old `sead-change-request:*` scopes
+- the staging verification (`V-5`) for the deployed atomic Change Request identity-confirmation feature and applied SIMS policy
 - the checklist for each project, starting with `arbodat-taxa` and then `rebecka-arbodat-2`
 - the earlier `isotope` exports, added as new change requests that use SIMS-issued IDs and UUIDs
 
 **Depends On**
 
 - phase 7 passed for checklist steps 6 and 7; steps 1 to 5 may start earlier
+- the atomic identity-confirmation feature is deployed and the policy is applied; confirm other-client compatibility before the staging run
 - the open questions of the project checklist
 - before `arbodat-taxa` delivers, the [taxa changes](PROJECT_PROVIDER_SCOPE_CUTOVER.md#taxa-changes-prerequisite) ([#977](https://github.com/humlab-sead/sead_shape_shifter/issues/977))
 - before checklist step 6 for a project on the standard target model, a fix or decision for [#830](https://github.com/humlab-sead/sead_shape_shifter/issues/830)
@@ -403,6 +406,7 @@ Enable projects one at a time with the [project checklist](PROJECT_PROVIDER_SCOP
 **Outputs**
 
 - enabled projects, each with a completed checklist
+- a staging record that Validate rejects its proposed set and Dispatch confirms only after the package is ready
 
 **Acceptance Criteria**
 
@@ -410,15 +414,18 @@ Enable projects one at a time with the [project checklist](PROJECT_PROVIDER_SCOP
 - `PH8-AC-2` (from `PS P-AC-2`, `PS P-AC-3`) Each enabled project has an approved pair, reviewed keys, one verified provider row and a recorded delivery whose `scope_name` and `run_id` match between response and manifest, deployed and reconciled.
 - `PH8-AC-3` (from `PS P-AC-4`, `LC P-AC-5`) After the first project's delivery is deployed, a later delivery, from that project or another, links by approved ID to a row it created.
 - `PH8-AC-4` (from `CUT P-AC-4`) No regenerated change request enters the Sqitch plan while an earlier generated change request for the same submission is pending.
+- `PH8-AC-5` (from `ACR P-AC-2`, `ACR P-AC-5`) In the approved staging Validate→Dispatch run, the effective policy has `auto_confirm: false` for all five affected types; Validate rejects its proposed set, and Dispatch confirms only after checks pass and package files are written, then publishes the final package without manual confirmation.
 
 **Validation Milestones**
 
 - `VM-13` The completed checklist for each project. Covers `PH8-AC-1`, `PH8-AC-2`, `PH8-AC-3`.
 - `VM-14` Review of the Sqitch plan for each regenerated change request. Covers `PH8-AC-4`.
+- `VM-19` Verify the deployed Shape Shifter version precedes the policy application, confirm other SIMS clients are compatible, inspect the effective policy, and run approved staging Validate and Dispatch actions. Validate rejects the proposed set without publishing a package; Dispatch confirms after checks and package writing, then publishes the final bundle. Covers `PH8-AC-5` and carries forward `V-5` from the [atomic identity-confirmation task plan](../ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION/ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION_PHASE_1_TASK_PLAN.md#validation-and-testing).
 
 **Task-Plan Handoff**
 
 - One checklist per project; no automated suite is added.
+- Run `V-5` before the first project delivery that exercises the deployed feature. Record the deployed version, effective five-type policy, other-client compatibility and observed Binding Set states.
 - To stop a project, remove or invalidate its saved pair. Do not rename the scope or schema code.
 - Before the first delivery, check whether new datasets get a `master_set_id` (cutover open question on the old tables).
 - Blocking: how step 6 applies to a taxa-only delivery; the projects after the first two (`D16`).
@@ -439,7 +446,7 @@ Requires a named decision: the step 6 rule for a taxa-only delivery.
 
 - Phases 2 and 3 are checked on disposable databases: builds from empty, backfill runs, and generated change requests deployed in every deploy strategy.
 - Phases 5 to 7 are checked on the real databases after a rehearsal, mainly with the coverage check and column comparisons of S, its builds and production.
-- Phase 8 is checked by the completed project checklists.
+- Phase 8 is checked by the completed project checklists and the staging Validate→Dispatch verification of the deployed atomic identity-confirmation feature.
 - Exact commands, scripts and test names belong in the phase task plans.
 
 ## Final Recommendation
