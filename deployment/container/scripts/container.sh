@@ -138,13 +138,88 @@ logs() {
 }
 
 status() {
-  echo "Container status:"
-  podman ps -a --filter=name="${CONTAINER_NAME}" --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
-  echo ""
-  echo "Health:"
-  podman inspect "${CONTAINER_NAME}" \
-    --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}no healthcheck{{end}}' 2>/dev/null \
-    || echo "Container not present"
+    local name="${CONTAINER_NAME:-}" rc template
+
+    if [[ -z "$name" ]]; then
+        printf 'CONTAINER_NAME is not set.\n' >&2
+        return 2
+    fi
+
+    if podman container exists -- "$name"; then
+        :
+    else
+        rc=$?
+        if (( rc == 1 )); then
+            printf 'Container %s is not present.\n' "$name" >&2
+        fi
+        return "$rc"
+    fi
+
+    template=$(cat <<'EOF'
+{{printf "%-12s %s\n" "Container" .Name -}}
+{{printf "%-12s %s\n" "Image" .ImageName -}}
+{{- with .Config.Labels -}}
+    {{- with index . "org.opencontainers.image.version" -}}
+        {{- printf "%-12s %s\n" "Git ref" . -}}
+    {{- end -}}
+    {{- with index . "org.opencontainers.image.revision" -}}
+        {{- printf "%-12s %s\n" "Commit" . -}}
+    {{- end -}}
+{{- end -}}
+{{printf "%-12s %s\n" "State" .State.Status -}}
+
+{{- $state := .State -}}
+{{- $health := "no healthcheck" -}}
+{{- with .Config.Healthcheck -}}
+    {{- if and .Test (ne (index .Test 0) "NONE") -}}
+        {{- $health = "no result yet" -}}
+        {{- with $state.Healthcheck -}}
+            {{- if .Status -}}
+                {{- $health = .Status -}}
+                {{- if gt .FailingStreak 0 -}}
+                    {{- $health = printf "%s (%d consecutive failures)" .Status .FailingStreak -}}
+                {{- end -}}
+            {{- end -}}
+        {{- end -}}
+        {{- if ne $state.Status "running" -}}
+            {{- $health = "inactive" -}}
+        {{- end -}}
+    {{- end -}}
+{{- end -}}
+{{printf "%-12s %s\n" "Health" $health -}}
+
+{{- with .State -}}
+    {{- if not .StartedAt.IsZero -}}
+        {{- printf "%-12s %s\n" "Started" (.StartedAt.Format "2006-01-02 15:04:05 MST") -}}
+    {{- end -}}
+    {{- if and (not .Running) (not .FinishedAt.IsZero) -}}
+        {{- printf "%-12s %s\n" "Finished" (.FinishedAt.Format "2006-01-02 15:04:05 MST") -}}
+        {{- printf "%-12s %d" "Exit code" .ExitCode -}}
+        {{- if .OOMKilled }} (OOM-killed){{ end -}}
+        {{- "\n" -}}
+    {{- end -}}
+    {{- with .Error -}}
+        {{- printf "%-12s %s\n" "Error" . -}}
+    {{- end -}}
+{{- end -}}
+{{printf "%-12s %d\n" "Restarts" .RestartCount -}}
+
+{{- $label := "Published" -}}
+{{- range $port, $bindings := .NetworkSettings.Ports -}}
+    {{- range $bindings -}}
+        {{- $host := "all interfaces" -}}
+        {{- if .HostIP -}}{{- $host = .HostIP -}}{{- end -}}
+        {{- printf "%-12s %s → %s (%s)\n" $label .HostPort $port $host -}}
+        {{- $label = "" -}}
+    {{- end -}}
+{{- end -}}
+{{- if $label -}}
+    {{- printf "%-12s %s" $label "none" -}}
+{{- end -}}
+EOF
+    )
+
+    podman container inspect --format "$template" -- "$name"
 }
 
 # ---------------------------------------------------------------------------
