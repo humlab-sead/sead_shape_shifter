@@ -2,142 +2,85 @@
 
 ## Status
 
-- Proposed change request — draft for review
-- Scope: Shape Shifter target model, and Authority Service (SIMS) identity policy and identity data
-- Goal: a New decision on a classifier row, starting with `feature_type`, produces an inserted SEAD row
+- Proposed change request — draft for review; waits for a project that needs an approved New classifier row after cutover gate 7
+- Scope: the Shape Shifter change request planner rule and the settings that feed it
+- Goal: a committed New approval on a classifier row, starting with `feature_type`, can allocate an ID while other classifier rows remain lookup-only
+- Follows the SEAD identity cutover: gates 1 to 4 have passed; gates 5 to 7 supply the SIMS identity data and the `allocate_new` policy ([cutover](CUTOVER_AND_DEPLOYMENT/SEAD_IDENTITY_CUTOVER.md#proposed-design))
 
 ## Summary
 
-A reviewer can mark a `feature_type` row as New, but the SEAD change request cannot insert it. Five system requirements stand in the way. This proposal meets them for `feature_type` with a generated SIMS target model and one identity policy setting. The identity data comes from the [SEAD identity backfill](CUTOVER_AND_DEPLOYMENT/BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), and binding set confirmation from [Confirm Change Request Identities After Dispatch Checks](done/ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION/ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION.md).
+A committed New approval does not authorize the change request to insert a classifier row. One planner rule stands in the way: an entity can allocate a new ID only when its reconciliation is `reconcile-exact` or `reconcile-fuzzy`, and classifiers default to `lookup-only`. SIMS is not the blocker. The checked-in Authority Service policy already allows `allocate_new` for `feature_type`, and cutover gates 6 and 7 supply the backfilled identities, allocator and policy for the whole entity set.
 
-[Label grouping](done/RECONCILIATION_LABEL_GROUPING/RECONCILIATION_LABEL_GROUPING.md) depends on this for New groups: `PH6-AC-1` and `PH6-AC-2` in its [phase plan](done/RECONCILIATION_LABEL_GROUPING/RECONCILIATION_LABEL_GROUPING_PHASE_PLAN.md) cannot be met for classifiers without it.
+The alternatives differ in cost and scope. The recommendation is to leave the standard model unchanged until a project needs an approved New classifier row after gate 7, then pick the cheapest option in Alternatives Considered.
+
+[Label grouping](done/RECONCILIATION_LABEL_GROUPING/RECONCILIATION_LABEL_GROUPING.md) New groups for classifiers depend on this: `PH6-AC-1` and `PH6-AC-2` in its [phase plan](done/RECONCILIATION_LABEL_GROUPING/RECONCILIATION_LABEL_GROUPING_PHASE_PLAN.md) cannot be met for classifiers without it.
 
 ## Problem
 
-Two settings block a New classifier row:
+The rule is in `plan_table` in [planning.py](../../ingesters/sead_change_request/planning.py). For a `reconciled` entity, a row without a public ID is planned as `ALLOCATE` only when its business key has a committed New approval and `effective.reconciliation` is `reconcile-exact` or `reconcile-fuzzy`. Every other such row is planned as `BLOCK_RECONCILIATION`, with the reason "Local-only approval cannot allocate in reconciliation mode '<mode>'" when it has an approval.
 
-- **Gate 1, Shape Shifter:** the change request planner allocates an ID for a reconciled row only when the entity's `reconciliation` is `reconcile-exact` or `reconcile-fuzzy` ([planning.py](../../ingesters/sead_change_request/planning.py)). A classifier defaults to `lookup-only`, so the row is planned as `block_reconciliation`.
-- **Gate 2, SIMS:** `feature_type` has `allocate_new: false` in the Authority Service identity policy.
+`resolve_effective_identity` in [effective_identity.py](../../src/target_model/effective_identity.py) gives an entity with `role: classifier` the defaults `identity_tracking: reconciled` and `reconciliation: lookup-only`. `feature_type` declares neither, so an approved New `feature_type` row is blocked too.
 
-Passing both is not enough. SIMS also needs identity data for `feature_type`, and a binding set that gets confirmed.
+The existing project setting `metadata.identity_overrides` sets `tracked`/`allocate` instead. That bypasses the rule without a per-row New approval, and it cannot be saved or used while committed New approvals or saved groups exist ([CONFIGURATION_GUIDE.md](../CONFIGURATION_GUIDE.md)).
 
 ## Scope
 
-- the five requirements below, for `feature_type`
-- a design that adds another classifier by repeating the same settings and data steps
+- the planner rule that blocks an approved New classifier row, and the setting or setting change that lets a classifier pass it
+- classifiers generally, with `feature_type` as the first target and `sample_type` as the one current committed New approval
 
 ## Non-Goals
 
+- SIMS policy, identity data, allocator initialization and binding-set confirmation, which cutover gates 6 to 8 deliver
 - other classifiers, until each is added by the same steps
 - changing existing SEAD rows
 - the `database_sequence` ID strategy, which bypasses SIMS and therefore its same-batch shared identities
-- stopping other systems from assigning SEAD IDs (SEAD cutover)
+- stopping other systems from assigning SEAD IDs
 - label grouping itself
 
 ## Current Behavior
 
-| # | Requirement | Current state |
-|---|---|---|
-| 1 | The project's target model allows allocation for the entity | `lookup-only` |
-| 2 | SIMS allows `allocate_new` for the entity type | `false` |
-| 3 | SIMS holds identity data for the entity type: an ID allocator, and an identity for each existing SEAD row | The deployed instance's schema is reported empty |
-| 4 | The binding set is confirmed before the change request is made available | `auto_confirm: false`, so the set stays `proposed` |
-| 5 | The project declares business keys for the entity, and the mapping sidecar holds a committed New approval | Supported today |
-
-Details behind requirements 3 and 4:
-
-- Allocation fails when `sead_identity.internal_id_allocators` has no row for the entity type.
-- SIMS binds an accepted link (`approved_aggregate_id`) only to an existing tracked identity, so existing `feature_type` rows cannot be linked through SIMS until they have one.
-- The only existing initialization tool is the disposable database helper. It covers `site`, `sample`, `dataset` and `analysis_entity`.
-- The change request stops when the binding set is not `confirmed`. Shape Shifter's SIMS client can call the confirm endpoint, but no step in the change request does.
+- SIMS allows it: the checked-in `sead_authority_service/config/identity_policy.yml` sets `bind_existing` and `allocate_new` to `true` for `feature_type`. Phase 7 planning read the running service on 2026-12-19 and found `allocate_new` for `feature_type` among 12 capabilities.
+- Cutover gates 5 and 6 are pending. Gate 6 backfills every tracked row into the identity database and initializes one allocator per entity type, `feature_type` included (`PH6-AC-1` to `PH6-AC-3`). Gate 7 turns on the decided operations for the whole entity set (`D15`) and checks them (`PH7-AC-3`).
+- `resources/target_models/` holds `sead_standard_model.yml` and `sead_taxa_tree_model.yml`. It has no model generator and no classifier model.
+- No project under `data/projects` sets `metadata.identity_overrides`. `Strucke_zenodo_v3_MS` holds one committed New classifier approval, `sample_type` "Dating sample" (`status: local-only`). The gate 7 test change request adds that row by hand, so the project is expected to map its key to the new ID; the planner rule still applies to any other approved New classifier row. `rebecka-arbodat-2` has proposed `feature_type` decisions only.
 
 ## Proposed Design
 
-### 1. SIMS target model
+Change the rule so that a classifier whose row has a committed New approval can be planned as `ALLOCATE`, while rows without an approval stay `BLOCK_RECONCILIATION`. Pick the mechanism from Alternatives Considered.
 
-Add a SIMS identity file that holds only identity overrides, and generate a complete target model from it and the standard model.
-
-```yaml
-entities:
-  feature_type:
-    reconciliation: reconcile-exact
-```
-
-- The generated model equals the standard model except for the listed identity settings.
-- A repository check fails when the generated file does not match its two sources.
-- The generated file is available in each deployment's global target model directory.
-- A project uses it by setting `metadata.target_model`. Projects that keep the standard model behave as today.
-
-No ingester code changes.
-
-### 2. SIMS identity policy
-
-Set `operations.allocate_new: true` for `feature_type`.
-
-### 3. SIMS identity data
-
-Provided by [Backfill Existing SEAD Identities Into SIMS](CUTOVER_AND_DEPLOYMENT/BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), which covers `feature_type` together with the other tracked entities.
-
-### 4. Binding set confirmation
-
-Provided by [Confirm Change Request Identities After Dispatch Checks](done/ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION/ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION.md): Dispatch confirms the binding set itself, for every entity type in the batch. `auto_confirm` stays `false` for `feature_type`.
-
-### 5. Project preconditions
-
-No change. The project declares business keys for `feature_type`, and the New approval is exported to the mapping sidecar.
+Prefer either the standard-model setting (option 2) or a project override (option 3). Both keep the per-row New approval gate: a classifier row without a committed New approval stays blocked. Use the generated model (option 4) only if neither fits. Choose after gate 7, when the first project needs it.
 
 ## Alternatives Considered
 
-- **Change the standard model:** one file, but every project that uses it could then insert classifier rows.
-- **Maintain a full copy of the model by hand:** works today, but duplicates about 4,000 lines that can drift.
-- **Load the identity file on top of the standard model:** avoids a generated file, but needs a new project setting, loader support and validation. It can replace generation later.
-- **Set `auto_confirm: true` for `feature_type`:** no ingester step, but SIMS confirms before the remaining checks have run, and only when every other type in the batch has the setting too.
+1. **Use the existing `metadata.identity_overrides`.** No code change. It sets `tracked`/`allocate` for a project; blank public IDs go to SIMS without a per-row New approval, and it cannot be saved or used alongside committed New approvals or saved groups. It does not give reviewers per-row approval.
+2. **Set `reconciliation: reconcile-exact` on `feature_type` in the standard model.** One line, no new files. An approved New `feature_type` row is then planned as `ALLOCATE`; unapproved rows stay blocked in every project. Applies to every project that uses the standard model.
+3. **Extend `metadata.identity_overrides` to allow `reconciled`/`reconcile-exact`.** Project-scoped. Small change: accept the pair in `apply_identity_overrides` in [effective_identity.py](../../src/target_model/effective_identity.py), its validation and its documentation. Keeps the standard model at `lookup-only` for other projects and keeps the per-row approval gate.
+4. **Generate a SIMS target model from an identity file and the standard model.** The original design. Needs a generator, a drift check, a generated file of about 4,000 lines, and deployment of that file to each instance. Reaches the same setting as option 2 with more code.
 
 ## Risks And Tradeoffs
 
-- `identity_policy.yml` applies to every caller of an Authority Service instance. The target model is the only per-project control.
-- Until Dispatch confirms binding sets, someone must confirm each set in SIMS by hand and run Dispatch again.
-- If something else assigns `feature_type_id` after the backfill, a SIMS allocation can reuse that ID. The ingester's collision check blocks a row whose ID already exists in SEAD, but not an ID assigned after generation.
+- Option 2 lets every project using the standard model allocate an approved New `feature_type` row; option 3 limits it to projects that set the override.
+- If something else assigns `feature_type_id` after the backfill, a SIMS allocation can reuse that ID. The ingester's collision check blocks an ID that already exists in SEAD, but not one assigned after generation. The cutover decision of 2026-12-19 (`D12`) allows no writer outside change control to write to the SEAD `public` schema and treats deviations as bugs; confirm this for `feature_type_id` before production use.
 
 ## Testing And Validation
 
-- Planner tests with the generated model: a `feature_type` row with a New approval is planned as `allocate`; without an approval it is blocked.
-- Target model validation passes on the generated model, and the generation check detects an edited output.
-- One change request against a test Authority Service with a New `feature_type` row and an accepted link.
-
-A one-row test on 2026-12-04, using an in-memory copy of the standard model with `reconcile-exact`, planned the row as `allocate`. The capability check then reported that `allocate_new` is not supported for `feature_type`. No change request that allocates a `feature_type` ID has been run.
+- Planner tests: with the chosen setting, a `feature_type` row with a committed New approval is planned as `ALLOCATE`; without an approval, or with `lookup-only`, it stays `BLOCK_RECONCILIATION`.
+- Option 3 only: override validation accepts `reconciled`/`reconcile-exact` and rejects pairs outside the allowed transition; target model validation passes.
+- One change request against a test Authority Service with a committed New `feature_type` row, once the gate 6 identity data exists.
+- A one-row test on 2026-12-04, using an in-memory copy of the standard model with `reconcile-exact`, planned the row as `allocate`. No change request that allocates a `feature_type` ID has been run.
 
 ## Acceptance Criteria
 
-- `P-AC-1` With the generated SIMS target model, a `feature_type` row with a committed New approval is planned for allocation. With the standard model, it stays blocked.
-- `P-AC-2` The generated model differs from the standard model only in the settings listed in the identity file, and a repository check detects any other difference.
-- `P-AC-3` `GET /identity/capabilities` reports `allocate_new: true` for `feature_type`.
-- `P-AC-4` After the backfill, every `tbl_feature_types` row has one `materialized` identity, and an accepted link to an existing row binds through SIMS.
-- `P-AC-5` A newly allocated `feature_type_id` is above every ID that existed at the backfill.
-- `P-AC-6` A change request with a New `feature_type` row gets a confirmed binding set and inserts the row.
-- `P-AC-7` Projects that use the standard model produce the same change request as before.
-
-## Planning Handoff
-
-**Confirmed decisions**
-
-- A SIMS-specific target model, generated from the standard model and an identity file.
-- `feature_type` is the first entity type.
-
-**Preserve**
-
-- The standard target model and the projects that use it.
-- SIMS does not read SEAD tables at runtime.
-
-**Order**
-
-The backfill (requirement 3) must be complete before the policy change (requirement 2) is used on an instance. Requirement 4 is delivered by its own proposal. The target model (requirement 1) has no visible effect until requirements 2 to 4 are met.
+- `P-AC-1` With the chosen setting, a `feature_type` row with a committed New approval is planned for allocation; without an approval it stays blocked.
+- `P-AC-2` Projects that use the unchanged standard model produce the same change request as before.
+- `P-AC-3` A change request with a New `feature_type` row gets a confirmed binding set and inserts the row, with an ID above every ID in `tbl_feature_types` at the backfill.
+- `P-AC-4` Production allocation stays disabled until an inventory confirms that no other system can assign `feature_type_id` concurrently, or that those assignments are coordinated.
 
 ## Open Questions
 
-- Does anything else still assign `feature_type_id`? If so, allocation is not safe until it stops. Resolve before production use.
-- How does a generated model file reach a deployment's global target model directory? Resolve before the target model task plan.
+- Is the first case `sample_type` or `feature_type`? `Strucke_zenodo_v3_MS` holds a committed New `sample_type` approval that the phase 7 test change request satisfies by hand. The mechanism chosen here would apply to it and to any later classifier.
+- Does anything else still assign `feature_type_id`? The cutover decision of 2026-12-19 (`D12`) makes this a check; confirm before production use.
 
 ## Final Recommendation
 
-Meet the five requirements for `feature_type`: generate a SIMS target model, enable `allocate_new` for the type, and depend on the SEAD identity backfill and on Dispatch confirming the binding set. Add further classifiers one at a time with the same steps.
+Park the work until a project needs an approved New classifier row after cutover gate 7. Then either set `reconciliation: reconcile-exact` on `feature_type` in the standard model or extend `metadata.identity_overrides` to accept `reconciled`/`reconcile-exact`. Keep the generated SIMS model as a fallback only. Keep production allocation disabled until competing ID writers are ruled out or coordinated.
