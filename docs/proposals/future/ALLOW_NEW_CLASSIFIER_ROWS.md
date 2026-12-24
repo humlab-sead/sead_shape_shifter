@@ -5,7 +5,7 @@
 - Proposed change request — draft for review; waits for a project that needs an approved New classifier row after cutover gate 7
 - Scope: the Shape Shifter change request planner rule and the settings that feed it
 - Goal: a committed New approval on a classifier row, starting with `feature_type`, can allocate an ID while other classifier rows remain lookup-only
-- Follows the SEAD identity cutover: gates 1 to 4 have passed; gates 5 to 7 supply the SIMS identity data and the `allocate_new` policy ([cutover](CUTOVER_AND_DEPLOYMENT/SEAD_IDENTITY_CUTOVER.md#proposed-design))
+- Follows the SEAD identity cutover: gates 1 to 4 have passed; gates 5 to 7 supply the SIMS identity data and the `allocate_new` policy ([cutover](../CUTOVER_AND_DEPLOYMENT/SEAD_IDENTITY_CUTOVER.md#proposed-design))
 
 ## Summary
 
@@ -13,15 +13,15 @@ A committed New approval does not authorize the change request to insert a class
 
 The alternatives differ in cost and scope. The recommendation is to leave the standard model unchanged until a project needs an approved New classifier row after gate 7, then pick the cheapest option in Alternatives Considered.
 
-[Label grouping](done/RECONCILIATION_LABEL_GROUPING/RECONCILIATION_LABEL_GROUPING.md) New groups for classifiers depend on this: `PH6-AC-1` and `PH6-AC-2` in its [phase plan](done/RECONCILIATION_LABEL_GROUPING/RECONCILIATION_LABEL_GROUPING_PHASE_PLAN.md) cannot be met for classifiers without it.
+[Label grouping](../done/RECONCILIATION_LABEL_GROUPING/RECONCILIATION_LABEL_GROUPING.md) New groups for classifiers depend on this: `PH6-AC-1` and `PH6-AC-2` in its [phase plan](../done/RECONCILIATION_LABEL_GROUPING/RECONCILIATION_LABEL_GROUPING_PHASE_PLAN.md) cannot be met for classifiers without it.
 
 ## Problem
 
-The rule is in `plan_table` in [planning.py](../../ingesters/sead_change_request/planning.py). For a `reconciled` entity, a row without a public ID is planned as `ALLOCATE` only when its business key has a committed New approval and `effective.reconciliation` is `reconcile-exact` or `reconcile-fuzzy`. Every other such row is planned as `BLOCK_RECONCILIATION`, with the reason "Local-only approval cannot allocate in reconciliation mode '<mode>'" when it has an approval.
+The rule is in `plan_table` in [planning.py](../../../ingesters/sead_change_request/planning.py). For a `reconciled` entity, a row without a public ID is planned as `ALLOCATE` only when its business key has a committed New approval and `effective.reconciliation` is `reconcile-exact` or `reconcile-fuzzy`. Every other such row is planned as `BLOCK_RECONCILIATION`, with the reason "Local-only approval cannot allocate in reconciliation mode '<mode>'" when it has an approval.
 
-`resolve_effective_identity` in [effective_identity.py](../../src/target_model/effective_identity.py) gives an entity with `role: classifier` the defaults `identity_tracking: reconciled` and `reconciliation: lookup-only`. `feature_type` declares neither, so an approved New `feature_type` row is blocked too.
+`resolve_effective_identity` in [effective_identity.py](../../../src/target_model/effective_identity.py) gives an entity with `role: classifier` the defaults `identity_tracking: reconciled` and `reconciliation: lookup-only`. `feature_type` declares neither, so an approved New `feature_type` row is blocked too.
 
-The existing project setting `metadata.identity_overrides` sets `tracked`/`allocate` instead. That bypasses the rule without a per-row New approval, and it cannot be saved or used while committed New approvals or saved groups exist ([CONFIGURATION_GUIDE.md](../CONFIGURATION_GUIDE.md)).
+The existing project setting `metadata.identity_overrides` sets `tracked`/`allocate` instead. That bypasses the rule without a per-row New approval, and it cannot be saved or used while committed New approvals or saved groups exist ([CONFIGURATION_GUIDE.md](../../CONFIGURATION_GUIDE.md)).
 
 ## Scope
 
@@ -54,7 +54,7 @@ Prefer either the standard-model setting (option 2) or a project override (optio
 
 1. **Use the existing `metadata.identity_overrides`.** No code change. It sets `tracked`/`allocate` for a project; blank public IDs go to SIMS without a per-row New approval, and it cannot be saved or used alongside committed New approvals or saved groups. It does not give reviewers per-row approval.
 2. **Set `reconciliation: reconcile-exact` on `feature_type` in the standard model.** One line, no new files. An approved New `feature_type` row is then planned as `ALLOCATE`; unapproved rows stay blocked in every project. Applies to every project that uses the standard model.
-3. **Extend `metadata.identity_overrides` to allow `reconciled`/`reconcile-exact`.** Project-scoped. Small change: accept the pair in `apply_identity_overrides` in [effective_identity.py](../../src/target_model/effective_identity.py), its validation and its documentation. Keeps the standard model at `lookup-only` for other projects and keeps the per-row approval gate.
+3. **Extend `metadata.identity_overrides` to allow `reconciled`/`reconcile-exact`.** Project-scoped. Small change: accept the pair in `apply_identity_overrides` in [effective_identity.py](../../../src/target_model/effective_identity.py), its validation and its documentation. Keeps the standard model at `lookup-only` for other projects and keeps the per-row approval gate.
 4. **Generate a SIMS target model from an identity file and the standard model.** The original design. Needs a generator, a drift check, a generated file of about 4,000 lines, and deployment of that file to each instance. Reaches the same setting as option 2 with more code.
 
 ## Risks And Tradeoffs

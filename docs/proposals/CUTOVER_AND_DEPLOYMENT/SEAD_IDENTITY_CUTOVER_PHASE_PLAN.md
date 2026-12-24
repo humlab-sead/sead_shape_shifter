@@ -18,7 +18,7 @@ This plan covers the eight gates, from recorded decisions to enabling projects o
 
 It does not cover:
 
-- work after the last project is enabled, including [Allow new classifier rows](../ALLOW_NEW_CLASSIFIER_ROWS.md), which follows gate 7 as its own work
+- work after the last project is enabled, including [Allow new classifier rows](../future/ALLOW_NEW_CLASSIFIER_ROWS.md), which follows gate 7 as its own work
 - automatic reruns and resubmission (see the lifecycle proposal's Non-Goals)
 - owners, dates and release scheduling, which phase 1 records but this plan does not set
 - compatibility views for the old dataset submission tables, and removal of those tables ([sead_change_control#500](https://github.com/humlab-sead/sead_change_control/issues/500))

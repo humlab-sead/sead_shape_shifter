@@ -62,7 +62,7 @@ Work on gates 1 to 3 may overlap (decided 2026-12-19 by Roger Mähler). Gates 1 
 
 Staging and production share one identity database, so the cutover covers both. The backfill makes the IDs and UUIDs of S permanent for both, so production must hold the values of S before gate 6. It gets them the usual way, as a copy of staging, in gate 5. The real identity database is first written at gate 6; rehearsals use a copy of it. The gate 7 test change request uses real IDs and reaches production with the next copy of staging, so it must be one that can be released.
 
-The freeze lasts until gate 6 passes. From then on, only change requests that use SIMS-issued IDs and UUIDs may insert tracked rows. Provider rows belong to the backfill entity set, so they must be part of S. [Allow new classifier rows](../ALLOW_NEW_CLASSIFIER_ROWS.md) follows after gate 7.
+The freeze lasts until gate 6 passes. From then on, only change requests that use SIMS-issued IDs and UUIDs may insert tracked rows. Provider rows belong to the backfill entity set, so they must be part of S. [Allow new classifier rows](../future/ALLOW_NEW_CLASSIFIER_ROWS.md) follows after gate 7.
 
 Decided 2026-12-19 by Roger Mähler: no new data is entered into SEAD. Data entry is on hold until Shape Shifter delivers change requests, and this hold is how the freeze is enforced. At the start of the freeze, [recorded for both staging and production](freeze/FREEZE_START_STATE.md) the row count and highest ID of each tracked table and the last change request deployed according to the Sqitch registry.
 

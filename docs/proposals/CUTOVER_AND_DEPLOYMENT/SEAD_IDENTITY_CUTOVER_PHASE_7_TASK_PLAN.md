@@ -97,7 +97,7 @@ On 2026-12-19 gates 1 and 2 had passed.
 **Out of scope:**
 
 - project deliveries, registration of project keys, and `SHAPE_SHIFTER_INGEST_STAGING_TARGET_SCHEMA` (phase 8)
-- [new classifier rows](../ALLOW_NEW_CLASSIFIER_ROWS.md) from Shape Shifter projects
+- [new classifier rows](../future/ALLOW_NEW_CLASSIFIER_ROWS.md) from Shape Shifter projects
 - tools for manual allocation ([sead_change_control#509](https://github.com/humlab-sead/sead_change_control/issues/509))
 - installing `test-authority-service.sead.se` ([sead_authority_service#147](https://github.com/humlab-sead/sead_authority_service/issues/147))
 - the pH unit in `sead_change_control` #429

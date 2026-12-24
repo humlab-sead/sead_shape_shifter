@@ -16,7 +16,6 @@ This index covers proposals and initiative records that need attention or provid
 | [Security Hardening Follow-up](SECURITY_HARDENING_FOLLOWUP/SECURITY_HARDENING_FOLLOWUP.md) | Proposed change request | Remediate unresolved application, authorization, deployment, and verification issues, including safeguards for future generic ingester routes. |
 | [AI Project Advisor](SHAPESHIFTER_PROJECT_AI_ADVISOR/SHAPESHIFTER_PROJECT_AI_ADVISOR.md) | Feature proposal | Provide project-scoped advice grounded in project state, SEAD knowledge, and source-level investigation. |
 | [Git-Backed Project Backups](GIT_BACKED_PROJECT_BACKUP.md) | Proposed feature — draft for review | Add an opt-in per-project git repository backend that commits project source files at the operation boundary, keeping the file-copy backend as default. |
-| [Allow The Change Request To Insert New Classifier Rows](ALLOW_NEW_CLASSIFIER_ROWS.md) | Proposed change request — draft for review; waits for a project that needs an approved New classifier row | Allow a committed New approval on a classifier row to allocate while other rows stay lookup-only; one Shape Shifter planner rule blocks it, and SIMS already allows it. Compare the alternatives before starting. |
 | [Backfill Existing SEAD Identities Into SIMS](CUTOVER_AND_DEPLOYMENT/BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md) | Approved 2026-12-04; not implemented | Build a SEAD starting state with a UUID on every tracked entity and no ID or UUID defaults, then copy its IDs and UUIDs into SIMS in one all-or-nothing run, initialize allocators, and check coverage. |
 | [Keep SEAD And SIMS Identities In Step After Cutover](CUTOVER_AND_DEPLOYMENT/IDENTITY_LIFECYCLE_AFTER_CUTOVER.md) | Approved 2026-12-19; not implemented | Make SIMS the only issuer of tracked IDs and UUIDs, write both into new rows, and rely on SEAD constraints and guards instead of tracking deployment in SIMS. |
 | [Cut Over SEAD To SIMS-Issued Identities](CUTOVER_AND_DEPLOYMENT/SEAD_IDENTITY_CUTOVER.md) | Approved 2026-12-19; gates 1 and 2 passed | Order the switch into eight gates, from SEAD prerequisites through the new starting point and backfill to per-project enablement. |
@@ -46,6 +45,7 @@ These proposals are deferred or not yet approved. See each document for its deta
 | [Server-Owned Resource Identifiers](future/SERVER_OWNED_RESOURCE_IDENTIFIERS.md) | Resolve generated resources through server-owned records rather than client paths. |
 | [Target Model Ecosystem Enhancements](future/TARGET_MODEL_ECOSYSTEM_ENHANCEMENTS.md) | Consider future target-model tooling and distribution improvements. |
 | [Unified File-Backed Entity Type](future/UNIFIED_FILE_BACKED_ENTITY_TYPE.md) | Replace separate file entity types with a unified type and format option. |
+| [Allow The Change Request To Insert New Classifier Rows](future/ALLOW_NEW_CLASSIFIER_ROWS.md) | Allow a committed New approval on a classifier row to allocate while other rows stay lookup-only; one Shape Shifter planner rule blocks it, and SIMS already allows it. Compare the alternatives before starting. |
 
 ## On Hold
 
