@@ -41,7 +41,7 @@ That leaves the second half of the problem. The standard model matches the live 
 - Changing target database tables, columns, or FK constraints.
 - Changing Core FK links from local `system_id` values to target IDs.
 - Extending direct target-ID value sources beyond the existing Change Request Ingester contract, or to bridge FKs using `via`.
-- Implementing the coverage command itself; that work belongs to the [coverage-boundary proposal](../SEAD_TARGET_MODEL_COVERAGE_BOUNDARY.md).
+- Implementing the coverage command itself; that work belongs to the [coverage-boundary proposal](../SEAD_TARGET_MODEL_COVERAGE_BOUNDARY/SEAD_TARGET_MODEL_COVERAGE_BOUNDARY.md).
 - Resolving sample resubmission identity, which stays deferred as recorded in the archived review.
 - Including ceramics, dendro, and image subsystem tables in the standard model without a project that needs them.
 
@@ -106,7 +106,7 @@ The model rules above need support that does not exist yet. Each item below is a
 - **Conditional FK behind a bridge.** `site` → `location` is declared `via: site_location`, and the validator rejects `required_when` on a bridge FK. Either allow the condition on bridge FKs, or record that `site` → `location` stays unconditional and why.
 - **Target-table defaults.** `ColumnSpec` has no `default` field. Either add it so a model can state that the target supplies a value, or keep requiring every project to provide the column and drop the default question.
 - **Schema qualification.** Model `target_table` values are unqualified while staging exposes the same names in `public` and `clearing_house`. Qualify the model's table names or pin the deployment `search_path`; do not leave resolution ambiguous.
-- **Coverage measurement.** Depend on the measurement command from the [coverage-boundary proposal](../SEAD_TARGET_MODEL_COVERAGE_BOUNDARY.md) so counts are reproducible instead of hand-counted.
+- **Coverage measurement.** Depend on the measurement command from the [coverage-boundary proposal](../SEAD_TARGET_MODEL_COVERAGE_BOUNDARY/SEAD_TARGET_MODEL_COVERAGE_BOUNDARY.md) so counts are reproducible instead of hand-counted.
 - **Deployment-time ID eligibility.** Refresh the generator audit for the current aggregate-child inventory, and keep `value_type_item` ineligible until it has a generator.
 - **Required-column projection.** The Change Request Ingester derives `required_fk_columns` from column `required` flags, so relaxing a column for a conditional FK also drops it from the unconditional check. Confirm the conditional path still rejects a missing value for those pairs.
 - **Project migration.** `site` no longer declares `site_type_id`, so projects that still set it must move to `site_site_type` rows. Provide a conformance message that names the replacement.

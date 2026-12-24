@@ -5,13 +5,13 @@
 - Proposed change request (revised: separate manifest removed, CI/CD dropped)
 - Scope: how a SEAD target model declares its coverage source and how coverage is measured
 - Goal: make "complete" a computed result instead of a prose claim
-- Related: [SEAD v2 Target Model Completeness](done/SEAD_V2_TARGET_MODEL_COMPLETENESS.md) (closed metadata-boundary decision), [Target Model Conformance Enhancements](done/TARGET_MODEL_CONFORMANCE_ENHANCEMENTS.md)
-- Gap triage: [TARGET_MODEL_MISSING_ENTITY_CANDIDATES.md](TARGET_MODEL_PROJECT_REQUIREMENTS/archive/TARGET_MODEL_MISSING_ENTITY_CANDIDATES.md)
+- Related: [SEAD v2 Target Model Completeness](../done/SEAD_V2_TARGET_MODEL_COMPLETENESS.md) (closed metadata-boundary decision), [Target Model Conformance Enhancements](../done/TARGET_MODEL_CONFORMANCE_ENHANCEMENTS.md)
+- Gap triage: [TARGET_MODEL_MISSING_ENTITY_CANDIDATES.md](../TARGET_MODEL_PROJECT_REQUIREMENTS/archive/TARGET_MODEL_MISSING_ENTITY_CANDIDATES.md)
 - Tracking issue: [#532 feat(target-model): track SEAD standard model coverage completion](https://github.com/humlab-sead/sead_shape_shifter/issues/532)
 
 ## Summary
 
-The shared SEAD target model at [resources/target_models/sead_standard_model.yml](../../resources/target_models/sead_standard_model.yml) is described as nearly complete, but nothing computes what "complete" means. Hand-written counts have drifted across documents — 23 entities in the [implementation plan](done/SEAD_V2_IMPLEMENTATION_PLAN.md), 61 in the [completeness proposal](done/SEAD_V2_TARGET_MODEL_COMPLETENESS.md), 102 in [docs/TARGET_MODEL_GUIDE.md](../TARGET_MODEL_GUIDE.md) today — and one accepted document claimed coverage of a table that exists in no schema source.
+The shared SEAD target model at [resources/target_models/sead_standard_model.yml](../../../resources/target_models/sead_standard_model.yml) is described as nearly complete, but nothing computes what "complete" means. Hand-written counts have drifted across documents — 23 entities in the [implementation plan](../done/SEAD_V2_IMPLEMENTATION_PLAN.md), 61 in the [completeness proposal](../done/SEAD_V2_TARGET_MODEL_COMPLETENESS.md), 102 in [docs/TARGET_MODEL_GUIDE.md](../../TARGET_MODEL_GUIDE.md) today — and one accepted document claimed coverage of a table that exists in no schema source.
 
 Recommendation: let each target model declare its own SEAD coverage source inside the model file, and add a CLI that reports model-to-SEAD coverage directly against that source — offline against the pinned ingestion snapshot, or live against a SEAD database. No separate coverage manifest: the model is the only source of truth, unmapped tables are reported as gaps, and gap triage stays in the existing candidates report.
 
@@ -23,11 +23,11 @@ This is the right time because the shared model is now the metadata boundary for
 
 Future imports will use several target models, one per kind of data. A table required by one dataset may be irrelevant to another, so completeness is a property of each model against its own SEAD surface — not of one global list. No document states which surface the shared model covers, so a missing table cannot be told apart from a deliberate omission.
 
-The measurable state: counting the in-scope tables in [filtered_import_tables.csv](done/CHANGE_REQUEST_INGESTER/resources/filtered_import_tables.csv) against the model's `target_table` values gives 136 in-scope tables, 94 mapped, and 42 unmapped. That number has never appeared in a repository document.
+The measurable state: counting the in-scope tables in [filtered_import_tables.csv](../done/CHANGE_REQUEST_INGESTER/resources/filtered_import_tables.csv) against the model's `target_table` values gives 136 in-scope tables, 94 mapped, and 42 unmapped. That number has never appeared in a repository document.
 
 ### The model and its reference snapshot disagree in both directions
 
-- 5 model entities target tables the snapshot never contained: `tbl_data_providers`, `tbl_submissions`, `tbl_submission_states`, `tbl_submission_tasks`, `tbl_submission_task_types`. These come from a proposed upstream DDL change ([REFACTOR_SEAD_SUBMISSION_METADATA.md](done/CHANGE_REQUEST_INGESTER/done/REFACTOR_SEAD_SUBMISSION_METADATA/REFACTOR_SEAD_SUBMISSION_METADATA.md)) that is not yet deployed.
+- 5 model entities target tables the snapshot never contained: `tbl_data_providers`, `tbl_submissions`, `tbl_submission_states`, `tbl_submission_tasks`, `tbl_submission_task_types`. These come from a proposed upstream DDL change ([REFACTOR_SEAD_SUBMISSION_METADATA.md](../done/CHANGE_REQUEST_INGESTER/done/REFACTOR_SEAD_SUBMISSION_METADATA/REFACTOR_SEAD_SUBMISSION_METADATA.md)) that is not yet deployed.
 - 2 model entities target tables the earlier review excluded from the snapshot: `tbl_colours` and `tbl_sample_colours`.
 
 The schema dump (`docs/sead/01_tables.sql`, 137 tables) and the filtered snapshot (136 tables) agree on the 42-table gap set; they differ only on `tbl_colours` and `tbl_sample_colours` (in the dump, not the snapshot) and `tbl_feature_properties` (in the snapshot, not the dump).
@@ -61,7 +61,7 @@ Verified against the current tree on `dev`:
 - The model loads to 102 entities; 101 declare a `target_table`; `abundance_element_group` declares none; no two entities share a `target_table`.
 - The filtered snapshot contains 136 `tbl_*` tables, is committed to the repository, and carries `is_lookup` and `is_unknown` flags per table. Of the 42 unmapped tables, 30 are flagged lookups, 1 unknown, 11 neither.
 - 7 model target tables sit outside the snapshot: the 5 submission tables plus `tbl_colours` and `tbl_sample_colours`.
-- [docs/TARGET_MODEL_GUIDE.md](../TARGET_MODEL_GUIDE.md) states the entity count by hand (currently 102, line 534).
+- [docs/TARGET_MODEL_GUIDE.md](../../TARGET_MODEL_GUIDE.md) states the entity count by hand (currently 102, line 534).
 - `make lint` runs `tidy`, `ruff`, `pylint`, `check-target-model-schema-reference`, and `check-doc-links`. No check loads the snapshot.
 - `docs/TARGET_MODEL_SCHEMA_REFERENCE.md` is generated by `scripts/target_model/generate_target_model_schema_reference.py` with a `--check` mode. That generation pattern informs the CLI output here, but this proposal commits no generated report.
 - `site` declares a foreign key to `site_type` with no `via`, but `tbl_sites` has no `site_type_id` column; the schema expresses the relationship through the `tbl_site_site_types` bridge, which has no entity.
@@ -127,11 +127,11 @@ With `source_kind: sead-database` (or a CLI override), the CLI lists SEAD tables
 
 ### 5. Gap triage stays in documents
 
-The CLI reports unmapped tables; [TARGET_MODEL_MISSING_ENTITY_CANDIDATES.md](TARGET_MODEL_PROJECT_REQUIREMENTS/archive/TARGET_MODEL_MISSING_ENTITY_CANDIDATES.md) keeps the tiering and reasons (Tier 1 FK-referenced, Tier 2 data-capture, Tier 3 probably out of scope). Slice completion is measured by the unmapped count falling as entities are added. If a deliberate-exclusion record is later needed, it can be added to the `coverage` block then — no placeholder now.
+The CLI reports unmapped tables; [TARGET_MODEL_MISSING_ENTITY_CANDIDATES.md](../TARGET_MODEL_PROJECT_REQUIREMENTS/archive/TARGET_MODEL_MISSING_ENTITY_CANDIDATES.md) keeps the tiering and reasons (Tier 1 FK-referenced, Tier 2 data-capture, Tier 3 probably out of scope). Slice completion is measured by the unmapped count falling as entities are added. If a deliberate-exclusion record is later needed, it can be added to the `coverage` block then — no placeholder now.
 
 ### 6. Prose stops carrying counts
 
-Replace the hand-written entity count in [docs/TARGET_MODEL_GUIDE.md](../TARGET_MODEL_GUIDE.md) with the CLI command and a link to the candidates report.
+Replace the hand-written entity count in [docs/TARGET_MODEL_GUIDE.md](../../TARGET_MODEL_GUIDE.md) with the CLI command and a link to the candidates report.
 
 ## Alternatives Considered
 
