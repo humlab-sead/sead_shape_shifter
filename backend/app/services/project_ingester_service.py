@@ -119,8 +119,8 @@ class ProjectIngesterService:
             config = self._attach_local_only_approvals(key, project_name, config, shapeshifter.mapping_catalog)
         except ProjectIngesterConfigurationError as exc:
             return ValidateResponse(is_valid=False, errors=[str(exc)], warnings=project_warnings)
-        if key == "sead_change_request" and (config.extra or {}).get("sims_client") is not None:
-            extra = config.extra or {}
+        extra: dict[str, Any] = config.extra or {}
+        if extra.get("sims_client") is not None:
             placeholder_ids = PlaceholderIds()
             transport = SimsDryRunTransport(extra["target_model"].entities, placeholder_ids)
             try:
