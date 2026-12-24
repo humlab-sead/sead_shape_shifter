@@ -2,11 +2,11 @@
 
 ## Status
 
-- Proposed change request, revised after a KISS/YAGNI review
+- **Implemented**.
 - Scope: Replace `options.output_expectations` with a fixed-name file in the project folder as the only place output expectations are declared.
 - Goal: Keep full-run output checks separate from the project transformation config, and stop unrelated `options` edits from silently removing them.
 
-Follows the shipped feature in [Output Dataset Expectations](../done/OUTPUT_DATASET_EXPECTATIONS/OUTPUT_DATASET_EXPECTATIONS.md) (PR #730). This proposal changes where the declaration lives, not what the checks measure.
+Follows the shipped feature in [Output Dataset Expectations](../OUTPUT_DATASET_EXPECTATIONS/OUTPUT_DATASET_EXPECTATIONS.md) (PR #730). This proposal changes where the declaration lives, not what the checks measure.
 
 ## Summary
 
