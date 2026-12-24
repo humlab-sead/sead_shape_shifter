@@ -76,7 +76,7 @@ This proposal consolidates deferred and future items from:
 
 ## What Is Already Implemented
 
-Nine conformance validators are registered and active:
+Nine conformance validators are registered. Eight are active; `source_type_appropriateness` is currently disabled because source type alone does not establish whether classifier rows are appropriate.
 
 | Key                           | What it checks                                                                                                                          |
 |-------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------|
@@ -86,7 +86,7 @@ Nine conformance validators are registered and active:
 | `required_columns`            | Required columns present                                                                                                                |
 | `naming_convention`           | `public_id` values end with `naming.public_id_suffix`                                                                                   |
 | `induced_requirements`        | If optional entity X is present and has a required FK to Y, then Y is required (transitively)                                           |
-| `source_type_appropriateness` | Classifiers (`role: classifier`) must use `type: fixed` or `type: sql`, not `type: entity`                                              |
+| `source_type_appropriateness` | Disabled for now; it previously warned when a classifier used a source type other than `fixed` or `sql`                                  |
 | `no_orphan_facts`             | Fact entities present in the project must reach at least one lookup or classifier when the target model declares that global constraint |
 | `schema_aware_append`         | Each append branch must provide the parent's required target-facing columns after `align_by_position` or `column_mapping` is applied    |
 
@@ -175,7 +175,7 @@ Check global modeling requirements that depend on understanding the *combination
 
 ### Source-Type Appropriateness
 
-Classifiers declared with `role: classifier` should use `type: fixed` or `type: sql` rather than `type: entity`. The implemented rule emits a warning when a classifier is configured as a row-extraction entity. Projects can override that severity via `options.validation.severity_overrides.source_type_appropriateness`.
+The `source_type_appropriateness` rule is disabled in `TargetModelConformanceValidator`. Its source-type check is too broad to give users actionable guidance: a classifier's rows may legitimately come from extracted project data. A configured severity override does not re-enable it.
 
 **Difficulty:** Low. Single-pass check against entity type field.
 
@@ -523,7 +523,7 @@ These test areas were identified in the implementation sketch but not yet covere
 **Implemented:**
 
 - `no_orphan_facts` emits a warning by default and upgrades to an error when the target model declares `required: strict`
-- `source_type_appropriateness` emits a warning by default
+- `source_type_appropriateness` is registered but disabled
 - Projects can override registered conformance-rule severities via `options.validation.severity_overrides`
 
 ### Missing Target Model File
