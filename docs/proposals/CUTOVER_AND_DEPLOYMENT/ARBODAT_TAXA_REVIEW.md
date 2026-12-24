@@ -138,7 +138,7 @@ These are not for the specialist.
 
 - [x] **Q1. Should the provider's `contact_id` stay empty?** Yes, for this project (2026-12-20). It is empty in SEAD staging (D9). A later change may let the taxa model add contacts; `contact` is `lookup-only` there now (B1).
 - [x] **Q2. When are the operations for the taxonomy types turned on** in the identity service? As soon as possible (2026-12-20), which depends on the [cutover](SEAD_IDENTITY_CUTOVER.md): the plan was gate 7, but they are on since 2026-12-21 (E3). They work only after the backfill at gate 6. `arbodat-taxa` is one of the two first projects.
-- [x] **Q3. Should their binding sets be confirmed automatically?** Yes, by Dispatch and not by the identity service (2026-12-21). (E4) Reconciliation is the only review. [Confirm Change Request Identities After Dispatch Checks](../ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION/ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION.md) describes the change. Until it is released, sets are confirmed by hand:
+- [x] **Q3. Should their binding sets be confirmed automatically?** Yes, by Dispatch and not by the identity service (2026-12-21). (E4) Reconciliation is the only review. [Confirm Change Request Identities After Dispatch Checks](../done/ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION/ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION.md) describes the change. Until it is released, sets are confirmed by hand:
   - The first run stops with "Binding Set Confirmation Required" and shows the set's UUID. Shape Shifter has no button for it.
   - Someone calls `POST /identity/binding-sets/{uuid}/confirm` on the Authority Service, or `.../reject` to discard the set.
   - Rerun from the same open form. Reloading the page starts a new run.

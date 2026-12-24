@@ -2,7 +2,7 @@
 
 ## Summary
 
-This plan orders the delivery of the [cutover proposal](SEAD_IDENTITY_CUTOVER.md) and the three design proposals it sequences: the [backfill](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), the [identity lifecycle after cutover](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md) and the [project checklist](PROJECT_PROVIDER_SCOPE_CUTOVER.md). Phase N is gate N of the cutover proposal. The proposal records the decisions about the order, the freeze and regenerated change requests; this plan holds what each gate delivers and when it passes. Phase 8 also includes the staging verification (`V-5`) for the deployed [atomic Change Request identity-confirmation feature](../ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION/ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION.md).
+This plan orders the delivery of the [cutover proposal](SEAD_IDENTITY_CUTOVER.md) and the three design proposals it sequences: the [backfill](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), the [identity lifecycle after cutover](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md) and the [project checklist](PROJECT_PROVIDER_SCOPE_CUTOVER.md). Phase N is gate N of the cutover proposal. The proposal records the decisions about the order, the freeze and regenerated change requests; this plan holds what each gate delivers and when it passes. Phase 8 also includes the staging verification (`V-5`) for the deployed [atomic Change Request identity-confirmation feature](../done/ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION/ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION.md).
 
 Acceptance criteria name their source proposal with a prefix: `CUT` for the cutover proposal, `BF` for the backfill, `LC` for the identity lifecycle, `PS` for the project checklist and `ACR` for the atomic Change Request identity-confirmation proposal. For example, `BF P-AC-1` is `P-AC-1` of the backfill proposal.
 
@@ -420,7 +420,7 @@ Enable projects one at a time with the [project checklist](PROJECT_PROVIDER_SCOP
 
 - `VM-13` The completed checklist for each project. Covers `PH8-AC-1`, `PH8-AC-2`, `PH8-AC-3`.
 - `VM-14` Review of the Sqitch plan for each regenerated change request. Covers `PH8-AC-4`.
-- `VM-19` Verify the deployed Shape Shifter version precedes the policy application, confirm other SIMS clients are compatible, inspect the effective policy, and run approved staging Validate and Dispatch actions. Validate rejects the proposed set without publishing a package; Dispatch confirms after checks and package writing, then publishes the final bundle. Covers `PH8-AC-5` and carries forward `V-5` from the [atomic identity-confirmation task plan](../ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION/ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION_PHASE_1_TASK_PLAN.md#validation-and-testing).
+- `VM-19` Verify the deployed Shape Shifter version precedes the policy application, confirm other SIMS clients are compatible, inspect the effective policy, and run approved staging Validate and Dispatch actions. Validate rejects the proposed set without publishing a package; Dispatch confirms after checks and package writing, then publishes the final bundle. Covers `PH8-AC-5` and carries forward `V-5` from the [atomic identity-confirmation task plan](../done/ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION/ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION_PHASE_1_TASK_PLAN.md#validation-and-testing).
 
 **Task-Plan Handoff**
 
