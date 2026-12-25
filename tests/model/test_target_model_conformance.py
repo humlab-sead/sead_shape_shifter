@@ -894,8 +894,8 @@ def test_induced_requirement_is_transitive() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_source_type_appropriateness_emits_issue_for_classifier_with_entity_type() -> None:
-    """A classifier using type: entity should produce CLASSIFIER_WRONG_SOURCE_TYPE."""
+def test_source_type_appropriateness_is_disabled_for_classifier_with_entity_type() -> None:
+    """A classifier using type: entity should not produce a conformance issue."""
     target_model: TargetModel = _minimal_target_model({"sample_type": {"role": "classifier"}})
     project: ShapeShiftProject = _minimal_project({"sample_type": {"type": "entity", "columns": ["sample_type_name"]}})
 
@@ -903,7 +903,7 @@ def test_source_type_appropriateness_emits_issue_for_classifier_with_entity_type
         (i.code, i.entity) for i in TargetModelConformanceValidator().validate(target_model, project)
     ]
 
-    assert ("CLASSIFIER_WRONG_SOURCE_TYPE", "sample_type") in codes_entities
+    assert ("CLASSIFIER_WRONG_SOURCE_TYPE", "sample_type") not in codes_entities
 
 
 def test_source_type_appropriateness_is_silent_for_classifier_with_fixed_type() -> None:
@@ -1317,25 +1317,8 @@ def test_no_orphan_facts_accepts_transitive_required_lookup_path() -> None:
     assert "ORPHAN_FACT_ENTITY" not in codes
 
 
-def test_source_type_appropriateness_emits_warning_by_default() -> None:
-    """Classifier source-type mismatches should stay advisory unless overridden."""
-    target_model: TargetModel = _minimal_target_model(
-        {
-            "taxon": {
-                "role": "classifier",
-                "required": True,
-            }
-        }
-    )
-    project: ShapeShiftProject = _minimal_project({"taxon": {"type": "entity", "columns": ["taxon_name"]}})
-
-    issues: list[ConformanceIssue] = TargetModelConformanceValidator().validate(target_model, project)
-
-    assert any(issue.code == "CLASSIFIER_WRONG_SOURCE_TYPE" and issue.severity == "warning" for issue in issues)
-
-
-def test_rule_severity_override_promotes_phase_four_rule_to_error() -> None:
-    """Project severity overrides should replace the default severity for a conformance rule."""
+def test_disabled_source_type_appropriateness_stays_suppressed_with_severity_override() -> None:
+    """A severity override does not re-enable the disabled classifier source-type rule."""
     target_model: TargetModel = _minimal_target_model(
         {
             "taxon": {
@@ -1359,4 +1342,4 @@ def test_rule_severity_override_promotes_phase_four_rule_to_error() -> None:
 
     issues: list[ConformanceIssue] = TargetModelConformanceValidator().validate(target_model, project)
 
-    assert any(issue.code == "CLASSIFIER_WRONG_SOURCE_TYPE" and issue.severity == "error" for issue in issues)
+    assert not any(issue.code == "CLASSIFIER_WRONG_SOURCE_TYPE" for issue in issues)

@@ -337,8 +337,8 @@ class TestTargetModelValidatorErrorPaths:
         orphan_fact_error = next(error for error in errors if error.code == "ORPHAN_FACT_ENTITY")
         assert orphan_fact_error.severity == "error"
 
-    def test_source_type_appropriateness_returns_warning_by_default(self):
-        """Classifier source-type mismatches should surface as warnings through the adapter."""
+    def test_disabled_source_type_appropriateness_returns_no_issue(self):
+        """Classifier source-type mismatches should not surface through the adapter."""
         project = _make_project(
             {
                 "taxon": {"type": "entity", "public_id": "taxon_id", "columns": ["taxon_name"]},
@@ -352,8 +352,7 @@ class TestTargetModelValidatorErrorPaths:
 
         errors = TargetModelValidator().validate(target_model_data, project)
 
-        source_type_error = next(error for error in errors if error.code == "CLASSIFIER_WRONG_SOURCE_TYPE")
-        assert source_type_error.severity == "warning"
+        assert not any(error.code == "CLASSIFIER_WRONG_SOURCE_TYPE" for error in errors)
 
     def test_schema_aware_append_returns_missing_required_column_error(self):
         """Append branches missing required target columns should surface through the adapter."""

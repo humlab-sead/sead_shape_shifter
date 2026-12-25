@@ -685,6 +685,9 @@ class InducedRequirementConformanceValidator(GlobalConformanceValidator):
 class SourceTypeAppropriatenessConformanceValidator(EntityConformanceValidator):
     """Warns when a classifier entity uses a source type other than ``fixed`` or ``sql``.
 
+    This rule is currently disabled by ``TargetModelConformanceValidator`` because
+    source type alone does not establish whether classifier rows are appropriate.
+
     An entity with ``role: classifier`` in the target model is expected to be
     a pre-loaded lookup table (``type: fixed`` or ``type: sql``).  Any other
     source type, such as ``entity`` (rows extracted from another entity) or
@@ -723,6 +726,7 @@ class TargetModelConformanceValidator(ConformanceValidator):
     """Validate a resolved Shape Shifter project against a target model."""
 
     VALID_SEVERITIES: frozenset[str] = frozenset({"error", "warning", "info"})
+    DISABLED_RULE_KEYS: frozenset[str] = frozenset({"source_type_appropriateness"})
 
     @staticmethod
     def get_validation_options(project: ShapeShiftProject) -> dict:
@@ -826,9 +830,10 @@ class TargetModelConformanceValidator(ConformanceValidator):
         return validator.get_default_severity(target_model, project)
 
     def validate(self, target_model: TargetModel, project: ShapeShiftProject) -> list[ConformanceIssue]:
-        disabled_rule_keys = self.get_disabled_rule_keys(project)
+        configured_disabled_rule_keys = self.get_disabled_rule_keys(project)
+        disabled_rule_keys = configured_disabled_rule_keys | self.DISABLED_RULE_KEYS
         severity_overrides = self.get_severity_overrides(project)
-        issues: list[ConformanceIssue] = self.validate_disabled_rule_keys(disabled_rule_keys)
+        issues: list[ConformanceIssue] = self.validate_disabled_rule_keys(configured_disabled_rule_keys)
         issues.extend(self.validate_severity_overrides(severity_overrides))
 
         for rule_key, validator_cls in CONFORMANCE_VALIDATORS.items.items():

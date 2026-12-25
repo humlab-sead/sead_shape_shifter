@@ -61,7 +61,7 @@ Verified in the current source, not assumed.
 
 - Conditional foreign keys cannot declare `via`. `src/target_model/spec_validator.py` reports `CONDITIONAL_FOREIGN_KEY_VIA_UNSUPPORTED`, so the closest semantic case, `site` → `location` via `site_location`, cannot use the conditional feature.
 - `ColumnSpec` in `src/target_model/models.py` has no `default` field, so the model cannot express a target-table default.
-- No coverage command exists. `scripts/target_model_coverage.py` from the [coverage-boundary proposal](../SEAD_TARGET_MODEL_COVERAGE_BOUNDARY.md) is not implemented, so these counts are a manual measurement.
+- No coverage command exists. `scripts/target_model_coverage.py` from the [coverage-boundary proposal](../SEAD_TARGET_MODEL_COVERAGE_BOUNDARY/SEAD_TARGET_MODEL_COVERAGE_BOUNDARY.md) is not implemented, so these counts are a manual measurement.
 - The model's `target_table` values are unqualified. `sead_staging` exposes the same table names in `public` and `clearing_house`, so an unscoped audit cannot resolve them.
 - The 2026-10-17 generator audit covers 39 supported children and reports `value_type_item` as unsupported with no ID generator. It predates the current 54-child inventory and has not been refreshed.
 - The Change Request Ingester derives `required_fk_columns` from column `required` flags in `ingesters/sead_change_request/target_projection.py`, so relaxing a column's `required` also removes it from the unconditional required-column check.

@@ -341,7 +341,7 @@ Ready for a task plan once Phase 4 is deployed to a test Authority Service.
 
 Implemented on 2026-12-05, not yet merged; see the [Phase 6 task plan](RECONCILIATION_LABEL_GROUPING_PHASE_6_TASK_PLAN.md#execution-record). `VM-11` passed with stubs. `VM-12` passed against a local Authority Service with a disposable database and a test identity policy.
 
-Releasing New groups for `feature_type` also depends on [Allow The Change Request To Insert New Classifier Rows](../../ALLOW_NEW_CLASSIFIER_ROWS.md). On 2026-12-05 the instance on port 8024 reported `allocate_new: true` for `feature_type`, but still `auto_confirm: false`; that proposal's other requirements were not checked.
+Releasing New groups for `feature_type` also depends on [Allow The Change Request To Insert New Classifier Rows](../../future/ALLOW_NEW_CLASSIFIER_ROWS.md). On 2026-12-05 the instance on port 8024 reported `allocate_new: true` for `feature_type`, but still `auto_confirm: false`; that proposal's other requirements were not checked.
 
 ## Cross-Phase Rules
 

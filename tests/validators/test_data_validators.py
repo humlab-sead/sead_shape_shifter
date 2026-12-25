@@ -88,6 +88,58 @@ class TestColumnExistsValidator:
         # No errors because value_vars (Ort, Land, Staat) are excluded from validation
         assert not issues
 
+    def test_unnest_discards_source_column_used_by_a_value_copy(self) -> None:
+        """A source column used to create a melted copy is not expected in the output."""
+        source = pd.DataFrame(
+            {
+                "Projekt": ["19_0013"],
+                "Befu": ["1"],
+                "property_group": ["feature_property_scope"],
+                "Anmerkung": ["A note"],
+                "Remarks on the feature": ["A note"],
+            }
+        )
+        entity_config = {
+            "columns": ["Projekt", "Befu", "Anmerkung"],
+            "unnest": {
+                "id_vars": ["Projekt", "Befu", "property_group"],
+                "value_vars": ["Remarks on the feature"],
+                "var_name": "property_type",
+                "value_name": "property_value",
+            },
+        }
+        df = source.melt(**entity_config["unnest"])
+
+        issues = ColumnExistsValidator.validate(df, entity_config["columns"], "feature_property", entity_config)
+
+        assert issues == []
+        assert df.loc[0, "property_value"] == "A note"
+
+    @pytest.mark.parametrize("missing", ["property_group", "property_type", "property_value"])
+    def test_unnest_reports_missing_identifier_or_output_not_listed_in_columns(self, missing: str) -> None:
+        """Check identifiers and melt outputs even when columns does not list them."""
+        df = pd.DataFrame(
+            {
+                "Projekt": ["19_0013"],
+                "property_group": ["feature_property_scope"],
+                "property_type": ["Remarks on the feature"],
+                "property_value": ["A note"],
+            }
+        ).drop(columns=[missing])
+        entity_config = {
+            "columns": ["Projekt", "Anmerkung"],
+            "unnest": {
+                "id_vars": ["Projekt", "property_group"],
+                "value_vars": ["property_group", "Remarks on the feature"],
+                "var_name": "property_type",
+                "value_name": "property_value",
+            },
+        }
+
+        issues = ColumnExistsValidator.validate(df, entity_config["columns"], "feature_property", entity_config)
+
+        assert [issue.message for issue in issues] == [f"Column '{missing}' is configured but does not exist in data"]
+
     def test_unnest_reports_missing_non_value_vars(self):
         """Test that missing columns not in value_vars are still reported."""
         df = pd.DataFrame(

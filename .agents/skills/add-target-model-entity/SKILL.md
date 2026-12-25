@@ -166,7 +166,8 @@ for ad-hoc scripts in this repository.
   `boolean` → `boolean`, `date` → `date`, `uuid` → `uuid`, `numrange` → `numrange`.
   Timestamps have no dedicated model type; use `string` and note it.
 - Do not re-derive the completeness surface. The declared exclusions are tables
-  ending `colours` or `images`, plus the export-query filters that never appear in
-  `columns.csv`. Neither is a gap.
+  ending `colours` or `images`, the tables in `EXCLUDED_TABLES` in
+  `verify_model_change.py`, and the export-query filters that never appear in
+  `columns.csv`. None of these is a gap.
 - `value_qualifier_symbol.public_id: qualifier_symbol_id` is correct; do not
   "fix" it while auditing nearby entities.
