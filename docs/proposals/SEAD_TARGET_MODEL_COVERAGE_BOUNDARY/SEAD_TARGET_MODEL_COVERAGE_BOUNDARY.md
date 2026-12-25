@@ -11,7 +11,7 @@
 
 ## Summary
 
-The shared SEAD target model at [resources/target_models/sead_standard_model.yml](../../../resources/target_models/sead_standard_model.yml) (version 2.13.0) is described as nearly complete, but nothing computes what "complete" means. Hand-written counts drift: [docs/TARGET_MODEL_GUIDE.md](../../TARGET_MODEL_GUIDE.md) states 102 entities and 42 unmapped tables, and [resources/target_models/README.md](../../../resources/target_models/README.md) stated 150 source tables, 135 mapped, and 15 unmapped until it was corrected by hand on 2026-12-25. Measured now against the declared source of truth [docs/sead/columns.csv](../../sead/columns.csv), the model has 141 entities with 140 target tables, and the 152-table effective surface leaves 14 tables unmapped.
+The shared SEAD target model at [resources/target_models/sead_standard_model.yml](../../../resources/target_models/sead_standard_model.yml) (version 2.14.0) is described as nearly complete, but nothing computes what "complete" means. Hand-written counts drift: [docs/TARGET_MODEL_GUIDE.md](../../TARGET_MODEL_GUIDE.md) states 102 entities and 42 unmapped tables, and [resources/target_models/README.md](../../../resources/target_models/README.md) stated 150 source tables, 135 mapped, and 15 unmapped until it was corrected by hand on 2026-12-25. Measured now against the declared source of truth [docs/sead/columns.csv](../../sead/columns.csv), the model has 142 entities with 141 target tables, and the 139-table effective surface has no unmapped table.
 
 Recommendation: add one read-only CLI that compares a target model to `docs/sead/columns.csv` using a tracked, explicit exclusion list at `resources/target_models/sead_standard_model_exclusions.yml`. The list records each excluded table and why it is outside Shape Shifter coverage. The CLI reports excluded, in-scope, mapped, unmapped, out-of-source, excluded-target, and duplicate target tables. Then replace the hand-written coverage counts in the guide and target-model README with that command. The target-model format, model YAML, and build stay as they are.
 
@@ -21,14 +21,14 @@ This is the right time because the counts are already wrong in the repository, a
 
 ### Nothing computes table-level coverage
 
-`TargetModelSpecValidator` checks internal consistency only. `tests/target_model/test_sead_model_schema_reference.py` checks modelled columns, UUID columns, and foreign keys against `columns.csv`, but no test, script, or Makefile target reports how many source tables have a model entity. `make lint` runs `check-target-model-schema-reference` (generated schema reference) and `sead-schema-check` (`SCHEMA.md` matches `columns.csv`); neither reports table coverage.
+`TargetModelSpecValidator` checks internal consistency only. `tests/target_model/test_sead_model_schema_reference.py` checks modelled columns, UUID columns, and foreign keys against `columns.csv`, but no test or Makefile target reports how many source tables have a model entity. The only report is `verify_model_change.py` in the `add-target-model-entity` skill, which holds the exclusions in code. `make lint` runs `check-target-model-schema-reference` (generated schema reference) and `sead-schema-check` (`SCHEMA.md` matches `columns.csv`); neither reports table coverage.
 
 ### Prose and the model disagree today
 
 - [docs/TARGET_MODEL_GUIDE.md](../../TARGET_MODEL_GUIDE.md) states 102 entities and "136 tables are in scope and 42 do not yet have a matching target-model entity". That count came from the 136-table filtered import snapshot, which predates live tables now in `columns.csv`, for example `tbl_data_providers`, `tbl_submissions`, `tbl_dendro_dates`, and `tbl_ceramics`.
-- [resources/target_models/README.md](../../../resources/target_models/README.md) records the coverage counts by hand (152 source tables, 138 mapped, and 14 unmapped on 2026-12-25).
+- [resources/target_models/README.md](../../../resources/target_models/README.md) records the coverage counts by hand (139 in-scope tables, 139 mapped, and 0 unmapped on 2026-12-25).
 
-Comparing the current model's `target_table` values to the 158 public tables in `columns.csv`, with the six current `%colours` / `%images` exclusions, gives 152 in scope, 138 mapped, 14 unmapped, 0 out of source, 2 excluded targets (`tbl_colours`, `tbl_sample_colours`), and 0 duplicates. This rule does not record table-specific decisions or explain why an otherwise in-scope table should not be modeled. A table that no supported Shape Shifter flow uses may be explicitly excluded rather than treated as an unmapped gap solely because it appears in the schema export.
+Comparing the current model's `target_table` values to the 158 public tables in `columns.csv`, with the 19 current exclusions (six `%colours` / `%images` tables and 13 tables decided on 2026-12-25), gives 139 in scope, 139 mapped, 0 unmapped, 0 out of source, 2 excluded targets (`tbl_colours`, `tbl_sample_colours`), and 0 duplicates. `verify_model_change.py` matches the colour and image tables by name suffix and lists the other 13 by name. Its output does not say why a table is excluded. A table that no supported Shape Shifter flow uses may be explicitly excluded rather than treated as an unmapped gap solely because it appears in the schema export.
 
 Coverage claims have gone unverified before. The accepted completeness proposal states that `coordinate_system` is "modeled explicitly" and "kept in the shared superset"; the entity was added, disabled, and removed, and `tbl_coordinate_systems` exists in none of the schema sources checked. The claim survived because no tool connected prose coverage claims to the model.
 
@@ -42,23 +42,23 @@ Coverage claims have gone unverified before. The accepted completeness proposal 
 
 - A `coverage` block in the model metadata or per-entity provenance fields. The model format stays unchanged.
 - Live SEAD database mode. The CLI reads the maintained `columns.csv` export, not the database.
-- Deciding new exclusions. The initial list records the six existing `%colours` / `%images` exclusions; later table decisions require their own review.
+- Deciding new exclusions. The initial list records the 19 exclusions that `verify_model_change.py` applies today; later table decisions require their own review.
 - Changing the export query filters. Tables omitted by those filters remain outside the source export.
 - CI/CD workflow changes. Running tests on pull requests is worth doing but is separate work with its own decisions.
 - A lint gate that fails on unmapped tables. Unmapped tables are known gaps, not errors.
-- Fixing the 14 coverage gaps. This proposal measures them; the coverage review triages them.
+- Fixing coverage gaps. This proposal measures them; the coverage review triages them.
 - Reopening the metadata-boundary decision (target model versus `SeadSchema`). That decision stays closed.
 
 ## Current Behavior
 
 Verified against the current tree on `dev`:
 
-- `sead_standard_model.yml` is version 2.13.0 and loads to 141 entities; 140 declare a `target_table`; `abundance_element_group` declares none; no two entities share a `target_table`.
-- `docs/sead/columns.csv` contains 158 `public` tables. The current completeness decision excludes six tables ending in `colours` or `images` (`tbl_colours`, `tbl_sample_colours`, `tbl_sample_group_images`, `tbl_sample_images`, `tbl_site_images`, `tbl_taxa_images`), giving a 152-table effective surface.
-- Comparing the two gives 138 mapped, 14 unmapped, 0 out of source, 2 model targets on excluded tables (`tbl_colours`, `tbl_sample_colours`), and 0 duplicates.
+- `sead_standard_model.yml` is version 2.14.0 and loads to 142 entities; 141 declare a `target_table`; `abundance_element_group` declares none; no two entities share a `target_table`.
+- `docs/sead/columns.csv` contains 158 `public` tables. The current completeness decisions exclude 19 tables: six ending in `colours` or `images` (`tbl_colours`, `tbl_sample_colours`, `tbl_sample_group_images`, `tbl_sample_images`, `tbl_site_images`, `tbl_taxa_images`) and 13 listed in `verify_model_change.py`, giving a 139-table effective surface.
+- Comparing the two gives 139 mapped, 0 unmapped, 0 out of source, 2 model targets on excluded tables (`tbl_colours`, `tbl_sample_colours`), and 0 duplicates.
 - The filtered import snapshot at [filtered_import_tables.csv](../done/CHANGE_REQUEST_INGESTER/resources/filtered_import_tables.csv) has 136 tables and lacks live tables now in `columns.csv`, such as `tbl_data_providers`, `tbl_submissions`, `tbl_dendro_dates`, and `tbl_ceramics`. It is historical context only.
 - [docs/TARGET_MODEL_GUIDE.md](../../TARGET_MODEL_GUIDE.md) states "currently defines 102 entities" and "136 tables are in scope and 42 do not yet have a matching target-model entity" by hand (lines 585-587).
-- [resources/target_models/README.md](../../../resources/target_models/README.md) states 152 source tables, 138 mapped, and 14 unmapped, updated by hand on 2026-12-25.
+- [resources/target_models/README.md](../../../resources/target_models/README.md) states 139 in-scope tables, 139 mapped, and 0 unmapped, updated by hand on 2026-12-25.
 - `make lint` runs `tidy`, `ruff`, `pylint`, `check-target-model-schema-reference`, `sead-schema-check`, `check-claude-rules`, `check-doc-links`, `check-instruction-refs`, and `check-layer-imports`. No check reports table coverage.
 - `tests/target_model/test_sead_model_schema_reference.py` loads `columns.csv` and checks modelled columns, tracked UUID columns, reference entities, and foreign-key columns. It does not check table-level coverage.
 - `docs/TARGET_MODEL_SCHEMA_REFERENCE.md` is generated by `scripts/target_model/generate_target_model_schema_reference.py` with a `--check` mode. That pattern informs the CLI here, but this proposal commits no generated report.
@@ -73,7 +73,7 @@ Add `scripts/target_model/report_target_model_coverage.py`:
 uv run python scripts/target_model/report_target_model_coverage.py resources/target_models/sead_standard_model.yml
 ```
 
-It loads the model, defaults `--source` to `docs/sead/columns.csv`, keeps `public` schema tables, and defaults `--exclusions` to `resources/target_models/sead_standard_model_exclusions.yml`. Both paths accept overrides. The exclusion list contains exact table names and non-empty reasons, starting with the six current colour/image exclusions. Exclusions are not inferred from table-name patterns. Reject duplicate entries and entries that do not name a public table in the selected source.
+It loads the model, defaults `--source` to `docs/sead/columns.csv`, keeps `public` schema tables, and defaults `--exclusions` to `resources/target_models/sead_standard_model_exclusions.yml`. Both paths accept overrides. The exclusion list contains exact table names and non-empty reasons, starting with the 19 current exclusions. Exclusions are not inferred from table-name patterns. Reject duplicate entries and entries that do not name a public table in the selected source.
 
 For example:
 
@@ -126,6 +126,7 @@ Replace the hand-written entity and coverage counts in [docs/TARGET_MODEL_GUIDE.
 ## Risks And Tradeoffs
 
 - **The exclusion list is another maintained file.** It duplicates some scope decisions recorded in proposal or review prose, but gives the CLI one explicit source for the coverage denominator and reasons.
+- **Two lists until the script changes.** `verify_model_change.py` holds these exclusions in code. Unless it reads the new list, the two can drift.
 - **An exclusion may hide a model gap.** Require a reviewed reason for each exact table; do not infer exclusions from the absence of an ingester or from a name pattern.
 - **Pinned counts in tests.** A test asserting today's counts fails when the model or schema changes. That is intended drift detection; the count update belongs in the change that moves it.
 - **Two excluded model targets.** The `colour` and `sample_colour` entities target excluded tables. The CLI reports them as `excluded_targets`, not as `out_of_source`.
@@ -135,13 +136,13 @@ Replace the hand-written entity and coverage counts in [docs/TARGET_MODEL_GUIDE.
 
 - Unit tests for the coverage comparison with fixture model/source pairs: fully mapped, partially unmapped, out-of-source, explicitly excluded tables with model targets, unlisted tables that remain unmapped, duplicate target tables, and an entity without `target_table`.
 - Exclusion-list tests: include reasons in the report and reject duplicate names, missing reasons, and names absent from the public source.
-- A CLI test against the committed model and `columns.csv` asserting the known counts: 158 source tables, 6 excluded, 152 in scope, 138 mapped, 14 unmapped, 0 out of source, 2 excluded targets, 0 duplicates.
+- A CLI test against the committed model and `columns.csv` asserting the known counts: 158 source tables, 19 excluded, 139 in scope, 139 mapped, 0 unmapped, 0 out of source, 2 excluded targets, 0 duplicates.
 - A `--strict` test: fails on out-of-source, passes on unmapped tables and excluded targets.
 - Existing suites stay green: `tests/target_model`, `tests/model/test_target_model_conformance.py`, `tests/validators/test_target_model_data_validators.py`, and the backend target-model tests.
 
 ## Acceptance Criteria
 
-- `P-AC-1` The CLI reports `source_tables`, `excluded`, `in_scope`, `mapped`, `unmapped`, `out_of_source`, `excluded_targets`, and `duplicates` for the committed model against `docs/sead/columns.csv`, matching 158 / 6 / 152 / 138 / 14 / 0 / 2 / 0.
+- `P-AC-1` The CLI reports `source_tables`, `excluded`, `in_scope`, `mapped`, `unmapped`, `out_of_source`, `excluded_targets`, and `duplicates` for the committed model against `docs/sead/columns.csv`, matching 158 / 19 / 139 / 139 / 0 / 0 / 2 / 0.
 - `P-AC-2` The CLI runs offline, loads no project or database, defaults to `docs/sead/columns.csv` and `resources/target_models/sead_standard_model_exclusions.yml`, accepts source and exclusion-list overrides, filters to the `public` schema, and loads exact table exclusions with reasons.
 - `P-AC-3` `--strict` fails on out-of-source or duplicate target tables and passes on unmapped tables and excluded targets.
 - `P-AC-4` The exclusion list requires unique table names and non-empty reasons, rejects names absent from the public source, and does not exclude tables by pattern.

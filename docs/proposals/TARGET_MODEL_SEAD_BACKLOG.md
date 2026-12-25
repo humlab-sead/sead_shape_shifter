@@ -12,15 +12,15 @@ Each active item below is intended for its own GitHub issue. The `Tracking issue
 
 ## Current measurement (2026-12-25)
 
-Measured against `docs/sead/columns.csv` (158 `public` tables) and [sead_standard_model.yml](../../resources/target_models/sead_standard_model.yml) (model version 2.13.0). The 2026-11-12 snapshot in the [coverage review](TARGET_MODEL_PROJECT_REQUIREMENTS/TARGET_MODEL_COVERAGE_REVIEW.md) is historical; these numbers replace it.
+Measured against `docs/sead/columns.csv` (158 `public` tables) and [sead_standard_model.yml](../../resources/target_models/sead_standard_model.yml) (model version 2.14.0). The 2026-11-12 snapshot in the [coverage review](TARGET_MODEL_PROJECT_REQUIREMENTS/TARGET_MODEL_COVERAGE_REVIEW.md) is historical; these numbers replace it.
 
 | Measure                                                                 | Value                                               |
 |-------------------------------------------------------------------------|-----------------------------------------------------|
-| Model entities / entities with `target_table`                           | 141 / 140 (`abundance_element_group` declares none) |
+| Model entities / entities with `target_table`                           | 142 / 141 (`abundance_element_group` declares none) |
 | Exported `public` source tables                                         | 158                                                 |
-| Excluded tables (`%colours`, `%images`)                                 | 6                                                   |
-| In-scope tables                                                         | 152                                                 |
-| Mapped / unmapped                                                       | 138 / 14                                            |
+| Excluded tables (6 `%colours` / `%images`, 13 by name under TM-1)       | 19                                                  |
+| In-scope tables                                                         | 139                                                 |
+| Mapped / unmapped                                                       | 139 / 0                                             |
 | Model `target_table` values absent from source / duplicates             | 0 / 0                                               |
 | Model targets on excluded tables                                        | 2 (`tbl_colours`, `tbl_sample_colours`)             |
 | Target-model specification validation                                   | 0 issues                                            |
@@ -44,7 +44,7 @@ Measurement notes: table coverage and specification validation come from `.agent
 
 | ID | Item | Status | Priority | Depends on |
 |---|---|---|---|---|
-| TM-1 | Give the 14 unmapped source tables an outcome | Partial | Early | — |
+| TM-1 | Give the unmapped source tables an outcome | Complete | Early | — |
 | TM-2 | Fix the 7 foreign-key declarations that name missing columns | Open | Early | Proposal decision on local foreign-key columns and text-symbol references |
 | TM-3 | Decide the 43 nullability differences | Open | Early | — |
 | TM-4 | Decide the 4 type differences | Open | Early | — |
@@ -53,17 +53,18 @@ Measurement notes: table coverage and specification validation come from `.agent
 | TM-7 | Refresh the deployment-time ID generator audit | Open | Next | Schema choice for the audit |
 | TM-8 | Decide whether `colour` and `sample_colour` stay as excluded targets | Open | Later | Coverage CLI (optional) |
 
-## TM-1. Give the 14 unmapped source tables an outcome
+## TM-1. Give the unmapped source tables an outcome
 
-**Tracking issue:** `TBD` — "Target model: decide the 14 unmapped SEAD tables" (labels: `target-model`)
+**Tracking issue:** `TBD` — "Target model: decide the unmapped SEAD tables" (labels: `target-model`)
 
-**Remaining scope.** 14 of the 152 in-scope tables have no model entity. Give each table one outcome: model it, exclude it deliberately (record the exclusion where coverage is measured), or defer it with a named condition. Treat the ceramics, dendro, and image subsystem tables as one scope decision unless a project needs that data.
+**Remaining scope.** None. All 14 tables that were unmapped have an outcome (2026-12-25): 13 are deliberately excluded and `tbl_image_types` is modelled. `EXCLUDED_TABLES` in `verify_model_change.py` records the exclusions; add any further exclusion there. Remove this entry once the change is merged.
 
-| Group | Tables |
-|---|---|
-| Reference and taxonomy | `tbl_imported_taxa_replacements`, `tbl_temperatures`, `tbl_text_biology`, `tbl_text_distribution`, `tbl_text_identification_keys`, `tbl_years_types` |
-| Subsystem | `tbl_ceramics`, `tbl_ceramics_lookup`, `tbl_ceramics_measurements`, `tbl_dendro`, `tbl_dendro_date_notes`, `tbl_image_types` |
-| Submission metadata | `tbl_submission_tracked_entities`, `tbl_tracked_entity_types` |
+| Group | Tables | Outcome | Reason |
+|---|---|---|---|
+| Submission metadata | `tbl_submission_tracked_entities`, `tbl_tracked_entity_types` | Deliberately excluded | Shape Shifter is not allowed to ingest these tables. |
+| Reference and taxonomy | `tbl_imported_taxa_replacements`, `tbl_temperatures`, `tbl_text_biology`, `tbl_text_distribution`, `tbl_text_identification_keys`, `tbl_years_types` | Deliberately excluded | Their future use is undecided. |
+| Subsystem | `tbl_ceramics`, `tbl_ceramics_lookup`, `tbl_ceramics_measurements`, `tbl_dendro`, `tbl_dendro_date_notes` | Deliberately excluded | These tables will most likely be deprecated. |
+| Subsystem | `tbl_image_types` | Modelled (`image_type`) | The table has no UUID column, so the entity declares `identity_tracking: derived` and has no SIMS identity. |
 
 `tbl_dendro_dates` and `tbl_dendro_lookup` are mapped (`dendro_date`, `dendro_lookup`), and `tbl_property_type_groups` is mapped (`property_type_group`). The three vocabulary-context bridge tables are mapped since model version 2.13.0 (`sample_desc_type_context`, `sample_group_desc_type_context`, `sample_location_type_context`). The two submission metadata tables are present in the current `columns.csv` and were not in the 2026-11-12 snapshot.
 
@@ -195,7 +196,7 @@ All source UUID columns on modelled tables are now represented (as `public_uuid`
 
 **Tracking issue:** `TBD` — "Target model: decide colour and sample_colour entities" (labels: `target-model`)
 
-**Remaining scope.** The model targets `tbl_colours` and `tbl_sample_colours` through `colour` and `sample_colour`, while the declared coverage exclusion removes `%colours` and `%images` tables. The coverage report counts two `excluded_targets`. Decide whether these entities stay in the standard model with the exclusion recorded, or the entities leave the model. This also interacts with `tbl_image_types`, which is unmapped (TM-1).
+**Remaining scope.** The model targets `tbl_colours` and `tbl_sample_colours` through `colour` and `sample_colour`, while the declared coverage exclusion removes `%colours` and `%images` tables. The coverage report counts two `excluded_targets`. Decide whether these entities stay in the standard model with the exclusion recorded, or the entities leave the model. It also affects `image_type` (`tbl_image_types`): every table that refers to it is an excluded `%images` table.
 
 **Acceptance criteria.**
 

@@ -1,7 +1,7 @@
 model:
   name: SEAD Clearinghouse Extended
   format_version: "1"
-  version: 2.13.0
+  version: 2.14.0
   description: SEAD archaeological research data model with enhanced spatial, dating, and metadata coverage
 
 entities:
@@ -855,6 +855,27 @@ entities:
         nullable: true
     unique_sets:
       - [alt_ref_type]
+
+  image_type:
+    role: classifier
+    required: false
+    description: Controlled vocabulary of image purposes, such as site photos, sample group sketches, and core photos.
+    domains: [core]
+    target_table: tbl_image_types
+    public_id: image_type_id
+    # tbl_image_types has no UUID column, so its rows cannot have a SIMS identity.
+    identity_tracking: derived
+    reconciliation: derive
+    columns:
+      image_type:
+        required: true
+        type: string
+        nullable: false
+      description:
+        type: string
+        nullable: true
+    unique_sets:
+      - [image_type]
 
   colour:
     role: classifier
