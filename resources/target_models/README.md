@@ -2,23 +2,23 @@
 
 This folder contains target model specification files for the SEAD database.
 This README is the authoritative record of the standard target model's current
-completeness state. Counts last verified 2026-11-26 against the source declared by the
+completeness state. Counts last verified 2026-12-25 against the source declared by the
 target-model completeness investigation (`docs/investigations/sead-target-model-completeness/`,
 now closed; see its `findings.md` for how the investigation resolved).
 
-`sead_standard_model.yml` (version 2.10.0) is the shared standard target model.
+`sead_standard_model.yml` (version 2.13.0) is the shared standard target model.
 `sead_superset_model.yml` is a symlink to it, so both names resolve to one file.
 
-## Current status (verified 2026-11-26)
+## Current status (verified 2026-12-25)
 
 Measured against the declared source of truth below:
 
 | Measure | Value |
 |---|---|
-| Model entities | 138 (137 declare a `target_table`; `abundance_element_group` declares none) |
-| Source-of-truth tables (effective surface) | 150 |
-| Mapped by a model entity | 135 |
-| Unmapped (candidate gaps) | 15 — listed in [TARGET_MODEL_COVERAGE_REVIEW.md](../../docs/proposals/TARGET_MODEL_PROJECT_REQUIREMENTS/TARGET_MODEL_COVERAGE_REVIEW.md) |
+| Model entities | 141 (140 declare a `target_table`; `abundance_element_group` declares none) |
+| Source-of-truth tables (effective surface) | 152 |
+| Mapped by a model entity | 138 |
+| Unmapped (candidate gaps) | 14 — listed under TM-1 in [TARGET_MODEL_SEAD_BACKLOG.md](../../docs/proposals/TARGET_MODEL_SEAD_BACKLOG.md) |
 | Model `target_table` values absent from the source | 0 |
 
 ### Source of truth
@@ -63,7 +63,7 @@ import snapshot) are historical context only.
 
 Every foreign key that `columns.csv` declares for a modelled table is present in
 the model, and every FK column the model declares has a matching FK entity. The
-2026-11-26 audit checked 137 modelled tables and reported zero foreign-key problems.
+2026-12-25 audit checked 140 modelled tables and reported zero foreign-key problems.
 The 2026-11-10 pass resolved ten dangling references: it added the missing
 `property_type_group` and `site_preservation_status` entities, added the
 `site.site_preservation_status_id`, `method.unit_id`, `dataset.updated_dataset_id`,

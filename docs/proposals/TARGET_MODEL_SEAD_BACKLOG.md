@@ -2,7 +2,7 @@
 
 **Status:** Active backlog for aligning the shared SEAD target model with the SEAD schema reference
 
-**Last updated:** 2026-12-24
+**Last updated:** 2026-12-25
 
 **Scope:** Gaps and differences between `resources/target_models/sead_standard_model.yml` and `docs/sead/columns.csv`, plus the remaining model metadata decisions and audits carried by the standard model
 
@@ -10,17 +10,17 @@
 
 Each active item below is intended for its own GitHub issue. The `Tracking issue` line gives a suggested title; replace `TBD` with the number when the issue is created. When an item is complete, close its tracking issue with links to the merged pull request and validation, and remove its detailed entry from this backlog. These entries describe open work, not an approved phase plan.
 
-## Current measurement (2026-12-24)
+## Current measurement (2026-12-25)
 
-Measured against `docs/sead/columns.csv` (158 `public` tables) and [sead_standard_model.yml](../../resources/target_models/sead_standard_model.yml) (model version 2.12.2). The 2026-11-12 snapshot in the [coverage review](TARGET_MODEL_PROJECT_REQUIREMENTS/TARGET_MODEL_COVERAGE_REVIEW.md) is historical; these numbers replace it.
+Measured against `docs/sead/columns.csv` (158 `public` tables) and [sead_standard_model.yml](../../resources/target_models/sead_standard_model.yml) (model version 2.13.0). The 2026-11-12 snapshot in the [coverage review](TARGET_MODEL_PROJECT_REQUIREMENTS/TARGET_MODEL_COVERAGE_REVIEW.md) is historical; these numbers replace it.
 
 | Measure                                                                 | Value                                               |
 |-------------------------------------------------------------------------|-----------------------------------------------------|
-| Model entities / entities with `target_table`                           | 138 / 137 (`abundance_element_group` declares none) |
+| Model entities / entities with `target_table`                           | 141 / 140 (`abundance_element_group` declares none) |
 | Exported `public` source tables                                         | 158                                                 |
 | Excluded tables (`%colours`, `%images`)                                 | 6                                                   |
 | In-scope tables                                                         | 152                                                 |
-| Mapped / unmapped                                                       | 135 / 17                                            |
+| Mapped / unmapped                                                       | 138 / 14                                            |
 | Model `target_table` values absent from source / duplicates             | 0 / 0                                               |
 | Model targets on excluded tables                                        | 2 (`tbl_colours`, `tbl_sample_colours`)             |
 | Target-model specification validation                                   | 0 issues                                            |
@@ -44,7 +44,7 @@ Measurement notes: table coverage and specification validation come from `.agent
 
 | ID | Item | Status | Priority | Depends on |
 |---|---|---|---|---|
-| TM-1 | Give the 17 unmapped source tables an outcome | Open | Early | — |
+| TM-1 | Give the 14 unmapped source tables an outcome | Partial | Early | — |
 | TM-2 | Fix the 7 foreign-key declarations that name missing columns | Open | Early | Proposal decision on local foreign-key columns and text-symbol references |
 | TM-3 | Decide the 43 nullability differences | Open | Early | — |
 | TM-4 | Decide the 4 type differences | Open | Early | — |
@@ -53,24 +53,23 @@ Measurement notes: table coverage and specification validation come from `.agent
 | TM-7 | Refresh the deployment-time ID generator audit | Open | Next | Schema choice for the audit |
 | TM-8 | Decide whether `colour` and `sample_colour` stay as excluded targets | Open | Later | Coverage CLI (optional) |
 
-## TM-1. Give the 17 unmapped source tables an outcome
+## TM-1. Give the 14 unmapped source tables an outcome
 
-**Tracking issue:** `TBD` — "Target model: decide the 17 unmapped SEAD tables" (labels: `target-model`)
+**Tracking issue:** `TBD` — "Target model: decide the 14 unmapped SEAD tables" (labels: `target-model`)
 
-**Remaining scope.** 17 of the 152 in-scope tables have no model entity. Give each table one outcome: model it, exclude it deliberately (record the exclusion where coverage is measured), or defer it with a named condition. Treat the ceramics, dendro, and image subsystem tables as one scope decision unless a project needs that data.
+**Remaining scope.** 14 of the 152 in-scope tables have no model entity. Give each table one outcome: model it, exclude it deliberately (record the exclusion where coverage is measured), or defer it with a named condition. Treat the ceramics, dendro, and image subsystem tables as one scope decision unless a project needs that data.
 
 | Group | Tables |
 |---|---|
 | Reference and taxonomy | `tbl_imported_taxa_replacements`, `tbl_temperatures`, `tbl_text_biology`, `tbl_text_distribution`, `tbl_text_identification_keys`, `tbl_years_types` |
-| Vocabulary-context bridges | `tbl_sample_description_sample_group_contexts`, `tbl_sample_group_description_type_sampling_contexts`, `tbl_sample_location_type_sampling_contexts` |
 | Subsystem | `tbl_ceramics`, `tbl_ceramics_lookup`, `tbl_ceramics_measurements`, `tbl_dendro`, `tbl_dendro_date_notes`, `tbl_image_types` |
 | Submission metadata | `tbl_submission_tracked_entities`, `tbl_tracked_entity_types` |
 
-`tbl_dendro_dates` and `tbl_dendro_lookup` are mapped (`dendro_date`, `dendro_lookup`), and `tbl_property_type_groups` is mapped (`property_type_group`). The two submission metadata tables are present in the current `columns.csv` and were not in the 2026-11-12 snapshot.
+`tbl_dendro_dates` and `tbl_dendro_lookup` are mapped (`dendro_date`, `dendro_lookup`), and `tbl_property_type_groups` is mapped (`property_type_group`). The three vocabulary-context bridge tables are mapped since model version 2.13.0 (`sample_desc_type_context`, `sample_group_desc_type_context`, `sample_location_type_context`). The two submission metadata tables are present in the current `columns.csv` and were not in the 2026-11-12 snapshot.
 
 **Acceptance criteria.**
 
-- Every one of the 17 tables has exactly one recorded outcome.
+- Every one of the 14 tables has exactly one recorded outcome.
 - Modelled tables have entities whose columns, types, nullability, and foreign keys match `docs/sead/columns.csv` or have recorded accepted differences.
 - The coverage measurement reflects the mapped count and the remaining deferred tables; no table remains in a triage list without a decision.
 
