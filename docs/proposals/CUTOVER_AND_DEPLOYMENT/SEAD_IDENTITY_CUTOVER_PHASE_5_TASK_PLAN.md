@@ -341,7 +341,7 @@
   * **Target:** `sead_change_control`, `dev` → `staging` → `main`.
   * **Implementation:**
     1. In the three documents above, state the rules from ["After the backfill"](IDENTITY_SNAPSHOT_CHANGE_REQUEST.md#after-the-backfill), that later changes that use tracked rows require `CR_s`, and that `--sync-sequences` must not be used on a database that includes it.
-    2. Follow `.github/instructions/features/deployment-release.instructions.md`. Open the pull request with `bin/workflow/create_change_pr.py --no-merge`, with the rehearsal as the deployment result. After the merge into `dev`, create and push the Git tag `$TAG`. Then promote.
+    2. Follow `.github/instructions/features/deployment-release.instructions.md`. Push the branch and open the pull request with `gh pr create`, because `bin/workflow/create_change_pr.py` works only from `dev`, with the rehearsal as the deployment result. After the merge into `dev`, create and push the Git tag `$TAG`. Then promote.
   * **Constraints:** Record in the release notes that two old changes were edited in place, and that this does not change any ID.
   * **Validation:** `V-2`, `V-10`.
 * [ ] `T4.2` **Change:** Deploy `CR_s` to staging.
@@ -528,10 +528,10 @@ done
 
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
-| Area 1: Fix the last varying IDs and compare the content | Completed 2026-12-26 | None | `V-1` and `V-3` passed. The build used the edited changes from the working tree. They were then committed as `ef39e02d` in `sead_change_control`, not pushed |
-| Area 2: Write M and `CR_s` | Completed 2026-12-26 | Area 1 | `$CR` is `20261226_DML_SET_TRACKED_IDENTITIES`, `$TAG` is `@2027.01`. Committed as `dcbe4a17`, not pushed. Issue #526 is updated |
+| Area 1: Fix the last varying IDs and compare the content | Completed 2026-12-26 | None | `V-1` and `V-3` passed. The build used the edited changes from the working tree. They were then committed as `ef39e02d` in `sead_change_control` |
+| Area 2: Write M and `CR_s` | Completed 2026-12-26 | Area 1 | `$CR` is `20261226_DML_SET_TRACKED_IDENTITIES`, `$TAG` is `@2027.01`. Committed as `dcbe4a17`. Issue #526 is updated |
 | Area 3: Rehearse | Completed 2026-12-26 | Area 2 | All checks passed on `dcbe4a17`. The snapshot of staging is deleted. The disposable server is still running |
-| Area 4: Release, deploy to staging and pass gate 5 | Not started | Area 3 | |
+| Area 4: Release, deploy to staging and pass gate 5 | In progress | Area 3 | `T4.1`: the documents are written, and [sead_change_control#528](https://github.com/humlab-sead/sead_change_control/pull/528) is open against `dev`. Remaining: review and merge, the Git tag, release notes and promotion |
 
 ## Definition Of Done
 

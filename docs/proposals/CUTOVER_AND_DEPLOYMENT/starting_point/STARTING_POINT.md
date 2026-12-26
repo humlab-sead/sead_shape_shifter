@@ -36,7 +36,7 @@ M was exported from `sead_staging` on 2026-12-26, right after the freeze check f
 | Lines | 269,524 |
 | SHA-256 of the uncompressed lines | `2a00f38b224d096b6803fc343eb0d2f6591462b27c435cbaeb8f33465f82a782` |
 | Duplicate IDs or UUIDs | None |
-| Commit | `dcbe4a17` in `sead_change_control`, not pushed |
+| Commit | `dcbe4a17` in `sead_change_control`, in pull request #528 |
 | Release | TBD |
 
 First trial of `CR_s`, on copies of the build `sead_staging_before_crs`:
