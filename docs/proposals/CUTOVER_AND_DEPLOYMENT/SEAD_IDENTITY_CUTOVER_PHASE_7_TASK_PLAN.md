@@ -26,7 +26,7 @@ On 2026-12-19 gates 1 and 2 had passed.
 
 - Everything that writes to the identity database, `sead_staging` or a deployment account is done by the owner of gate 7, or by someone the owner has approved for that step. An agent prepares the files and commands.
 - Use SIMS IDs from the rehearsal only on the disposable server. Never commit or release them: a real run gives other UUIDs.
-- The test change request reaches production with the next copy of staging, so it must be approved as real data. The sample type is approved in its issue.
+- The test change request stays in staging, so it must be approved as real data. The sample type is approved in its issue.
 - Do not change `auto_confirm` or `accept_uuid` in the policy. `D15` decides only the operations.
 - Do not run a project delivery from Shape Shifter. Deliveries start in phase 8, with the project checklist.
 - The three repositories are public. Do not write addresses, ports or user names of the database servers, or passwords, into them. Placeholders such as `<host>` below are left for that reason.
@@ -83,7 +83,7 @@ On 2026-12-19 gates 1 and 2 had passed.
 | `sample_type` in the policy | `auto_confirm: false`. | The Binding Set stays `proposed` until it is confirmed. `POST …/change-request` works only after that. |
 | `bin/deploy-staging::deploy_single_cr` | Runs `sqitch deploy --mode change --no-verify --to <change>`. | It also deploys earlier pending changes in `general`, so check that there are none (`V-9`). Run the verify script by hand. |
 | `has_table_privilege` on `sead_staging` | `sead_authority` cannot read `tbl_property_types`, `tbl_property_type_groups`, `tbl_site_types` and `tbl_site_type_groups`. `sead_ro` can read all 71 tables. | Run the coverage check with `sead_ro` for SEAD, not with the role of the service. |
-| Phase 3, Authority Service, `T5.2` results | `scripts/verify_sims_identity_candidates.sh setup` fails on a new dump of `sead_staging`. | Rehearse on the dump of S, restored with `bin/deploy-staging`, as in phases 5 and 6. |
+| Phase 3, Authority Service, `T5.2` results | `scripts/verify_sims_identity_candidates.sh setup` fails on a new dump of `sead_staging`. | Rehearse on a build from empty that includes `CR_s`, as in phases 5 and 6. |
 
 ## Scope
 
@@ -101,7 +101,7 @@ On 2026-12-19 gates 1 and 2 had passed.
 - tools for manual allocation ([sead_change_control#509](https://github.com/humlab-sead/sead_change_control/issues/509))
 - installing `test-authority-service.sead.se` ([sead_authority_service#147](https://github.com/humlab-sead/sead_authority_service/issues/147))
 - the pH unit in `sead_change_control` #429
-- deploying to production, which gets the change with the next copy of staging
+- production
 
 **Affected:** in `sead_authority_service`, `config/identity_policy.yml`, three test files and `docs/SIMS/OPERATIONS.md`; in `sead_change_control`, one change in `general`; the running Authority Service and Shape Shifter; the identity database; `sead_staging`; the cutover documents.
 
@@ -181,7 +181,7 @@ On 2026-12-19 gates 1 and 2 had passed.
 
 **Affected code:** in `sead_change_control`: `general/deploy/20261219_DML_ADD_DATING_SAMPLE_TYPE.sql`, the files of the same name in `general/verify/` and `general/revert/`, and `general/sqitch.plan`. All four are on the branch of #523 and not on `dev`.
 
-**Dependencies:** `T1.1`. `T3.3` also needs the dump of S from phase 5 and gate 6.
+**Dependencies:** `T1.1`. `T3.3` also needs the release of `CR_s` from phase 5 and gate 6.
 
 **Tasks:**
 
@@ -199,12 +199,12 @@ On 2026-12-19 gates 1 and 2 had passed.
     - Deploy stops with an error while a value is `null`. Otherwise it is one plain insert, so an ID, UUID or name that is in use stops it too.
     - Verify fails unless the row has this ID, UUID and name.
     - Revert does nothing, because change control is forward-only.
-  * **Constraints:** Keep the change name. Its line must come last in `general/sqitch.plan`, after the tag that phase 5 adds.
+  * **Constraints:** Keep the change name. Its line must come last in `general/sqitch.plan`, after the tag that phase 5 adds, and require `sead_model:<CR_s>`, because it inserts a tracked row.
   * **Validation:** Tested on 2026-12-19 in an in-process PostgreSQL 19 (PGlite) with a copy of the table definition, with and without the UUID default. Seven cases had the expected result: values missing, ID in use, verify before deployment, deploy, verify, verify with another UUID, and deploy again. `V-4` repeats it on a full copy.
 * [ ] `T3.3` **Change:** Rehearse on disposable copies, with the owner's approval of the container and of the copy of the identity database.
   * **Target:** container `sead-cutover-phase7` on `127.0.0.1:55457`. Choose another port if it is taken.
   * **Implementation:**
-    1. From the `sead_change_control` root, start the server and restore the dump that `STARTING_POINT.md` of phase 5 names. The only expected error from the roles file is that role `postgres` exists.
+    1. From the `sead_change_control` root, start the server and build a database from empty that includes `CR_s`. `$TAG` is the Sqitch tag of `CR_s`. The only expected error from the roles file is that role `postgres` exists.
 
        ```bash
        podman run --rm -d --name sead-cutover-phase7 -e POSTGRES_HOST_AUTH_METHOD=trust \
@@ -213,8 +213,9 @@ On 2026-12-19 gates 1 and 2 had passed.
        mkdir -p tmp
        pg_dumpall -h <staging host> -p <staging port> -U <read-only role> -w --roles-only --no-role-passwords > tmp/phase7_roles.sql
        psql -X -h 127.0.0.1 -p 55457 -U postgres -f tmp/phase7_roles.sql
-       ./bin/deploy-staging --host 127.0.0.1 --port 55457 --user humlab_admin --create-database --source-type dump \
-         --source ./starting_point/sead_staging_s_<YYYYMMDD>.sql.gz --target-db-name sead_staging_phase7 --deploy-starting-point
+       psql -X -h 127.0.0.1 -p 55457 -U humlab_admin -d postgres -c "create database sead_staging"
+       ./bin/deploy-staging --host 127.0.0.1 --port 55457 --user humlab_admin --create-database --source-type empty \
+         --target-db-name sead_staging_phase7 --deploy-to-tag "$TAG"
        ```
 
     2. From the `sead_authority_service` root, copy the identity database as it is after gate 6:
@@ -435,7 +436,7 @@ The last comparison is for staging. In the rehearsal, it can be left out.
 |---|---|---|---|
 | Area 1: Policy file | In progress | The phase 3 release | `T1.1`: the five taxonomy types are released in v2.3.0; 60 types remain |
 | Area 2: Running services | Not started | Gate 3, Area 1 | |
-| Area 3: Write and rehearse | In progress | `T1.1`; gate 6 and the dump of S for `T3.3` | `T3.2` done 2026-12-19. `T3.1`: #523 is open; the notice to the owner of gate 4 and the reviewer remain |
+| Area 3: Write and rehearse | In progress | `T1.1`; gate 6 and the release of `CR_s` for `T3.3` | `T3.2` done 2026-12-19. `T3.1`: #523 is open; the notice to the owner of gate 4 and the reviewer remain |
 | Area 4: Turn on allocation | Not started | Gate 6, Areas 1 to 3 | The five taxonomy types are already on; `T4.2` is still needed for the other 60 |
 | Area 5: Deploy and pass the gate | Not started | Area 4 | |
 
@@ -457,7 +458,7 @@ No open question changes the work.
 
 - **Projects could deliver before their checklist.** When allocation is on, a project with a saved pair can run a delivery if the registration token is set. It would not make SEAD inconsistent, but it fixes the scope name and the registered keys for good. Recommendation: set the token only when the first project reaches step 6 of its checklist. Whether it is set now was not checked. [Set Up the SIMS Integration](../../OPERATIONS.md#set-up-the-sims-integration) has a check that changes nothing. If it is set, tell the project users to wait.
 - **The test does not use Shape Shifter.** The gate proves allocation, the policy and the coverage check on the real systems. Deliveries from Shape Shifter are proved on disposable databases in phase 3, and on the real ones with the first project in phase 8.
-- **A build from the dump of S lacks the sample type until the change is tagged.** `bin/deploy-staging` deploys up to a tag. Copies of staging have the row. Include the change in the next `sead_change_control` release.
+- **A build from empty lacks the sample type until the change is tagged.** `bin/deploy-staging` deploys up to a tag. Copies of staging have the row. Include the change in the next `sead_change_control` release.
 - **A restore of the identity database to a time before `T5.1`** would let SIMS issue the same ID again. The backup in `T4.1` is for faults found before `T5.1`. After that, follow "Restoring an older backup" in `docs/SIMS/OPERATIONS.md` in `sead_authority_service`.
 - **The public address of the Authority Service has the wrong certificate,** as seen from the host on 2026-12-19. Clients that check certificates cannot use that address. It does not affect this phase, but check which address Shape Shifter uses before phase 8.
 - **`submission_task` needs a person to confirm it.** It keeps `auto_confirm: false`. A Binding Set with any shared type needs confirmation anyway, so this changes little. It can be changed later without affecting issued IDs.
