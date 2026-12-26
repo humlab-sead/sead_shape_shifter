@@ -25,10 +25,10 @@
 1. [ ] `PH5-AC-1` (from `BF P-AC-8`, `IS P-AC-4`) No ID or UUID column of the entity set has a default in S, and the backfill preconditions report nothing.
 2. [ ] `PH5-AC-2` (from `BF P-AC-10`) Every sequence of a table outside the entity set returns a next value above the table's highest ID, or 1 for an empty table.
 3. [ ] `PH5-AC-3` (from `BF P-AC-9`, `IS P-AC-1`) Two builds from empty that include `CR_s`, and staging, hold exactly the IDs and UUIDs in M.
-4. [ ] `PH5-AC-5` (from `CUT P-AC-1`, `IS P-AC-5`) A later change request deploys on a build that includes `CR_s`. One that requires `CR_s` is refused on a database without it.
-5. [ ] `PH5-AC-6` (from `IS P-AC-2`) `CR_s` changes nothing and names the rows when the database and M do not have the same tracked IDs.
-6. [ ] `PH5-AC-7` (from `IS P-AC-7`) Before M is exported, each tracked ID belongs to the same row in staging and in a build from empty.
-7. [ ] `PH5-AC-8` (from `IS P-AC-6`) Removing a dataset and its tracked rows from the old changes and from M changes no other tracked ID or UUID in a build from empty.
+4. [x] `PH5-AC-5` (from `CUT P-AC-1`, `IS P-AC-5`) A later change request deploys on a build that includes `CR_s`. One that requires `CR_s` is refused on a database without it.
+5. [x] `PH5-AC-6` (from `IS P-AC-2`) `CR_s` changes nothing and names the rows when the database and M do not have the same tracked IDs.
+6. [x] `PH5-AC-7` (from `IS P-AC-7`) Before M is exported, each tracked ID belongs to the same row in staging and in a build from empty.
+7. [x] `PH5-AC-8` (from `IS P-AC-6`) Removing a dataset and its tracked rows from the old changes and from M changes no other tracked ID or UUID in a build from empty.
 
 `PH5-AC-4` (from `CUT P-AC-5`) was removed on 2026-12-25, and `CUT P-AC-5` on 2026-12-26: the cutover does not touch production.
 
@@ -192,7 +192,7 @@
   * **Validation:** `V-6`.
 * [x] `T2.2` **Change:** Write `CR_s`.
   * **Target:** `sead_model`, change `$CR` `NEW`. It replaces the change `20261225_DDL_DROP_TRACKED_DEFAULTS`, which was never pushed.
-  * **Implementation:** Remove the old change and its three files. Rename issue [#526](https://github.com/humlab-sead/sead_change_control/issues/526) and update its text, with the owner's approval. Add the change with `bin/add-change-request --issue-id 526`, which also posts a comment on the issue. On 2026-12-26 it was added with `sqitch add` instead, without a comment; the issue is not updated yet. Deploy script, below the standard header, with the real name of the change in the path:
+  * **Implementation:** Remove the old change and its three files. Rename issue [#526](https://github.com/humlab-sead/sead_change_control/issues/526) and update its text, with the owner's approval. Add the change with `bin/add-change-request --issue-id 526`, which also posts a comment on the issue. On 2026-12-26 it was added with `sqitch add` instead, without a comment; the issue was updated afterwards, with the owner's approval. Deploy script, below the standard header, with the real name of the change in the path:
 
     ```sql
     begin;
@@ -289,9 +289,9 @@
 
 **Tasks:**
 
-* [ ] `T3.1` **Change:** Build twice from empty, and compare.
+* [x] `T3.1` **Change:** Build twice from empty, and compare.
   * **Target:** databases `sead_staging_s1` and `sead_staging_s2` on the disposable server.
-  * **Implementation:** Run this for each. A build took about 5 minutes on the staging server. They can run at the same time in two clones of the branch.
+  * **Implementation:** Run this for each. A build took about 5 minutes on the staging server. They can run at the same time in two clones of the branch. Four at once ran out of locks on the server (`max_locks_per_transaction`), so run at most two, or three started some seconds apart.
 
     ```bash
     ./bin/deploy-staging --host 127.0.0.1 --port 55452 --user humlab_admin --create-database --source-type empty \
@@ -299,7 +299,7 @@
     ```
 
   * **Validation:** `V-1` between the two, `V-3`, `V-4`, `V-6`.
-* [ ] `T3.2` **Change:** Deploy `CR_s` on a copy of staging.
+* [x] `T3.2` **Change:** Deploy `CR_s` on a copy of staging.
   * **Target:** database `sead_staging_copy` on the disposable server.
   * **Implementation:** Make a snapshot of staging with `--create-snapshot --source sead_staging`, restore it, and deploy as in `T4.2`. The snapshot is written to `starting_point/` in `sead_change_control`. Do not commit it, and delete it afterwards.
 
@@ -310,22 +310,22 @@
     ```
 
   * **Validation:** `V-1` against staging, `V-4`, `V-6`.
-* [ ] `T3.3` **Change:** Check that `CR_s` stops when the rows differ.
+* [x] `T3.3` **Change:** Check that `CR_s` stops when the rows differ.
   * **Target:** copies of `sead_staging_before_crs`.
   * **Implementation and validation:** `V-5`.
-* [ ] `T3.4` **Change:** Deploy a later change.
+* [x] `T3.4` **Change:** Deploy a later change.
   * **Implementation and validation:** `V-7`.
-* [ ] `T3.5` **Change:** Remove a dataset from the old changes.
+* [x] `T3.5` **Change:** Remove a dataset from the old changes.
   * **Target:** a temporary clone, never a shared branch; database `sead_staging_removed`.
   * **Implementation:** Remove count sheet `COUN000001`, dataset 90527, from `archeological_sites_csvcut.csv`, `dataset_ids.csv` and `submission_ids.csv` of the `20220916` change. Remove the dataset and its two submission tasks from M. Then build from empty to `$TAG`.
   * **Constraints:** First build without changing M. `CR_s` must stop and name the dataset and both tasks.
   * **Validation:** `V-6`: the values equal the original M without the three removed lines.
-* [ ] `T3.6` **Change:** Record the rehearsal.
+* [x] `T3.6` **Change:** Record the rehearsal.
   * **Target:** the Baseline column below.
   * **Implementation:** Write date, commit and result.
   * **Validation:** `V-10`.
 
-**Completion evidence:** `V-1` to `V-7` pass on one commit.
+**Completion evidence:** `V-1` to `V-7` pass on one commit. Met on 2026-12-26, on `dcbe4a17`.
 
 ### Area 4: Release, deploy to staging and pass gate 5
 
@@ -391,14 +391,14 @@
 
 | ID | Check and target | Command or method | Covers | Expected result | Baseline |
 |---|---|---|---|---|---|
-| `V-1` | Content comparison by ID (`VM-20`) | `bash starting_point/compare_tracked_rows.sh "<connection 1>" "<connection 2>" <output file>` | `PH5-AC-7` | The same number of rows, and `No difference` | 2026-12-26, `sead_staging` and `sead_staging_promotion_514`: 269,524 rows each, no difference, 3 seconds. Same result for `sead_staging` and `sead_staging_before_crs` (`T1.4`). Two dataset names swapped in a copy were reported |
+| `V-1` | Content comparison by ID (`VM-20`) | `bash starting_point/compare_tracked_rows.sh "<connection 1>" "<connection 2>" <output file>` | `PH5-AC-7` | The same number of rows, and `No difference` | 2026-12-26, `sead_staging` and `sead_staging_promotion_514`: 269,524 rows each, no difference, 3 seconds. Same result for `sead_staging` and `sead_staging_before_crs` (`T1.4`). Two dataset names swapped in a copy were reported. 2026-12-26, commit `dcbe4a17`: no difference between the two new builds, or between staging and its copy with `CR_s` |
 | `V-2` | Change request and release files | `uvx pytest -q tests`; `sqitch plan -C <project>` for `sead_model`, `archaeobotany` and `bugs`; the tag and `CR_s` are placed as `T2.3` says | `PH5-AC-1`, existing behavior | All pass | 2026-12-26: 35 tests passed; `CR_s` is the last change in `sead_model`, and `@2027.01` follows `@2026.12` in all 14 tagged plans |
-| `V-3` | Untracked submissions keep their IDs | The query below on `sead_staging` and on each build, then `diff` | Existing behavior | No difference | 2026-12-26, `sead_staging` and `sead_staging_before_crs`: 143,905 rows each, no difference |
-| `V-4` | State S (`VM-8`) | `check_state.sql` and the precondition script below; on a build also `psql -v ON_ERROR_STOP=1 -f sead_model/verify/$CR.sql` | `PH5-AC-1`, `PH5-AC-2` | 71, 0 and 0; no sequence; `0 findings`; verify passes | Fails as expected on `sead_staging`: 71, 0 and 71; 51 sequences; 106 findings, which are 71 defaults and 35 sequences |
-| `V-5` | `CR_s` stops (`VM-20`) | The commands below | `PH5-AC-6` | Both deployments fail and name the ID, and the value hash is the same before and after | Not run |
-| `V-6` | Same IDs and UUIDs as M (`VM-9`) | `values_hash` below, compared with `zcat "$M" \| sha256sum` | `PH5-AC-3`, `PH5-AC-8` | Equal hash and line count | 2026-12-26: the export from `sead_staging` has 269,524 lines |
-| `V-7` | Later change request (`VM-10`) | The commands below | `PH5-AC-5` | On `sead_staging_s2`: exit status 0 and one more row in `sqitch.changes`. On `sead_staging_before_crs`: Sqitch reports the missing required change | Not run |
-| `V-8` | The freeze held | Run `V-2` of the [phase 4 plan](SEAD_IDENTITY_CUTOVER_PHASE_4_TASK_PLAN.md#validation-and-testing) on staging into a new file, then its comparison with `start_staging.csv` | `T2.1` and `T4.2` precondition | No output | 2026-12-25: no difference. Repeat right before each task |
+| `V-3` | Untracked submissions keep their IDs | The query below on `sead_staging` and on each build, then `diff` | Existing behavior | No difference | 2026-12-26, `sead_staging` and `sead_staging_before_crs`: 143,905 rows each, no difference. 2026-12-26, commit `dcbe4a17`: no difference on both new builds and the copy of staging |
+| `V-4` | State S (`VM-8`) | `check_state.sql` and the precondition script below; on a build also `psql -v ON_ERROR_STOP=1 -f sead_model/verify/$CR.sql` | `PH5-AC-1`, `PH5-AC-2` | 71, 0 and 0; no sequence; `0 findings`; verify passes | 2026-12-26, commit `dcbe4a17`: passed on `sead_staging_s1`, `sead_staging_s2` and `sead_staging_copy`. Staging itself fails as expected until `T4.2`: 71, 0 and 71; 51 sequences; 106 findings |
+| `V-5` | `CR_s` stops (`VM-20`) | The commands below | `PH5-AC-6` | Both deployments fail and name the ID, and the value hash is the same before and after | 2026-12-26, commit `dcbe4a17`: passed. Unit 13 removed and unit 99001 added were both refused and named; hashes unchanged |
+| `V-6` | Same IDs and UUIDs as M (`VM-9`) | `values_hash` below, compared with `zcat "$M" \| sha256sum` | `PH5-AC-3`, `PH5-AC-8` | Equal hash and line count | 2026-12-26, commit `dcbe4a17`: both new builds and the copy of staging equal M, 269,524 lines. With the dataset removed from the old change and M, the build equals that M, 269,521 lines |
+| `V-7` | Later change request (`VM-10`) | The commands below | `PH5-AC-5` | On `sead_staging_s2`: exit status 0 and one more row in `sqitch.changes`. On `sead_staging_rstop`, the build of `T3.5` in which `CR_s` stops: Sqitch reports the missing required change. `sead_staging_before_crs` cannot be used, because it has the replaced `@2027.01` tag | 2026-12-26, commit `dcbe4a17`: passed on `sead_staging_s2`. Refused with `Missing required change` on `sead_staging_rstop`, the build in which `CR_s` had stopped |
+| `V-8` | The freeze held | Run `V-2` of the [phase 4 plan](SEAD_IDENTITY_CUTOVER_PHASE_4_TASK_PLAN.md#validation-and-testing) on staging into a new file, then its comparison with `start_staging.csv` | `T2.1` and `T4.2` precondition | No output | 2026-12-26, before the export of M: no difference. Repeat right before `T4.2` |
 | `V-9` | Services after the deployment | Open each service that uses staging and read one site. `GET /identity/capabilities` on the Authority Service answers | Existing behavior | Every service works | Not run |
 | `V-10` | Release and records | The hash of M in the release tag equals the record; `lychee --offline --no-progress --root-dir . docs/proposals/CUTOVER_AND_DEPLOYMENT/*.md docs/proposals/CUTOVER_AND_DEPLOYMENT/starting_point/*.md` from the `sead_shape_shifter` root; review the record for addresses, ports, user names and row contents | All criteria | Equal; 0 errors; none found | 2026-12-26: links pass |
 
@@ -508,7 +508,7 @@ begin
 end $$;
 commit;
 SQL
-for db in sead_staging_s2 sead_staging_before_crs; do
+for db in sead_staging_s2 sead_staging_rstop; do
   sqitch deploy --target "db:pg://humlab_admin@127.0.0.1:55452/$db" --mode change --no-verify -C general
 done
 ```
@@ -529,15 +529,15 @@ done
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
 | Area 1: Fix the last varying IDs and compare the content | Completed 2026-12-26 | None | `V-1` and `V-3` passed. The build used the edited changes from the working tree. They were then committed as `ef39e02d` in `sead_change_control`, not pushed |
-| Area 2: Write M and `CR_s` | Completed 2026-12-26 | Area 1 | `$CR` is `20261226_DML_SET_TRACKED_IDENTITIES`, `$TAG` is `@2027.01`. Not committed yet. A first trial on copies of `sead_staging_before_crs` passed `V-4`, `V-5` and `V-6`; it does not replace Area 3. Issue #526 still has its old title and text |
-| Area 3: Rehearse | Not started | Area 2 | The disposable server is running |
+| Area 2: Write M and `CR_s` | Completed 2026-12-26 | Area 1 | `$CR` is `20261226_DML_SET_TRACKED_IDENTITIES`, `$TAG` is `@2027.01`. Committed as `dcbe4a17`, not pushed. Issue #526 is updated |
+| Area 3: Rehearse | Completed 2026-12-26 | Area 2 | All checks passed on `dcbe4a17`. The snapshot of staging is deleted. The disposable server is still running |
 | Area 4: Release, deploy to staging and pass gate 5 | Not started | Area 3 | |
 
 ## Definition Of Done
 
 * [ ] All acceptance criteria have the evidence listed in Acceptance-Criteria Coverage.
 * [ ] `V-1` to `V-10` pass, with date and commit recorded.
-* [ ] `V-1` to `V-7` passed in the rehearsal before anything was written to staging.
+* [x] `V-1` to `V-7` passed in the rehearsal before anything was written to staging.
 * [ ] Staging has the value hash of M, and its services work.
 * [ ] The snapshot of staging from before `CR_s` still exists.
 * [ ] No address, port, user name, dump or exported row is in a repository, apart from M and the two `submission_ids.csv` files.
@@ -556,7 +556,7 @@ No open question changes the work.
 
 **Risks:**
 
-- **`CR_s` has run only on copies of one build.** The rehearsal tests it on new builds and on a copy of staging.
+- **The tag `@2027.01` does not show that a database is in state S.** Where the tag stands on an older change, a deployment to `@2026.12` records it too. Check for the change `CR_s` instead.
 - **The sequence reset was kept out of the Sqitch plan before,** because resetting an empty table to 2 made a later change request fail. This reset sets an empty table to 1. `V-7` checks it.
 - **`CR_s` cannot detect a moved ID.** `V-1` is the only check, and later edits of old changes depend on review.
 - **A database that is built or copied before `CR_s` keeps other UUIDs than SIMS.** The coverage check finds it on a database that it is run on.

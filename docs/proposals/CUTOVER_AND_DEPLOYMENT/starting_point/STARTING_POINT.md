@@ -36,7 +36,8 @@ M was exported from `sead_staging` on 2026-12-26, right after the freeze check f
 | Lines | 269,524 |
 | SHA-256 of the uncompressed lines | `2a00f38b224d096b6803fc343eb0d2f6591462b27c435cbaeb8f33465f82a782` |
 | Duplicate IDs or UUIDs | None |
-| Commit and release | TBD |
+| Commit | `dcbe4a17` in `sead_change_control`, not pushed |
+| Release | TBD |
 
 First trial of `CR_s`, on copies of the build `sead_staging_before_crs`:
 
@@ -46,9 +47,21 @@ First trial of `CR_s`, on copies of the build `sead_staging_before_crs`:
 | One unit removed | Refused, naming the unit. IDs and UUIDs unchanged |
 | One unit added | Refused, naming the unit. IDs and UUIDs unchanged |
 
+Rehearsal on the disposable server, 2026-12-26, commit `dcbe4a17`:
+
+| Database | Result |
+|---|---|
+| Two new builds from empty | Both equal M. No difference between them in tracked rows |
+| Copy of staging | Equals M. No other tracked data differs from staging |
+| Build with dataset 90527 removed from the old change, M unchanged | `CR_s` stopped and named the dataset and its two submission tasks |
+| Build with the dataset removed from the old change and from M | Differs from the other builds only by those three tracked rows |
+| Later change request that requires `CR_s` | Deployed on a build with `CR_s`; refused on a build without it |
+
+The two builds and the copy have no defaults on tracked columns, no sequence behind its data and 0 backfill findings.
+
 ## Databases
 
-From the [freeze start record](../freeze/FREEZE_START_STATE.md). `CR_s` is deployed to staging only.
+From the [freeze start record](../freeze/FREEZE_START_STATE.md). `CR_s` will be deployed to staging only. It is not deployed yet.
 
 | Environment | Public site | Database | Services | Whom to tell |
 |---|---|---|---|---|
