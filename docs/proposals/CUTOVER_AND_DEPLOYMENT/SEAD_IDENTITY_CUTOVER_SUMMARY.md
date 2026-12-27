@@ -16,7 +16,7 @@ Gates 1 to 3 could overlap. From gate 4 on, each gate must pass before the next 
 | 2. SEAD prerequisites | Make SEAD ready to become state S | Passed 2026-12-19 |
 | 3. Software | Release the backfill, the coverage check and the related SIMS and Shape Shifter changes | Passed 2026-12-21 |
 | 4. Freeze | Stop all inserts into tracked tables until gate 6 passes | Passed 2026-12-21 |
-| 5. State S | Release the change request `CR_s` and deploy it to staging | In progress |
+| 5. State S | Release the change request `CR_s` and deploy it to staging | Passed 2026-12-27 |
 | 6. Backfill | Register the IDs and UUIDs of S in SIMS | Not started |
 | 7. Enable allocation | Turn on operations in the Authority Service identity policy | Not started |
 | 8. Projects | Enable one project at a time | Not started |
@@ -70,7 +70,7 @@ These are change requests in `sead_change_control`, with the version that releas
 - `bugs: 20261030_DML_REALIGN_BUGS_SITE_IDS` (1.24.0): moves 1,297 sites back to their 2019 IDs. A build from empty already has these IDs.
 - `subsystem: 20261209_DDL_ADD_AUTHORITY_SCHEMA` (1.24.0): creates the `authority` schema for the Authority Service.
 - `sead_model: 20261219_DML_ADD_UUID_COLUMNS` (1.26.0): adds UUID columns to the tracked tables, renames two, and adds ID sequences to five child tables.
-- `CR_s`, in `sead_model` (not written yet): described above. It replaces the unpushed change `20261225_DDL_DROP_TRACKED_DEFAULTS`.
+- `CR_s`, `sead_model: 20261226_DML_SET_TRACKED_IDENTITIES` (1.27.0): described above. It replaces the unpushed change `20261225_DDL_DROP_TRACKED_DEFAULTS`.
 
 **Changed**
 
@@ -78,9 +78,9 @@ These are change requests in `sead_change_control`, with the version that releas
 - `sead_model: 20260830_DDL_SUBMISSION_MODEL_REFACTOR` (1.26.0): adds the tables for tracked entity types and for the tracked entities of each submission.
 - `sead_model: 20260830_DML_SUBMISSION_MODEL_MIGRATE` (1.25.0 and 1.26.0): adds the provider rows with their codes, migrates historical submissions in a build from empty, and fills the tracked entity types.
 
-**To be changed for `CR_s`**
+**Changed for `CR_s`**
 
-- `archaeobotany: 20191222_DML_DATASET_SUBMISSION_UPDATE` and `bugs: 20220916_DDL_RESULTS_CHRONOLOGY`: write literal submission IDs, the same ones as today.
+- `archaeobotany: 20191222_DML_DATASET_SUBMISSION_UPDATE` and `bugs: 20220916_DDL_RESULTS_CHRONOLOGY` (1.27.0): write literal submission IDs, the same ones as before.
 
 **Taken out of the plans**
 
@@ -100,4 +100,4 @@ Once the allocators exist, the running Authority Service can issue real IDs for 
 
 ## Where S stands
 
-Staging is not in state S yet, and `CR_s` is not written. On 2026-12-26, staging and a separately built database had the same content under the same ID in every tracked row. See the [phase 5 task plan](SEAD_IDENTITY_CUTOVER_PHASE_5_TASK_PLAN.md) for the progress and the [phase 6 task plan](SEAD_IDENTITY_CUTOVER_PHASE_6_TASK_PLAN.md) for the backfill commands.
+Staging is in state S since 2026-12-27, when `CR_s` was deployed to it, and gate 5 has passed. The backfill has not run, and the freeze lasts until gate 6 passes. See the [phase 5 task plan](SEAD_IDENTITY_CUTOVER_PHASE_5_TASK_PLAN.md) for the checks and the [phase 6 task plan](SEAD_IDENTITY_CUTOVER_PHASE_6_TASK_PLAN.md) for the backfill commands.

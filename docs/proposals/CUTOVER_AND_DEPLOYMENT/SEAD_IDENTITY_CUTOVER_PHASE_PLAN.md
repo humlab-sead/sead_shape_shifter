@@ -31,7 +31,7 @@ Checked on 2026-12-17 unless stated otherwise:
 - Fixed IDs for tracked tables, the Bugs site realignment and the submission schema are released in `sead_change_control` v1.24.0.
 - Gate 1 passed on 2026-12-19 (Roger Mähler).
 - Gate 2 passed on 2026-12-19 (Roger Mähler). Its release is `sead_change_control` v1.26.1: the database changes of v1.26.0, a repaired dump route in `bin/deploy-staging`, and seven empty pending changes commented out of the Sqitch plans, among them the four `isotope` placeholders.
-- `sead_staging` was rebuilt on 2026-12-19 with the changes of v1.26.0 (read the same day). It has 165 changes, a UUID column on each of the 71 tracked tables, no site in `4235–5531`, no default or sequence on any tracked ID column, and every dataset has a submission. The UUID columns still have defaults.
+- `sead_staging` was rebuilt on 2026-12-19 with the changes of v1.26.0 (read the same day). It has 165 changes, a UUID column on each of the 71 tracked tables, no site in `4235–5531`, no default or sequence on any tracked ID column, and every dataset has a submission. The UUID columns still had defaults then.
 - `sead_change_control` v1.26.0, with the Sqitch tag `@2026.12`, was released on 2026-12-19. A build from empty has a `NOT NULL` UUID column for each of the 71 tracked entity types, no shared UUID, and the `tbl_tracked_entity_types` and `tbl_submission_tracked_entities` tables; [#511](https://github.com/humlab-sead/sead_change_control/issues/511) is closed. It also restores the ID sequences of the four child tables in phase 2. The Sqitch verify scripts were not run.
 - AFL uses provider code `afl_sth`, row 11, in both the Shape Shifter registry and the migration (decided 2026-12-17). v1.25.0 releases it, with row 17 for `strucke` and row 18 for `skea`. [#484](https://github.com/humlab-sead/sead_change_control/issues/484) and [#485](https://github.com/humlab-sead/sead_change_control/issues/485) were closed on 2026-12-18.
 - In v1.24.0 the submission migration migrates no historical submissions ([sead_change_control#502](https://github.com/humlab-sead/sead_change_control/issues/502)). The fix, [sead_change_control#503](https://github.com/humlab-sead/sead_change_control/pull/503), is released in v1.25.0.
@@ -44,6 +44,7 @@ Checked on 2026-12-17 unless stated otherwise:
 - Decided 2026-12-25 and 2026-12-26 (Roger Mähler): the cutover does not touch production, because SIMS reads only staging.
 - Decided 2026-12-26 (Roger Mähler): the change request `CR_s` defines state S, instead of a dump. Phase 5 is planned again.
 - Staging and a separately built database have the same content under the same ID in all 269,524 tracked rows (read 2026-12-26).
+- Gate 5 passed on 2026-12-27 (Roger Mähler). `CR_s` is released in `sead_change_control` v1.27.0, with the tag `@2027.01`, and deployed to staging, which is in state S. The [record](starting_point/STARTING_POINT.md) has the checks.
 - Stated by the user, not independently verified: the atomic Change Request identity-confirmation feature is deployed and its SIMS policy is applied. Its staging Validate→Dispatch verification (`V-5`) remains to be recorded in phase 8.
 - Stated by the user, not rechecked here: one Authority Service instance runs, and it already uses the shared identity database. The identity schema was installed from a `dev` checkout; `schema/sql/identity/` in v2.2.0 does not differ from that commit (checked 2026-12-20). The host `identity_policy.yml` had no local changes against v2.1.0 and was replaced by the v2.2.0 file on 2026-12-20 and by the v2.3.0 file on 2026-12-21. Both operations are therefore on for the five taxonomy types before gate 7, which Roger Mähler decided to keep.
 
@@ -298,7 +299,7 @@ Release the change request `CR_s`, which defines state S, and deploy it to stagi
 
 **Readiness**
 
-Ready. See the [task plan](SEAD_IDENTITY_CUTOVER_PHASE_5_TASK_PLAN.md).
+Done. Gate 5 passed on 2026-12-27. See the [task plan](SEAD_IDENTITY_CUTOVER_PHASE_5_TASK_PLAN.md).
 
 ### Phase 6: Backfill
 
@@ -337,6 +338,7 @@ Copy every identity in S into the identity database in one run, and initialize t
 
 **Task-Plan Handoff**
 
+- Phase 5 released `CR_s` in `sead_change_control` v1.27.0, with the tag `@2027.01`, and deployed it to staging on 2026-12-27. M has 269,524 lines, and the SHA-256 of its uncompressed lines is `2a00f38b224d096b6803fc343eb0d2f6591462b27c435cbaeb8f33465f82a782`.
 - Rehearse on a build from empty that includes `CR_s` and a copy of the identity database first. A failed run writes nothing.
 - Anything SIMS already issued that overlaps a SEAD row aborts the run, so the pre-run record matters.
 - After the backfill, compare staging with `freeze/start_staging.csv` using the same count/highest-ID comparison described in the [phase 4 task plan](SEAD_IDENTITY_CUTOVER_PHASE_4_TASK_PLAN.md).
@@ -458,4 +460,4 @@ Requires a named decision: the step 6 rule for a taxa-only delivery.
 
 ## Final Recommendation
 
-Phases 1 to 4 have passed, the last on 2026-12-21. Phase 5 is in progress, and the freeze lasts until phase 6 passes.
+Phases 1 to 5 have passed, the last on 2026-12-27. Phase 6 is next, and the freeze lasts until it passes.

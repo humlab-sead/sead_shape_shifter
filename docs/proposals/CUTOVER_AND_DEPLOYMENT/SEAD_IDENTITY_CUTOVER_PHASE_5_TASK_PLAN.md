@@ -22,9 +22,9 @@
 
 **Acceptance criteria:**
 
-1. [ ] `PH5-AC-1` (from `BF P-AC-8`, `IS P-AC-4`) No ID or UUID column of the entity set has a default in S, and the backfill preconditions report nothing.
-2. [ ] `PH5-AC-2` (from `BF P-AC-10`) Every sequence of a table outside the entity set returns a next value above the table's highest ID, or 1 for an empty table.
-3. [ ] `PH5-AC-3` (from `BF P-AC-9`, `IS P-AC-1`) Two builds from empty that include `CR_s`, and staging, hold exactly the IDs and UUIDs in M.
+1. [x] `PH5-AC-1` (from `BF P-AC-8`, `IS P-AC-4`) No ID or UUID column of the entity set has a default in S, and the backfill preconditions report nothing.
+2. [x] `PH5-AC-2` (from `BF P-AC-10`) Every sequence of a table outside the entity set returns a next value above the table's highest ID, or 1 for an empty table.
+3. [x] `PH5-AC-3` (from `BF P-AC-9`, `IS P-AC-1`) Two builds from empty that include `CR_s`, and staging, hold exactly the IDs and UUIDs in M.
 4. [x] `PH5-AC-5` (from `CUT P-AC-1`, `IS P-AC-5`) A later change request deploys on a build that includes `CR_s`. One that requires `CR_s` is refused on a database without it.
 5. [x] `PH5-AC-6` (from `IS P-AC-2`) `CR_s` changes nothing and names the rows when the database and M do not have the same tracked IDs.
 6. [x] `PH5-AC-7` (from `IS P-AC-7`) Before M is exported, each tracked ID belongs to the same row in staging and in a build from empty.
@@ -337,14 +337,15 @@
 
 **Tasks:**
 
-* [ ] `T4.1` **Change:** Release `CR_s`.
+* [x] `T4.1` **Change:** Release `CR_s`.
   * **Target:** `sead_change_control`, `dev` → `staging` → `main`.
   * **Implementation:**
     1. In the three documents above, state the rules from ["After the backfill"](IDENTITY_SNAPSHOT_CHANGE_REQUEST.md#after-the-backfill), that later changes that use tracked rows require `CR_s`, and that `--sync-sequences` must not be used on a database that includes it.
     2. Follow `.github/instructions/features/deployment-release.instructions.md`. Push the branch and open the pull request with `gh pr create`, because `bin/workflow/create_change_pr.py` works only from `dev`, with the rehearsal as the deployment result. After the merge into `dev`, create and push the Git tag `$TAG`. Then promote.
   * **Constraints:** Record in the release notes that two old changes were edited in place, and that this does not change any ID.
   * **Validation:** `V-2`, `V-10`.
-* [ ] `T4.2` **Change:** Deploy `CR_s` to staging.
+  * **Result:** 2026-12-27. Merged into `dev` with `sead_change_control` #528 and #529, tagged `@2027.01` on `228e9277`, promoted with #530 and #531, and released as v1.27.0.
+* [x] `T4.2` **Change:** Deploy `CR_s` to staging.
   * **Target:** database `sead_staging`.
   * **Implementation:**
     1. Run `V-8`. On a difference, stop: the owner decides what happens to the rows.
@@ -356,9 +357,10 @@
          --target-db-name sead_staging --deploy-to-tag "$TAG" 2>&1 | tee tmp/phase5_staging.log
        ```
 
-  * **Constraints:** An agent does not run these commands without the owner's approval. `CR_s` locks the tracked tables while it runs, so tell the users of the services first. `CR_s` runs in one transaction: if it fails, staging keeps its data, and there is nothing to undo.
+  * **Constraints:** An agent does not run these commands without the owner's approval. `CR_s` locks the tracked tables while it runs, so tell the users of the services first. It does not lock them before it checks them (see Deviations), so nothing may write to staging while it runs. `CR_s` runs in one transaction: if it fails, staging keeps its data, and there is nothing to undo.
   * **Validation:** `V-4`, `V-6`, `V-9`.
-* [ ] `T4.3` **Change:** Record the result.
+  * **Result:** 2026-12-27. Deployed from `main` at `a1bb5dc2` (v1.27.0). The snapshot taken first is outside the repositories. `CR_s` is the only change that was added.
+* [x] `T4.3` **Change:** Record the result.
   * **Target and implementation:**
     - `STARTING_POINT.md`: the release, commit, and the number of lines and hash of M.
     - Cutover proposal: the gate 5 `Result` cell, as "Passed YYYY-MM-DD, <owner>", and Current Behavior.
@@ -368,8 +370,9 @@
     - Stop the container and delete `tmp/phase5_*`.
   * **Constraints:** The owner of gate 5 decides that the gate has passed. Ask before committing.
   * **Validation:** `V-10`.
+  * **Result:** 2026-12-27. Roger Mähler decided that gate 5 has passed, and the documents above record it.
 
-**Completion evidence:** Staging has the value hash of M, its services work, and the gate 5 result is recorded.
+**Completion evidence:** Staging has the value hash of M, its services work, and the gate 5 result is recorded. Met on 2026-12-27, with the open problem under Deviations.
 
 ## Acceptance-Criteria Coverage
 
@@ -392,15 +395,15 @@
 | ID | Check and target | Command or method | Covers | Expected result | Baseline |
 |---|---|---|---|---|---|
 | `V-1` | Content comparison by ID (`VM-20`) | `bash starting_point/compare_tracked_rows.sh "<connection 1>" "<connection 2>" <output file>` | `PH5-AC-7` | The same number of rows, and `No difference` | 2026-12-26, `sead_staging` and `sead_staging_promotion_514`: 269,524 rows each, no difference, 3 seconds. Same result for `sead_staging` and `sead_staging_before_crs` (`T1.4`). Two dataset names swapped in a copy were reported. 2026-12-26, commit `dcbe4a17`: no difference between the two new builds, or between staging and its copy with `CR_s` |
-| `V-2` | Change request and release files | `uvx pytest -q tests`; `sqitch plan -C <project>` for `sead_model`, `archaeobotany` and `bugs`; the tag and `CR_s` are placed as `T2.3` says | `PH5-AC-1`, existing behavior | All pass | 2026-12-26: 35 tests passed; `CR_s` is the last change in `sead_model`, and `@2027.01` follows `@2026.12` in all 14 tagged plans |
-| `V-3` | Untracked submissions keep their IDs | The query below on `sead_staging` and on each build, then `diff` | Existing behavior | No difference | 2026-12-26, `sead_staging` and `sead_staging_before_crs`: 143,905 rows each, no difference. 2026-12-26, commit `dcbe4a17`: no difference on both new builds and the copy of staging |
-| `V-4` | State S (`VM-8`) | `check_state.sql` and the precondition script below; on a build also `psql -v ON_ERROR_STOP=1 -f sead_model/verify/$CR.sql` | `PH5-AC-1`, `PH5-AC-2` | 71, 0 and 0; no sequence; `0 findings`; verify passes | 2026-12-26, commit `dcbe4a17`: passed on `sead_staging_s1`, `sead_staging_s2` and `sead_staging_copy`. Staging itself fails as expected until `T4.2`: 71, 0 and 71; 51 sequences; 106 findings |
+| `V-2` | Change request and release files | `uvx pytest -q tests`; `sqitch plan -C <project>` for `sead_model`, `archaeobotany` and `bugs`; the tag and `CR_s` are placed as `T2.3` says | `PH5-AC-1`, existing behavior | All pass | 2026-12-26: 35 tests passed; `CR_s` is the last change in `sead_model`, and `@2027.01` follows `@2026.12` in all 14 tagged plans. 2026-12-27, commit `228e9277`: 35 tests passed |
+| `V-3` | Untracked submissions keep their IDs | The query below on `sead_staging` and on each build, then `diff` | Existing behavior | No difference | 2026-12-26, `sead_staging` and `sead_staging_before_crs`: 143,905 rows each, no difference. 2026-12-26, commit `dcbe4a17`: no difference on both new builds and the copy of staging 2026-12-27, `a1bb5dc2`: no difference on staging before and after `T4.2` |
+| `V-4` | State S (`VM-8`) | `check_state.sql` and the precondition script below; on a build also `psql -v ON_ERROR_STOP=1 -f sead_model/verify/$CR.sql` | `PH5-AC-1`, `PH5-AC-2` | 71, 0 and 0; no sequence; `0 findings`; verify passes | 2026-12-26, commit `dcbe4a17`: passed on `sead_staging_s1`, `sead_staging_s2` and `sead_staging_copy`. Staging itself fails as expected until `T4.2`: 71, 0 and 71; 51 sequences; 106 findings 2026-12-27, staging after `T4.2` (`a1bb5dc2`): 71, 0 and 0; no sequence; `0 findings`; verify passes |
 | `V-5` | `CR_s` stops (`VM-20`) | The commands below | `PH5-AC-6` | Both deployments fail and name the ID, and the value hash is the same before and after | 2026-12-26, commit `dcbe4a17`: passed. Unit 13 removed and unit 99001 added were both refused and named; hashes unchanged |
-| `V-6` | Same IDs and UUIDs as M (`VM-9`) | `values_hash` below, compared with `zcat "$M" \| sha256sum` | `PH5-AC-3`, `PH5-AC-8` | Equal hash and line count | 2026-12-26, commit `dcbe4a17`: both new builds and the copy of staging equal M, 269,524 lines. With the dataset removed from the old change and M, the build equals that M, 269,521 lines |
+| `V-6` | Same IDs and UUIDs as M (`VM-9`) | `values_hash` below, compared with `zcat "$M" \| sha256sum` | `PH5-AC-3`, `PH5-AC-8` | Equal hash and line count | 2026-12-26, commit `dcbe4a17`: both new builds and the copy of staging equal M, 269,524 lines. With the dataset removed from the old change and M, the build equals that M, 269,521 lines 2026-12-27, staging after `T4.2` (`a1bb5dc2`): equals M, 269,524 lines |
 | `V-7` | Later change request (`VM-10`) | The commands below | `PH5-AC-5` | On `sead_staging_s2`: exit status 0 and one more row in `sqitch.changes`. On `sead_staging_rstop`, the build of `T3.5` in which `CR_s` stops: Sqitch reports the missing required change. `sead_staging_before_crs` cannot be used, because it has the replaced `@2027.01` tag | 2026-12-26, commit `dcbe4a17`: passed on `sead_staging_s2`. Refused with `Missing required change` on `sead_staging_rstop`, the build in which `CR_s` had stopped |
-| `V-8` | The freeze held | Run `V-2` of the [phase 4 plan](SEAD_IDENTITY_CUTOVER_PHASE_4_TASK_PLAN.md#validation-and-testing) on staging into a new file, then its comparison with `start_staging.csv` | `T2.1` and `T4.2` precondition | No output | 2026-12-26, before the export of M: no difference. Repeat right before `T4.2` |
-| `V-9` | Services after the deployment | Open each service that uses staging and read one site. `GET /identity/capabilities` on the Authority Service answers | Existing behavior | Every service works | Not run |
-| `V-10` | Release and records | The hash of M in the release tag equals the record; `lychee --offline --no-progress --root-dir . docs/proposals/CUTOVER_AND_DEPLOYMENT/*.md docs/proposals/CUTOVER_AND_DEPLOYMENT/starting_point/*.md` from the `sead_shape_shifter` root; review the record for addresses, ports, user names and row contents | All criteria | Equal; 0 errors; none found | 2026-12-26: links pass |
+| `V-8` | The freeze held | Run `V-2` of the [phase 4 plan](SEAD_IDENTITY_CUTOVER_PHASE_4_TASK_PLAN.md#validation-and-testing) on staging into a new file, then its comparison with `start_staging.csv` | `T2.1` and `T4.2` precondition | No output | 2026-12-26, before the export of M: no difference. Repeat right before `T4.2` 2026-12-27, right before `T4.2`: no difference |
+| `V-9` | Services after the deployment | Open each service that uses staging and read one site. `GET /identity/capabilities` on the Authority Service answers | Existing behavior | Every service works | 2026-12-27, after `T4.2` (`a1bb5dc2`): the staging site, PostgREST, the query API and the JSON API answered, and PostgREST returned site 1 with the UUID in M. The Authority Service answered `/identity/capabilities` and showed site 1 on its local port. Its public name serves a certificate for another name |
+| `V-10` | Release and records | The hash of M in the release tag equals the record; `lychee --offline --no-progress --root-dir . docs/proposals/CUTOVER_AND_DEPLOYMENT/*.md docs/proposals/CUTOVER_AND_DEPLOYMENT/starting_point/*.md` from the `sead_shape_shifter` root; review the record for addresses, ports, user names and row contents | All criteria | Equal; 0 errors; none found | 2026-12-26: links pass. 2026-12-27: M at the tag `@2027.01` has the recorded hash; links pass; the review of the records found no address, port or row contents of a real server |
 
 Passwords come from `~/.pgpass`. Run the commands from this folder unless stated otherwise. Connections are written as `psql` connection strings:
 
@@ -530,25 +533,29 @@ done
 |---|---|---|---|
 | Area 1: Fix the last varying IDs and compare the content | Completed 2026-12-26 | None | `V-1` and `V-3` passed. The build used the edited changes from the working tree. They were then committed as `ef39e02d` in `sead_change_control` |
 | Area 2: Write M and `CR_s` | Completed 2026-12-26 | Area 1 | `$CR` is `20261226_DML_SET_TRACKED_IDENTITIES`, `$TAG` is `@2027.01`. Committed as `dcbe4a17`. Issue #526 is updated |
-| Area 3: Rehearse | Completed 2026-12-26 | Area 2 | All checks passed on `dcbe4a17`. The snapshot of staging is deleted. The disposable server is still running |
-| Area 4: Release, deploy to staging and pass gate 5 | In progress | Area 3 | `T4.1`: the documents are written, and [sead_change_control#528](https://github.com/humlab-sead/sead_change_control/pull/528) is open against `dev`. Remaining: review and merge, the Git tag, release notes and promotion |
+| Area 3: Rehearse | Completed 2026-12-26 | Area 2 | All checks passed on `dcbe4a17`. The snapshot of staging is deleted, and so is the disposable server |
+| Area 4: Release, deploy to staging and pass gate 5 | Completed 2026-12-27 | Area 3 | `T4.1` completed 2026-12-27: released as v1.27.0, Git tag `@2027.01` on `228e9277`. `T4.2` completed 2026-12-27: `CR_s` is deployed to staging, and `V-4`, `V-6` and `V-9` pass. Gate 5 passed on 2026-12-27 |
 
 ## Definition Of Done
 
-* [ ] All acceptance criteria have the evidence listed in Acceptance-Criteria Coverage.
-* [ ] `V-1` to `V-10` pass, with date and commit recorded.
+* [x] All acceptance criteria have the evidence listed in Acceptance-Criteria Coverage.
+* [x] `V-1` to `V-10` pass, with date and commit recorded. `V-9` has one open problem, see Deviations.
 * [x] `V-1` to `V-7` passed in the rehearsal before anything was written to staging.
-* [ ] Staging has the value hash of M, and its services work.
-* [ ] The snapshot of staging from before `CR_s` still exists.
-* [ ] No address, port, user name, dump or exported row is in a repository, apart from M and the two `submission_ids.csv` files.
-* [ ] The gate 5 result is recorded, with owner and date, and the phase 6 handoff is updated.
-* [ ] Deviations from this plan are recorded here.
+* [x] Staging has the value hash of M, and its services work.
+* [x] The snapshot of staging from before `CR_s` still exists.
+* [x] No address, port, user name, dump or exported row is in a repository, apart from M and the two `submission_ids.csv` files. The commands in this plan name the local address, port and superuser of the disposable server only.
+* [x] The gate 5 result is recorded, with owner and date, and the phase 6 handoff is updated.
+* [x] Deviations from this plan are recorded here.
 
 ### Deviations
 
 - 2026-12-25: the owner decided that this phase does not replace production, because SIMS reads only staging.
 - 2026-12-26: the owner decided that the cutover does not touch production at all. `CUT P-AC-5` was removed.
 - 2026-12-26: the owner approved `CR_s`. The plan of 2026-12-19 built S as a separate database, dumped it, made the dump the starting point for builds and replaced staging with a copy. This plan replaces it. Kept from the old plan: `check_state.sql`, `tracked_values.sql` and `reset_sequences.sql`. No longer needed: `rows_only_in_first.sh`, `objects.sql` and the change that only dropped the defaults. The [record](starting_point/STARTING_POINT.md) has the results of the old plan.
+- 2026-12-27: `9416039e` added table locks to `CR_s` after the rehearsal. The owner had it reverted ([sead_change_control#529](https://github.com/humlab-sead/sead_change_control/pull/529)) instead of repeating the rehearsal. The released `CR_s` is the rehearsed one. It does not lock the tables before it checks them.
+- 2026-12-27: the promotion into `staging` ([sead_change_control#530](https://github.com/humlab-sead/sead_change_control/pull/530)) was opened by hand, with the owner's approval. The promotion script refused `47f63c6b`, a `.gitignore` change that reached `dev` without a pull request.
+- 2026-12-27: gate 5 was passed with one problem open. `authority-service.sead.se` serves a certificate for another name, so a client that verifies certificates cannot call it. A database change cannot cause this, and the service answered on its local port. `V-9` checked the services with direct requests, not by using the SEAD Browser.
+- 2026-12-27: `T4.3` deleted the rehearsal files in `tmp/`, but moved the log of the deployment to staging to the folder of the staging snapshot, outside the repositories.
 
 ## Risks And Open Questions
 

@@ -8,7 +8,7 @@
 
 **Readiness:** Validated. The phase plan marks phase 6 ready, and the approved backfill proposal has no open questions. The commands below were tried on disposable databases on 2026-12-19. Amended 2026-12-25 and 2026-12-26: the cutover does not touch production, and the change request `CR_s` defines S instead of a dump.
 
-**Start condition:** Area 1 needs the Authority Service release of phase 3 and the release of `CR_s` in phase 5 (`T4.1` of the [phase 5 plan](SEAD_IDENTITY_CUTOVER_PHASE_5_TASK_PLAN.md)). Areas 2 and 3 start only when gate 5 is recorded as passed in the [cutover proposal](SEAD_IDENTITY_CUTOVER.md#proposed-design). Gates 3 and 4 passed on 2026-12-21; gate 5 has not passed.
+**Start condition:** Area 1 needs the Authority Service release of phase 3 and the release of `CR_s` in phase 5 (`T4.1` of the [phase 5 plan](SEAD_IDENTITY_CUTOVER_PHASE_5_TASK_PLAN.md)). Areas 2 and 3 start only when gate 5 is recorded as passed in the [cutover proposal](SEAD_IDENTITY_CUTOVER.md#proposed-design). Gates 3 and 4 passed on 2026-12-21, and gate 5 on 2026-12-27.
 
 **Sources:** [cutover proposal](SEAD_IDENTITY_CUTOVER.md) (`CUT`), [backfill proposal](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md) (`BF`), [identity snapshot proposal](IDENTITY_SNAPSHOT_CHANGE_REQUEST.md) (`IS`). The [phase 4 plan](SEAD_IDENTITY_CUTOVER_PHASE_4_TASK_PLAN.md) supplies the start state of the freeze, and the [phase 5 plan](SEAD_IDENTITY_CUTOVER_PHASE_5_TASK_PLAN.md) supplies `CR_s`, its snapshot M and the hash of M.
 
@@ -350,8 +350,8 @@ where s.relkind = 'S' and d.refobjid in (select to_regclass('public.' || table_n
 
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
-| Area 1: Check the inputs and rehearse | Blocked | Release of `CR_s` (phase 5) | The Authority Service release exists since 2026-12-20 (v2.2.0) |
-| Area 2: Run the backfill | Blocked | Area 1; gate 5 | Needs the owner's approval in `T2.2` |
+| Area 1: Check the inputs and rehearse | Not started | Release of `CR_s` (phase 5) | The Authority Service release exists since 2026-12-20 (v2.2.0), and `CR_s` since 2026-12-27 (v1.27.0) |
+| Area 2: Run the backfill | Not started | Area 1; gate 5 | Gate 5 passed on 2026-12-27. Needs the owner's approval in `T2.2` |
 | Area 3: Check the result and pass gate 6 | Not started | Area 2 | |
 
 ## Definition Of Done
