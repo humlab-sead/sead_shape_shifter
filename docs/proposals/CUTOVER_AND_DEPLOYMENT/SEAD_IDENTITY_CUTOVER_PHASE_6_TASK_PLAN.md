@@ -123,7 +123,7 @@ In this plan, **S** is staging, the database `sead_staging`, after phase 5 has d
 |---|---|---|
 | `T1.1` | 2026-12-27 | Passed with v2.4.0 (`398a93e`) and target model 2.12.2 on `main` of `sead_shape_shifter` (`6265bd69`). The columns of S equal `docs/sead/columns.csv`, and `Entity set is current`. S has 166 deployed changes, among them `CR_s` |
 | `T1.2` | 2026-12-27 | The identity database has 14 applied scripts, 3 scopes, and 0 submissions, source identities, binding sets, bindings, allocators and tracked identities. Nothing needs a decision by the owner |
-| `T1.3` | 2026-12-27 | Passed with v2.4.0, a build from empty at `@2027.01` (166 changes) and a copy of the identity database. Step 5, removing the container, the dump and the role files, waits until Area 2 is done |
+| `T1.3` | 2026-12-27 | Passed with v2.4.0, a build from empty at `@2027.01` (166 changes) and a copy of the identity database. Step 5 was done the same day, with the owner's agreement: the container, the dump and the role files are removed |
 
 Enabled in the policy of the running service, read on 2026-12-27 on its local port on the server. The service did not report its version.
 
@@ -215,7 +215,7 @@ The build took 3.4 minutes.
     3. Run `V-4` for staging. Keep the CSV file.
   * **Constraints:** On a finding, do not end the freeze and do not repair by hand. If the registered values are wrong, the owner can have the dump from `T2.1` restored with `scripts/restore_identity_schema.sh --replace`. That is safe only while nothing else has been written to the identity database since the dump. Otherwise follow "Restoring an older backup" in `docs/SIMS/OPERATIONS.md`.
   * **Validation:** `V-4`, `V-6`, `V-7`.
-* [ ] `T3.2` **Change:** End the freeze.
+* [x] `T3.2` **Change:** End the freeze.
   * **Target:** people who write change requests, and `sead_change_control` pull request #429.
   * **Implementation:** With the owner's approval of the text:
     1. Announce that the freeze has ended, with date and time. From now on, only change requests that use SIMS-issued IDs and UUIDs may insert tracked rows.
@@ -238,6 +238,7 @@ The build took 3.4 minutes.
 | Task | Date | Result |
 |---|---|---|
 | `T3.1` | 2026-12-27 | Coverage check with the read-only role: exit status 0, `No findings`, no `sims_only` line. 269,524 identities `materialized` by `sead-backfill`, with as many distinct UUIDs; 71 allocators, 0 not above the highest ID; 0 sequences on tracked tables. [`end_staging.csv`](freeze/end_staging.csv) equals the start state (71 tables, 269,524 rows), and S has the hash in `STARTING_POINT.md` |
+| `T3.2` | 2026-12-27 | Roger Mähler sent the announcement that the freeze has ended. A [comment on #429](https://github.com/humlab-sead/sead_change_control/pull/429#issuecomment-8131900650) says that gate 6 has passed and that the change still needs a `unit_id` and `unit_uuid` from SIMS. The pull request stays a draft |
 | `T3.3` | 2026-12-27 | Gate 6 passed, decided by Roger Mähler. Recorded in the cutover, phase plan, backfill and summary documents and the proposals index |
 
 **Completion evidence:** `V-4`, `V-6` and `V-7` pass, and the gate 6 result is recorded.
@@ -401,9 +402,9 @@ where s.relkind = 'S' and d.refobjid in (select to_regclass('public.' || table_n
 
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
-| Area 1: Check the inputs and rehearse | Done | Release of `CR_s` (phase 5) | Completed 2026-12-27. The container, dump and role files stay until Area 2 is done (`T1.3` step 5). Repeat `V-1` if the target model on `main` changes before the run |
+| Area 1: Check the inputs and rehearse | Done | Release of `CR_s` (phase 5) | Completed 2026-12-27. The container, dump and role files are removed (`T1.3` step 5). Repeat `V-1` if the target model on `main` changes before the run |
 | Area 2: Run the backfill | Done | Area 1; gate 5 | Backfill committed on 2026-12-27. `T2.1` stays open until the copy of the dump on another machine is confirmed |
-| Area 3: Check the result and pass gate 6 | In progress | Area 2 | Gate 6 passed on 2026-12-27 (`T3.1`, `T3.3`). `T3.2`, announcing the end of the freeze, is open |
+| Area 3: Check the result and pass gate 6 | Done | Area 2 | Gate 6 passed on 2026-12-27 (`T3.1`, `T3.3`). The end of the freeze was announced the same day (`T3.2`) |
 
 ## Definition Of Done
 
@@ -411,9 +412,9 @@ where s.relkind = 'S' and d.refobjid in (select to_regclass('public.' || table_n
 * [x] `V-1` to `V-8` pass, with their dates recorded in this plan.
 * [x] Gate 5 was recorded as passed before `T2.1`, and the owner approved the real run.
 * [x] The rehearsal used the same release, a build that includes `CR_s` and a copy of the real identity database.
-* [ ] SEAD was not changed, and the rehearsal container, the copies and the role files are removed.
+* [x] SEAD was not changed, and the rehearsal container, the copies and the role files are removed.
 * [x] No address, port, user name or backup setting of a real server is in the repository.
-* [ ] The gate 6 result is recorded with owner and date, and the freeze has been announced as ended.
+* [x] The gate 6 result is recorded with owner and date, and the freeze has been announced as ended.
 * [x] Deviations from this plan are recorded here.
 
 ### Deviations

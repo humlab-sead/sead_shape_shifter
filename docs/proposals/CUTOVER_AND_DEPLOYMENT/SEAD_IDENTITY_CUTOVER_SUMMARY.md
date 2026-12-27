@@ -100,4 +100,4 @@ Once the allocators exist, the running Authority Service can issue real IDs for 
 
 ## Where S stands
 
-Staging is in state S since 2026-12-27, when `CR_s` was deployed to it. The backfill ran the same day, and gates 5 and 6 have passed. The end of the freeze is not yet announced. See the [phase 5 task plan](SEAD_IDENTITY_CUTOVER_PHASE_5_TASK_PLAN.md) and the [phase 6 task plan](SEAD_IDENTITY_CUTOVER_PHASE_6_TASK_PLAN.md) for the checks.
+Staging is in state S since 2026-12-27, when `CR_s` was deployed to it. The backfill ran the same day, and gates 5 and 6 have passed. The end of the freeze was announced the same day. See the [phase 5 task plan](SEAD_IDENTITY_CUTOVER_PHASE_5_TASK_PLAN.md) and the [phase 6 task plan](SEAD_IDENTITY_CUTOVER_PHASE_6_TASK_PLAN.md) for the checks.
