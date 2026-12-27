@@ -19,7 +19,7 @@ This describes the behavior before cutover phase 3. Authority Service v2.2.0 cha
 - SIMS binds an accepted link (`approved_aggregate_id`) only to a `materialized` identity. No Authority Service code outside its tests sets that state, so a row created by one delivery cannot be linked by ID in a later one.
 - Setting the state needs a step that reads SEAD after each deployment. With one [shared identity database](https://github.com/humlab-sead/sead_authority_service/blob/dev/docs/proposals/SIMS_SHARED_IDENTITY_DATABASE/SIMS_SHARED_IDENTITY_DATABASE.md), the state could not say whether a row is in staging or in production.
 - Shape Shifter generates `submission_uuid` itself and its change request builder (`package_builder.py`) does not use the SIMS `tracked_identity_uuid`. New rows therefore get UUIDs that differ from SIMS.
-- Writers that call a SEAD sequence or choose their own IDs can still use IDs that SIMS will also allocate. Change requests up to `@2026.10` no longer do, but writers outside change control can, and databases not rebuilt from v1.24.0 or later keep their ID defaults. Staging was rebuilt on 2026-12-17; production was not checked.
+- Writers that call a SEAD sequence or choose their own IDs can still use IDs that SIMS will also allocate. Change requests up to `@2026.10` no longer do, but writers outside change control can, and databases not rebuilt from v1.24.0 or later keep their ID defaults. Staging was rebuilt on 2026-12-17.
 
 ## Scope
 
@@ -46,7 +46,7 @@ This describes the behavior before cutover phase 3. Authority Service v2.2.0 cha
 
 This applies to the [backfill entity set](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md#entity-set-and-names). After the backfill, no change request may insert a tracked row with an ID or UUID that SIMS did not issue. S has no defaults for these columns, so a change request supplies both as explicit values. Change requests up to `@2026.10` already write tracked IDs as literal values. Change requests that generate UUIDs for these tables, or rely on UUID defaults, must still be changed.
 
-Databases built from the S starting point therefore stay identical in these columns when the same change requests are deployed.
+Databases that include [`CR_s`](IDENTITY_SNAPSHOT_CHANGE_REQUEST.md) therefore stay identical in these columns when the same change requests are deployed.
 
 Sequences are not relied on for protection. Generated change requests no longer advance the `dataset` and `submission` sequences after inserting SIMS IDs. The step raised an error when the table had no sequence, which is the case in a build from empty at v1.24.0 or later. It was removed, together with the target-model flag `synchronize_sequence_after_insert`, on 2026-12-17.
 
