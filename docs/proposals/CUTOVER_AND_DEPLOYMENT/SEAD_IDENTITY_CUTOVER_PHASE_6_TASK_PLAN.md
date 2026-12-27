@@ -24,11 +24,11 @@
 
 **Acceptance criteria:**
 
-1. [ ] `PH6-AC-1` (from `BF P-AC-1`, `BF P-AC-2`) Every row of every entity in the set has exactly one `materialized` identity with its primary key as `aggregate_id` and its UUID as `tracked_identity_uuid`.
-2. [ ] `PH6-AC-2` (from `BF P-AC-3`) Every entity type in the set has an allocator whose next ID is above its table IDs, sequence value and SIMS IDs.
-3. [ ] `PH6-AC-3` (from `BF P-AC-6`, `IS P-AC-3`) The coverage check is clean, and SIMS has no identity that is not in M.
-4. [ ] `PH6-AC-4` (from `CUT P-AC-2`) No tracked row was inserted in staging between the start of the freeze and the end of the backfill.
-5. [ ] `PH6-AC-5` (from `BF P-AC-1`) Before the run, the committed entity set matches one regenerated from the current target model and schema reference.
+1. [x] `PH6-AC-1` (from `BF P-AC-1`, `BF P-AC-2`) Every row of every entity in the set has exactly one `materialized` identity with its primary key as `aggregate_id` and its UUID as `tracked_identity_uuid`.
+2. [x] `PH6-AC-2` (from `BF P-AC-3`) Every entity type in the set has an allocator whose next ID is above its table IDs, sequence value and SIMS IDs.
+3. [x] `PH6-AC-3` (from `BF P-AC-6`, `IS P-AC-3`) The coverage check is clean, and SIMS has no identity that is not in M.
+4. [x] `PH6-AC-4` (from `CUT P-AC-2`) No tracked row was inserted in staging between the start of the freeze and the end of the backfill.
+5. [x] `PH6-AC-5` (from `BF P-AC-1`) Before the run, the committed entity set matches one regenerated from the current target model and schema reference.
 
 In this plan, **S** is staging, the database `sead_staging`, after phase 5 has deployed `CR_s` to it. **`$TAG`** is the Sqitch tag of `CR_s`, `@2027.01`. **Release** is Authority Service v2.4.0. Phase 3 recorded v2.2.0, the first release with `src/identity_backfill/`. Between the two, the backfill code, its commands, the identity code and the identity schema differ only in the target model version in the entity set.
 
@@ -169,7 +169,7 @@ The build took 3.4 minutes.
     4. Dump the real identity database with `scripts/backup_identity_schema.sh`. Store a copy on another machine. Record the date and that it was done, not where.
   * **Constraints:** On a difference in `V-4`, stop and show the owner which tables differ. A tracked row added after M was exported would not be in M.
   * **Validation:** `V-2`, `V-4`.
-* [ ] `T2.2` **Change:** Run the backfill on S and the real identity database.
+* [x] `T2.2` **Change:** Run the backfill on S and the real identity database.
   * **Target:** the real identity database.
   * **Current → required:** no identities → one `materialized` identity for each row of the 71 tables, and 71 allocators.
   * **Implementation:**
@@ -182,9 +182,18 @@ The build took 3.4 minutes.
     * *Exit status 2:* run the trial again before anything else. If it adds 0 rows, the identities were committed. If it adds all rows, nothing was written. A lock timeout means that another session holds a lock: find that session, then repeat from step 2.
     * *Exit status 0 with a warning about the SEAD connection:* the identities are committed. Continue with Area 3.
   * **Validation:** `V-5`.
-* [ ] `T2.3` **Change:** Run the trial again after the commit.
+* [x] `T2.3` **Change:** Run the trial again after the commit.
   * **Implementation:** Run `V-5` without `--execute`.
   * **Validation:** `V-5`: 0 rows added, and all rows skipped.
+
+#### Results of Area 2
+
+| Task | Date | Result |
+|---|---|---|
+| `T2.1` | 2026-12-27 | The owner confirmed that the freeze holds. S equals its start state (71 tables, 269,524 rows) and has the hash in `STARTING_POINT.md`. The identity database is as in `T1.2`. It was dumped with the service role, and the dump was restored in the rehearsal container. The owner was asked to copy it to another machine; the copy is not confirmed |
+| `T2.2` | 2026-12-27 | Trial run with v2.4.0: exit status 0, `No findings`, 269,524 rows added with the same number per type as the rehearsal, rolled back, 6.0 s. The identity database had no identity or allocator afterwards. The owner approved the run with `--execute` |
+| `T2.2` run | 2026-12-27 18:55 | After a new check that the identity database and the hash of S were unchanged: exit status 0, `No findings`, 269,524 rows added, `Committed.`, 6.2 s |
+| `T2.3` | 2026-12-27 | Exit status 0, `No findings`, 0 rows added and 269,524 skipped |
 
 **Completion evidence:** the output says `Committed.`, and the trial afterwards adds nothing.
 
@@ -198,7 +207,7 @@ The build took 3.4 minutes.
 
 **Tasks:**
 
-* [ ] `T3.1` **Change:** Check the result (`VM-11`).
+* [x] `T3.1` **Change:** Check the result (`VM-11`).
   * **Target:** S and the real identity database, both read-only.
   * **Implementation:**
     1. Run the coverage check on S (`V-7`).
@@ -213,7 +222,7 @@ The build took 3.4 minutes.
     2. Say that the real service can now issue IDs for the types that its policy already allows, as recorded in `T1.2`. Until gate 7, use a copy of the identity database for trials, and deliver nothing.
     3. Comment on #429 that gate 6 has passed and that the change needs a `unit_id` and `unit_uuid` from SIMS. Leave it a draft, because SIMS does not allocate units until gate 7.
   * **Validation:** `V-8`.
-* [ ] `T3.3` **Change:** Record the result.
+* [x] `T3.3` **Change:** Record the result.
   * **Target and implementation:**
     * Cutover proposal: fill in the gate 6 `Result` cell as "Passed YYYY-MM-DD, <owner>", and update the gate list in Status.
     * Phase plan: Current Position, the Readiness of phase 6 and Final Recommendation.
@@ -223,6 +232,13 @@ The build took 3.4 minutes.
     * Tell the owner that the snapshot of staging from before `CR_s` is no longer needed for the cutover. The owner decides when to delete it.
   * **Constraints:** The owner of gate 6, Roger Mähler, decides that the gate has passed. Ask before committing or opening a pull request.
   * **Validation:** `V-8`.
+
+#### Results of Area 3
+
+| Task | Date | Result |
+|---|---|---|
+| `T3.1` | 2026-12-27 | Coverage check with the read-only role: exit status 0, `No findings`, no `sims_only` line. 269,524 identities `materialized` by `sead-backfill`, with as many distinct UUIDs; 71 allocators, 0 not above the highest ID; 0 sequences on tracked tables. [`end_staging.csv`](freeze/end_staging.csv) equals the start state (71 tables, 269,524 rows), and S has the hash in `STARTING_POINT.md` |
+| `T3.3` | 2026-12-27 | Gate 6 passed, decided by Roger Mähler. Recorded in the cutover, phase plan, backfill and summary documents and the proposals index |
 
 **Completion evidence:** `V-4`, `V-6` and `V-7` pass, and the gate 6 result is recorded.
 
@@ -247,11 +263,11 @@ No code changes, so there are no new automated tests. The backfill's own tests b
 | `V-1` | The entity set (`VM-17`) | The commands below | `PH6-AC-5` | `cmp` prints nothing, and `Entity set is current`. `T1.1` says what to do with a difference | Pass on 2026-12-27 with S, v2.4.0 and model 2.12.2 on `main` |
 | `V-2` | Contents and structure of the identity database | The query and the comparison below | Precondition | 14 scripts, 3 scopes and 0 in the other columns, or an explanation that the owner accepts. No difference in structure | Pass on 2026-12-27, contents and structure |
 | `V-3` | Rehearsal on copies | The commands below | `PH6-AC-1`, `PH6-AC-2` | Trial and real run: exit status 0, `No findings`, the same totals. Second trial: 0 rows added. Coverage: exit status 0 | Pass on 2026-12-27 with a build that includes `CR_s`, a copy of the identity database and v2.4.0 |
-| `V-4` | The freeze (`VM-11`) | The commands below | `PH6-AC-4` | No output from `diff`. The hash equals the recorded one | Hash: equal to the record on the build of the rehearsal, 2026-12-27. Comparison with the start state: not run, part of `T2.1` |
-| `V-5` | The real run | `uv run python -m src.scripts.backfill_identities`, first without and then with `--execute`; `echo $?` after each | `PH6-AC-1`, `PH6-AC-2` | Exit status 0 and `No findings`. The trial ends with `rolled back`, the real run with `Committed.` The total equals the sum from `V-4` | Not run: future step. Same command as `V-3` |
-| `V-6` | States, allocators and sequences (`VM-11`) | The queries below | `PH6-AC-1`, `PH6-AC-2` | One row `materialized,sead-backfill` with the number of rows in S; 71 allocators, 0 not above; 0 sequences | Pass in the rehearsal of 2026-12-27 |
-| `V-7` | Coverage check (`VM-11`) | `uv run python -m src.scripts.check_identity_coverage`; `echo $?`. With SEAD set to S, and the read-only role | `PH6-AC-1`, `PH6-AC-2`, `PH6-AC-3` | `No findings`, exit status 0 and no `info sims_only` line | Pass in the rehearsal of 2026-12-27 |
-| `V-8` | Records | From the repository root: `lychee --offline --no-progress --root-dir . docs/proposals/README.md docs/proposals/CUTOVER_AND_DEPLOYMENT/*.md`. Review that the results have dates and an owner, and no address, port or user name of a real server | Phase output | 0 errors; the record is complete | Links pass on 2026-12-19 |
+| `V-4` | The freeze (`VM-11`) | The commands below | `PH6-AC-4` | No output from `diff`. The hash equals the recorded one | Pass on 2026-12-27, before and after the run |
+| `V-5` | The real run | `uv run python -m src.scripts.backfill_identities`, first without and then with `--execute`; `echo $?` after each | `PH6-AC-1`, `PH6-AC-2` | Exit status 0 and `No findings`. The trial ends with `rolled back`, the real run with `Committed.` The total equals the sum from `V-4` | Pass on 2026-12-27: 269,524 rows, `Committed.` |
+| `V-6` | States, allocators and sequences (`VM-11`) | The queries below | `PH6-AC-1`, `PH6-AC-2` | One row `materialized,sead-backfill` with the number of rows in S; 71 allocators, 0 not above; 0 sequences | Pass on 2026-12-27 on the real databases |
+| `V-7` | Coverage check (`VM-11`) | `uv run python -m src.scripts.check_identity_coverage`; `echo $?`. With SEAD set to S, and the read-only role | `PH6-AC-1`, `PH6-AC-2`, `PH6-AC-3` | `No findings`, exit status 0 and no `info sims_only` line | Pass on 2026-12-27 on the real databases |
+| `V-8` | Records | From the repository root: `lychee --offline --no-progress --root-dir . docs/proposals/README.md docs/proposals/CUTOVER_AND_DEPLOYMENT/*.md`. Review that the results have dates and an owner, and no address, port or user name of a real server | Phase output | 0 errors; the record is complete | Pass on 2026-12-27 |
 
 ### Setup
 
@@ -386,19 +402,25 @@ where s.relkind = 'S' and d.refobjid in (select to_regclass('public.' || table_n
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
 | Area 1: Check the inputs and rehearse | Done | Release of `CR_s` (phase 5) | Completed 2026-12-27. The container, dump and role files stay until Area 2 is done (`T1.3` step 5). Repeat `V-1` if the target model on `main` changes before the run |
-| Area 2: Run the backfill | Not started | Area 1; gate 5 | Gate 5 passed on 2026-12-27. Needs the owner's approval in `T2.2` |
-| Area 3: Check the result and pass gate 6 | Not started | Area 2 | |
+| Area 2: Run the backfill | Done | Area 1; gate 5 | Backfill committed on 2026-12-27. `T2.1` stays open until the copy of the dump on another machine is confirmed |
+| Area 3: Check the result and pass gate 6 | In progress | Area 2 | Gate 6 passed on 2026-12-27 (`T3.1`, `T3.3`). `T3.2`, announcing the end of the freeze, is open |
 
 ## Definition Of Done
 
-* [ ] `PH6-AC-1` to `PH6-AC-5` have the evidence listed in Acceptance-Criteria Coverage.
-* [ ] `V-1` to `V-8` pass, with their dates recorded in this plan.
-* [ ] Gate 5 was recorded as passed before `T2.1`, and the owner approved the real run.
+* [x] `PH6-AC-1` to `PH6-AC-5` have the evidence listed in Acceptance-Criteria Coverage.
+* [x] `V-1` to `V-8` pass, with their dates recorded in this plan.
+* [x] Gate 5 was recorded as passed before `T2.1`, and the owner approved the real run.
 * [x] The rehearsal used the same release, a build that includes `CR_s` and a copy of the real identity database.
 * [ ] SEAD was not changed, and the rehearsal container, the copies and the role files are removed.
-* [ ] No address, port, user name or backup setting of a real server is in the repository.
+* [x] No address, port, user name or backup setting of a real server is in the repository.
 * [ ] The gate 6 result is recorded with owner and date, and the freeze has been announced as ended.
-* [ ] Deviations from this plan are recorded here.
+* [x] Deviations from this plan are recorded here.
+
+### Deviations
+
+- 2026-12-27: the `V-2` query and the dump for the rehearsal used an administrator role in a session set to read only, because the read-only role has no access to the identity schema.
+- 2026-12-27: a copy of the dump from before the run on another machine (`T2.1`) is not confirmed.
+- 2026-12-27: gate 6 was recorded before the end of the freeze was announced (`T3.2`).
 
 ## Risks And Open Questions
 

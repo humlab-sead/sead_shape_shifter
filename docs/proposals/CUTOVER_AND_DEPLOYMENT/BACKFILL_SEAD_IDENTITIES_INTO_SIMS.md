@@ -2,7 +2,7 @@
 
 ## Status
 
-- Approved 2026-12-04 by Roger Mähler; released in Authority Service v2.2.0, not yet run on the real identity database
+- Approved 2026-12-04 by Roger Mähler; released in Authority Service v2.2.0; run on the real identity database on 2026-12-27 with v2.4.0 (cutover gate 6)
 - Amended 2026-12-26 by Roger Mähler: the change request `CR_s` defines state S, instead of a dump
 - Scope: one all-or-nothing backfill of existing SEAD identities into `sead_identity`, the SEAD state it reads from, allocator initialization, and coverage checks
 - Goal: every existing SEAD row of a SIMS-tracked entity can be linked through SIMS, and no new allocation reuses an existing ID
@@ -61,6 +61,7 @@ Checked on 2026-12-04 against the standard target model, [docs/sead/columns.csv]
 - The identity policy in Authority Service v2.2.0 lists all 71 entities and uses the target model name `taxa`. A deployment keeps its own copy of the file (2026-12-20).
 - The backfill and coverage check are released in Authority Service v2.2.0. On a local copy of `sead_staging` prepared as state S, the backfill registered 269,524 rows and the coverage check reported nothing (2026-12-19).
 - Staging is in state S since 2026-12-27, when `CR_s` (`sead_change_control` v1.27.0) was deployed to it: no ID or UUID column of a tracked table has a default, no sequence of another table is behind its data, and the backfill preconditions report nothing. Its 269,524 tracked rows have the IDs and UUIDs in M.
+- The backfill ran on the real identity database on 2026-12-27 with Authority Service v2.4.0. It registered those 269,524 rows and 71 allocators, and the coverage check reported nothing.
 - Backfilled identities have no content hash. SIMS answers the first change detection for such an identity with `insert` and stores the hash. The Shape Shifter ingester was not seen to call change detection.
 
 ### Site ID correction
