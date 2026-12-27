@@ -215,32 +215,42 @@
           </div>
         </v-alert>
 
-        <v-alert
+        <v-card
           v-else-if="validationResult"
-          :type="validationResult.is_valid ? 'success' : 'error'"
-          variant="tonal"
+          variant="outlined"
           class="mt-4"
+          data-test="project-ingester-validation-result"
         >
-          <div class="text-subtitle-2">
-            {{ validationResult.is_valid ? 'Validation Passed' : 'Validation Failed' }}
-          </div>
-          <div v-if="validationResult.errors.length > 0" class="mt-2">
-            <div class="text-caption">Errors:</div>
-            <IngesterMessages :messages="validationResult.errors" />
-          </div>
-          <div v-if="validationResult.warnings.length > 0" class="mt-2">
-            <div class="text-caption">Warnings:</div>
-            <ul>
-              <li v-for="(warning, i) in validationResult.warnings" :key="i">{{ warning }}</li>
-            </ul>
-          </div>
-          <div v-if="validationResult.infos.length > 0" class="mt-2">
-            <div class="text-caption">Info:</div>
-            <ul>
-              <li v-for="(info, i) in validationResult.infos" :key="i">{{ info }}</li>
-            </ul>
-          </div>
-        </v-alert>
+          <v-card-title>Validation Results</v-card-title>
+          <v-card-text>
+            <v-card variant="tonal" :color="validationResult.is_valid ? 'success' : 'error'" class="mb-4">
+              <v-card-text class="d-flex align-center">
+                <v-icon
+                  :icon="validationResult.is_valid ? 'mdi-check-circle-outline' : 'mdi-alert-circle'"
+                  size="large"
+                  class="mr-4"
+                />
+                <div>
+                  <div class="text-h6">{{ validationResult.is_valid ? 'Validation Passed' : 'Validation Failed' }}</div>
+                  <div class="text-body-2">{{ formatValidationSummary(validationResult) }}</div>
+                </div>
+              </v-card-text>
+            </v-card>
+
+            <div v-if="validationResult.errors.length > 0" class="mb-4">
+              <div class="text-subtitle-2 mb-2">Errors ({{ validationResult.errors.length }})</div>
+              <IngesterMessages :messages="validationResult.errors" />
+            </div>
+            <div v-if="validationResult.warnings.length > 0" class="mb-4">
+              <div class="text-subtitle-2 mb-2">Warnings ({{ validationResult.warnings.length }})</div>
+              <IngesterMessages :messages="validationResult.warnings" />
+            </div>
+            <div v-if="validationResult.infos.length > 0">
+              <div class="text-subtitle-2 mb-2">Info ({{ validationResult.infos.length }})</div>
+              <IngesterMessages :messages="validationResult.infos" />
+            </div>
+          </v-card-text>
+        </v-card>
 
         <v-alert
           v-if="ingestionPendingConfirmationReport"
@@ -412,6 +422,7 @@ import type {
   ProjectIngesterRequest,
   SubmissionContextInput,
   ValidateRequest,
+  ValidateResponse,
 } from '@/types/ingester'
 
 interface Props {
@@ -850,6 +861,22 @@ function withValueOrigin(help: string, projectValue: string, isProjectDerived: b
 
 function formatList(values: string[]): string {
   return values.length > 0 ? values.join(', ') : 'None'
+}
+
+function formatValidationSummary(result: ValidateResponse): string {
+  const errorCount = result.errors.length
+  const warningCount = result.warnings.length
+  const parts = [
+    `${errorCount} ${errorCount === 1 ? 'error' : 'errors'}`,
+    `${warningCount} ${warningCount === 1 ? 'warning' : 'warnings'}`,
+  ]
+
+  if (result.infos.length > 0) {
+    const infoCount = result.infos.length
+    parts.push(`${infoCount} informational ${infoCount === 1 ? 'message' : 'messages'}`)
+  }
+
+  return parts.join(', ')
 }
 
 function formatCounts(counts: Record<string, number>): string {

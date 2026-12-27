@@ -102,9 +102,6 @@ async def test_data_validation_orchestrator(ucanaccess_required: None, project: 
         "warning:dating_period:FK_ALL_NULL",
         "warning:feature_property:FK_DATA_INTEGRITY",
         "warning:site_natural_region:EMPTY_RESULT",
-        # Known finding: 'Anmerkung' is copied by extra_columns into the unnested column 'Remarks on the feature',
-        # so it is not in the unnested output. The validator still reports it as a configured column that is missing.
-        "error:feature_property:COLUMN_NOT_FOUND",
     }
 
     normalizer = ShapeShifter(project)

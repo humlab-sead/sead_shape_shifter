@@ -893,6 +893,29 @@ async def test_project_validation_uses_standin_dependencies_without_changing_dis
 
 
 @pytest.mark.asyncio
+async def test_validation_standins_follow_configured_sims_client_not_ingester_key(monkeypatch, tmp_path) -> None:
+    """Validation uses stand-ins whenever runtime config supplies a SIMS client."""
+    project_service, _calls = install_common_mocks(monkeypatch)
+    FakeTableIngester.instances.clear()
+    monkeypatch.setattr(
+        project_ingester_module,
+        "inject_ingester_runtime_dependencies",
+        lambda key, extra, configured_settings: {**extra, "sims_client": object()},
+    )
+    monkeypatch.setattr(
+        project_ingester_module,
+        "use_validation_dependencies",
+        lambda extra, configured_settings, transport, placeholder_ids: {**extra, "dry_run": True},
+    )
+    service = project_ingester_service(project_service, runtime_settings=settings(tmp_path))
+
+    result = await service.validate_project_tables("other_ingester", authorized_project(), request())
+
+    assert result.is_valid is True
+    assert FakeTableIngester.instances[-1].config.extra["dry_run"] is True
+
+
+@pytest.mark.asyncio
 async def test_file_only_ingester_returns_file_input_error_without_normalization(monkeypatch) -> None:
     """A registered file-only ingester gets a clear table-capability error."""
     project_service, calls = install_common_mocks(monkeypatch, registry_ingester=FakeFileIngester)

@@ -185,6 +185,51 @@ async def test_orchestrator_with_table_store_strategy():
 
 
 @pytest.mark.asyncio
+async def test_orchestrator_validates_unnested_copy_without_reporting_its_source() -> None:
+    """Validate a normalized copy without requiring its discarded source column."""
+    source = pd.DataFrame({"Projekt": ["19_0013"], "Befu": ["1"], "Anmerkung": ["A note"]})
+    project = ShapeShiftProject(
+        cfg={
+            "entities": {
+                "survey": {"columns": ["Projekt", "Befu", "Anmerkung"]},
+                "feature_property": {
+                    "type": "entity",
+                    "source": "survey",
+                    "public_id": "feature_property_id",
+                    "columns": ["Projekt", "Befu", "Anmerkung"],
+                    "keys": ["Projekt", "Befu", "property_type"],
+                    "extra_columns": {
+                        "property_group": "feature_property_scope",
+                        "Remarks on the feature": "Anmerkung",
+                    },
+                    "unnest": {
+                        "id_vars": ["Projekt", "Befu", "property_group"],
+                        "value_vars": ["Remarks on the feature"],
+                        "var_name": "property_type",
+                        "value_name": "property_value",
+                    },
+                },
+            }
+        }
+    )
+    normalizer = ShapeShifter(project=project, default_entity="survey", table_store=TableStore({"survey": source}))
+    await normalizer.normalize()
+    result = normalizer.table_store["feature_property"]
+    orchestrator = DataValidationOrchestrator(fetch_strategy=TableStoreDataFetchStrategy(normalizer.table_store))
+
+    issues = await orchestrator.validate_all_entities(
+        core_project=project,
+        project_name="test_project",
+        entity_names=["feature_property"],
+        validators=["column_exists"],
+    )
+
+    assert "Anmerkung" not in result.columns
+    assert result["property_value"].tolist() == ["A note"]
+    assert not [issue for issue in issues if issue.code == "COLUMN_NOT_FOUND"]
+
+
+@pytest.mark.asyncio
 async def test_orchestrator_reports_unproduced_business_key():
     """Data validation reports a business key the entity output does not contain."""
     table_store = TableStore(

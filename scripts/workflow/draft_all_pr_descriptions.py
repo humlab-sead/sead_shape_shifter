@@ -25,18 +25,19 @@ import re
 import subprocess
 import sys
 from dataclasses import dataclass, field
+from importlib.machinery import ModuleSpec
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from types import ModuleType
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-TARGET_SCRIPT = Path(__file__).resolve().parent / "update_pr_descriptions.py"
-DRAFTS_DIR = REPO_ROOT / "docs" / "whats-new" / "PRs"
+REPO_ROOT: Path = Path(__file__).resolve().parents[2]
+TARGET_SCRIPT: Path = Path(__file__).resolve().parent / "update_pr_descriptions.py"
+DRAFTS_DIR: Path = REPO_ROOT / "docs" / "whats-new" / "PRs"
 DEFAULT_BATCH_SIZE = 25
 DEFAULT_PULL_REQUEST_LIMIT = 1000
-FAILED_LINE_PATTERN = re.compile(r"^Failed PR #(?P<number>[0-9]+): ")
-SKIPPED_LINE_PATTERN = re.compile(r"^Skipping PR #(?P<number>[0-9]+) since ")
-WRITTEN_LINE_PATTERN = re.compile(r"^Wrote .*PR_(?P<number>[0-9]+)\.txt$")
+FAILED_LINE_PATTERN: re.Pattern[str] = re.compile(r"^Failed PR #(?P<number>[0-9]+): ")
+SKIPPED_LINE_PATTERN: re.Pattern[str] = re.compile(r"^Skipping PR #(?P<number>[0-9]+) since ")
+WRITTEN_LINE_PATTERN: re.Pattern[str] = re.compile(r"^Wrote .*PR_(?P<number>[0-9]+)\.txt$")
 
 
 @dataclass
@@ -100,7 +101,7 @@ def parse_args() -> argparse.Namespace:
 def run_command(command: list[str], *, require_stdout: bool = True) -> str:
     """Run a command and return its standard output."""
     try:
-        result = subprocess.run(command, cwd=REPO_ROOT, text=True, capture_output=True, check=False)
+        result: subprocess.CompletedProcess[str] = subprocess.run(command, cwd=REPO_ROOT, text=True, capture_output=True, check=False)
     except FileNotFoundError as error:
         raise RuntimeError(f"Required command not found: {command[0]}") from error
     if result.returncode != 0:
@@ -113,7 +114,7 @@ def run_command(command: list[str], *, require_stdout: bool = True) -> str:
 
 def list_pull_request_numbers(state: str, repo: str | None, limit: int) -> list[int]:
     """Return pull request numbers for the requested state."""
-    command = ["gh", "pr", "list", "--state", state, "--limit", str(limit), "--json", "number"]
+    command: list[str] = ["gh", "pr", "list", "--state", state, "--limit", str(limit), "--json", "number"]
     if repo:
         command.extend(["--repo", repo])
     records = json.loads(run_command(command))
@@ -142,10 +143,10 @@ def display_path(path: Path) -> str:
 
 def select_pending(numbers: list[int], force: bool, limit: int | None, newest_first: bool) -> tuple[list[int], list[int]]:
     """Split pull request numbers into work to do and work skipped as already drafted."""
-    ordered = sorted(numbers, reverse=newest_first)
+    ordered: list[int] = sorted(numbers, reverse=newest_first)
     if force:
         already_drafted: list[int] = []
-        pending = ordered
+        pending: list[int] = ordered
     else:
         already_drafted = [number for number in ordered if draft_file_path(number).is_file()]
         pending = [number for number in ordered if not draft_file_path(number).is_file()]
@@ -157,10 +158,10 @@ def select_pending(numbers: list[int], force: bool, limit: int | None, newest_fi
 def load_target_module() -> ModuleType:
     """Load the target script as a module so its configuration check is reused."""
     module_name = "_update_pr_descriptions_for_batch"
-    spec = spec_from_file_location(module_name, TARGET_SCRIPT)
+    spec: ModuleSpec | None = spec_from_file_location(module_name, TARGET_SCRIPT)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"Could not load {TARGET_SCRIPT}")
-    module = module_from_spec(spec)
+    module: ModuleType = module_from_spec(spec)
     sys.modules[module_name] = module
     spec.loader.exec_module(module)
     return module
@@ -168,14 +169,14 @@ def load_target_module() -> ModuleType:
 
 def preflight_configuration(model: str | None) -> str:
     """Return the model the target script will use, or raise with its own message."""
-    module = load_target_module()
+    module: ModuleType = load_target_module()
     selected_model, _ = module.configure_copilot_environment(model)
     return selected_model
 
 
 def build_child_command(batch: list[int], args: argparse.Namespace) -> list[str]:
     """Build the target-script invocation for one batch."""
-    command = [
+    command: list[str] = [
         sys.executable,
         str(TARGET_SCRIPT),
         *[str(number) for number in batch],
@@ -243,7 +244,7 @@ def main() -> int:
         return 2
 
     try:
-        numbers = list_pull_request_numbers(args.state, args.repo, DEFAULT_PULL_REQUEST_LIMIT)
+        numbers: list[int] = list_pull_request_numbers(args.state, args.repo, DEFAULT_PULL_REQUEST_LIMIT)
     except (RuntimeError, json.JSONDecodeError) as error:
         print(str(error), file=sys.stderr)
         return 1
@@ -260,7 +261,7 @@ def main() -> int:
         print("Nothing to draft. Pass --force to redraft existing files.", file=sys.stderr)
         return 0
     if already_drafted:
-        preview = ", ".join(f"#{number}" for number in already_drafted[:10])
+        preview: str = ", ".join(f"#{number}" for number in already_drafted[:10])
         print(f"Keeping existing drafts for {preview}{' ...' if len(already_drafted) > 10 else ''}.", file=sys.stderr)
 
     if args.dry_run:
@@ -271,14 +272,14 @@ def main() -> int:
 
     if not args.no_preflight:
         try:
-            selected_model = preflight_configuration(args.model)
+            selected_model: str = preflight_configuration(args.model)
         except ValueError as error:
             print(str(error), file=sys.stderr)
             print("Pass --no-preflight to draft promotions without a model.", file=sys.stderr)
             return 2
         print(f"Drafting with model {selected_model}.", file=sys.stderr)
 
-    batches = chunked(pending, args.batch_size)
+    batches: list[list[int]] = chunked(pending, args.batch_size)
     outcome = BatchOutcome()
     for index, batch in enumerate(batches, start=1):
         print(

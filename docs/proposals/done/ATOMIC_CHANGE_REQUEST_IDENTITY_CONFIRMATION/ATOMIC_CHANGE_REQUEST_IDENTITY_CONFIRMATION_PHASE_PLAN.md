@@ -14,9 +14,9 @@ This phase covers the Binding Set lifecycle in Dispatch and Validate, temporary 
 
 ## Current Position
 
-- The proposal is marked **Implemented**, but the checked-out sources still show the earlier behavior. [Preparation](../../../ingesters/sead_change_request/preparation.py#L199) can report pending confirmation and rejects proposed sets on some failures. [Validate and Dispatch](../../../ingesters/sead_change_request/ingester.py#L291) share preparation; Dispatch does not yet confirm a set after writing the package.
+- The proposal is marked **Implemented**, but the checked-out sources still show the earlier behavior. [Preparation](../../../../ingesters/sead_change_request/preparation.py#L199) can report pending confirmation and rejects proposed sets on some failures. [Validate and Dispatch](../../../../ingesters/sead_change_request/ingester.py#L291) share preparation; Dispatch does not yet confirm a set after writing the package.
 - The Authority Service's `config/identity_policy.yml` still sets `auto_confirm: true` for `sample_group`, `sample`, `dataset`, `submission`, and `site`. This is the repository baseline, not a check of deployed settings.
-- The [SIMS client](../../../backend/app/clients/sims_client.py#L148) already supports confirmation and rejection.
+- The [SIMS client](../../../../backend/app/clients/sims_client.py#L148) already supports confirmation and rejection.
 
 ## Phase Plan
 

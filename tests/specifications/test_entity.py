@@ -1993,6 +1993,7 @@ class TestAppendSpecification:
         result = spec.is_satisfied_by(entity_name="valid_source_append")
 
         assert result is True
+        assert not spec.warnings
 
     def test_valid_source_with_type_entity(self, project_cfg):
         """Test validation passes for source append with type: entity (explicit form)."""

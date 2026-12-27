@@ -584,7 +584,7 @@ naming:
 
 The bundled SEAD superset model at `resources/target_models/sead_standard_model.yml` currently defines 102 entities. It aims to cover nearly all shared SEAD tables; each Shape Shifter project can select the subset it needs.
 
-Coverage is incomplete. In the filtered snapshot of the live database, 136 tables are in scope and 42 do not yet have a matching target-model entity. Work to decide and verify coverage is tracked in [Define And Verify The SEAD Target Model Coverage Boundary](proposals/SEAD_TARGET_MODEL_COVERAGE_BOUNDARY.md) and [#532](https://github.com/humlab-sead/sead_shape_shifter/issues/532).
+Coverage is incomplete. In the filtered snapshot of the live database, 136 tables are in scope and 42 do not yet have a matching target-model entity. Work to decide and verify coverage is tracked in [Define And Verify The SEAD Target Model Coverage Boundary](proposals/SEAD_TARGET_MODEL_COVERAGE_BOUNDARY/SEAD_TARGET_MODEL_COVERAGE_BOUNDARY.md) and [#532](https://github.com/humlab-sead/sead_shape_shifter/issues/532).
 
 | Domain       | Entities                                                                                                                                                                |
 |--------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------|

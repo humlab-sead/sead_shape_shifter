@@ -474,14 +474,25 @@ describe('IngesterForm', () => {
     ingesterStore.validationResult = {
       is_valid: false,
       errors: ["Entity 'sample' has duplicate values for declared business key 'sample_code'."],
-      warnings: [],
-      infos: [],
+      warnings: ["Entity 'site' row '2': Check the site name"],
+      infos: ["Entity 'site' row '2': Using the configured site mapping"],
     }
 
     const wrapper = mountForm()
+    const result = wrapper.find('[data-test="project-ingester-validation-result"]')
 
-    expect(wrapper.text()).toContain('sample (1 message)')
-    expect(wrapper.text()).toContain("has duplicate values for declared business key 'sample_code'.")
+    expect(result.text()).toContain('Validation Results')
+    expect(result.text()).toContain('Validation Failed')
+    expect(result.text()).toContain('1 error, 1 warning, 1 informational message')
+    expect(result.text()).toContain('Errors (1)')
+    expect(result.text()).toContain('Warnings (1)')
+    expect(result.text()).toContain('Info (1)')
+    expect(result.text()).toContain('sample (1 message)')
+    expect(result.text()).toContain("has duplicate values for declared business key 'sample_code'.")
+    expect(result.text()).toContain('site (1 message)')
+    expect(result.text()).toContain('1 row: 2')
+    expect(result.text()).toContain('Check the site name')
+    expect(result.text()).toContain('Using the configured site mapping')
   })
 
   it('prefills project-derived submission context fields and exposes backend-matched validation rules', async () => {

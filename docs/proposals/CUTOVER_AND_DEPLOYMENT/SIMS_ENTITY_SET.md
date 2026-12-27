@@ -1,6 +1,6 @@
 # SIMS Entity Set
 
-The entities that get SIMS identities, with their child entities. Taken from the [standard target model](../../../resources/target_models/sead_standard_model.yml), version 2.11.5, on 2026-12-18. It is not updated automatically; regenerate it when an entity's `role`, `identity_tracking` or `aggregate_parent` changes.
+The entities that get SIMS identities, with their child entities. Taken from the [standard target model](../../../resources/target_models/sead_standard_model.yml), version 2.11.5, on 2026-12-18; the parentless bridge list below was updated for version 2.13.0 on 2026-12-25. It is not updated automatically; regenerate it when an entity's `role`, `identity_tracking` or `aggregate_parent` changes.
 
 The [backfill proposal](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md#entity-set-and-names) defines the set: every `tracked` or `reconciled` entity that has a table, 71 entities. A child entity, indented under its parent, gets no SIMS identity.
 
@@ -143,13 +143,16 @@ reconciled (67)
 
 ## Bridge Entities Without A Parent
 
-These 7 bridge entities are `derived`. They get no SIMS identity and are not part of the set. The entities each one links are in brackets. The other bridge entities have a parent and appear above as children.
+These 10 bridge entities are `derived`. They get no SIMS identity and are not part of the set. The entities each one links are in brackets. The other bridge entities have a parent and appear above as children.
 
 ```text
-derived (7)
+derived (10)
     abundance_ident_level  (abundance, identification_level)
     dataset_contact  (dataset, contact, contact_type)
+    sample_desc_type_context  (sample_description_type, sample_group_sampling_context)
     sample_feature  (sample, feature)
+    sample_group_desc_type_context  (sample_group_description_type, sample_group_sampling_context)
+    sample_location_type_context  (sample_location_type, sample_group_sampling_context)
     site_location  (site, location)
     site_reference  (site, citation)
     site_site_type  (site, site_type)
