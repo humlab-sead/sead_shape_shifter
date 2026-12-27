@@ -2,7 +2,7 @@
 
 ## Status
 
-Gate 5 has not passed. Record started on 2026-12-25 under the [phase 5 task plan](../SEAD_IDENTITY_CUTOVER_PHASE_5_TASK_PLAN.md). Production was queried read-only on 2026-12-25 with the owner's approval. Nothing has been written to staging or production.
+Gate 5 passed on 2026-12-27 (Roger Mähler). Record started on 2026-12-25 under the [phase 5 task plan](../SEAD_IDENTITY_CUTOVER_PHASE_5_TASK_PLAN.md). Production was queried read-only on 2026-12-25 with the owner's approval. `CR_s` was deployed to staging on 2026-12-27. Nothing has been written to production.
 
 Decided 2026-12-26 by Roger Mähler: the cutover does not touch production. The comparison with production below is kept only as a record. Gate 5 needs no decision about it.
 
@@ -37,7 +37,7 @@ M was exported from `sead_staging` on 2026-12-26, right after the freeze check f
 | SHA-256 of the uncompressed lines | `2a00f38b224d096b6803fc343eb0d2f6591462b27c435cbaeb8f33465f82a782` |
 | Duplicate IDs or UUIDs | None |
 | Commit | `dcbe4a17` in `sead_change_control`, in pull request #528 |
-| Release | TBD |
+| Release | v1.27.0 on 2026-12-27, Git tag `@2027.01` on `228e9277`. Only documentation differs from `dcbe4a17` |
 
 First trial of `CR_s`, on copies of the build `sead_staging_before_crs`:
 
@@ -59,13 +59,27 @@ Rehearsal on the disposable server, 2026-12-26, commit `dcbe4a17`:
 
 The two builds and the copy have no defaults on tracked columns, no sequence behind its data and 0 backfill findings.
 
+## Deployment to staging
+
+2026-12-27, approved by Roger Mähler. Deployed from `main` at `a1bb5dc2` (v1.27.0) with `bin/deploy-staging --deploy-to-tag @2027.01`.
+
+| Check | Result |
+|---|---|
+| Before: freeze check, open transactions, IDs and UUIDs | No difference from the start state; none open; equal to M |
+| Snapshot before `CR_s` | `sead_staging_20261227_before_CR_s.sql.gz`, outside the repositories. SHA-256 `80411309629f6ad127b242a51849f5d3b17eeb77acee96f7c75623153824cf41`. Keep until gate 6 has passed |
+| Deployment | `CR_s` is the only change added: 165 changes before, 166 after |
+| State S | 71 tables, no ID or UUID default, no sequence behind, 0 backfill findings, verify script passes |
+| IDs and UUIDs | 269,524 lines, equal to M |
+| Untracked submissions, row counts and highest IDs | Unchanged |
+| Services | The staging site, PostgREST, the query API, the JSON API and the Authority Service answered. The Authority Service was checked on its local port, because its public name serves a certificate for another name |
+
 ## Databases
 
-From the [freeze start record](../freeze/FREEZE_START_STATE.md). `CR_s` will be deployed to staging only. It is not deployed yet.
+From the [freeze start record](../freeze/FREEZE_START_STATE.md). `CR_s` is deployed to staging only, since 2026-12-27.
 
 | Environment | Public site | Database | Services | Whom to tell |
 |---|---|---|---|---|
-| Staging | `staging.sead.se` | `sead_staging` | TBD | TBD |
+| Staging | `staging.sead.se` | `sead_staging` | PostgREST, SEAD Authority Service | TBD |
 
 Stated by the owner, Roger Mähler, on 2026-12-25:
 
@@ -77,10 +91,10 @@ Stated by the owner, Roger Mähler, on 2026-12-25:
 
 Still open:
 
-- The services that use staging, and whom to tell before `CR_s` is deployed.
-- Which SEAD database the deployed Authority Service uses, and which one the deployed Shape Shifter uses.
+- Whom to tell before a change to staging.
+- Which SEAD database the deployed Shape Shifter uses. The Authority Service had open connections to staging on 2026-12-27.
 
-The production database is also named `sead_staging`, so the name check in `bin/deploy-staging` does not protect it. Only the server you connect to tells the two apart. Never give `sead_staging` as `--target-db-name`: with the default `--on-conflict rename`, the script renames the existing database.
+The production database is also named `sead_staging`, so the name check in `bin/deploy-staging` does not protect it. Only the server you connect to tells the two apart. Never give `sead_staging` as `--target-db-name` together with `--create-database`: with the default `--on-conflict rename`, the script renames the existing database.
 
 ## Servers
 

@@ -2,7 +2,8 @@
 
 ## Status
 
-- Approved 2026-12-26 by Roger Mähler, including the rules for editing old changes. Not implemented
+- Approved 2026-12-26 by Roger Mähler, including the rules for editing old changes
+- `CR_s` is released in `sead_change_control` v1.27.0 and deployed to staging (2026-12-27). `P-AC-3` is checked with the backfill
 - Scope: how state S is defined in SEAD change control
 - Goal: a build from an empty database gets the same tracked IDs and UUIDs as SIMS
 
