@@ -46,6 +46,7 @@ Checked on 2026-12-17 unless stated otherwise:
 - Staging and a separately built database have the same content under the same ID in all 269,524 tracked rows (read 2026-12-26).
 - Gate 5 passed on 2026-12-27 (Roger Mähler). `CR_s` is released in `sead_change_control` v1.27.0, with the tag `@2027.01`, and deployed to staging, which is in state S. The [record](starting_point/STARTING_POINT.md) has the checks.
 - Gate 6 passed on 2026-12-27 (Roger Mähler). The backfill registered the 269,524 rows of S and 71 allocators in the identity database with Authority Service v2.4.0, and the coverage check reported nothing. The [task plan](SEAD_IDENTITY_CUTOVER_PHASE_6_TASK_PLAN.md) has the checks. The end of the freeze was announced the same day.
+- Gate 7 passed on 2026-12-29 (Roger Mähler). `authority-service.sead.se` runs v2.5.0 and `shape-shifter.sead.se` runs v2.19.0. The service allows `bind_existing` and `allocate_new` for every tracked type, except `sample_group`, `sample`, `dataset` and `submission`, which allow only `allocate_new`. The test change request, `general:20261219_DML_ADD_DATING_SAMPLE_TYPE`, added sample type 23 on staging with an ID and UUID from SIMS, and the coverage check reported nothing. The [task plan](SEAD_IDENTITY_CUTOVER_PHASE_7_TASK_PLAN.md) has the checks.
 - Stated by the user, not independently verified: the atomic Change Request identity-confirmation feature is deployed and its SIMS policy is applied. Its staging Validate→Dispatch verification (`V-5`) remains to be recorded in phase 8.
 - Stated by the user, not rechecked here: one Authority Service instance runs, and it already uses the shared identity database. The identity schema was installed from a `dev` checkout; `schema/sql/identity/` in v2.2.0 does not differ from that commit (checked 2026-12-20). The host `identity_policy.yml` had no local changes against v2.1.0 and was replaced by the v2.2.0 file on 2026-12-20 and by the v2.3.0 file on 2026-12-21. Both operations are therefore on for the five taxonomy types before gate 7, which Roger Mähler decided to keep.
 
@@ -461,4 +462,4 @@ Requires a named decision: the step 6 rule for a taxa-only delivery.
 
 ## Final Recommendation
 
-Phases 1 to 6 have passed, the last on 2026-12-27. The end of the freeze was announced the same day. Phase 7 follows.
+Phases 1 to 7 have passed, the last on 2026-12-29. The freeze ended on 2026-12-27. Phase 8 follows.
