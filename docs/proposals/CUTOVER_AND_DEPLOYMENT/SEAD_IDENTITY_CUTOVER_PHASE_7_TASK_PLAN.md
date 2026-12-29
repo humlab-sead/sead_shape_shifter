@@ -138,11 +138,13 @@ On 2026-12-19 gates 1 and 2 had passed.
   * **Constraints:** The diff of the policy file has 126 changed values and the comments, and nothing else.
   * **Progress 2026-12-21:** 9 of the 126 values are changed, merged into `dev` in [sead_authority_service#169](https://github.com/humlab-sead/sead_authority_service/pull/169) and released in [v2.3.0](https://github.com/humlab-sead/sead_authority_service/releases/tag/v2.3.0): both operations are on for `taxa` and the four `taxa_tree_*` types (E3 of the [`arbodat-taxa` review](ARBODAT_TAXA_REVIEW.md)). 117 values for 60 types remain. The v2.3.0 file is also on the host since 2026-12-21, before gate 6, and stays there (decided by Roger Mähler). In the test table, the first and last rows are done. The last row had listed only the first of its four tests; the other three also failed when `taxa` allocated.
   * **Progress 2026-12-28:** The other 117 values and the comments are changed on branch `feat/enable-cutover-operations` of `sead_authority_service`, not yet committed. The tests in the table are changed and the `sample` test is added. `V-1` passes: `No findings`; 419 identity tests passed and 107 were skipped, 1288 other tests passed and 19 were skipped. `V-2` passes: Ruff and `make lint` are clean, and the `confirm_proposed` database test passed on the helper database. The other database tests there do not all pass on unchanged `dev`: `test_reject_invalidates_minted_identities_only` fails, and tests in `TestResolveAndBindSite` fail and one hangs. The database tests resolve only `site`, `sample`, `sample_group` and `taxa`, whose operations these 117 values do not change.
+  * **Progress 2026-12-29:** The branch was updated from `dev`, and the changes are merged into `dev` in [sead_authority_service#184](https://github.com/humlab-sead/sead_authority_service/pull/184). Before the merge, `V-1` passed on the updated branch: `No findings`; 419 identity tests passed and 107 were skipped, 1386 other tests passed and 19 were skipped. `V-2` passed: Ruff and `make lint` are clean, and the `confirm_proposed` database test passed on the helper database. The other database tests were not run again.
   * **Validation:** `V-1`, `V-2`.
 * [ ] `T1.2` **Change:** Document and release.
   * **Target:** `docs/SIMS/OPERATIONS.md`, "Operations in the repository file"; an Authority Service release.
   * **Implementation:** Update the table and its date. Merge into `dev` through a pull request with commit type `feat`, then promote to `staging` and `main` when the owner asks. State in the pull request that a release does not change the policy on a host, and that `--sync-config` must not be used before gate 6 has passed.
   * **Progress 2026-12-28:** The table and its date are updated on the same branch. The pull request, promotion and release remain.
+  * **Progress 2026-12-29:** Merged into `dev` with `T1.1` in [sead_authority_service#184](https://github.com/humlab-sead/sead_authority_service/pull/184), which has the two statements about the host policy and `--sync-config`. Promotion to `staging` and `main` and the release remain. The release will also contain the caller tokens of [sead_authority_service#182](https://github.com/humlab-sead/sead_authority_service/pull/182); see [Risks And Open Questions](#risks-and-open-questions).
   * **Validation:** `V-1`, `V-2`.
 
 **Completion evidence:** `V-1` and `V-2` pass, and the release exists.
@@ -165,6 +167,7 @@ On 2026-12-19 gates 1 and 2 had passed.
   * **Constraints:** The policy on the host stays unchanged here.
   * **Validation:** `V-3`.
   * **Progress 2026-12-28:** The running service has `minimum` `0`, so it runs the phase 3 software. The release from `T1.2` does not exist yet. The image tag and the configuration files on the host were not read.
+  * **Open constraint, 2026-12-29:** The release will refuse every request without a caller token, except `GET /is_alive`. Do not deploy it before the open question about caller tokens is answered; see [Risks And Open Questions](#risks-and-open-questions).
 * [x] `T2.2` **Change:** Update Shape Shifter, and then its target models.
   * **Implementation:**
     1. Confirm in `~/config/deployment.env` which local port belongs to `shape-shifter.sead.se`, and note the current ref.
@@ -441,8 +444,8 @@ The last comparison is for staging. In the rehearsal, it can be left out.
 
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
-| Area 1: Policy file | In progress | The phase 3 release | `T1.1` done 2026-12-28, not committed. `T1.2`: documentation updated; pull request and release remain |
-| Area 2: Running services | In progress | Gate 3, Area 1 | `T2.2` checked 2026-12-28. `T2.1` waits for the `T1.2` release; the `T2.3` setting is not read |
+| Area 1: Policy file | In progress | The phase 3 release | `T1.1` done; merged into `dev` 2026-12-29. `T1.2`: documentation merged; promotion and release remain |
+| Area 2: Running services | In progress | Gate 3, Area 1 | `T2.2` checked 2026-12-28. `T2.1` waits for the `T1.2` release and for the answer about caller tokens; the `T2.3` setting is not read |
 | Area 3: Write and rehearse | In progress | `T1.1`; gate 6 and the release of `CR_s` for `T3.3` | `T3.2` done 2026-12-19; the plan line on #523 still needs the requirement on `CR_s`. `T3.1`: the reviewer remains. `T3.3`: gate 6 and `CR_s` are in place; needs the owner's approval |
 | Area 4: Turn on allocation | Not started | Gate 6, Areas 1 to 3 | The five taxonomy types are already on; `T4.2` is still needed for the other 60 |
 | Area 5: Deploy and pass the gate | Not started | Area 4 | |
@@ -461,7 +464,14 @@ The last comparison is for staging. In the rehearsal, it can be left out.
 
 ## Risks And Open Questions
 
-No open question changes the work.
+One open question changes the work.
+
+- **Open, 2026-12-29: How do the steps of this plan use caller tokens?** The release from `T1.2` will contain [sead_authority_service#182](https://github.com/humlab-sead/sead_authority_service/pull/182), which this plan was written without. The service then needs a token and a grant for every request except `GET /is_alive`. "Caller Access" in `docs/OPERATIONS.md` in `sead_authority_service` describes both. Decide these points before `T2.1`:
+  - `T2.1` leaves `config.yml` on the host unchanged. Without its `api_access` block and the token hashes in `~/container/.env`, the service refuses every caller.
+  - Shape Shifter 2.18.0, checked in `T2.2`, sends no token. A release with [sead_shape_shifter#1081](https://github.com/humlab-sead/sead_shape_shifter/pull/1081) must be deployed, with its token set, before `T2.1`.
+  - `V-5` reads the running service with `--url`, which sends no token. `--policy-file` can check the file on the host, but `PH7-AC-3` asks for a check of the running service.
+  - `V-3` reads `/openapi.json`, which no caller is allowed to read by default.
+  - The requests in `T5.1`, and in the rehearsal in `T3.3`, send no token. By default only the caller `shape-shifter` may resolve, confirm and associate.
 
 - **Projects could deliver before their checklist.** When allocation is on, a project with a saved pair can run a delivery if the registration token is set. It would not make SEAD inconsistent, but it fixes the scope name and the registered keys for good. Recommendation: set the token only when the first project reaches step 6 of its checklist. Whether it is set now was not checked. [Set Up the SIMS Integration](../../OPERATIONS.md#set-up-the-sims-integration) has a check that changes nothing. If it is set, tell the project users to wait.
 - **The test does not use Shape Shifter.** The gate proves allocation, the policy and the coverage check on the real systems. Deliveries from Shape Shifter are proved on disposable databases in phase 3, and on the real ones with the first project in phase 8.
