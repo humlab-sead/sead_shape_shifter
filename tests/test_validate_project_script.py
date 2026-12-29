@@ -229,9 +229,51 @@ class TestMarkdownReport:
 
         cli_result = CliRunner().invoke(validate_project.main, [str(project_file), option, "report"])
 
-        assert cli_result.exit_code == 0
+        assert cli_result.exit_code == 1
         assert "# Validation report" in cli_result.output
         assert "### Error - `COLUMN_NOT_FOUND`" in cli_result.output
+
+
+class TestCliExitCodes:
+    """Tests for exit codes returned by the command-line interface."""
+
+    def test_cli_exits_0_when_all_workflows_pass(self, tmp_path: Path, monkeypatch):
+        """The CLI should return 0 when every selected workflow passes."""
+        validate_project = load_validate_project_module()
+        project_file = tmp_path / "project.yml"
+        project_file.write_text("metadata: {}\n", encoding="utf-8")
+        result = validate_project.WorkflowResult(name="structural", passed=True)
+        monkeypatch.setattr(validate_project, "setup_logging", MagicMock())
+        monkeypatch.setattr(validate_project, "load_project", MagicMock())
+        monkeypatch.setattr(validate_project, "run_workflows", MagicMock(return_value={"structural": result}))
+
+        cli_result = CliRunner().invoke(validate_project.main, [str(project_file)])
+
+        assert cli_result.exit_code == 0
+
+    def test_cli_exits_2_when_project_file_is_missing(self, tmp_path: Path):
+        """The CLI should return 2 when the project file does not exist."""
+        validate_project = load_validate_project_module()
+        missing_file = tmp_path / "missing.yml"
+
+        cli_result = CliRunner().invoke(validate_project.main, [str(missing_file)])
+
+        assert cli_result.exit_code == 2
+        assert f"Project file not found: {missing_file.resolve()}" in cli_result.output
+
+    def test_cli_exits_1_when_project_load_fails(self, tmp_path: Path, monkeypatch):
+        """The CLI should return 1 when the project cannot be loaded."""
+        validate_project = load_validate_project_module()
+        project_file = tmp_path / "project.yml"
+        project_file.write_text("name: broken\n", encoding="utf-8")
+        monkeypatch.setattr(validate_project, "setup_logging", MagicMock())
+        monkeypatch.setattr(validate_project, "load_project", MagicMock(side_effect=ValueError("broken project")))
+        monkeypatch.setattr(validate_project.logger, "exception", MagicMock())
+
+        cli_result = CliRunner().invoke(validate_project.main, [str(project_file)])
+
+        assert cli_result.exit_code == 1
+        assert "Failed to load project file: broken project" in cli_result.output
 
 
 class TestExecute:

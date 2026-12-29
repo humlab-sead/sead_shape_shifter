@@ -16,7 +16,7 @@ from backend.app.mappers.entity_config_mapper import EntityConfigMapper, EntityC
 from backend.app.models.shapeshift import ColumnInfo, PreviewResult
 from backend.app.services.project_service import ProjectService, get_project_service
 from backend.app.utils.caches import ShapeShiftCache, ShapeShiftProjectCache
-from src.exceptions import FunctionalDependencyError, MissingBusinessKeyError
+from src.exceptions import FunctionalDependencyError, MissingBusinessKeyError, SQLColumnMismatchError
 from src.model import ShapeShiftProject, TableConfig
 from src.normalizer import ShapeShifter
 from src.specifications.constraints import ConstraintIssue, ForeignKeyConstraintViolation, ForeignKeyNullConstraintViolation
@@ -282,6 +282,7 @@ class ShapeShiftService:
             ForeignKeyConstraintViolation,
             ForeignKeyNullConstraintViolation,
             MissingBusinessKeyError,
+            SQLColumnMismatchError,
         ):
             raise
 
@@ -459,6 +460,7 @@ class ShapeShiftService:
             ForeignKeyConstraintViolation,
             ForeignKeyNullConstraintViolation,
             MissingBusinessKeyError,
+            SQLColumnMismatchError,
         ):
             raise
 

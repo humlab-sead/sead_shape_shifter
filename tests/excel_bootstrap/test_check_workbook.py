@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from loguru import logger
 
-from src.excel_bootstrap import CheckedSheet, CheckResult, ColumnReference, check_workbook
+from src.excel_bootstrap import CheckedSheet, CheckResult, ColumnReference, build_project, check_workbook
 from src.issues import CoreIssue
 from tests.excel_bootstrap.workbook_builder import target_model, write_workbook
 
@@ -83,6 +83,84 @@ def test_valid_workbook_returns_every_sheet_with_unchanged_values(tmp_path: Path
             references=[],
         ),
     ]
+
+
+def test_sheet_and_wildcard_ignores_are_omitted_from_the_project(tmp_path: Path, logged: list[str]) -> None:
+    sheets: dict[str, list[list[Any]]] = {
+        "site": [
+            ["system_id", "site_id", "region_id", "name", "review_note", "helper_note"],
+            [1, 10, 1, "Site A", "check later", "private"],
+        ],
+        "region": [["system_id", "region_id", "review_note"], [1, 20, "check later"]],
+    }
+    options: str = "ignore:\n  columns:\n    site: [helper_note]\n    wildcard: [review_note]\n"
+
+    result = run(tmp_path, sheets, options)
+
+    assert not result.errors
+    assert codes(result.warnings) == ["COLUMN_IGNORED", "COLUMN_IGNORED", "COLUMN_IGNORED"]
+    assert [sheet.columns for sheet in result.sheets] == [
+        ["system_id", "site_id", "region_id", "name"],
+        ["system_id", "region_id"],
+    ]
+    assert [sheet.rows for sheet in result.sheets] == [[[1, 10, 1, "Site A"]], [[1, 20]]]
+    site = next(entity for entity in build_project(result.sheets, target_model()) if entity.name == "site")
+    assert site.columns == ["system_id", "site_id", "region_id", "name"]
+    assert logged == [f"{issue.code}: {issue.message}" for issue in result.warnings]
+
+
+def test_missing_named_sheet_and_column_block_but_wildcard_columns_may_be_absent(tmp_path: Path) -> None:
+    workbook = {"site": [["system_id", "site_id", "name"], [1, 10, "Site A"]]}
+    missing_entries = run(
+        tmp_path,
+        workbook,
+        "ignore:\n  columns:\n    missing: [review_note]\n    site: [unknown_column]\n",
+    )
+
+    assert codes(missing_entries.errors) == ["OPTIONS_UNKNOWN_SHEET", "OPTIONS_UNKNOWN_COLUMN"]
+
+    wildcard_absent = run(tmp_path, workbook, "ignore:\n  columns:\n    wildcard: [review_note]\n")
+
+    assert not wildcard_absent.errors
+    assert wildcard_absent.sheets[0].columns == ["system_id", "site_id", "name"]
+
+
+def test_protected_columns_cannot_be_ignored(tmp_path: Path) -> None:
+    result = run(
+        tmp_path,
+        {"site": [["system_id", "site_id", "region_id", "method_id"], [1, 10, 20, 30]]},
+        "ignore:\n  columns:\n    site: [system_id, site_id, region_id, method_id]\n",
+    )
+
+    assert codes(result.errors) == ["OPTIONS_PROTECTED_COLUMN"] * 4
+    assert [issue.column for issue in result.errors] == ["system_id", "site_id", "region_id", "method_id"]
+
+
+def test_required_target_model_column_cannot_be_ignored(tmp_path: Path) -> None:
+    result = run(
+        tmp_path,
+        {"site": [["system_id", "site_id", "required_note"], [1, 10, "keep"]]},
+        "ignore:\n  columns:\n    site: [required_note]\n",
+        site={
+            "target_table": "tbl_sites",
+            "public_id": "site_id",
+            "columns": {"required_note": {"required": True}},
+        },
+    )
+
+    assert codes(result.errors) == ["OPTIONS_REQUIRED_COLUMN"]
+    assert result.errors[0].column == "required_note"
+
+
+def test_wildcard_sheet_conflicts_with_global_wildcard_option(tmp_path: Path) -> None:
+    result = run(
+        tmp_path,
+        {"wildcard": [["system_id", "wildcard_id", "name"], [1, 10, "a"]]},
+        "ignore:\n  columns:\n    wildcard: [review_note]\n",
+        wildcard={"target_table": "tbl_wildcard", "public_id": "wildcard_id"},
+    )
+
+    assert codes(result.errors) == ["OPTIONS_WILDCARD_SHEET"]
 
 
 BROKEN_SHEETS: dict[str, list[list[Any]]] = {

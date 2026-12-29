@@ -22,6 +22,13 @@ def unnest(entity: str, table: pd.DataFrame, table_cfg: TableConfig) -> pd.DataF
     var_name: str = unnest_config.var_name or "variable"
     value_name: str = unnest_config.value_name or "value"
 
+    if var_name == value_name:
+        raise ValueError(f"{entity}[unnesting]: `var_name` and `value_name` must be different.")
+
+    conflicting_id_vars = {name for name in (var_name, value_name) if name in id_vars}
+    if conflicting_id_vars:
+        raise ValueError(f"{entity}[unnesting]: Output names must not match `id_vars`: {sorted(conflicting_id_vars)}.")
+
     if value_name and value_name in table.columns:
         logger.debug(f"{entity}[unnesting]: is melted already, skipping unnesting")
         return table

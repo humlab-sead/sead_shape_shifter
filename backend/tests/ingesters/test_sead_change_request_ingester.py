@@ -1496,6 +1496,40 @@ class TestSeadChangeRequestIngesterValidation:
         assert not list(tmp_path.iterdir())
 
     @pytest.mark.asyncio
+    async def test_validation_with_standin_reports_unchecked_sims_identity_checks(self, tmp_path):
+        """A simulated validation explains which SIMS decisions it did not check."""
+        sims_client = FakeSimsClient(binding_set_state="proposed", target_id=501)
+        ingester = SeadChangeRequestIngester(
+            IngesterConfig(
+                host="localhost",
+                port=5432,
+                dbname="test_db",
+                user="test_user",
+                output_folder=str(tmp_path),
+                extra=with_tracked_rows(
+                    {
+                        "tables": {"sample": pd.DataFrame({"sample_id": [None]})},
+                        "target_model": minimal_target_model(sample={"role": "fact", "public_id": "sample_id"}),
+                        "submission_context": minimal_submission_context(),
+                        "sims_client": sims_client,
+                        "dry_run": True,
+                    }
+                ),
+            )
+        )
+
+        result = await validate_bundle(ingester)
+
+        assert result.is_valid is True, result.errors
+        assert any(
+            "did not check whether SIMS would reuse existing identities, accept the business-key contract or batch, "
+            "or require Binding Set confirmation" in info
+            for info in result.infos
+        )
+        assert not sims_client.reject_calls
+        assert not list(tmp_path.iterdir())
+
+    @pytest.mark.asyncio
     async def test_validate_reports_outcome_counts_for_existing_rows_with_mutable_field_scope(self):
         """Validation infos should include no-op and allowed-update counts based on configured mutable fields."""
         ingester = SeadChangeRequestIngester(

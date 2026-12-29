@@ -4,6 +4,7 @@ import csv
 import json
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -14,7 +15,7 @@ import pytest
 
 from backend.app.clients.sims_client import SimsClient
 from backend.app.core.config import Settings
-from backend.app.models.sims import ChangeDetectionRequest
+from backend.app.models.sims import CapabilitiesResponse, ChangeDetectionRequest, EntityCapabilityResponse
 from backend.app.services import change_request_dry_run as dry_run_module
 from backend.app.services.change_request_dry_run import (
     DryRunTargetChecker,
@@ -25,7 +26,11 @@ from backend.app.services.change_request_dry_run import (
     reserve_dry_run_folder,
     write_request_files,
 )
-from backend.app.services.ingester_runtime import SeadChangeRequestSimsAdapter, use_dry_run_dependencies
+from backend.app.services.ingester_runtime import (
+    SeadChangeRequestSimsAdapter,
+    use_dry_run_dependencies,
+    use_validation_dependencies,
+)
 from ingesters.sead_change_request.contracts import SimsResolveItem, SubmissionContext, TrustedProjectContext
 from ingesters.sead_change_request.input_resolution import TRUSTED_PROJECT_CONTEXT_KEY
 
@@ -308,6 +313,71 @@ class TestUseDryRunDependencies:
         # The trusted business keys reach the adapter, as in a normal run.
         assert [entry["path"] for entry in transport.exchanges] == ["/identity/scope-contracts", "/identity/resolve"]
         assert not sead.calls
+
+
+class TestUseValidationDependencies:
+    """Validation keeps the live capability check and simulates all other identity work."""
+
+    @pytest.mark.asyncio
+    async def test_only_capabilities_reach_the_live_client_and_sequences_use_placeholders(self) -> None:
+        capabilities = CapabilitiesResponse(
+            version="1.0",
+            entities=[
+                EntityCapabilityResponse(
+                    entity_type="site",
+                    entity_subtype="shared_metadata",
+                    bind_existing=False,
+                    allocate_new=False,
+                    auto_confirm=False,
+                    accept_uuid=False,
+                )
+            ],
+        )
+
+        class LiveCapabilitiesClient:
+            """Record the only request Validate may send to SIMS."""
+
+            def __init__(self) -> None:
+                self.calls: list[str] = []
+
+            async def get_capabilities(self) -> CapabilitiesResponse:
+                self.calls.append("get_capabilities")
+                return capabilities
+
+        live_client = LiveCapabilitiesClient()
+        context = TrustedProjectContext(
+            project_name="pilot",
+            provider_code="SEAD",
+            provider_schema="pilot",
+            scope_name=SCOPE_NAME,
+            data_provider_id=51,
+            business_keys={"site": ("site_name",)},
+        )
+        checker = _RecordingChecker()
+        ids = PlaceholderIds()
+        transport = SimsDryRunTransport(["site"], ids)
+        settings = Settings(SIMS_SERVICE_URL="http://sims.test", SIMS_CONTRACT_REGISTRATION_TOKEN=TOKEN)
+        extra = {
+            TRUSTED_PROJECT_CONTEXT_KEY: context,
+            "target_model": SimpleNamespace(entities={"site": object()}),
+            "sims_client": live_client,
+            "collision_checker": checker,
+        }
+
+        resolved = use_validation_dependencies(extra, settings, transport, ids)
+        validation_client = resolved["sims_client"]
+        live_capabilities = await validation_client.get_capabilities()
+        await validation_client.resolve_batch([_site("A")], _context())
+        reserved = await resolved["collision_checker"].reserve_database_id("tbl_sites", "site_id")
+
+        assert live_capabilities == capabilities
+        assert [item.entity_type for item in live_capabilities.entities] == ["site"]
+        assert live_capabilities.entities[0].allocate_new is False
+        assert live_client.calls == ["get_capabilities"]
+        assert [entry["path"] for entry in transport.exchanges] == ["/identity/scope-contracts", "/identity/resolve"]
+        assert ids.is_placeholder(reserved)
+        assert not checker.calls
+        assert resolved["dry_run"] is True
 
 
 class TestFiles:

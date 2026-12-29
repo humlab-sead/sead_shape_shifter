@@ -438,15 +438,7 @@ def run_command(
 ) -> subprocess.CompletedProcess[str]:
     """Run a command in the repository and turn launch and timeout failures into WorkflowError."""
     try:
-        return subprocess.run(
-            list(command),
-            cwd=REPO_ROOT,
-            env=env,
-            text=True,
-            capture_output=True,
-            check=False,
-            timeout=timeout,
-        )
+        return subprocess.run(list(command), cwd=REPO_ROOT, env=env, text=True, capture_output=True, check=False, timeout=timeout)
     except subprocess.TimeoutExpired as error:
         raise WorkflowError(f"Command timed out after {timeout:.0f}s: {' '.join(command)}") from error
     except OSError as error:
@@ -483,12 +475,7 @@ class CommandRunner:
         """
         try:
             with subprocess.Popen(
-                list(command),
-                cwd=REPO_ROOT,
-                text=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                errors="replace",
+                list(command), cwd=REPO_ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, errors="replace"
             ) as process:
                 assert process.stdout is not None  # stdout is a pipe because PIPE was passed
                 try:
@@ -605,23 +592,7 @@ def files_changed_on_branch(runner: CommandRunner, ref: str) -> list[str]:
 def find_open_pull_request(runner: CommandRunner, *, base: str, branch: str) -> int | None:
     """Return the number of the open pull request for the branch and base, when one exists."""
     output = runner.read(
-        [
-            "gh",
-            "pr",
-            "list",
-            "--head",
-            branch,
-            "--base",
-            base,
-            "--state",
-            "open",
-            "--limit",
-            "1",
-            "--json",
-            "number",
-            "--jq",
-            ".[0].number",
-        ]
+        ["gh", "pr", "list", "--head", branch, "--base", base, "--state", "open", "--limit", "1", "--json", "number", "--jq", ".[0].number"]
     )
     lines = output.splitlines()
     return int(lines[0]) if lines and lines[0].strip().isdigit() else None
@@ -836,19 +807,7 @@ def create_pull_request(plan: Plan) -> int:
         body_path = Path(handle.name)
     try:
         url = plan.runner.change(
-            [
-                "gh",
-                "pr",
-                "create",
-                "--base",
-                plan.base,
-                "--head",
-                plan.branch,
-                "--title",
-                plan.subject,
-                "--body-file",
-                str(body_path),
-            ]
+            ["gh", "pr", "create", "--base", plan.base, "--head", plan.branch, "--title", plan.subject, "--body-file", str(body_path)]
         )
     finally:
         body_path.unlink(missing_ok=True)

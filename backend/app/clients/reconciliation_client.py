@@ -145,23 +145,28 @@ class ReconciliationQuery:
 class ReconciliationClient:
     """Client for SEAD OpenRefine reconciliation service."""
 
-    def __init__(self, base_url: str, timeout: float = 30.0):
+    def __init__(self, base_url: str, timeout: float = 30.0, *, api_token: str | None = None):
         """
         Initialize reconciliation client.
 
         Args:
             base_url: Base URL of reconciliation service
             timeout: Request timeout in seconds
+            api_token: Token sent as ``Authorization: Bearer`` with every request. No header
+                is sent when it is unset or empty.
         """
         self.base_url: str = base_url.rstrip("/")
         self.timeout: float = timeout
+        self._api_token: str | None = api_token
         self._client: httpx.AsyncClient | None = None
 
     async def _get_client(self) -> httpx.AsyncClient:
         """Get or create HTTP client."""
         if self._client is None:
             logger.debug(f"Creating new httpx.AsyncClient with timeout={self.timeout}s")
-            self._client = httpx.AsyncClient(timeout=self.timeout)
+            headers: dict[str, str] = {"Authorization": f"Bearer {self._api_token}"} if self._api_token else {}
+            # Redirects and environment proxies stay off, so the token is sent only to the configured service.
+            self._client = httpx.AsyncClient(timeout=self.timeout, headers=headers, follow_redirects=False, trust_env=False)
             logger.debug(f"Client created successfully for base_url={self.base_url}")
         return self._client
 

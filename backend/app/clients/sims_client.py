@@ -41,6 +41,7 @@ class SimsClient:
         base_url: str,
         timeout: float = 30.0,
         *,
+        api_token: str | None = None,
         contract_caller: str | None = None,
         contract_registration_token: str | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
@@ -52,6 +53,8 @@ class SimsClient:
             base_url: Base URL of sead_authority_service, e.g. 'http://localhost:8000'.
                       The client appends '/identity/...' paths automatically.
             timeout:  Request timeout in seconds.
+            api_token: Token sent as ``Authorization: Bearer`` with every request. No header
+                      is sent when it is unset or empty.
             contract_caller: Caller name sent as ``X-SIMS-Caller`` when registering
                       provider-scope business-key contracts.
             contract_registration_token: Shared secret sent as
@@ -62,6 +65,7 @@ class SimsClient:
         """
         self.base_url: str = base_url.rstrip("/")
         self.timeout: float = timeout
+        self._api_token: str | None = api_token
         self._contract_caller: str | None = contract_caller
         self._contract_registration_token: str | None = contract_registration_token
         self._transport: httpx.AsyncBaseTransport | None = transport
@@ -75,7 +79,11 @@ class SimsClient:
         """Return the shared httpx client, creating it on first use."""
         if self._client is None:
             logger.debug(f"[SIMS] Creating httpx.AsyncClient timeout={self.timeout}s base={self.base_url}")
-            self._client = httpx.AsyncClient(timeout=self.timeout, transport=self._transport)
+            headers: dict[str, str] = {"Authorization": f"Bearer {self._api_token}"} if self._api_token else {}
+            # Redirects and environment proxies stay off, so the token is sent only to the configured service.
+            self._client = httpx.AsyncClient(
+                timeout=self.timeout, transport=self._transport, headers=headers, follow_redirects=False, trust_env=False
+            )
         return self._client
 
     async def close(self) -> None:

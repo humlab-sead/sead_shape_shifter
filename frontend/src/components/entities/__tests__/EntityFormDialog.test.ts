@@ -179,14 +179,15 @@ const childStubs = {
   VAutocomplete: {
     name: 'VAutocomplete',
     props: ['modelValue', 'label', 'items', 'disabled', 'clearable', 'loading', 'itemTitle', 'itemValue'],
-    template: '<div class="v-autocomplete-stub" :data-label="label" :data-disabled="String(disabled)"><slot /></div>',
+    template:
+      '<div class="v-autocomplete-stub" :data-label="label" :data-disabled="String(disabled)"><slot name="append-inner" /><slot /></div>',
   },
   VCombobox: {
     name: 'VCombobox',
     props: ['modelValue', 'label', 'items', 'disabled'],
     methods: { focus: mockState.focusCombobox },
     template:
-      '<div class="v-combobox-stub" :data-label="label" :data-disabled="String(disabled)"><slot v-for="(item, index) in modelValue" name="chip" :item="{ raw: item, title: item }" :props="{ closable: true }" :key="index" /><slot /></div>',
+      '<div class="v-combobox-stub" :data-label="label" :data-disabled="String(disabled)"><slot v-for="(item, index) in modelValue" name="chip" :item="{ raw: item, title: item }" :props="{ closable: true }" :key="index" /><slot name="append-inner" /><slot /></div>',
   },
   ValueReferenceChip: {
     name: 'ValueReferenceChip',
@@ -468,10 +469,8 @@ async function waitForDirectForeignKeys(wrapper: ReturnType<typeof mountEntityFo
   await vi.waitFor(() => expect(mockState.getTargetModelDirectForeignKeys).toHaveBeenCalled())
   // Prior dialog instances can leave a debounced call pending, so wait for this
   // wrapper's own request to settle instead of only for the shared mock.
-  await vi.waitFor(() => {
-    const select = findSelectByLabel(wrapper, 'Direct target IDs')
-    expect(select ? select.props('loading') : false).toBe(false)
-  })
+  // The control is not rendered while loading, so read the state from the component.
+  await vi.waitFor(() => expect((wrapper.vm as any).directTargetIdsUiState).not.toBe('loading'))
   await flushPromises()
   await nextTick()
 }
@@ -1634,7 +1633,6 @@ describe('EntityFormDialog', () => {
 
     const select = findSelectByLabel(wrapper, 'Direct target IDs')
     expect(select).toBeTruthy()
-    expect(select!.props('disabled')).toBe(false)
 
     const items = select!.props('items') as Array<{ title: string; value: string; props: Record<string, unknown> }>
     expect(items.map((item) => item.title)).toEqual([
@@ -1651,22 +1649,32 @@ describe('EntityFormDialog', () => {
     expect(items.find((item) => item.value === 'weather_type')?.props.disabled).toBeUndefined()
   })
 
-  it('disables direct target IDs when the project has no target model', async () => {
-    mockState.getTargetModelDirectForeignKeys.mockResolvedValue({ state: 'not_configured', relationships: [] })
+  it.each([
+    ['the project has no target model', { state: 'not_configured', relationships: [] }],
+    ['the target model declares no direct foreign key', { state: 'resolved', relationships: [] }],
+  ])('hides direct target IDs when %s', async (_reason, response) => {
+    mockState.getTargetModelDirectForeignKeys.mockResolvedValue(response)
 
     const wrapper = mountEntityFormDialog({ mode: 'edit', entity: createLocationEntity() })
     await flushPromises()
     await waitForDirectForeignKeys(wrapper)
 
-    const select = findSelectByLabel(wrapper, 'Direct target IDs')
-    expect(select).toBeTruthy()
-    expect(select!.props('disabled')).toBe(true)
-    expect(wrapper.text()).toContain('Select a target model for this project')
+    expect(Boolean(findSelectByLabel(wrapper, 'Direct target IDs'))).toBe(false)
+    expect(wrapper.find('[data-testid="direct-target-ids"]').exists()).toBe(false)
+  })
 
-    select!.vm.$emit('update:modelValue', ['location_type'])
-    await nextTick()
+  it('still lists stored value sources when there is no direct foreign key to choose', async () => {
+    mockState.getTargetModelDirectForeignKeys.mockResolvedValue({ state: 'not_configured', relationships: [] })
 
-    expect(select!.props('modelValue')).toEqual([])
+    const wrapper = mountEntityFormDialog({ mode: 'edit', entity: createLocationEntity(mixedValueSources) })
+    await flushPromises()
+    await waitForDirectForeignKeys(wrapper)
+
+    expect(Boolean(findSelectByLabel(wrapper, 'Direct target IDs'))).toBe(false)
+    const preserved = wrapper.find('[data-testid="direct-target-ids-preserved"]')
+    expect(preserved.exists()).toBe(true)
+    expect(preserved.text()).toContain('location_type')
+    expect(preserved.text()).toContain('stale_target')
   })
 
   it('shows an error when the target model cannot be resolved or the request fails', async () => {
@@ -1779,7 +1787,6 @@ describe('EntityFormDialog', () => {
     await waitForDirectForeignKeys(wrapper)
 
     const select = findSelectByLabel(wrapper, 'Direct target IDs')
-    expect(select!.props('disabled')).toBe(false)
     expect(select!.props('modelValue')).toEqual(['location_type'])
 
     const text = wrapper.text()
@@ -1801,7 +1808,7 @@ describe('EntityFormDialog', () => {
     expect(savedPayload.entity_data.depends_on).toEqual(locationDependsOn)
   })
 
-  it('disables direct target IDs while the metadata request is pending', async () => {
+  it('hides direct target IDs until the metadata request returns', async () => {
     let resolveDirectForeignKeys: ((value: TargetModelDirectForeignKeysResponse) => void) | undefined
     mockState.getTargetModelDirectForeignKeys.mockImplementation(
       () =>
@@ -1810,21 +1817,19 @@ describe('EntityFormDialog', () => {
         })
     )
 
-    const wrapper = mountEntityFormDialog({ mode: 'edit', entity: createLocationEntity() })
+    const wrapper = mountEntityFormDialog({ mode: 'edit', entity: createLocationEntity(mixedValueSources) })
     await flushPromises()
-    await vi.waitFor(() => expect(mockState.getTargetModelDirectForeignKeys).toHaveBeenCalled())
+    await vi.waitFor(() => expect((wrapper.vm as any).directForeignKeysLoading).toBe(true))
     await nextTick()
 
-    const pendingSelect = findSelectByLabel(wrapper, 'Direct target IDs')
-    expect(pendingSelect).toBeTruthy()
-    expect(pendingSelect!.props('disabled')).toBe(true)
-    expect(pendingSelect!.props('loading')).toBe(true)
+    expect(Boolean(findSelectByLabel(wrapper, 'Direct target IDs'))).toBe(false)
+    expect(wrapper.find('[data-testid="direct-target-ids"]').exists()).toBe(false)
 
     resolveDirectForeignKeys?.({ state: 'resolved', relationships: directFkRelationships })
     await flushPromises()
     await nextTick()
 
-    expect(pendingSelect!.props('disabled')).toBe(false)
+    expect(findSelectByLabel(wrapper, 'Direct target IDs')).toBeTruthy()
   })
 
   it('uses the shape of a valid YAML edit for subsequent saves', async () => {
@@ -2692,5 +2697,95 @@ describe('EntityFormDialog', () => {
     expect(saveButton?.element.disabled).toBe(true)
     vi.mocked(api.excelMetadata.fetch).mockReset()
     vi.mocked(api.excelMetadata.fetch).mockResolvedValue({ sheets: [], columns: [] })
+  })
+
+  it('shows the validation message for an invalid entity name', async () => {
+    const wrapper = mountEntityFormDialog()
+    await flushPromises()
+
+    const nameField = findTextFieldByLabel(wrapper, 'Entity Name *')!
+    await nameField.find('input').setValue('My Site')
+    await flushPromises()
+    await nextTick()
+
+    expect(nameField.text()).toContain('Name must be lowercase snake_case')
+  })
+
+  it('shows the validation message for a missing data source', async () => {
+    const { VAutocomplete: _stubbed, ...stubs } = childStubs
+    const query = createEntity('query_result', {
+      type: 'sql',
+      query: 'select 1',
+      public_id: 'query_result_id',
+      keys: [],
+    })
+    const wrapper = mountEntityFormDialog({ mode: 'edit', entity: query }, stubs)
+    await flushPromises()
+
+    await wrapper.findComponent(components.VForm).vm.validate()
+    await flushPromises()
+
+    const dataSourceField = wrapper
+      .findAllComponents(components.VAutocomplete)
+      .find((component) => component.props('label') === 'Data Source *')!
+    expect(dataSourceField.text()).toContain('This field is required')
+  })
+
+  it.each([
+    ['fixed', fixedEntity, 'Business keys select produced fields but do not add grid columns'],
+    ['merged', mergedEntity, 'Leave empty to keep the full union returned by all branches'],
+  ])('explains the Columns field of a %s entity in a tooltip', async (_type, entity, help) => {
+    const wrapper = mountEntityFormDialog({ mode: 'edit', entity })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="columns-help"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain(help)
+  })
+
+  it('explains the parent reference column in a tooltip on Source Entity', async () => {
+    const child = createEntity('child', {
+      type: 'entity',
+      source: 'abundance_source',
+      public_id: 'child_id',
+      keys: ['sample_name'],
+      columns: ['sample_name'],
+    })
+    const wrapper = mountEntityFormDialog({ mode: 'edit', entity: child })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="source-entity-help"]').exists()).toBe(true)
+    expect(wrapper.text().replace(/\s+/g, ' ')).toContain('Selecting abundance_id in Columns adds a parent reference')
+    expect(wrapper.find('[data-testid="columns-help"]').exists()).toBe(false)
+  })
+
+  it.each([
+    ['Deduplication Columns', 'drop_duplicates', 'Drop Duplicates'],
+    ['Columns to Check for Empty Values', 'drop_empty_rows', 'Drop Empty Rows'],
+  ])('shows "All columns" in an empty %s field only while its option is on', async (label, option, checkboxLabel) => {
+    const { VCombobox: _stubbed, ...stubs } = childStubs
+    const child = createEntity('child', {
+      type: 'entity',
+      source: 'abundance_source',
+      public_id: 'child_id',
+      keys: [],
+      columns: ['sample_name'],
+      [option]: true,
+    })
+    const wrapper = mountEntityFormDialog({ mode: 'edit', entity: child }, stubs)
+    await flushPromises()
+
+    const field = wrapper
+      .findAllComponents(components.VCombobox)
+      .find((component) => component.props('label') === label)!
+    expect(field.find('input').attributes('placeholder')).toBe('All columns')
+
+    const checkbox = wrapper
+      .findAllComponents(components.VCheckbox)
+      .find((component) => component.props('label') === checkboxLabel)!
+    checkbox.vm.$emit('update:modelValue', false)
+    await flushPromises()
+    await nextTick()
+
+    expect(field.find('input').attributes('placeholder')).toBeUndefined()
   })
 })

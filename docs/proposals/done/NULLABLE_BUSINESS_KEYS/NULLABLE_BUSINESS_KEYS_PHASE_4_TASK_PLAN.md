@@ -68,7 +68,7 @@ Acceptance criteria:
 - The SIMS contract and SIMS itself.
 - Frontend form support. The YAML editor gets completion from the regenerated schema; `frontend/src/types/entity.ts` and `EntityFormDialog.vue` are not changed.
 - Migrating `Strucke_zenodo_v3_MS` or any other project.
-- Changing what `drop_empty_rows` treats as empty (issue #955).
+- Changing what `drop_empty_rows` treats as empty was outside this phase; follow-up fix [#955](https://github.com/humlab-sead/sead_shape_shifter/issues/955) now treats whitespace-only text as empty when the default string handling is enabled.
 
 **Affected:** Core (`src/business_keys.py`, `src/model.py`, `src/normalizer.py`, `src/validators/data_validators.py`, `src/specifications/entity.py`), backend (entity model, YAML service, data validation orchestrator, project data provider service, ingester runtime), the Change Request ingester (contracts, input resolution, ingester), generated schema, tests and documentation.
 

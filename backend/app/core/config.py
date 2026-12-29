@@ -5,7 +5,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Import version from package
@@ -90,6 +90,8 @@ class Settings(BaseSettings):
     # Services
     RECONCILIATION_SERVICE_URL: str = "http://localhost:8000"
     SIMS_SERVICE_URL: str = "http://localhost:8000"  # sead_authority_service base URL for /identity endpoints
+    # Token that identifies Shape Shifter to sead_authority_service, for reconciliation and /identity. Not the registration token below.
+    AUTHORITY_SERVICE_TOKEN: SecretStr | None = None
     SIMS_CONTRACT_CALLER: str = "shape-shifter"  # X-SIMS-Caller for provider-scope contract registration
     SIMS_CONTRACT_REGISTRATION_TOKEN: str | None = None  # X-SIMS-Caller-Token; unset keeps registration closed
     LINK_TRIAL_MAX_OUTPUT_ROWS: int = Field(default=1_000_000, ge=1)
@@ -275,6 +277,12 @@ class Settings(BaseSettings):
     def resolver_allowed_env_vars(self) -> frozenset[str]:
         """Return the set of environment variable names the resolver may expand."""
         return frozenset(name.strip() for name in self.RESOLVER_ALLOWED_ENV_VARS.split(",") if name.strip())
+
+    @property
+    def authority_service_token(self) -> str | None:
+        """Return the Authority Service token, or None when it is unset or blank."""
+        token: str = self.AUTHORITY_SERVICE_TOKEN.get_secret_value().strip() if self.AUTHORITY_SERVICE_TOKEN else ""
+        return token or None
 
     @property
     def reconciliation_service_url(self) -> str:

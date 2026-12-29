@@ -9,7 +9,8 @@ The diagrams follow the current implementation in `ingester.py`, `preparation.py
 - the private `_validate_bundle()` and `_ingest_bundle()` methods reuse the same preparation path for an already prepared `SourceTableBundle`
 - the preparation path ends after identity resolution, PK/FK target projection, package assembly, and direct-FK and tracked-row diagnostics
 - Validate and Dispatch share the post-preparation checks: preconditions, target collision checks, and in-memory deploy rendering
-- Dispatch stages the complete bundle, confirms a proposed Binding Set, optionally associates the change request name, and then publishes the bundle; Validate never reserves a folder, writes files, confirms a set, or associates a change request name
+- Project Validate reads live SIMS capabilities but sends other identity operations to a local stand-in; it does not create or reject a Binding Set, call `nextval`, reserve a folder, or write files
+- Dispatch uses live SIMS for identity operations, stages the complete bundle, confirms a proposed Binding Set, optionally associates the change request name, and then publishes the bundle
 
 ## Public Table Input Flow
 
@@ -115,7 +116,7 @@ sequenceDiagram
 
         opt An exception occurs after SIMS returned a proposed set
             Prep->>Orch: reject_binding_set(binding_set_uuid) once
-            Note right of Prep: Includes BindingSetRunInterrupted.<br/>The reject outcome is added as a note<br/>on the re-raised exception.
+            Note right of Prep: Dispatch only, when live SIMS<br/>returned a proposed set.<br/>The reject outcome is added as a note<br/>on the re-raised exception.
         end
 
         Prep-->>Ingester: PreparationResult
@@ -124,7 +125,7 @@ sequenceDiagram
 
 ## Validate Flow
 
-This sequence shows how `_validate_bundle()` turns the shared preparation result into a `ValidationResult`.
+This sequence shows how the backend project Validate path turns its stand-in-backed preparation result into a `ValidationResult`.
 
 ```mermaid
 sequenceDiagram
@@ -133,11 +134,20 @@ sequenceDiagram
     participant Ingester as SeadChangeRequestIngester
     participant Prep as Shared preparation flow
     participant Checks as Shared package checks
-    participant SIMS as SIMS client
+    participant SIMS as Live SIMS capabilities
+    participant StandIn as Local SIMS stand-in
     participant Result as ValidationResult
 
     Caller->>Ingester: validate_tables(tables) or _validate_bundle(bundle)
     Ingester->>Prep: _prepare_change_request(bundle)
+    opt Planned identity work requires SIMS operations
+        Prep->>SIMS: Read /identity/capabilities
+        SIMS-->>Prep: Entity capabilities
+        opt Capability preflight passes
+            Prep->>StandIn: Register contracts and resolve rows locally
+            StandIn-->>Prep: Placeholder IDs and simulated Binding Set
+        end
+    end
     Prep-->>Ingester: PreparationResult
 
     alt Input resolution fails
@@ -153,16 +163,7 @@ sequenceDiagram
                 Ingester->>Result: add check diagnostics and mark invalid
             end
         end
-        opt Binding Set is proposed and this is not a dry run
-            Ingester->>SIMS: reject_binding_set(binding_set_uuid) once
-            SIMS-->>Ingester: BindingSetRejection
-            alt Reject succeeded
-                Ingester->>Result: add rejection message to infos
-            else Reject failed
-                Ingester->>Result: add rejection message to errors
-            end
-        end
-        Note right of Ingester: is_valid is true only when errors is empty.<br/>Validate never reserves a folder, writes files,<br/>confirms a set, or associates a change request name.
+        Note right of Ingester: is_valid is true only when errors is empty.<br/>Validate sends no identity-changing request to SIMS,<br/>calls no nextval, and writes no files.
         Result-->>Caller: ValidationResult
     end
 ```

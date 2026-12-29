@@ -237,7 +237,9 @@
           :model-value="draft.notes"
           data-testid="pane-notes"
           label="Notes (optional)"
-          rows="2"
+          rows="1"
+          auto-grow
+          max-rows="3"
           density="compact"
           variant="outlined"
           class="mt-3"

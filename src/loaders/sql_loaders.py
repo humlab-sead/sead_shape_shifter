@@ -14,6 +14,7 @@ from loguru import logger
 from sqlalchemy import create_engine, text
 from sqlparse.tokens import Comment, Keyword, Literal
 
+from src.exceptions import SQLColumnMismatchError
 from src.loaders.driver_metadata import DriverSchema, FieldMetadata
 from src.model import DataSourceConfig, TableConfig
 from src.path_resolution import require_path_in_roots
@@ -157,11 +158,11 @@ class SqlLoader(DataLoader):
                 source_backed_columns: list[str] = [column for column in configured_columns if column not in derived_columns]
                 missing_columns: list[str] = [column for column in source_backed_columns if column not in detected_columns]
                 if missing_columns:
-                    raise ValueError(
-                        f"[{table_cfg.entity_name}] Auto-detected SQL columns do not satisfy stored schema. "
-                        f"Stored columns: {configured_columns}. Query-backed columns: {source_backed_columns}. "
-                        f"Missing from detected columns: {missing_columns}. Detected columns: {detected_columns}. "
-                        "Sync the entity columns before executing the workflow."
+                    raise SQLColumnMismatchError(
+                        entity_name=table_cfg.entity_name,
+                        configured_columns=source_backed_columns,
+                        missing_columns=missing_columns,
+                        detected_columns=detected_columns,
                     )
 
                 logger.info(f"[{table_cfg.entity_name}] Auto-detect columns confirmed query result satisfies stored schema.")

@@ -18,6 +18,7 @@ This guide covers setting up, running, modifying, and validating the codebase da
 - Podman and `podman-compose` (for containerized runs; see [deployment/container/README.md](../deployment/container/README.md))
 - Java JRE (`default-jre-headless`) — required to query MS Access sources via UCanAccess
 - PostgreSQL — required when using SQL data sources
+- `rtk` — optional shell-command wrapper; commands work without it
 
 ---
 

@@ -29,6 +29,8 @@
             "approveResponse": false
         }
     },
+    "chat.persistentProgressVerbosity": "compact",
+    "chat.persistentProgress": "off",
     "chat.viewSessions.orientation": "stacked",
     "editor.hover.delay": 1400,
     "editor.minimap.enabled": false,

@@ -1,7 +1,7 @@
 model:
   name: SEAD Clearinghouse Extended
   format_version: "1"
-  version: 2.12.2
+  version: 2.14.0
   description: SEAD archaeological research data model with enhanced spatial, dating, and metadata coverage
 
 entities:
@@ -420,6 +420,80 @@ entities:
     unique_sets:
       - [sampling_context]
 
+  sample_desc_type_context:
+    role: bridge
+    required: false
+    description: Links a sample description type to a sampling context.
+    domains: [core, sample-metadata]
+    target_table: tbl_sample_description_sample_group_contexts
+    public_id: sample_description_sample_group_context_id
+    unique_sets:
+      - [sample_description_type_id, sampling_context_id]
+    columns:
+      sample_description_type_id:
+        type: integer
+        nullable: true
+      sampling_context_id:
+        type: integer
+        nullable: true
+    foreign_keys:
+      - entity: sample_description_type
+        required: false
+      - entity: sample_group_sampling_context
+        required: false
+
+  sample_group_desc_type_context:
+    role: bridge
+    required: false
+    description: Links a sample-group description type to a sampling context.
+    domains: [core, sample-metadata]
+    target_table: tbl_sample_group_description_type_sampling_contexts
+    public_id: sample_group_description_type_sampling_context_id
+    unique_sets:
+      - [sample_group_description_type_id, sampling_context_id]
+    columns:
+      sample_group_description_type_id:
+        required: true
+        type: integer
+        nullable: false
+      sampling_context_id:
+        required: true
+        type: integer
+        nullable: false
+    foreign_keys:
+      - entity: sample_group_description_type
+        required_when:
+          has_new_rows: sample_group_desc_type_context
+      - entity: sample_group_sampling_context
+        required_when:
+          has_new_rows: sample_group_desc_type_context
+
+  sample_location_type_context:
+    role: bridge
+    required: false
+    description: Links a sample location type to a sampling context.
+    domains: [sample-metadata, spatial]
+    target_table: tbl_sample_location_type_sampling_contexts
+    public_id: sample_location_type_sampling_context_id
+    unique_sets:
+      - [sample_location_type_id, sampling_context_id]
+    columns:
+      sample_location_type_id:
+        required: true
+        type: integer
+        nullable: false
+      sampling_context_id:
+        required: true
+        type: integer
+        nullable: false
+    foreign_keys:
+      - entity: sample_location_type
+        required_when:
+          has_new_rows: sample_location_type_context
+      - entity: sample_group_sampling_context
+        required_when:
+          has_new_rows: sample_location_type_context
+
   sample_group_coordinate:
     role: fact
     required: false
@@ -781,6 +855,27 @@ entities:
         nullable: true
     unique_sets:
       - [alt_ref_type]
+
+  image_type:
+    role: classifier
+    required: false
+    description: Controlled vocabulary of image purposes, such as site photos, sample group sketches, and core photos.
+    domains: [core]
+    target_table: tbl_image_types
+    public_id: image_type_id
+    # tbl_image_types has no UUID column, so its rows cannot have a SIMS identity.
+    identity_tracking: derived
+    reconciliation: derive
+    columns:
+      image_type:
+        required: true
+        type: string
+        nullable: false
+      description:
+        type: string
+        nullable: true
+    unique_sets:
+      - [image_type]
 
   colour:
     role: classifier

@@ -2,15 +2,15 @@
 
 ## Summary
 
-This plan orders the delivery of the [cutover proposal](SEAD_IDENTITY_CUTOVER.md) and the three design proposals it sequences: the [backfill](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), the [identity lifecycle after cutover](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md) and the [project checklist](PROJECT_PROVIDER_SCOPE_CUTOVER.md). Phase N is gate N of the cutover proposal. The proposal records the decisions about the order, the freeze and regenerated change requests; this plan holds what each gate delivers and when it passes.
+This plan orders the delivery of the [cutover proposal](SEAD_IDENTITY_CUTOVER.md) and the four design proposals it sequences: the [backfill](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), the [identity snapshot change request](IDENTITY_SNAPSHOT_CHANGE_REQUEST.md), the [identity lifecycle after cutover](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md) and the [project checklist](PROJECT_PROVIDER_SCOPE_CUTOVER.md). Phase N is gate N of the cutover proposal. The proposal records the decisions about the order, the freeze and regenerated change requests; this plan holds what each gate delivers and when it passes. Phase 8 also includes the staging verification (`V-5`) for the deployed [atomic Change Request identity-confirmation feature](../done/ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION/ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION.md).
 
-Acceptance criteria name their source proposal with a prefix: `CUT` for the cutover proposal, `BF` for the backfill, `LC` for the identity lifecycle and `PS` for the project checklist. For example, `BF P-AC-1` is `P-AC-1` of the backfill proposal.
+Acceptance criteria name their source proposal with a prefix: `CUT` for the cutover proposal, `BF` for the backfill, `IS` for the identity snapshot, `LC` for the identity lifecycle, `PS` for the project checklist and `ACR` for the atomic Change Request identity-confirmation proposal. For example, `BF P-AC-1` is `P-AC-1` of the backfill proposal.
 
-The cutover proposal and the three design proposals are approved. Phases that depend on their open questions are marked as requiring a decision.
+The cutover proposal and the four design proposals are approved. Phases that depend on their open questions are marked as requiring a decision.
 
 ## Problem
 
-The work spans Shape Shifter, the Authority Service, SEAD change control and operations on staging, production and the identity database. Each proposal has its own acceptance criteria, but they only hold if the work happens in one order: SEAD and the software are ready before the freeze, the starting point S exists before the backfill, and allocation is enabled only after a clean backfill. Done out of order, SIMS allocates IDs that SEAD already uses, or registers identities that SEAD no longer matches.
+The work spans Shape Shifter, the Authority Service, SEAD change control and operations on staging and the identity database. Each proposal has its own acceptance criteria, but they only hold if the work happens in one order: SEAD and the software are ready before the freeze, staging is in state S before the backfill, and allocation is enabled only after a clean backfill. Done out of order, SIMS allocates IDs that SEAD already uses, or registers identities that SEAD no longer matches.
 
 ## Scope
 
@@ -18,8 +18,9 @@ This plan covers the eight gates, from recorded decisions to enabling projects o
 
 It does not cover:
 
-- work after the last project is enabled, including [Allow new classifier rows](../ALLOW_NEW_CLASSIFIER_ROWS.md), which follows gate 7 as its own work
+- work after the last project is enabled, including [Allow new classifier rows](../future/ALLOW_NEW_CLASSIFIER_ROWS.md), which follows gate 7 as its own work
 - automatic reruns and resubmission (see the lifecycle proposal's Non-Goals)
+- production, including how and when it is updated (cutover proposal, "Staging and production")
 - owners, dates and release scheduling, which phase 1 records but this plan does not set
 - compatibility views for the old dataset submission tables, and removal of those tables ([sead_change_control#500](https://github.com/humlab-sead/sead_change_control/issues/500))
 
@@ -30,7 +31,7 @@ Checked on 2026-12-17 unless stated otherwise:
 - Fixed IDs for tracked tables, the Bugs site realignment and the submission schema are released in `sead_change_control` v1.24.0.
 - Gate 1 passed on 2026-12-19 (Roger Mähler).
 - Gate 2 passed on 2026-12-19 (Roger Mähler). Its release is `sead_change_control` v1.26.1: the database changes of v1.26.0, a repaired dump route in `bin/deploy-staging`, and seven empty pending changes commented out of the Sqitch plans, among them the four `isotope` placeholders.
-- `sead_staging` was rebuilt on 2026-12-19 with the changes of v1.26.0 (read the same day). It has 165 changes, a UUID column on each of the 71 tracked tables, no site in `4235–5531`, no default or sequence on any tracked ID column, and every dataset has a submission. The UUID columns still have defaults. Production was not checked.
+- `sead_staging` was rebuilt on 2026-12-19 with the changes of v1.26.0 (read the same day). It has 165 changes, a UUID column on each of the 71 tracked tables, no site in `4235–5531`, no default or sequence on any tracked ID column, and every dataset has a submission. The UUID columns still had defaults then.
 - `sead_change_control` v1.26.0, with the Sqitch tag `@2026.12`, was released on 2026-12-19. A build from empty has a `NOT NULL` UUID column for each of the 71 tracked entity types, no shared UUID, and the `tbl_tracked_entity_types` and `tbl_submission_tracked_entities` tables; [#511](https://github.com/humlab-sead/sead_change_control/issues/511) is closed. It also restores the ID sequences of the four child tables in phase 2. The Sqitch verify scripts were not run.
 - AFL uses provider code `afl_sth`, row 11, in both the Shape Shifter registry and the migration (decided 2026-12-17). v1.25.0 releases it, with row 17 for `strucke` and row 18 for `skea`. [#484](https://github.com/humlab-sead/sead_change_control/issues/484) and [#485](https://github.com/humlab-sead/sead_change_control/issues/485) were closed on 2026-12-18.
 - In v1.24.0 the submission migration migrates no historical submissions ([sead_change_control#502](https://github.com/humlab-sead/sead_change_control/issues/502)). The fix, [sead_change_control#503](https://github.com/humlab-sead/sead_change_control/pull/503), is released in v1.25.0.
@@ -40,6 +41,12 @@ Checked on 2026-12-17 unless stated otherwise:
 - The backfill, the coverage check and the identity policy check are released in `sead_authority_service` v2.2.0 (`D11`, 2026-12-20). On a local copy of `sead_staging` prepared as the starting point, the backfill registered 269,524 rows and the coverage check reported nothing.
 - Gate 3 passed on 2026-12-21 after both the [Authority Service task plan](SEAD_IDENTITY_CUTOVER_PHASE_3_AUTHORITY_SERVICE_TASK_PLAN.md) and [Shape Shifter task plan](SEAD_IDENTITY_CUTOVER_PHASE_3_TASK_PLAN.md) recorded their areas complete and their release and validation evidence.
 - Gate 4 passed on 2026-12-21 (Roger Mähler). The freeze started at 16:20:41 +01:00; see the [freeze start record](freeze/FREEZE_START_STATE.md).
+- Decided 2026-12-25 and 2026-12-26 (Roger Mähler): the cutover does not touch production, because SIMS reads only staging.
+- Decided 2026-12-26 (Roger Mähler): the change request `CR_s` defines state S, instead of a dump. Phase 5 is planned again.
+- Staging and a separately built database have the same content under the same ID in all 269,524 tracked rows (read 2026-12-26).
+- Gate 5 passed on 2026-12-27 (Roger Mähler). `CR_s` is released in `sead_change_control` v1.27.0, with the tag `@2027.01`, and deployed to staging, which is in state S. The [record](starting_point/STARTING_POINT.md) has the checks.
+- Gate 6 passed on 2026-12-27 (Roger Mähler). The backfill registered the 269,524 rows of S and 71 allocators in the identity database with Authority Service v2.4.0, and the coverage check reported nothing. The [task plan](SEAD_IDENTITY_CUTOVER_PHASE_6_TASK_PLAN.md) has the checks. The end of the freeze was announced the same day.
+- Stated by the user, not independently verified: the atomic Change Request identity-confirmation feature is deployed and its SIMS policy is applied. Its staging Validate→Dispatch verification (`V-5`) remains to be recorded in phase 8.
 - Stated by the user, not rechecked here: one Authority Service instance runs, and it already uses the shared identity database. The identity schema was installed from a `dev` checkout; `schema/sql/identity/` in v2.2.0 does not differ from that commit (checked 2026-12-20). The host `identity_policy.yml` had no local changes against v2.1.0 and was replaced by the v2.2.0 file on 2026-12-20 and by the v2.3.0 file on 2026-12-21. Both operations are therefore on for the five taxonomy types before gate 7, which Roger Mähler decided to keep.
 
 ## Phase Plan
@@ -243,55 +250,57 @@ Stop all inserts into tracked tables in staging and production.
 
 Done. Gate 4 passed on 2026-12-21.
 
-### Phase 5: Starting Point
+### Phase 5: State S
 
 **Goal**
 
-Create state S, make its dump the new starting point, and give production its values.
+Release the change request `CR_s`, which defines state S, and deploy it to staging.
 
 **Focus**
 
-- drop the UUID defaults and any remaining ID defaults of the entity set
-- reset each sequence of a table outside the entity set above the table's highest ID, or to 1 for an empty table, on the finished database
-- dump the database, make the dump the starting point for SEAD builds, and replace production and every other database that must match SIMS with a copy
+- write the last IDs that a sequence still assigns, in `tbl_dataset_submissions`, as literal values
+- compare the content of staging and a build from empty by ID, and then export the snapshot M of all tracked IDs and UUIDs
+- `CR_s`: check that the tracked rows are those in M, set their UUIDs, drop the ID and UUID defaults, and reset the sequences of the other tables
+- release `CR_s` and deploy it to staging
 
 **Depends On**
 
 - phase 4 in effect
-- phase 2: the starting point check passed (`PH2-AC-8`)
 
 **Outputs**
 
-- the S dump and a production that holds its values
+- a released `CR_s`, and staging in state S
 
 **Acceptance Criteria**
 
-- `PH5-AC-1` (from `BF P-AC-8`) No ID or UUID column of the entity set has a default in S.
+- `PH5-AC-1` (from `BF P-AC-8`, `IS P-AC-4`) No ID or UUID column of the entity set has a default in S, and the backfill preconditions report nothing.
 - `PH5-AC-2` (from `BF P-AC-10`) Every sequence of a table outside the entity set returns a next value above the table's highest ID, or 1 for an empty table.
-- `PH5-AC-3` (from `BF P-AC-9`) Two databases built from the S dump hold the same value in every ID and UUID column of the entity set.
-- `PH5-AC-4` (from `CUT P-AC-5`) Production holds the same value as S in every ID and UUID column of the entity set.
-- `PH5-AC-5` (from `CUT P-AC-1`) A later change request deploys on a build from the S dump.
+- `PH5-AC-3` (from `BF P-AC-9`, `IS P-AC-1`) Two builds from empty that include `CR_s`, and staging, hold exactly the IDs and UUIDs in M.
+- `PH5-AC-5` (from `CUT P-AC-1`, `IS P-AC-5`) A later change request deploys on a build that includes `CR_s`. One that requires `CR_s` is refused on a database without it.
+- `PH5-AC-6` (from `IS P-AC-2`) `CR_s` changes nothing and names the rows when the database and M do not have the same tracked IDs.
+- `PH5-AC-7` (from `IS P-AC-7`) Before M is exported, each tracked ID belongs to the same row in staging and in a build from empty.
+- `PH5-AC-8` (from `IS P-AC-6`) Removing a dataset and its tracked rows from the old changes and from M changes no other tracked ID or UUID in a build from empty.
+
+`PH5-AC-4` (from `CUT P-AC-5`) was removed on 2026-12-25, and `CUT P-AC-5` on 2026-12-26.
 
 **Validation Milestones**
 
 - `VM-8` Checks on S for defaults and sequences. Covers `PH5-AC-1`, `PH5-AC-2`.
-- `VM-9` Compare two builds from the dump, and production with S, on the ID and UUID columns of the entity set. Covers `PH5-AC-3`, `PH5-AC-4`.
-- `VM-10` Deploy one later change request on a build from the dump. Covers `PH5-AC-5`.
+- `VM-9` Compare two builds from empty and staging with M, and a build with a removed dataset with the reduced M. Covers `PH5-AC-3`, `PH5-AC-8`.
+- `VM-10` Deploy one later change request on a build that includes `CR_s`, and on one without it. Covers `PH5-AC-5`.
+- `VM-20` Compare content by ID, and deploy `CR_s` on databases with an extra and a missing row. Covers `PH5-AC-6`, `PH5-AC-7`.
 
 **Task-Plan Handoff**
 
-- The sequence reset is not a step in the Sqitch plan.
-- Older starting points no longer give databases that match SIMS.
-- Make the S dump the way the phase 2 starting point check proved, with `bin/deploy-staging` from v1.26.1 or later. Older versions can destroy the source database on restore.
-  - Create: `./bin/deploy-staging --host <host> --port <port> --user <user> --create-snapshot --source <database>`. It writes `starting_point/<database>_<YYYYMMDD>.sql.gz`.
-  - Restore: `./bin/deploy-staging --host <host> --port <port> --user <user> --create-database --source-type dump --source <dump file> --target-db-name <name>`, with `--deploy-to-tag <tag>` to deploy later changes or `--deploy-starting-point` to restore only.
-  - Roles must already exist on the target server, and database-level grants are not in the dump. Some `facet` changes refuse a database whose name does not start with `sead_staging`.
-- Replacing production loses any data that only production holds. Before it is replaced, check whether production holds data that change control does not produce, and move that data into change requests (cutover open question on S).
-- Immediately before replacing production, run the count/highest-ID comparison described in the [phase 4 task plan](SEAD_IDENTITY_CUTOVER_PHASE_4_TASK_PLAN.md), comparing the current production query with `freeze/start_production.csv`.
+- An ID that belongs to different rows in two databases stops the work until its cause is corrected.
+- `CR_s` replaces the unpushed change `20261225_DDL_DROP_TRACKED_DEFAULTS`. It is the only change under its tag.
+- Immediately before M is exported and before `CR_s` is deployed to staging, run the count/highest-ID comparison described in the [phase 4 task plan](SEAD_IDENTITY_CUTOVER_PHASE_4_TASK_PLAN.md), comparing the current staging query with `freeze/start_staging.csv`.
+- Some `facet` changes refuse a database whose name does not start with `sead_staging`.
+- A dump of S is optional.
 
 **Readiness**
 
-Ready for a task plan. The starting point check in phase 2 passed (`PH2-AC-8`).
+Done. Gate 5 passed on 2026-12-27. See the [task plan](SEAD_IDENTITY_CUTOVER_PHASE_5_TASK_PLAN.md).
 
 ### Phase 6: Backfill
 
@@ -303,7 +312,7 @@ Copy every identity in S into the identity database in one run, and initialize t
 
 - before the run: record the identity database contents and the enabled identity policy operations; compare the installed identity schema with the release
 - before the run: regenerate the entity set from the current target model and schema reference, and compare it with the committed file
-- run the backfill on S and the real identity database
+- run the backfill on staging, which is in state S, and the real identity database
 - end the freeze
 
 **Depends On**
@@ -319,25 +328,26 @@ Copy every identity in S into the identity database in one run, and initialize t
 
 - `PH6-AC-1` (from `BF P-AC-1`, `BF P-AC-2`) Every row of every entity in the set has exactly one `materialized` identity with its primary key as `aggregate_id` and its UUID as `tracked_identity_uuid`.
 - `PH6-AC-2` (from `BF P-AC-3`) Every entity type in the set has an allocator whose next ID is above its table IDs, sequence value and SIMS IDs.
-- `PH6-AC-3` (from `BF P-AC-6`) The coverage check is clean.
-- `PH6-AC-4` (from `CUT P-AC-2`) No tracked row was inserted in staging or production between the start of the freeze and the end of the backfill.
+- `PH6-AC-3` (from `BF P-AC-6`, `IS P-AC-3`) The coverage check is clean, and SIMS has no identity that is not in M.
+- `PH6-AC-4` (from `CUT P-AC-2`) No tracked row was inserted in staging between the start of the freeze and the end of the backfill.
 - `PH6-AC-5` (from `BF P-AC-1`) Before the run, the committed entity set matches one regenerated from the current target model and schema reference.
 
 **Validation Milestones**
 
-- `VM-11` Coverage check after the run, and comparison of the freeze start state with staging and production. Covers `PH6-AC-1` to `PH6-AC-4`.
+- `VM-11` Coverage check after the run on staging, and comparison of the freeze start state with staging. Covers `PH6-AC-1` to `PH6-AC-4`.
 - `VM-17` Comparison of the regenerated entity set with the committed file. Covers `PH6-AC-5`.
 
 **Task-Plan Handoff**
 
-- Rehearse on copies of S and of the identity database first. A failed run writes nothing.
+- Phase 5 released `CR_s` in `sead_change_control` v1.27.0, with the tag `@2027.01`, and deployed it to staging on 2026-12-27. M has 269,524 lines, and the SHA-256 of its uncompressed lines is `2a00f38b224d096b6803fc343eb0d2f6591462b27c435cbaeb8f33465f82a782`.
+- Rehearse on a build from empty that includes `CR_s` and a copy of the identity database first. A failed run writes nothing.
 - Anything SIMS already issued that overlaps a SEAD row aborts the run, so the pre-run record matters.
-- After the backfill, compare staging with `freeze/start_staging.csv` and production with S using the same count/highest-ID comparison described in the [phase 4 task plan](SEAD_IDENTITY_CUTOVER_PHASE_4_TASK_PLAN.md).
-- Fixed by the approved backfill proposal; no open questions.
+- After the backfill, compare staging with `freeze/start_staging.csv` using the same count/highest-ID comparison described in the [phase 4 task plan](SEAD_IDENTITY_CUTOVER_PHASE_4_TASK_PLAN.md).
+- Fixed by the approved backfill and identity snapshot proposals; no open questions.
 
 **Readiness**
 
-Ready for a task plan.
+Done. Gate 6 passed on 2026-12-27. See the [task plan](SEAD_IDENTITY_CUTOVER_PHASE_6_TASK_PLAN.md).
 
 ### Phase 7: Enable Allocation
 
@@ -349,7 +359,7 @@ Let SIMS allocate tracked IDs for real change requests.
 
 - turn on the operations decided in `D15` in the Authority Service identity policy, including the file on the host: both operations for every tracked type, except `sample_group`, `sample`, `dataset` and `submission`, which allow only `allocate_new`
 - run the identity policy check against the running service before the test change request, including the decided operations
-- deploy one test change request that uses live SIMS allocation and can be released, since it reaches production with the next copy of staging
+- deploy one test change request that uses live SIMS allocation and can be released, since it stays in staging
 
 **Depends On**
 
@@ -389,12 +399,14 @@ Enable projects one at a time with the [project checklist](PROJECT_PROVIDER_SCOP
 **Focus**
 
 - the one-time check of old `sead-change-request:*` scopes
+- the staging verification (`V-5`) for the deployed atomic Change Request identity-confirmation feature and applied SIMS policy
 - the checklist for each project, starting with `arbodat-taxa` and then `rebecka-arbodat-2`
 - the earlier `isotope` exports, added as new change requests that use SIMS-issued IDs and UUIDs
 
 **Depends On**
 
 - phase 7 passed for checklist steps 6 and 7; steps 1 to 5 may start earlier
+- the atomic identity-confirmation feature is deployed and the policy is applied; confirm other-client compatibility before the staging run
 - the open questions of the project checklist
 - before `arbodat-taxa` delivers, the [taxa changes](PROJECT_PROVIDER_SCOPE_CUTOVER.md#taxa-changes-prerequisite) ([#977](https://github.com/humlab-sead/sead_shape_shifter/issues/977))
 - before checklist step 6 for a project on the standard target model, a fix or decision for [#830](https://github.com/humlab-sead/sead_shape_shifter/issues/830)
@@ -403,6 +415,7 @@ Enable projects one at a time with the [project checklist](PROJECT_PROVIDER_SCOP
 **Outputs**
 
 - enabled projects, each with a completed checklist
+- a staging record that Validate rejects its proposed set and Dispatch confirms only after the package is ready
 
 **Acceptance Criteria**
 
@@ -410,15 +423,18 @@ Enable projects one at a time with the [project checklist](PROJECT_PROVIDER_SCOP
 - `PH8-AC-2` (from `PS P-AC-2`, `PS P-AC-3`) Each enabled project has an approved pair, reviewed keys, one verified provider row and a recorded delivery whose `scope_name` and `run_id` match between response and manifest, deployed and reconciled.
 - `PH8-AC-3` (from `PS P-AC-4`, `LC P-AC-5`) After the first project's delivery is deployed, a later delivery, from that project or another, links by approved ID to a row it created.
 - `PH8-AC-4` (from `CUT P-AC-4`) No regenerated change request enters the Sqitch plan while an earlier generated change request for the same submission is pending.
+- `PH8-AC-5` (from `ACR P-AC-2`, `ACR P-AC-5`) In the approved staging Validate→Dispatch run, the effective policy has `auto_confirm: false` for all five affected types; Validate rejects its proposed set, and Dispatch confirms only after checks pass and package files are written, then publishes the final package without manual confirmation.
 
 **Validation Milestones**
 
 - `VM-13` The completed checklist for each project. Covers `PH8-AC-1`, `PH8-AC-2`, `PH8-AC-3`.
 - `VM-14` Review of the Sqitch plan for each regenerated change request. Covers `PH8-AC-4`.
+- `VM-19` Verify the deployed Shape Shifter version precedes the policy application, confirm other SIMS clients are compatible, inspect the effective policy, and run approved staging Validate and Dispatch actions. Validate rejects the proposed set without publishing a package; Dispatch confirms after checks and package writing, then publishes the final bundle. Covers `PH8-AC-5` and carries forward `V-5` from the [atomic identity-confirmation task plan](../done/ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION/ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION_PHASE_1_TASK_PLAN.md#validation-and-testing).
 
 **Task-Plan Handoff**
 
 - One checklist per project; no automated suite is added.
+- Run `V-5` before the first project delivery that exercises the deployed feature. Record the deployed version, effective five-type policy, other-client compatibility and observed Binding Set states.
 - To stop a project, remove or invalidate its saved pair. Do not rename the scope or schema code.
 - Before the first delivery, check whether new datasets get a `master_set_id` (cutover open question on the old tables).
 - Blocking: how step 6 applies to a taxa-only delivery; the projects after the first two (`D16`).
@@ -433,15 +449,16 @@ Requires a named decision: the step 6 rule for a taxa-only delivery.
 - Rehearse phases 2 to 7 on disposable copies of the SEAD database and the identity database before running them on the real ones.
 - If a phase fails, stop there. Before phase 6, nothing in SIMS needs to be undone. After phase 7, stop a project as its checklist describes.
 - The rule for regenerated change requests in the cutover proposal applies throughout.
+- From phase 5 on, edits of changes before `CR_s` follow the rules in the identity snapshot proposal, [After the backfill](IDENTITY_SNAPSHOT_CHANGE_REQUEST.md#after-the-backfill).
 - Keep the proposals' Current Behavior sections in step with what each phase delivers.
 
 ## Validation Strategy
 
 - Phases 2 and 3 are checked on disposable databases: builds from empty, backfill runs, and generated change requests deployed in every deploy strategy.
-- Phases 5 to 7 are checked on the real databases after a rehearsal, mainly with the coverage check and column comparisons of S, its builds and production.
-- Phase 8 is checked by the completed project checklists.
+- Phases 5 to 7 are checked on the real databases after a rehearsal, mainly with the coverage check and comparisons of staging and builds from empty with M.
+- Phase 8 is checked by the completed project checklists and the staging Validate→Dispatch verification of the deployed atomic identity-confirmation feature.
 - Exact commands, scripts and test names belong in the phase task plans.
 
 ## Final Recommendation
 
-Phases 1 and 2 passed on 2026-12-19. Phase 3 is next; it is the longest. Phase 4 starts only after phase 3 has passed.
+Phases 1 to 6 have passed, the last on 2026-12-27. The end of the freeze was announced the same day. Phase 7 follows.

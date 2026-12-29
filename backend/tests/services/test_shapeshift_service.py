@@ -9,6 +9,7 @@ import pytest
 
 from backend.app.models.shapeshift import ColumnInfo, PreviewResult
 from backend.app.services.shapeshift_service import PreviewResultBuilder, ShapeShiftCache, ShapeShiftService
+from src.exceptions import SQLColumnMismatchError
 from src.model import ShapeShiftProject, TableConfig
 from src.specifications.constraints import ConstraintIssue, ForeignKeyNullConstraintViolation
 from src.table_store import TableStore
@@ -911,6 +912,32 @@ class TestShapeShiftService:
             mock_shifter.return_value = mock_shapeshifter
 
             with pytest.raises(ForeignKeyNullConstraintViolation, match="location_name"):
+                await shapeshift_service.preview_entity("test_project", "test_entity", limit=10)
+
+    @pytest.mark.asyncio
+    async def test_preview_entity_propagates_sql_column_mismatch(
+        self, shapeshift_service: ShapeShiftService, sample_entity_config: TableConfig
+    ):
+        """SQL column mismatches should reach the endpoint for structured validation mapping."""
+        error = SQLColumnMismatchError(
+            entity_name="test_entity",
+            configured_columns=["col_a", "col_missing"],
+            missing_columns=["col_missing"],
+            detected_columns=["col_a", "col_b"],
+        )
+        mock_shapeshifter = MagicMock()
+        mock_shapeshifter.normalize = AsyncMock(side_effect=error)
+
+        mock_shapeshift_project = MagicMock()
+        mock_shapeshift_project.tables = {"test_entity": sample_entity_config}
+
+        with (
+            patch("backend.app.services.shapeshift_service.ShapeShifter") as mock_shifter,
+            patch.object(shapeshift_service.project_cache, "get_project", return_value=mock_shapeshift_project),
+        ):
+            mock_shifter.return_value = mock_shapeshifter
+
+            with pytest.raises(SQLColumnMismatchError, match="col_missing"):
                 await shapeshift_service.preview_entity("test_project", "test_entity", limit=10)
 
     @pytest.mark.asyncio

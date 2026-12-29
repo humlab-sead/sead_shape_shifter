@@ -297,6 +297,12 @@ def execute(
     conformance              Run target-model conformance validation.
     all                      Run structural, then data, then conformance.
 
+    Exit codes
+    ----------
+    0                        All selected workflows passed.
+    1                        Project loading failed or a workflow reported errors.
+    2                        The project file does not exist.
+
     Examples
     --------
     uv run python scripts/project/validate_project.py data/projects/example/shapeshifter.yml
@@ -358,7 +364,9 @@ def execute(
     help="Codes to ignore, separated by commas (e.g., 'MISSING_COLUMN,INVALID_FOREIGN_KEY') ",
     show_default=True,
 )
+@click.pass_context
 def main(
+    context: click.Context,
     project_name: str,
     workflow: str,
     output_format: str,
@@ -367,16 +375,18 @@ def main(
     log_level: str | None,
     log_file: Path | None,
     ignore: str,
-) -> int:
-    return execute(
-        project_name,
-        workflow=workflow,
-        output_format=output_format,
-        env_file=env_file,
-        verbose=verbose,
-        log_level=log_level,
-        log_file=log_file,
-        ignore=ignore,
+) -> None:
+    context.exit(
+        execute(
+            project_name,
+            workflow=workflow,
+            output_format=output_format,
+            env_file=env_file,
+            verbose=verbose,
+            log_level=log_level,
+            log_file=log_file,
+            ignore=ignore,
+        )
     )
 
 

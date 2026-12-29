@@ -9,10 +9,15 @@ import type { ValidationContext } from './projectYamlValidator'
  */
 export function registerProjectCompletions(
   monacoInstance: typeof monaco,
+  editorModel: monaco.editor.ITextModel,
   contextProvider?: () => ValidationContext | undefined
-) {
-  monacoInstance.languages.registerCompletionItemProvider('yaml', {
+): ReturnType<typeof monacoInstance.languages.registerCompletionItemProvider> {
+  return monacoInstance.languages.registerCompletionItemProvider('yaml', {
     provideCompletionItems: (model, position) => {
+      if (model !== editorModel) {
+        return { suggestions: [] }
+      }
+
       const textUntilPosition = model.getValueInRange({
         startLineNumber: position.lineNumber,
         startColumn: 1,

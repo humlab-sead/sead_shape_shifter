@@ -3,6 +3,28 @@
     <div class="d-flex justify-space-between align-center mb-2">
       <span class="text-caption">Fixed Values Data</span>
       <div>
+        <v-btn
+          size="small"
+          variant="outlined"
+          prepend-icon="mdi-undo"
+          title="Undo cell edit (Ctrl+Z)"
+          class="mr-2"
+          @click="undo"
+          :disabled="!canUndo"
+        >
+          Undo
+        </v-btn>
+        <v-btn
+          size="small"
+          variant="outlined"
+          prepend-icon="mdi-redo"
+          title="Redo cell edit (Ctrl+Y)"
+          class="mr-2"
+          @click="redo"
+          :disabled="!canRedo"
+        >
+          Redo
+        </v-btn>
         <v-btn size="small" variant="outlined" prepend-icon="mdi-plus" @click="addRow" class="mr-2"> Add Row </v-btn>
         <v-btn
           size="small"
@@ -36,6 +58,8 @@
       :rowHeight="26"
       :singleClickEdit="true"
       :stopEditingWhenCellsLoseFocus="true"
+      :undoRedoCellEditing="true"
+      :undoRedoCellEditingLimit="50"
       @grid-ready="onGridReady"
       @cell-value-changed="onCellValueChanged"
       @selection-changed="onSelectionChanged"
@@ -44,7 +68,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { AgGridVue } from 'ag-grid-vue3'
 import type { CellValueChangedEvent, ColDef, GetRowIdParams, GridApi, GridReadyEvent } from 'ag-grid-community'
 import FixedValuesGridHeader from './FixedValuesGridHeader.vue'
@@ -98,6 +122,12 @@ const emit = defineEmits<{
 
 const gridApi = ref<GridApi>()
 const hasSelection = ref(false)
+const isEditingCell = ref(false)
+const undoSize = ref(0)
+const redoSize = ref(0)
+// An open cell can hold a change that is not in the undo history yet, so Undo stays available while editing.
+const canUndo = computed(() => isEditingCell.value || undoSize.value > 0)
+const canRedo = computed(() => redoSize.value > 0)
 const lastEmittedModelSignature = ref<string | null>(null)
 const validationSummary = ref<string[]>([])
 const invalidCellMessages = ref<Record<string, string>>({})
@@ -271,16 +301,42 @@ const columnDefs = computed<ColDef[]>(() => {
   ]
 })
 
-const rowData = computed(() => {
-  if (!props.modelValue || props.modelValue.length === 0) {
-    return []
-  }
+// Replaced only when values arrive from outside. Giving the grid new rows after one of its own edits
+// would make ag-grid discard the undo history.
+const rowData = shallowRef<Record<string, any>[]>([])
 
-  return buildGridRowData(props.modelValue, systemIdColumnIndex.value)
-})
+// Grid events after which a cell may have opened or closed, or the undo history may have changed.
+const UNDO_STATE_EVENTS = [
+  'cellEditingStarted',
+  'cellEditingStopped',
+  'undoEnded',
+  'redoEnded',
+  'modelUpdated',
+  'columnMoved',
+  'columnPinned',
+  'columnVisible',
+  'newColumnsLoaded',
+] as const
+
+function refreshUndoState() {
+  isEditingCell.value = (gridApi.value?.getEditingCells().length ?? 0) > 0
+  undoSize.value = gridApi.value?.getCurrentUndoSize() ?? 0
+  redoSize.value = gridApi.value?.getCurrentRedoSize() ?? 0
+}
+
+function undo() {
+  gridApi.value?.stopEditing()
+  gridApi.value?.undoCellEditing()
+}
+
+function redo() {
+  gridApi.value?.stopEditing()
+  gridApi.value?.redoCellEditing()
+}
 
 function onGridReady(params: GridReadyEvent) {
   gridApi.value = params.api
+  UNDO_STATE_EVENTS.forEach((eventName) => params.api.addEventListener(eventName, refreshUndoState))
 }
 
 function getRowId(params: GetRowIdParams): string {
@@ -496,21 +552,23 @@ watch(
       return
     }
 
+    // These values came from outside, so the grid's last report no longer describes what it shows.
+    lastEmittedModelSignature.value = null
+
     const coerced = coerceGridRows(props.columns, incomingRows, props.columnTypes)
     const coercedSignature = serializeModelValue(coerced.rows)
 
     if (coerced.issues.length > 0) {
       setValidationIssues(coerced.issues)
-    } else if (coercedSignature !== incomingSignature) {
-      clearValidationIssues()
-      emitModelValueUpdate(incomingRows)
+      rowData.value = buildGridRowData(incomingRows, systemIdColumnIndex.value)
       return
-    } else {
-      clearValidationIssues()
     }
 
-    if (gridApi.value) {
-      gridApi.value.setGridOption('rowData', rowData.value)
+    clearValidationIssues()
+    rowData.value = buildGridRowData(coerced.rows, systemIdColumnIndex.value)
+
+    if (coercedSignature !== incomingSignature) {
+      emitModelValueUpdate(incomingRows)
     }
   },
   { deep: true, immediate: true }

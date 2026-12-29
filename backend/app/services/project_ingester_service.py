@@ -39,6 +39,7 @@ from backend.app.services.ingester_runtime import (
     inject_ingester_database_dependencies,
     inject_ingester_runtime_dependencies,
     use_dry_run_dependencies,
+    use_validation_dependencies,
 )
 from backend.app.services.project_data_provider_service import ProjectDataProviderError, ProjectDataProviderService
 from backend.app.services.project_service import ProjectService, get_project_service
@@ -47,6 +48,7 @@ from ingesters.sead_change_request.contracts import TrustedProjectContext
 from ingesters.sead_change_request.input_resolution import STAGING_TARGET_SCHEMA_KEY, TRUSTED_PROJECT_CONTEXT_KEY
 from ingesters.sead_change_request.sql_builder import INLINE_STAGING_DEPLOY_ARTIFACT_STRATEGY
 from src.model import ShapeShiftProject
+from src.normalizer import ShapeShifter
 from src.path_resolution import resolve_contained_path
 from src.reconciliation.mapping_model import Alias, Link, LinkOwner, LinkSource, LocalOnlyApproval, MappingCatalog
 from src.reconciliation.model import DecisionStatus, EntityResolutionCatalog
@@ -77,9 +79,9 @@ class ProjectIngesterService:
         project_data_provider_service: ProjectDataProviderService | None = None,
         settings: Settings | None = None,
     ) -> None:
-        self.project_service = project_service or get_project_service()
-        self.project_data_provider_service = project_data_provider_service or ProjectDataProviderService()
-        self.settings = settings or get_settings()
+        self.project_service: ProjectService = project_service or get_project_service()
+        self.project_data_provider_service: ProjectDataProviderService = project_data_provider_service or ProjectDataProviderService()
+        self.settings: Settings = settings or get_settings()
         self.identity_override_guard = IdentityOverrideGuard(self.project_service, Path(self.settings.PROJECTS_DIR))
         self.reconciliation_catalog_manager = EntityMappingManager(
             project_service=self.project_service,
@@ -93,7 +95,7 @@ class ProjectIngesterService:
         request: ProjectIngesterRequest,
     ) -> ValidateResponse:
         """Validate normalized tables from the authorized saved project."""
-        project_name = self._guard_project_call(authorized_project, request)
+        project_name: str = self._guard_project_call(authorized_project, request)
         project, core_project, project_warnings, project_error, _ = self._load_validated_project(project_name)
         if project_error:
             return ValidateResponse(is_valid=False, errors=project_error, warnings=project_warnings)
@@ -103,11 +105,11 @@ class ProjectIngesterService:
             return ingester_class
 
         try:
-            config = self._create_trusted_config(key, project, core_project, request)
+            config: IngesterConfig = self._create_trusted_config(key, project, core_project, request)
         except (ConfigurationError, ProjectDataProviderError, PydanticValidationError, ProjectIngesterConfigurationError) as exc:
             return ValidateResponse(is_valid=False, errors=[str(exc)], warnings=project_warnings)
 
-        shapeshifter = await normalize_project(
+        shapeshifter: ShapeShifter = await normalize_project(
             core_project,
             translate=request.translate,
             drop_foreign_keys=request.drop_foreign_keys,
@@ -118,6 +120,15 @@ class ProjectIngesterService:
             config = self._attach_local_only_approvals(key, project_name, config, shapeshifter.mapping_catalog)
         except ProjectIngesterConfigurationError as exc:
             return ValidateResponse(is_valid=False, errors=[str(exc)], warnings=project_warnings)
+        extra: dict[str, Any] = config.extra or {}
+        if extra.get("sims_client") is not None:
+            placeholder_ids = PlaceholderIds()
+            transport = SimsDryRunTransport(extra["target_model"].entities, placeholder_ids)
+            try:
+                extra = use_validation_dependencies(extra, self.settings, transport, placeholder_ids)
+            except ValueError as exc:
+                return ValidateResponse(is_valid=False, errors=[str(exc)], warnings=project_warnings)
+            config = replace(config, extra=extra)
         tables = shapeshifter.table_store
         self._log_table_counts(project_name, tables)
         ingester: TableSourceIngester = ingester_class(config=config)

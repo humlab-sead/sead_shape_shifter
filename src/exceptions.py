@@ -49,6 +49,30 @@ class MissingBusinessKeyError(ValueError, ShapeShifterCoreError):
         self.missing_keys = missing_keys or []
 
 
+class SQLColumnMismatchError(ValueError, ShapeShifterCoreError):
+    """Raised when a SQL query omits configured query-backed columns."""
+
+    def __init__(
+        self,
+        *,
+        entity_name: str,
+        configured_columns: list[str],
+        missing_columns: list[str],
+        detected_columns: list[str],
+    ) -> None:
+        self.entity_name = entity_name
+        self.configured_columns = list(configured_columns)
+        self.missing_columns = list(missing_columns)
+        self.detected_columns = list(detected_columns)
+        message = (
+            f"SQL query result for entity '{entity_name}' is missing configured query-backed columns "
+            f"{self.missing_columns}. Correct the query to return these columns, or update the entity's saved columns "
+            "to match the query result."
+        )
+        super().__init__(message)
+        self.message = message
+
+
 class UnnestConfigurationError(ValueError, ShapeShifterCoreError):
     """Raised when an unnest configuration omits its output column names."""
 

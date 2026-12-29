@@ -61,6 +61,7 @@ Backend settings use the `SHAPE_SHIFTER_` prefix and are loaded from
 | `SHAPE_SHIFTER_ALLOWED_ORIGIN_REGEX` | `null` | Optional controlled CORS pattern. |
 | `SHAPE_SHIFTER_RECONCILIATION_SERVICE_URL` | `http://localhost:8000` | Reconciliation service base URL. |
 | `SHAPE_SHIFTER_SIMS_SERVICE_URL` | `http://localhost:8000` | SEAD authority/SIMS service base URL. |
+| `SHAPE_SHIFTER_AUTHORITY_SERVICE_TOKEN` | `null` | Token sent as `Authorization: Bearer` with every reconciliation and SIMS request. The Authority Service refuses requests without it. Not the contract registration token. |
 | `SHAPE_SHIFTER_SIMS_CONTRACT_CALLER` | `shape-shifter` | Caller name sent as `X-SIMS-Caller` when registering provider-scope business-key contracts. |
 | `SHAPE_SHIFTER_SIMS_CONTRACT_REGISTRATION_TOKEN` | `null` | Shared secret sent as `X-SIMS-Caller-Token`. It must match the SIMS caller entry. An unset value keeps contract registration closed, so Change Request runs stop before any identity work. |
 | `SHAPE_SHIFTER_INGEST_TARGET_HOST` | `null` | Backend-selected PostgreSQL host for project-based Change Request generation; required when that helper is used. |
@@ -93,6 +94,32 @@ a new image build.
 A SEAD Change Request run registers the project's business keys with SIMS before any identity work. SIMS
 accepts the registration only when both services hold the same secret. Nothing issues the secret: generate it
 yourself, once per SIMS instance.
+
+The integration uses two different secrets. Do not use one value for both:
+
+| Secret | Shape Shifter setting | Authority Service setting | Used for |
+|---|---|---|---|
+| Service token | `SHAPE_SHIFTER_AUTHORITY_SERVICE_TOKEN` | `API_TOKEN_SHA256_SHAPE_SHIFTER`, which holds only its hash | Every reconciliation and SIMS request |
+| Registration secret | `SHAPE_SHIFTER_SIMS_CONTRACT_REGISTRATION_TOKEN` | `SIMS_CONTRACT_REGISTRATION_TOKEN`, which holds the same value | Registering business keys |
+
+Set up the service token first, as the Shape Shifter deployment account. Generate it, add it to
+`~/config/backend.env`, and give only the printed hash to the Authority Service operator. "Caller Access" in
+the Authority Service operations guide describes the operator's part and how to replace or revoke a token.
+
+```bash
+TOKEN=$(openssl rand -hex 32)
+chmod 600 ~/config/backend.env
+sed -i '/^SHAPE_SHIFTER_AUTHORITY_SERVICE_TOKEN=/d' ~/config/backend.env
+echo "SHAPE_SHIFTER_AUTHORITY_SERVICE_TOKEN=$TOKEN" >> ~/config/backend.env
+printf %s "$TOKEN" | sha256sum    # give this hash to the operator
+unset TOKEN
+```
+
+Shape Shifter connects directly to the Authority Service. It does not follow redirects, and it ignores `HTTP_PROXY`,
+`HTTPS_PROXY`, `ALL_PROXY`, `SSL_CERT_FILE` and `SSL_CERT_DIR` for these requests.
+
+An Authority Service release without caller authentication ignores the token. Then set up the registration
+secret:
 
 1. Generate the secret:
 
@@ -132,10 +159,12 @@ yourself, once per SIMS instance.
    only when a container starts.
 
 6. Check what SIMS has loaded. The request uses a dummy token and a scope that no caller may write, so it
-   changes nothing:
+   changes nothing. Run it as the Shape Shifter deployment account, so that it can read the service token:
 
    ```bash
+   TOKEN=$(sed -n 's/^SHAPE_SHIFTER_AUTHORITY_SERVICE_TOKEN=//p' ~/config/backend.env)
    curl -sS -X POST '<SIMS base URL>/identity/scope-contracts' \
+     -H @<(printf 'Authorization: Bearer %s' "$TOKEN") \
      -H 'Content-Type: application/json' \
      -H 'X-SIMS-Caller: shape-shifter' -H 'X-SIMS-Caller-Token: settings-check' \
      -d '{"scope_name":"sead://settings-check","entities":[{"entity_type":"check","business_keys":["none"]}]}'
@@ -143,6 +172,8 @@ yourself, once per SIMS instance.
 
    | `detail` in the response | Meaning |
    |---|---|
+   | `A valid bearer token is required` | The service token is missing or unknown to the Authority Service. |
+   | `The caller is not allowed to use this operation` | The token belongs to a caller without the `sims.contracts.register` grant. |
    | `... supplied an invalid registration token` | Expected. SIMS has the caller and a token. |
    | `Caller 'shape-shifter' has no registration token configured` | Step 2 is missing or misnamed, or SIMS was not restarted. |
    | `No contract registration callers are configured; registration is disabled` | Step 3 is missing, or SIMS was not restarted. |
@@ -179,10 +210,12 @@ The next run reports that conflict, not the project save, because saves no longe
 lock `keys` or compare them with other projects. To inspect what is registered:
 
 ```bash
-curl -sS 'http://localhost:8000/identity/scope-contracts?scope_name=provider://mal/test-pilot'
+curl -sS -H @<(printf 'Authorization: Bearer %s' "$TOKEN") \
+  'http://localhost:8000/identity/scope-contracts?scope_name=provider://mal/test-pilot'
 ```
 
-Replace `mal/test-pilot` with the project's `metadata.data_provider_code` and
+The request needs the token of a caller with the `sims.contracts.read` grant. No caller has it
+by default, and Shape Shifter does not need it; ask the Authority Service operator to grant it for the check. Replace `mal/test-pilot` with the project's `metadata.data_provider_code` and
 `metadata.provider_schema` values. Then choose one remediation:
 
 - **Restore the registered keys.** Revert `entities.*.keys` to the key list and

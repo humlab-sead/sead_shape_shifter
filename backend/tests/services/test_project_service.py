@@ -1255,6 +1255,20 @@ options: {}
             config = yaml.safe_load(f)
             assert config["metadata"]["name"] == "copied_project"
 
+    def test_copy_project_preserves_task_notes(self, service: ProjectService, sample_project_with_files: Path):
+        """Copy task notes with their project."""
+        sidecar = sample_project_with_files / "shapeshifter.tasks.yml"
+        sidecar.write_text(
+            yaml.safe_dump({"task_list": {"todo": ["sample"]}, "notes": {"sample": "Check the source data."}}),
+            encoding="utf-8",
+        )
+
+        service.copy_project("test_project", "copied_project")
+
+        copied_sidecar = service.projects_dir / "copied_project" / "shapeshifter.tasks.yml"
+        copied_data = yaml.safe_load(copied_sidecar.read_text(encoding="utf-8"))
+        assert copied_data["notes"] == {"sample": "Check the source data."}
+
     def test_copy_project_keeps_sidecar_and_resolution_after_source_removal(self, service: ProjectService, sample_project_with_files: Path):
         """Copying keeps the sidecar; deleting it from the source disables only the source checks."""
         source_sidecar = sample_project_with_files / "shapeshifter.expectations.yml"
@@ -1547,6 +1561,25 @@ task_list:
         sidecar_content = yaml.safe_load(sidecar_file.read_text())
         assert "task_list" in sidecar_content
         assert sidecar_content["task_list"] == task_list_data
+
+    def test_save_project_preserves_entity_notes_in_task_sidecar(
+        self, simple_service: ProjectService, project_with_task_list_in_main: Path
+    ):
+        """Test that saving a project preserves entity notes in the task sidecar."""
+        sidecar_file = project_with_task_list_in_main.parent / "shapeshifter.tasks.yml"
+        sidecar_file.write_text("""
+task_list:
+  todo: [sample]
+  done: []
+notes:
+  sample: Keep this note.
+""")
+
+        project = simple_service.load_project("old_project")
+        simple_service.save_project(project)
+
+        sidecar_content = yaml.safe_load(sidecar_file.read_text())
+        assert sidecar_content["notes"] == {"sample": "Keep this note."}
 
     def test_reloading_project_uses_sidecar_after_migration(self, simple_service: ProjectService, project_with_task_list_in_main: Path):
         """Test that reloading project after migration uses sidecar file."""

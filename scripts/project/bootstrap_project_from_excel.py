@@ -50,7 +50,12 @@ def _counted(number: int, word: str, plural: str | None = None) -> str:
 @click.option("--name", required=True, callback=_plain_value, help="Name of the new project.")
 @click.option("--data-provider-code", required=True, callback=_plain_value, help="Written to metadata.data_provider_code.")
 @click.option("--provider-schema", required=True, callback=_plain_value, help="Written to metadata.provider_schema.")
-@click.option("--options", "options_path", type=click.Path(path_type=Path), help="YAML file that maps sheet names to model names.")
+@click.option(
+    "--options",
+    "options_path",
+    type=click.Path(path_type=Path),
+    help="YAML file that maps sheet names and lists columns to ignore.",
+)
 def main(
     workbook: Path, output_directory: Path, name: str, data_provider_code: str, provider_schema: str, options_path: Path | None
 ) -> None:

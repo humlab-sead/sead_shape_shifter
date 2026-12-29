@@ -1,6 +1,6 @@
 # RTK - Rust Token Killer
 
-**Usage**: Token-optimized CLI proxy for shell commands.
+**Usage**: Optional token-optimized CLI proxy for shell commands. Shell commands work normally when `rtk` is not installed.
 
 The rule for when to use `rtk`, with examples, is in the "rtk" section of `AGENTS.md`. This file lists extra commands.
 

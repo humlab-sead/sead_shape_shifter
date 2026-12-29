@@ -37,7 +37,7 @@ async def get_reconciliation_service() -> ReconciliationService:
 
     logger.debug(f"Using reconciliation service URL: {service_url}")
 
-    reconciliation_client = ReconciliationClient(base_url=service_url)
+    reconciliation_client = ReconciliationClient(base_url=service_url, api_token=settings.authority_service_token)
 
     return ReconciliationService(config_dir=Path(settings.PROJECTS_DIR), reconciliation_client=reconciliation_client)
 

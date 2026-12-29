@@ -27,10 +27,32 @@ EXAMPLES_DIR: Path = REPO_ROOT / "tests/test_data/examples"
 
 sys.path.insert(0, str(REPO_ROOT))
 
+# Tables excluded by decision (2026-12-25), in addition to the `%colours` and `%images` tables.
+EXCLUDED_TABLES: frozenset[str] = frozenset(
+    {
+        # Shape Shifter is not allowed to ingest these tables.
+        "tbl_submission_tracked_entities",
+        "tbl_tracked_entity_types",
+        # Their future use is undecided.
+        "tbl_imported_taxa_replacements",
+        "tbl_temperatures",
+        "tbl_text_biology",
+        "tbl_text_distribution",
+        "tbl_text_identification_keys",
+        "tbl_years_types",
+        # These tables will most likely be deprecated.
+        "tbl_ceramics",
+        "tbl_ceramics_lookup",
+        "tbl_ceramics_measurements",
+        "tbl_dendro",
+        "tbl_dendro_date_notes",
+    }
+)
+
 
 def is_excluded(table: str) -> bool:
     """Return ``True`` when the completeness surface excludes the table by decision."""
-    return table.endswith("colours") or table.endswith("images")
+    return table in EXCLUDED_TABLES or table.endswith("colours") or table.endswith("images")
 
 
 def load_model():

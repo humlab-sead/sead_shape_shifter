@@ -2,7 +2,7 @@
 
 **Status:** Active reconciliation backlog; completed items are indexed below
 
-**Last updated:** 2026-12-05
+**Last updated:** 2026-12-24
 
 **Scope:** The human review workflow in the Reconciliation view, and the matching options that workflow depends on.
 
@@ -23,11 +23,12 @@ This compact index preserves the original R numbers used by dependencies. The cl
 | R28 | Keyboard search, decision, and advance | [Interactive Search/Browse](./done/RECONCILIATION_SEARCH_AND_BROWSE/RECONCILIATION_SEARCH_AND_BROWSE.md) |
 | R29 | Independent text search with optional context | [Interactive Search/Browse](./done/RECONCILIATION_SEARCH_AND_BROWSE/RECONCILIATION_SEARCH_AND_BROWSE.md) |
 | R30 | Save a searched match or New before batch matching | [Interactive Search/Browse](./done/RECONCILIATION_SEARCH_AND_BROWSE/RECONCILIATION_SEARCH_AND_BROWSE.md) |
+| R32 | Clear a review decision or sidecar mapping by key | [#759](https://github.com/humlab-sead/sead_shape_shifter/issues/759), [#760](https://github.com/humlab-sead/sead_shape_shifter/pull/760) |
 | R34 | Inspect saved decisions beside the rows still to review | [Single review view](./done/RECONCILIATION_SINGLE_REVIEW_VIEW/RECONCILIATION_SINGLE_REVIEW_VIEW.md) |
 
 ## Reconciliation ID flow
 
-See the [reconciliation diagrams](../DIAGRAMS.md#reconciliation-workflow) for sequence diagrams of candidate search, review decisions, export, manual links, and normalization. The proposed targeted removal is drawn under [R32](#r32-clear-a-review-decision-a-sidecar-mapping-or-both).
+See the [reconciliation diagrams](../DIAGRAMS.md#reconciliation-workflow) for sequence diagrams of candidate search, review decisions, export, manual links, and normalization. Targeted removal is tracked by completed [R32](https://github.com/humlab-sead/sead_shape_shifter/issues/759) and implemented in [PR #760](https://github.com/humlab-sead/sead_shape_shifter/pull/760).
 
 Each active item below is intended for its own GitHub issue. The `Tracking issue` line gives a suggested title; replace `TBD` with the number when the issue is created. Where one item unblocks another, the dependency is listed and the issue should reference it. R19 and R20 also need issues in the Authority Service repository for their service changes. When an item is complete, close its tracking issue with links to the merged pull request and validation, remove its detailed entry from this backlog, and retain its R number in the completed-items index. Rewrite partially delivered items to describe only the remaining work.
 
@@ -201,15 +202,7 @@ R4 needs API support to restore an undecided proposal. R9 and R10 need backend e
 
 **Tracking issue:** `TBD` — "Reconciliation: allow two-line column headers" (labels: `reconciliation`, `frontend`, `ux`)
 
-**Problem.** Column widths are fixed and headers are single-line, so long headers are truncated. Several headers are long by construction: the search label column is built as `"<field> (Search label)"`, and the grid also carries `Selected target ID`, `Current ID`, and `Row errors`.
-
-**Change.**
-
-- Enable ag-Grid header text wrapping and let the header height follow its content, with a maximum of two lines and top-aligned text. Retain full names in tooltips.
-
-- Shorten the labels before wrapping, for example `Search label`, `Selected ID`, `Current ID`, `Errors`. Wrapping alone will not fix a header that repeats the field name the column already shows.
-
-- Keep the total grid width close to today's so no column is pushed off screen at the default window size.
+**Remaining scope.** The grid already shortens several headers and provides full-name tooltips, but headers still occupy one line. Wrap headers to at most two lines, top-align the text, and preserve the default grid width, row height, and visible row count.
 
 **Acceptance criteria.**
 
@@ -453,85 +446,9 @@ Search and Browse in the review view are complete (see the completed-items index
 
 **Depends on:** R26 (complete; see the completed-items index). Share storage conventions with R8 where practical; R22 is not a prerequisite.
 
-## Group G — Targeted removal
-
-### R32. Clear a review decision, a sidecar mapping, or both
-
-**Tracking issue:** [#759](https://github.com/humlab-sead/sead_shape_shifter/issues/759) — "Reconciliation: clear a decision or delete its sidecar mapping by key" (labels: `reconciliation`, `frontend`, `backend`, `ux`)
-
-**Problem.** Removing an incorrect decision from the reconciliation catalog and removing a link or New approval from the mapping sidecar are different operations. Undo (R4) only restores a recent decision in the current session; it does not remove a sidecar entry. Reviewers need a deliberate way to remove either saved record, or both, for one row without deleting other mappings.
-
-**Change.**
-
-- Offer separately labelled `Clear decision`, `Delete sidecar mapping`, and `Clear both` actions for the selected project, entity, target field, and encoded business key. Show the matching catalog decision and sidecar link or local-only approval before confirmation; disable actions whose target does not exist.
-
-- Use the existing per-key decision and link deletion operations where applicable. Add per-key removal for sidecar local-only approvals and any coordination needed for `Clear both`. Never use the specification-wide delete or remove unrelated keys.
-
-- State which file each action changes. Clearing only the decision leaves an exported sidecar entry in place; deleting only the sidecar entry leaves the decision in place, so a later export may recreate it. Do not silently delete a trusted manual or other protected link as part of clearing a decision; require an explicit sidecar-delete choice and confirmation for such links.
-
-- Report partial failures without claiming both records were cleared. Refresh the row and outstanding-change state (R9 when available) after a successful operation.
-
-**Acceptance criteria.**
-
-- For a key with both a saved decision and an exported link or New approval, each single-target action removes only its selected record; `Clear both` removes both after confirmation.
-
-- A manual or protected link is never removed by `Clear decision` alone, and any direct deletion of it requires explicit confirmation.
-
-- A missing target disables its action; a failed or partial deletion shows which record remains, and other keys and specifications are unchanged.
-
-Proposed workflow (not current behavior):
-
-```mermaid
-sequenceDiagram
-    actor Reviewer
-    participant View as Reconciliation view
-    participant API as Shape Shifter API
-    participant Catalog as Reconciliation catalog
-    participant Mapping as Mapping sidecar
-
-    Reviewer->>View: Select project, entity, target field, and business key
-    View->>API: Load records for the selected key
-    API->>Catalog: Read decision
-    Catalog-->>API: Decision or none
-    API->>Mapping: Read link or New approval
-    Mapping-->>API: Sidecar entry or none
-    API-->>View: Return matching records
-    View-->>Reviewer: Show records and affected files, and disable unavailable actions
-    Reviewer->>View: Choose Clear decision, Delete sidecar mapping, or Clear both
-    View-->>Reviewer: Show changes and ask for confirmation
-    Note over Reviewer,View: Deleting a manual or protected link requires explicit sidecar-delete confirmation.
-    Reviewer->>View: Confirm action
-
-    alt Clear decision
-        View->>API: Clear decision for key
-        API->>Catalog: Delete decision
-        Catalog-->>API: Deletion result
-        Note over Catalog,Mapping: The sidecar entry remains unchanged.
-    else Delete sidecar mapping
-        View->>API: Delete sidecar entry for key
-        API->>Mapping: Delete link or New approval
-        Mapping-->>API: Deletion result
-        Note over Catalog,Mapping: The decision remains. A later export may recreate the entry.
-    else Clear both
-        View->>API: Clear decision and sidecar entry for key
-        API->>Catalog: Delete decision
-        Catalog-->>API: Deletion result
-        API->>Mapping: Delete link or New approval
-        Mapping-->>API: Deletion result
-    end
-
-    API-->>View: Return individual deletion results
-    alt Any deletion succeeds
-        View->>API: Refresh row and outstanding-change state
-        API-->>View: Return current state
-    end
-    View-->>Reviewer: Show what was removed and what remains, including failures
-    Note over API,Mapping: Other keys and specifications remain unchanged.
-```
-
 ---
 
-## Group H — Decision write conflicts
+## Group G — Decision write conflicts
 
 ### R33. Require per-row expected decision state on every decision write
 
@@ -572,7 +489,7 @@ sequenceDiagram
 | R8 Restore broader review context | frontend | M | Partial | Early | R5 |
 | R9 Unapplied changes and verification status | frontend, backend | L | Partial | Early | — |
 | R10 Pre-export check | frontend, backend | M | Open | Next | — |
-| R11 Two-line column headers | frontend | S | Open | Opportunistic | — |
+| R11 Two-line column headers | frontend | S | Partial | Opportunistic | — |
 | R12 Deduplicate effective queries | backend | M | Open | Early | — |
 | R13 Reuse unchanged matching outcomes | backend | L | Open | Next | — |
 | R14 Async progress and cancel | frontend, backend | L | Open | Early | — |
@@ -584,7 +501,6 @@ sequenceDiagram
 | R22 Flag changed source inputs | frontend, backend | M | Open | Next | R13 |
 | R25 Retained export results and repair | frontend | M | Open | Next | R5, R9 |
 | R31 Recent search history | frontend | M | Partial | Next | R26 |
-| R32 Clear decision and/or sidecar entry by key | frontend, backend | M | Open | Next | — |
 | R33 Per-row expected decision state on decision writes | backend | L | Open | Later | — |
 
 ## Suggested order
@@ -595,7 +511,7 @@ sequenceDiagram
 
 3. Enable deliberate batch decisions: build R17 and R18 on the completed R16 atomic save endpoint where its contract fits. Add R22 after R13 and before encouraging reuse of old decisions.
 
-4. Fit R6, the remaining R7 work, R10, R25, and R32 around the workflow they support. Reuse the record search and skip behavior of the review view rather than building parallel implementations. Make R11 opportunistic.
+4. Fit R6, the remaining R7 work, R10, and R25 around the workflow they support. Reuse the record search and skip behavior of the review view rather than building parallel implementations. Make R11 opportunistic.
 
 5. Improve automatic matching through R19 and R20 after representative failed-search fixtures show what needs to change. Decide wildcard syntax separately from partial matching. R31's recent-query history is a separate frontend follow-up.
 
