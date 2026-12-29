@@ -160,7 +160,7 @@ The build took 3.4 minutes.
 
 **Tasks:** Do all three on the same day, in this order.
 
-* [ ] `T2.1` **Change:** Check that nothing has changed, and back up.
+* [x] `T2.1` **Change:** Check that nothing has changed, and back up.
   * **Target:** S and the real identity database, both read-only.
   * **Implementation:**
     1. Check that gate 5 is recorded as passed, and that the owner confirms that the freeze still holds.
@@ -190,7 +190,7 @@ The build took 3.4 minutes.
 
 | Task | Date | Result |
 |---|---|---|
-| `T2.1` | 2026-12-27 | The owner confirmed that the freeze holds. S equals its start state (71 tables, 269,524 rows) and has the hash in `STARTING_POINT.md`. The identity database is as in `T1.2`. It was dumped with the service role, and the dump was restored in the rehearsal container. The owner was asked to copy it to another machine; the copy is not confirmed |
+| `T2.1` | 2026-12-27 | The owner confirmed that the freeze holds. S equals its start state (71 tables, 269,524 rows) and has the hash in `STARTING_POINT.md`. The identity database is as in `T1.2`. It was dumped with the service role, and the dump was restored in the rehearsal container. The owner confirmed on 2026-12-27 that it is copied to another machine |
 | `T2.2` | 2026-12-27 | Trial run with v2.4.0: exit status 0, `No findings`, 269,524 rows added with the same number per type as the rehearsal, rolled back, 6.0 s. The identity database had no identity or allocator afterwards. The owner approved the run with `--execute` |
 | `T2.2` run | 2026-12-27 18:55 | After a new check that the identity database and the hash of S were unchanged: exit status 0, `No findings`, 269,524 rows added, `Committed.`, 6.2 s |
 | `T2.3` | 2026-12-27 | Exit status 0, `No findings`, 0 rows added and 269,524 skipped |
@@ -403,7 +403,7 @@ where s.relkind = 'S' and d.refobjid in (select to_regclass('public.' || table_n
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
 | Area 1: Check the inputs and rehearse | Done | Release of `CR_s` (phase 5) | Completed 2026-12-27. The container, dump and role files are removed (`T1.3` step 5). Repeat `V-1` if the target model on `main` changes before the run |
-| Area 2: Run the backfill | Done | Area 1; gate 5 | Backfill committed on 2026-12-27. `T2.1` stays open until the copy of the dump on another machine is confirmed |
+| Area 2: Run the backfill | Done | Area 1; gate 5 | Backfill committed on 2026-12-27. The copy of the dump on another machine was confirmed the same day (`T2.1`) |
 | Area 3: Check the result and pass gate 6 | Done | Area 2 | Gate 6 passed on 2026-12-27 (`T3.1`, `T3.3`). The end of the freeze was announced the same day (`T3.2`) |
 
 ## Definition Of Done
@@ -420,7 +420,7 @@ where s.relkind = 'S' and d.refobjid in (select to_regclass('public.' || table_n
 ### Deviations
 
 - 2026-12-27: the `V-2` query and the dump for the rehearsal used an administrator role in a session set to read only, because the read-only role has no access to the identity schema.
-- 2026-12-27: a copy of the dump from before the run on another machine (`T2.1`) is not confirmed.
+- 2026-12-27: the copy of the dump from before the run on another machine (`T2.1`) was confirmed after the run, not before it.
 - 2026-12-27: gate 6 was recorded before the end of the freeze was announced (`T3.2`).
 
 ## Risks And Open Questions

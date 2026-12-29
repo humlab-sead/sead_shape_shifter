@@ -6,8 +6,11 @@ from uuid import UUID
 
 import httpx
 import pytest
+from loguru import logger
+from pydantic import SecretStr
 
 from backend.app.clients.sims_client import SimsClient
+from backend.app.core.config import Settings
 from backend.app.models.sims import (
     CapabilitiesResponse,
     EntityContractDeclaration,
@@ -221,3 +224,89 @@ async def test_reject_binding_set_raises_on_unknown_or_confirmed_set(status_code
 
     assert raised.value.response.status_code == status_code
     await client.close()
+
+
+def _token_client(token: str | None) -> tuple[SimsClient, list[httpx.Request]]:
+    """Build a SimsClient that creates its own HTTP client and records each request."""
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.path.endswith("/scope-contracts"):
+            return httpx.Response(
+                200, json={"scope_name": SCOPE_NAME, "scope_uuid": "11111111-1111-1111-1111-111111111111", "entities": []}
+            )
+        return httpx.Response(200, json=_binding_set_payload("confirmed"))
+
+    client = SimsClient(
+        "http://sims.test",
+        api_token=token,
+        contract_caller="shape-shifter",
+        contract_registration_token="registration-s3cret",
+        transport=httpx.MockTransport(handler),
+    )
+    return client, requests
+
+
+@pytest.mark.asyncio
+async def test_token_is_sent_with_get_post_and_registration():
+    client, requests = _token_client("service-t0ken")
+
+    await client.get_binding_set(UUID(BINDING_SET_UUID))
+    await client.confirm_binding_set(UUID(BINDING_SET_UUID))
+    await client.register_scope_contracts(_registration_request())
+    await client.close()
+
+    assert [request.method for request in requests] == ["GET", "POST", "POST"]
+    assert {request.headers["Authorization"] for request in requests} == {"Bearer service-t0ken"}
+    assert requests[2].headers["X-SIMS-Caller"] == "shape-shifter"
+    assert requests[2].headers["X-SIMS-Caller-Token"] == "registration-s3cret"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("token", [None, ""])
+async def test_no_authorization_header_without_a_token(token: str | None):
+    client, requests = _token_client(token)
+
+    await client.get_binding_set(UUID(BINDING_SET_UUID))
+    await client.close()
+
+    assert "Authorization" not in requests[0].headers
+
+
+@pytest.mark.asyncio
+async def test_environment_proxy_is_ignored(monkeypatch: pytest.MonkeyPatch):
+    """Requests go straight to the service, so a proxy never receives the tokens."""
+    monkeypatch.setenv("HTTP_PROXY", "http://proxy.test:3128")
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    monkeypatch.delenv("no_proxy", raising=False)
+    client = SimsClient("http://sims.test", api_token="service-t0ken")
+    http_client = await client._get_client()
+
+    assert http_client._transport_for_url(httpx.URL("http://sims.test")) is http_client._transport
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_tokens_are_absent_from_logs():
+    messages: list[str] = []
+    handler_id = logger.add(lambda message: messages.append(str(message)), level="DEBUG")
+    try:
+        client, _ = _token_client("service-t0ken")
+        await client.get_binding_set(UUID(BINDING_SET_UUID))
+        await client.register_scope_contracts(_registration_request())
+        await client.close()
+    finally:
+        logger.remove(handler_id)
+
+    assert messages
+    assert "service-t0ken" not in "".join(messages)
+    assert "registration-s3cret" not in "".join(messages)
+
+
+def test_settings_hide_the_token_and_treat_blank_as_unset():
+    settings = Settings(AUTHORITY_SERVICE_TOKEN=SecretStr("service-t0ken"))
+
+    assert settings.authority_service_token == "service-t0ken"
+    assert "service-t0ken" not in repr(settings)
+    assert Settings(AUTHORITY_SERVICE_TOKEN=SecretStr(" ")).authority_service_token is None

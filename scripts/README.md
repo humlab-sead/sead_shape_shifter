@@ -1165,7 +1165,12 @@ python scripts/project/auto_reconcile.py my_project site \
 - `--review-threshold, -r`: Review threshold (0.0-1.0). Default: the value saved
   in the specification.
 - `--max-candidates, -m`: Maximum candidates per query. Default: 3
-- `--service-url, -s`: Reconciliation service URL. Default: from settings
+- `--service-url, -s`: Reconciliation service URL. Default:
+  `SHAPE_SHIFTER_RECONCILIATION_SERVICE_URL`. The Authority Service token is sent
+  only to that configured address. For another service that needs a token, set
+  `SHAPE_SHIFTER_RECONCILIATION_SERVICE_URL` and
+  `SHAPE_SHIFTER_AUTHORITY_SERVICE_TOKEN` together in the environment or `.env`
+  instead of using this option.
 - `--project-dir, -p`: Directory containing the project folders. Default:
   `settings.PROJECTS_DIR`.
 - `--verbose, -v`: Enable verbose logging (DEBUG level)
