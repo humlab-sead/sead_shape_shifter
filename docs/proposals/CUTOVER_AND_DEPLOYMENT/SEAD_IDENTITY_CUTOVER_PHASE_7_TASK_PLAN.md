@@ -146,6 +146,7 @@ On 2026-12-19 gates 1 and 2 had passed.
   * **Implementation:** Update the table and its date. Merge into `dev` through a pull request with commit type `feat`, then promote to `staging` and `main` when the owner asks. State in the pull request that a release does not change the policy on a host, and that `--sync-config` must not be used before gate 6 has passed.
   * **Progress 2026-12-28:** The table and its date are updated on the same branch. The pull request, promotion and release remain.
   * **Progress 2026-12-29:** Merged into `dev` with `T1.1` in [sead_authority_service#184](https://github.com/humlab-sead/sead_authority_service/pull/184), which has the two statements about the host policy and `--sync-config`. Promotion to `staging` and `main` and the release remain. The release will also contain the caller tokens of [sead_authority_service#182](https://github.com/humlab-sead/sead_authority_service/pull/182); see [Risks And Open Questions](#risks-and-open-questions).
+  * **Progress 2026-12-29, promotion:** Promoted to `staging` in [sead_authority_service#186](https://github.com/humlab-sead/sead_authority_service/pull/186), which published the `staging` image. Promotion to `main` waits for the staging validation that `T2.1` names.
   * **Validation:** `V-1`, `V-2`.
 
 **Completion evidence:** `V-1` and `V-2` pass, and the release exists.
@@ -173,7 +174,7 @@ On 2026-12-19 gates 1 and 2 had passed.
   * **Validation:** `V-3`.
   * **Progress 2026-12-28:** The running service has `minimum` `0`, so it runs the phase 3 software. The release from `T1.2` does not exist yet. The image tag and the configuration files on the host were not read.
   * **Changed 2026-12-29:** Steps 4, 5 and 7 and the last two constraints were added, because the release will contain the caller tokens of [sead_authority_service#182](https://github.com/humlab-sead/sead_authority_service/pull/182).
-* [ ] `T2.2` **Change:** Update Shape Shifter, and then its target models and its token.
+* [x] `T2.2` **Change:** Update Shape Shifter, and then its target models and its token.
   * **Implementation:**
     1. Confirm in `~/config/deployment.env` which local port belongs to `shape-shifter.sead.se`, and note the current ref.
     2. Deploy the phase 3 release with `sudo deployment/container-host/deploy/deploy_environment.sh shape-shifter.sead.se --host-port <port> --ref <release>`, after refreshing `~/container` with `sync-to-deploy`. See the [deployment guide](../../../deployment/container/DEPLOYMENT.md).
@@ -183,7 +184,8 @@ On 2026-12-19 gates 1 and 2 had passed.
   * **Constraints:** Follow this order. The old software refuses the new files, and the new software refuses to add tracked rows with the old files. Copy the files again if the two differ from the committed versions named in Repository Findings: someone may have edited them.
   * **Validation:** `V-3`.
   * **Progress 2026-12-28:** Already updated, so only checked. Port 8013 runs 2.18.0, and the standard model 2.12.2 and the taxa model 1.2.0 in the data folder equal the files of v2.18.0. The port was told apart by its version; `~/config/deployment.env` was not read.
-  * **Reopened 2026-12-29:** Steps 4 and 5 were added, because Shape Shifter 2.18.0 sends no token. The release does not exist yet.
+  * **Reopened 2026-12-29:** Steps 4 and 5 were added, because Shape Shifter 2.18.0 sends no token.
+  * **Done 2026-12-29:** Roger Mähler deployed [v2.19.0](https://github.com/humlab-sead/sead_shape_shifter/releases/tag/v2.19.0) with its target models and set the service token. Checked afterwards: port 8013 runs 2.19.0, and the standard model 2.14.0 and the taxa model 1.2.0 in the data folder equal the files of v2.19.0. The token was not checked, because the running Authority Service ignores it. The "Shape Shifter test" in `T2.1` checks it.
 * [ ] `T2.3` **Change:** Make sure that no test instance uses the real SIMS.
   * **Implementation:** Read `SHAPE_SHIFTER_SIMS_SERVICE_URL` of `test-shape-shifter.sead.se`, which runs 2.3.0. If it points to the running Authority Service, the owner removes it or updates the instance in the same way as `T2.2`.
   * **Validation:** `V-3`.
@@ -492,8 +494,8 @@ The last comparison is for staging. In the rehearsal, it can be left out.
 
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
-| Area 1: Policy file | In progress | The phase 3 release | `T1.1` done; merged into `dev` 2026-12-29. `T1.2`: documentation merged; promotion and release remain |
-| Area 2: Running services | In progress | Gate 3, Area 1 | `T2.2` checked 2026-12-28, and reopened 2026-12-29 for the token; it waits for a Shape Shifter release. `T2.1` waits for the `T1.2` release and for `T2.2`; the `T2.3` setting is not read |
+| Area 1: Policy file | In progress | The phase 3 release | `T1.1` done; merged into `dev` 2026-12-29. `T1.2`: promoted to `staging` 2026-12-29; staging validation, promotion to `main` and release remain |
+| Area 2: Running services | In progress | Gate 3, Area 1 | `T2.2` done 2026-12-29 with 2.19.0; the token is checked in `T2.1`. `T2.1` waits for the `T1.2` release; the `T2.3` setting is not read |
 | Area 3: Write and rehearse | In progress | `T1.1`; gate 6 and the release of `CR_s` for `T3.3` | `T3.2` done 2026-12-19; the plan line on #523 still needs the requirement on `CR_s`. `T3.1`: the reviewer remains. `T3.3`: gate 6 and `CR_s` are in place; needs the owner's approval |
 | Area 4: Turn on allocation | Not started | Gate 6, Areas 1 to 3 | The five taxonomy types are already on; `T4.2` is still needed for the other 60 |
 | Area 5: Deploy and pass the gate | Not started | Area 4 | |
