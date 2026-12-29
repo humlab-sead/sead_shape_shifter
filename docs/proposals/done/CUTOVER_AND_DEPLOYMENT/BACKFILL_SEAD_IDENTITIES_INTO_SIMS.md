@@ -7,7 +7,7 @@
 - Scope: one all-or-nothing backfill of existing SEAD identities into `sead_identity`, the SEAD state it reads from, allocator initialization, and coverage checks
 - Goal: every existing SEAD row of a SIMS-tracked entity can be linked through SIMS, and no new allocation reuses an existing ID
 
-Related: the [identity snapshot proposal](IDENTITY_SNAPSHOT_CHANGE_REQUEST.md) defines `CR_s` and its snapshot M of all tracked IDs and UUIDs. The [cutover proposal](SEAD_IDENTITY_CUTOVER.md) and its [phase plan](SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md) order this work, and [identity lifecycle after cutover](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md) covers rows added later. [Allow new classifier rows](../future/ALLOW_NEW_CLASSIFIER_ROWS.md) depends on this backfill. Builds on two completed `sead_change_control` proposals, both released in its v1.24.0: [Write fixed IDs for tracked tables in all Sqitch changes](https://github.com/humlab-sead/sead_change_control/blob/dev/docs/proposals/done/FIXED_IDS_FOR_TRACKED_TABLES/FIXED_IDS_FOR_TRACKED_TABLES.md) and [Realign Bugs site IDs](https://github.com/humlab-sead/sead_change_control/blob/dev/docs/proposals/done/REALIGN_BUGS_SITE_IDS/REALIGN_BUGS_SITE_IDS.md).
+Related: the [identity snapshot proposal](IDENTITY_SNAPSHOT_CHANGE_REQUEST.md) defines `CR_s` and its snapshot M of all tracked IDs and UUIDs. The [cutover proposal](SEAD_IDENTITY_CUTOVER.md) and its [phase plan](SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md) order this work, and [identity lifecycle after cutover](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md) covers rows added later. [Allow new classifier rows](../../future/ALLOW_NEW_CLASSIFIER_ROWS.md) depends on this backfill. Builds on two completed `sead_change_control` proposals, both released in its v1.24.0: [Write fixed IDs for tracked tables in all Sqitch changes](https://github.com/humlab-sead/sead_change_control/blob/dev/docs/proposals/done/FIXED_IDS_FOR_TRACKED_TABLES/FIXED_IDS_FOR_TRACKED_TABLES.md) and [Realign Bugs site IDs](https://github.com/humlab-sead/sead_change_control/blob/dev/docs/proposals/done/REALIGN_BUGS_SITE_IDS/REALIGN_BUGS_SITE_IDS.md).
 
 ## Summary
 
@@ -47,7 +47,7 @@ The backfill makes the IDs and UUIDs in S permanent. ID corrections, currently t
 
 ## Current Behavior
 
-Checked on 2026-12-04 against the standard target model, [docs/sead/columns.csv](../../sead/columns.csv) and a SEAD snapshot dumped on 2026-11-19 into the disposable database:
+Checked on 2026-12-04 against the standard target model, [docs/sead/columns.csv](../../../sead/columns.csv) and a SEAD snapshot dumped on 2026-11-19 into the disposable database:
 
 - 71 entities with effective `identity_tracking` of `tracked` or `reconciled` map to a table. Each has its own table and a single integer primary key equal to its `public_id`. `abundance_element_group` has no table.
 - Those 71 tables hold roughly 165,000 rows. The rebuilt `sead_staging` has 269,524 (checked 2026-12-19).

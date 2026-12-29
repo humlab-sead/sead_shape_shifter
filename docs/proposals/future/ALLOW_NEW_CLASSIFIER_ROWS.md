@@ -5,7 +5,7 @@
 - Proposed change request — draft for review; waits for a project that needs an approved New classifier row after cutover gate 7
 - Scope: the Shape Shifter change request planner rule and the settings that feed it
 - Goal: a committed New approval on a classifier row, starting with `feature_type`, can allocate an ID while other classifier rows remain lookup-only
-- Follows the SEAD identity cutover: gates 1 to 4 have passed; gates 5 to 7 supply the SIMS identity data and the `allocate_new` policy ([cutover](../CUTOVER_AND_DEPLOYMENT/SEAD_IDENTITY_CUTOVER.md#proposed-design))
+- Follows the SEAD identity cutover: gates 1 to 4 have passed; gates 5 to 7 supply the SIMS identity data and the `allocate_new` policy ([cutover](../done/CUTOVER_AND_DEPLOYMENT/SEAD_IDENTITY_CUTOVER.md#proposed-design))
 
 ## Summary
 

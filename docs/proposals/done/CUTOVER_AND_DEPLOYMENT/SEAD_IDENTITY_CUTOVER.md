@@ -2,7 +2,8 @@
 
 ## Status
 
-- Approved 2026-12-19 by Roger Mähler; gates 1 to 6 passed
+- **Complete:** all seven gates have passed, the last on 2026-12-29. Approved 2026-12-19 by Roger Mähler
+- Amended 2026-12-29 by Roger Mähler: the cutover ends at gate 7. Gate 8, enabling projects, is now the [Arbodat proposal](../../ENABLE_ARBODAT_PROJECTS/ENABLE_ARBODAT_PROJECTS.md) and the [project delivery checklist](../../../PROJECT_DELIVERY_CHECKLIST.md)
 - Amended 2026-12-25 and 2026-12-26 by Roger Mähler: the cutover does not touch production (see [Staging and production](#staging-and-production))
 - Amended 2026-12-26 by Roger Mähler: the change request `CR_s` defines state S, instead of a dump ([identity snapshot proposal](IDENTITY_SNAPSHOT_CHANGE_REQUEST.md))
 - Scope: the order and gates for switching SEAD to SIMS-issued identities
@@ -14,7 +15,7 @@ Replaces the SIMS-SEAD trust-contract adoption proposal. The designs are in the 
 
 ## Summary
 
-Cut over in a fixed order: prepare SEAD and the software, stop other ID issuers, bring SEAD into state S, backfill, then enable projects one at a time. SEAD changes go through Sqitch change requests in `sead_change_control`.
+Cut over in a fixed order: prepare SEAD and the software, stop other ID issuers, bring SEAD into state S, backfill, then enable allocation in SIMS. SEAD changes go through Sqitch change requests in `sead_change_control`.
 
 ## Problem
 
@@ -46,7 +47,7 @@ The work spans Shape Shifter, the Authority Service and SEAD change control. Don
 - Staging is in state S since 2026-12-27. `CR_s` is released in `sead_change_control` v1.27.0, with the tag `@2027.01`, and deployed to staging: no ID or UUID column of a tracked table has a default, and the 269,524 tracked rows have the IDs and UUIDs in M (read 2026-12-27).
 - The identity database was backfilled from S on 2026-12-27 (gate 6). It holds the IDs and UUIDs of the 269,524 tracked rows, and an allocator for each of the 71 tracked entity types. The end of the freeze was announced the same day.
 - Up to Shape Shifter 2.12.0, a generated change request that inserts datasets or submissions ends with a step that advances the table's sequence, and raises an error when the table has no sequence. On a build from empty at v1.24.0 or later, which includes staging since 2026-12-17, such a generated change request fails. Found by reading the code; not run. The step and its target-model flag `synchronize_sequence_after_insert` were removed on 2026-12-17 and the removal is released in Shape Shifter 2.13.0 (checked 2026-12-18).
-- Both artifact strategies passed the [PostgreSQL contract validation](../done/CHANGE_REQUEST_INGESTER/done/POSTGRESQL_CONTRACT_VALIDATION.md) for submissions and datasets, with a SIMS test double. Live Authority Service allocation has not been verified by that run.
+- Both artifact strategies passed the [PostgreSQL contract validation](../CHANGE_REQUEST_INGESTER/done/POSTGRESQL_CONTRACT_VALIDATION.md) for submissions and datasets, with a SIMS test double. Live Authority Service allocation has not been verified by that run.
 
 ## Proposed Design
 
@@ -61,7 +62,6 @@ Work on gates 1 to 3 may overlap (decided 2026-12-19 by Roger Mähler). Gates 1 
 | 5. State S | Release the change request `CR_s`, which defines [state S](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md#starting-state-s), and deploy it to staging | Roger Mähler (by proxy) | 2026-12-18 | Passed 2026-12-27, Roger Mähler |
 | 6. Backfill | Backfill and initialize allocators | Roger Mähler (by proxy) | 2026-12-18 | Passed 2026-12-27, Roger Mähler |
 | 7. Enable allocation | Enable the required operations in the Authority Service identity policy | Roger Mähler (by proxy) | 2026-12-18 | Passed 2026-12-29, Roger Mähler |
-| 8. Projects | Enable one project at a time, using the [project checklist](PROJECT_PROVIDER_SCOPE_CUTOVER.md) | Roger Mähler (by proxy) | 2026-12-18 | |
 
 ### Staging and production
 
@@ -71,7 +71,7 @@ The cutover does not touch production (decided by Roger Mähler: not replaced, 2
 
 The backfill makes the IDs and UUIDs of S permanent. The real identity database is first written at gate 6; rehearsals use a copy of it. The gate 7 test change request uses real IDs and stays in staging, so it must be one that can be released.
 
-The freeze lasts until gate 6 passes. From then on, only change requests that use SIMS-issued IDs and UUIDs may insert tracked rows. Provider rows belong to the backfill entity set, so they must be part of S. [Allow new classifier rows](../future/ALLOW_NEW_CLASSIFIER_ROWS.md) follows after gate 7.
+The freeze lasts until gate 6 passes. From then on, only change requests that use SIMS-issued IDs and UUIDs may insert tracked rows. Provider rows belong to the backfill entity set, so they must be part of S. [Allow new classifier rows](../../future/ALLOW_NEW_CLASSIFIER_ROWS.md) follows after gate 7.
 
 Decided 2026-12-19 by Roger Mähler: no new data is entered into SEAD. Data entry is on hold until Shape Shifter delivers change requests, and this hold is how the freeze is enforced. At the start of the freeze, [recorded for both staging and production](freeze/FREEZE_START_STATE.md) the row count and highest ID of each tracked table and the last change request deployed according to the Sqitch registry.
 
@@ -83,7 +83,7 @@ Placeholder changes for exports that Shape Shifter has not generated yet, which 
 
 ### If a gate fails
 
-Stop there. Before gate 6, nothing in SIMS needs to be undone. A failed backfill writes nothing. After gate 7, stop a project as described in its checklist.
+Stop there. Before gate 6, nothing in SIMS needs to be undone. A failed backfill writes nothing. After gate 7, stop a project as described in the [checklist](../../../PROJECT_DELIVERY_CHECKLIST.md#stop-a-project).
 
 ## Alternatives Considered
 
@@ -107,7 +107,7 @@ Rehearse gates 2 to 7 on a disposable copy of the target database and a copy of 
 - `P-AC-1` Every gate has a recorded result, owner and date. Gate 4 did not start before gates 1 to 3 had passed, and no later gate started before the previous one passed.
 - `P-AC-2` No tracked row is inserted in staging between the start of the freeze and the end of gate 6.
 - `P-AC-3` Gate 7 includes a deployed change request that used live SIMS allocation.
-- `P-AC-4` No regenerated change request enters the Sqitch plan while an earlier generated change request for the same submission is still pending.
+- `P-AC-4` No regenerated change request enters the Sqitch plan while an earlier generated change request for the same submission is still pending. Since 2026-12-29 this is step 8 of the [checklist](../../../PROJECT_DELIVERY_CHECKLIST.md#deliver).
 - `P-AC-5` Removed 2026-12-26. It set a rule for production updates, which are not part of the cutover.
 - `P-AC-6` Before the gate 7 test change request, the running identity policy names only target model entities, has an entry for every tracked type, and allows the decided operations, with child types off.
 
@@ -124,4 +124,4 @@ Rehearse gates 2 to 7 on a disposable copy of the target database and a copy of 
 
 ## Final Recommendation
 
-Follow the eight gates in order, rehearse them on a disposable database, and enable projects one at a time.
+Follow the seven gates in order and rehearse them on a disposable database. All have passed. Projects are enabled separately, one at a time.

@@ -34,11 +34,11 @@ No database or host was inspected. Facts about staging, production and the host 
 
 | Evidence | Finding | Planning implication |
 |---|---|---|
-| [SEAD_IDENTITY_CUTOVER.md](SEAD_IDENTITY_CUTOVER.md) Status; [docs/proposals/README.md](../README.md) | The cutover, lifecycle and project checklist proposals are "draft for review". The backfill proposal is approved. | `D1`–`D3` record approval in each Status line and its index row. |
+| [SEAD_IDENTITY_CUTOVER.md](SEAD_IDENTITY_CUTOVER.md) Status; [docs/proposals/README.md](../../README.md) | The cutover, lifecycle and project checklist proposals are "draft for review". The backfill proposal is approved. | `D1`–`D3` record approval in each Status line and its index row. |
 | [SEAD_IDENTITY_CUTOVER.md](SEAD_IDENTITY_CUTOVER.md) "Proposed Design" gate table | The table has columns `Gate` and `Work`. There is no owner or result column. | `T1.1` adds owner and date columns. `CUT P-AC-1` also needs a result, which later phases fill in. |
 | `sead_change_control`: `sead_model/deploy/20260830_DML_SUBMISSION_MODEL_MIGRATE.sql` | The migration inserts ten provider rows when `tbl_data_providers` is empty. Codes at v1.24.0: `bugscep`, `mal`, `ceramic_kfl`, `dendro_lund`, `sth_kfl`, `scilifelab`, `dendro_sth`, `dendro_guld`, `arbodat-pilot`, `afl_sth`. Changed on 2026-12-17, released in v1.25.0: row 11 is `afl_sth`, `sth_kfl` and row 16 are gone, and row 4 is `swedigarch`. | `D6`: decided 2026-12-18. `strucke` (row 17) and `skea` (row 18) were added on 2026-12-18 and released in v1.25.0. |
 | `sead_change_control`: [sead_change_control#502](https://github.com/humlab-sead/sead_change_control/issues/502), [sead_change_control#503](https://github.com/humlab-sead/sead_change_control/pull/503) | In v1.24.0 the submission migration migrates no historical submissions. The fix is released in v1.25.0, and staging rebuilt on 2026-12-18 has the history. With it, `tbl_datasets.submission_id` is `NOT NULL`. | `D5`: S must include the fix. `D12`: also covers writers that insert datasets without a `submission_id`. |
-| [deployment/container/resources/data-providers/](../../../deployment/container/resources/data-providers/) | Registry codes: `afl_sth` (renamed from `afl` on 2026-12-17), `arbodat-pilot`, `bugscep`, `dendro_guld`, `dendro_lund`, `dendro_sth`, `mal`, `skea`, `strucke`, `swedigarch`. Every code has a migration row as of 2026-12-18. `archeobotany/arbodat-pilot` is listed under both `arbodat-pilot` and `swedigarch`. The Arbodat pilot uses `swedigarch` (decided 2026-12-18). | `D6`: decided 2026-12-18. |
+| [deployment/container/resources/data-providers/](../../../../deployment/container/resources/data-providers/) | Registry codes: `afl_sth` (renamed from `afl` on 2026-12-17), `arbodat-pilot`, `bugscep`, `dendro_guld`, `dendro_lund`, `dendro_sth`, `mal`, `skea`, `strucke`, `swedigarch`. Every code has a migration row as of 2026-12-18. `archeobotany/arbodat-pilot` is listed under both `arbodat-pilot` and `swedigarch`. The Arbodat pilot uses `swedigarch` (decided 2026-12-18). | `D6`: decided 2026-12-18. |
 | `gh issue view 484`, `gh issue view 485` (`sead_change_control`) | Both closed on 2026-12-18; v1.25.0 released the column comment correction for #485. | `D6`: nothing remains to decide about these issues. |
 | `sead_change_control`: `sead_model/deploy/20260830_DDL_SUBMISSION_MODEL_REFACTOR.sql` | It keeps the legacy submission tables "for backward compatibility" and marks them deprecated. No compatibility view was found in the `sead_model` deploy scripts. | `D7`: decided 2026-12-18 as out of scope for the cutover; see [sead_change_control#500](https://github.com/humlab-sead/sead_change_control/issues/500). |
 | `sead_change_control`: `isotope/sqitch.plan` | The three `20260101_DML_SUBMISSION_GLYKOU_*_COMMIT` changes and `20260901_DML_STRUCKE_PILOT_PROJECT_COMMIT` come after `@2026.10`. | No decision needed; phase 2 removes them (`PH2-AC-4`). |
@@ -46,10 +46,10 @@ No database or host was inspected. Facts about staging, production and the host 
 | `sead_change_control`: `bin/commit-submission`, `bin/deploy-clearinghouse-commit`, `subsystem/deploy/20191217_DDL_CLEARINGHOUSE_SYSTEM.sql` | Clearinghouse commit tooling exists outside the Sqitch change requests. Whether it inserts tracked rows using ID or UUID defaults was not checked. | `D12`: a candidate writer for the decider to assess. |
 | `sead_authority_service`: `config/identity_policy.yml` | 12 entity entries, including `taxa_tree_master`. The backfill proposal (checked 2026-12-04) counted 9. The user has stated that the host file differs from the repository. | `D15` must be decided against the host file, not the repository file. |
 | `sead_authority_service`: `src/identity/policy.py`, `src/api/identity_router.py` | `accept_uuid` ("accept caller-supplied UUID") is loaded and reported, but no other module under `src/` reads it. | `D9`: the policy field exists, but nothing showed SIMS adopting a supplied UUID. |
-| [ingesters/sead_change_request/submission_tables.py](../../../ingesters/sead_change_request/submission_tables.py) | `submission_uuid` is set with `uuid4()`. | `D8`–`D10` concern this code; phase 3 changes it. |
-| [ingesters/sead_change_request/package_builder.py](../../../ingesters/sead_change_request/package_builder.py) | No reference to UUIDs. | `D10`: the builder has no UUID handling to extend yet. |
-| [resources/target_models/sead_standard_model.yml](../../../resources/target_models/sead_standard_model.yml) | Five columns are declared `type: uuid` (for example `submission_uuid`, `data_provider_uuid`). | `D10`: the target model can already declare UUID columns. This is one option; it is not decided. |
-| [backend/app/models/sims.py](../../../backend/app/models/sims.py) `approved_aggregate_id` | `gt=0`. | No decision needed; phase 3 changes it (`BF P-AC-7`). |
+| [ingesters/sead_change_request/submission_tables.py](../../../../ingesters/sead_change_request/submission_tables.py) | `submission_uuid` is set with `uuid4()`. | `D8`–`D10` concern this code; phase 3 changes it. |
+| [ingesters/sead_change_request/package_builder.py](../../../../ingesters/sead_change_request/package_builder.py) | No reference to UUIDs. | `D10`: the builder has no UUID handling to extend yet. |
+| [resources/target_models/sead_standard_model.yml](../../../../resources/target_models/sead_standard_model.yml) | Five columns are declared `type: uuid` (for example `submission_uuid`, `data_provider_uuid`). | `D10`: the target model can already declare UUID columns. This is one option; it is not decided. |
+| [backend/app/models/sims.py](../../../../backend/app/models/sims.py) `approved_aggregate_id` | `gt=0`. | No decision needed; phase 3 changes it (`BF P-AC-7`). |
 
 ## Scope
 
@@ -68,7 +68,7 @@ No database or host was inspected. Facts about staging, production and the host 
 - compatibility views for the old dataset submission tables, and removal of those tables ([sead_change_control#500](https://github.com/humlab-sead/sead_change_control/issues/500))
 - changes to implementation, tests or configuration
 
-**Affected documents:** the four proposals in this folder, [docs/proposals/README.md](../README.md) and the [phase plan](SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md).
+**Affected documents:** the four proposals in this folder, [docs/proposals/README.md](../../README.md) and the [phase plan](SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md).
 
 ## Decision Register
 
@@ -101,7 +101,7 @@ Decider and date are filled in when each decision is made. "Needed by" is the ea
 
 **Objective:** The proposals have a recorded approval decision, and every gate has an owner.
 
-**Affected documents:** [SEAD_IDENTITY_CUTOVER.md](SEAD_IDENTITY_CUTOVER.md) Status, gate table and the open question "Who owns each gate?"; [IDENTITY_LIFECYCLE_AFTER_CUTOVER.md](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md) Status; [PROJECT_PROVIDER_SCOPE_CUTOVER.md](PROJECT_PROVIDER_SCOPE_CUTOVER.md) Status; [docs/proposals/README.md](../README.md) rows for the three proposals.
+**Affected documents:** [SEAD_IDENTITY_CUTOVER.md](SEAD_IDENTITY_CUTOVER.md) Status, gate table and the open question "Who owns each gate?"; [IDENTITY_LIFECYCLE_AFTER_CUTOVER.md](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md) Status; [PROJECT_PROVIDER_SCOPE_CUTOVER.md](PROJECT_PROVIDER_SCOPE_CUTOVER.md) Status; [docs/proposals/README.md](../../README.md) rows for the three proposals.
 
 **Dependencies:** none.
 
@@ -119,7 +119,7 @@ Decider and date are filled in when each decision is made. "Needed by" is the ea
   * **Result:** 2026-12-18: Roger Mähler decides all of them. No answers are recorded by this task.
   * **Validation:** `V-1`.
 * [x] `T1.3` **Change:** Record the approval decision for the cutover (`D1`), lifecycle (`D2`) and project checklist (`D3`) proposals.
-  * **Target:** the Status section of each proposal and its row in [docs/proposals/README.md](../README.md).
+  * **Target:** the Status section of each proposal and its row in [docs/proposals/README.md](../../README.md).
   * **Implementation:** Follow the backfill proposal's form, "Approved YYYY-MM-DD by <name>; not implemented". If a proposal is not approved yet, record in the register the phase by which it must be: phase 1 for `D1`, 3 for `D2`, 8 for `D3`.
   * **Constraints:** Approving the lifecycle proposal requires an answer to its open questions (`D8`–`D10`), as its Planning Handoff says. Do `T3.1`–`T3.3` before or together with `D2`. A proposal changed by an answer is approved in its changed form.
   * **Result:** 2026-12-19: Roger Mähler approved the cutover (`D1`), lifecycle (`D2`) and project checklist (`D3`) proposals.
@@ -144,7 +144,7 @@ Decider and date are filled in when each decision is made. "Needed by" is the ea
   * **Validation:** `V-1`.
 * [x] `T2.2` **Change:** Record the provider row and code for each project in the registry (`D6`).
   * **Target:** the cutover open question "Which provider row and code does each project use?".
-  * **Implementation:** For each other registry code (listed in Repository Findings), record the `data_provider_id` and `data_provider_code` it uses in `tbl_data_providers`, and which side changes: the registry file or the migration. Decided: `afl_sth`, row 11; `strucke`, row 17; `skea`, row 18. A registry code must never change after it is used (see [the registry README](../../../deployment/container/resources/data-providers/README.md)), so check SIMS for an existing scope before renaming another one. #484 and #485 were closed on 2026-12-18. Projects that are not decided yet (`D16`) may get an answer-by phase of 2 at the latest.
+  * **Implementation:** For each other registry code (listed in Repository Findings), record the `data_provider_id` and `data_provider_code` it uses in `tbl_data_providers`, and which side changes: the registry file or the migration. Decided: `afl_sth`, row 11; `strucke`, row 17; `skea`, row 18. A registry code must never change after it is used (see [the registry README](../../../../deployment/container/resources/data-providers/README.md)), so check SIMS for an existing scope before renaming another one. #484 and #485 were closed on 2026-12-18. Projects that are not decided yet (`D16`) may get an answer-by phase of 2 at the latest.
   * **Result:** 2026-12-18: the rows are `bugscep` 1, `mal` 2, `swedigarch` 4, `dendro_lund` 10, `afl_sth` 11, `dendro_sth` 13, `dendro_guld` 14, `strucke` 17 and `skea` 18. No registry code or migration row has to change for this. `GET /identity/scopes` on the running Authority Service returned only `sead://admin`, `sead://migration` and `sead://reconciliation`: there is no scope under `provider://afl/` or `provider://arbodat-pilot/`, and none named `sead-change-request:*`.
   * **Validation:** `V-1`.
 * [x] `T2.3` **Change:** Record whether legacy compatibility views are required and who owns them and their removal (`D7`).
@@ -177,7 +177,7 @@ Decider and date are filled in when each decision is made. "Needed by" is the ea
   * **Validation:** `V-1`.
 * [x] `T3.3` **Change:** Record how the change request builder learns about UUID columns (`D10`).
   * **Target:** the third lifecycle open question.
-  * **Implementation:** Record the source, for example declaring `type: uuid` columns in [sead_standard_model.yml](../../../resources/target_models/sead_standard_model.yml), and how the 54 new columns from phase 2 get there.
+  * **Implementation:** Record the source, for example declaring `type: uuid` columns in [sead_standard_model.yml](../../../../resources/target_models/sead_standard_model.yml), and how the 54 new columns from phase 2 get there.
   * **Result:** 2026-12-18: a `public_uuid` property next to `public_id` in the target model, on each entity in the backfill entity set. It needs a change to the target model's Python definition, a check against the schema reference, and a change request builder that fails when a tracked entity has none. The entries for the new columns are added with or after the phase 2 release.
   * **Validation:** `V-1`.
 * [x] `T3.4` **Change:** Record the repository for the backfill procedure and coverage check (`D11`).
@@ -267,15 +267,15 @@ No automated tests apply. Phase 1 changes only documents.
 | ID | Check and target | Command or method | Covers | Expected result | Baseline |
 |---|---|---|---|---|---|
 | `V-1` | Decision register against the phase 1 Focus list and later phases' blocking decisions (`VM-1`) | Manual: for each of `D1`–`D16`, open the "Record in" location and confirm the answer, decider and date. Where only a phase is recorded, confirm it is no later than "Needed by". Confirm each Focus bullet in the phase plan maps to at least one register row. | `PH1-AC-2` | All 16 rows complete; no Focus bullet without a row | Pass on 2026-12-19: all 16 rows complete, every Focus bullet has a row |
-| `V-2` | Gate owners (`VM-1`) | Manual: read the gate table in [SEAD_IDENTITY_CUTOVER.md](SEAD_IDENTITY_CUTOVER.md). Then `grep -n "TBD" docs/proposals/CUTOVER_AND_DEPLOYMENT/SEAD_IDENTITY_CUTOVER.md` | `PH1-AC-1` | Eight rows with owner and date; the gate 1 result is filled in; no `TBD` in the owner column | Pass on 2026-12-19: eight owners with dates, gate 1 result recorded, no `TBD` |
-| `V-3` | Links in the changed documents | `lychee --offline --no-progress --root-dir . docs/proposals/CUTOVER_AND_DEPLOYMENT/*.md docs/proposals/README.md`. `make check-doc-links` does not scan `docs/proposals/`. | `PH1-AC-2` (documents readable and linked) | 0 errors | Pass on 2026-12-17: 81 OK, 0 errors, 26 excluded |
+| `V-2` | Gate owners (`VM-1`) | Manual: read the gate table in [SEAD_IDENTITY_CUTOVER.md](SEAD_IDENTITY_CUTOVER.md). Then `grep -n "TBD" docs/proposals/done/CUTOVER_AND_DEPLOYMENT/SEAD_IDENTITY_CUTOVER.md` | `PH1-AC-1` | Eight rows with owner and date; the gate 1 result is filled in; no `TBD` in the owner column | Pass on 2026-12-19: eight owners with dates, gate 1 result recorded, no `TBD` |
+| `V-3` | Links in the changed documents | `lychee --offline --no-progress --root-dir . docs/proposals/done/CUTOVER_AND_DEPLOYMENT/*.md docs/proposals/README.md`. `make check-doc-links` does not scan `docs/proposals/`. | `PH1-AC-2` (documents readable and linked) | 0 errors | Pass on 2026-12-17: 81 OK, 0 errors, 26 excluded |
 
 ## Deliverables
 
 | Deliverable | Target | Task IDs | Completion evidence |
 |---|---|---|---|
 | Gate owners and gate 1 result | [SEAD_IDENTITY_CUTOVER.md](SEAD_IDENTITY_CUTOVER.md) gate table | `T1.1`, `T5.3` | `V-2` passes |
-| Approval records | Status of the cutover, lifecycle and checklist proposals; [docs/proposals/README.md](../README.md) | `T1.3` | Status and index row agree |
+| Approval records | Status of the cutover, lifecycle and checklist proposals; [docs/proposals/README.md](../../README.md) | `T1.3` | Status and index row agree |
 | Answers for SEAD, software and later phases | Cutover and lifecycle Open Questions; "Staging and production" in the cutover proposal | `T2.1`–`T2.3`, `T3.1`–`T3.3`, `T3.5`, `T4.1`–`T4.3` | Dated answers with deciders |
 | Backfill repository | Backfill "Planning Handoff" | `T3.4` | Repository named |
 | Project decisions | Checklist Open Questions | `T4.4` | Answer or "phase 8" recorded |
@@ -297,7 +297,7 @@ No automated tests apply. Phase 1 changes only documents.
 * [x] `PH1-AC-1` and `PH1-AC-2` have the evidence listed in Acceptance-Criteria Coverage.
 * [x] All 16 register rows have a decider, a date, and an answer or an answer-by phase no later than the phase that needs it.
 * [x] Every answer is in the document the register names. No answer is recorded only in this plan.
-* [x] The proposal Status lines and [docs/proposals/README.md](../README.md) agree.
+* [x] The proposal Status lines and [docs/proposals/README.md](../../README.md) agree.
 * [x] The phase plan's Readiness lines match the register.
 * [x] `V-3` reports 0 errors.
 * [x] Gate 1 is recorded as passed, with owner and date.
