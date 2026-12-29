@@ -275,6 +275,19 @@ async def test_no_authorization_header_without_a_token(token: str | None):
 
 
 @pytest.mark.asyncio
+async def test_environment_proxy_is_ignored(monkeypatch: pytest.MonkeyPatch):
+    """Requests go straight to the service, so a proxy never receives the tokens."""
+    monkeypatch.setenv("HTTP_PROXY", "http://proxy.test:3128")
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    monkeypatch.delenv("no_proxy", raising=False)
+    client = SimsClient("http://sims.test", api_token="service-t0ken")
+    http_client = await client._get_client()
+
+    assert http_client._transport_for_url(httpx.URL("http://sims.test")) is http_client._transport
+    await client.close()
+
+
+@pytest.mark.asyncio
 async def test_tokens_are_absent_from_logs():
     messages: list[str] = []
     handler_id = logger.add(lambda message: messages.append(str(message)), level="DEBUG")

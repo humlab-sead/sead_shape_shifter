@@ -80,8 +80,10 @@ class SimsClient:
         if self._client is None:
             logger.debug(f"[SIMS] Creating httpx.AsyncClient timeout={self.timeout}s base={self.base_url}")
             headers: dict[str, str] = {"Authorization": f"Bearer {self._api_token}"} if self._api_token else {}
-            # Redirects stay off, so the token cannot be sent to another service.
-            self._client = httpx.AsyncClient(timeout=self.timeout, transport=self._transport, headers=headers, follow_redirects=False)
+            # Redirects and environment proxies stay off, so the token is sent only to the configured service.
+            self._client = httpx.AsyncClient(
+                timeout=self.timeout, transport=self._transport, headers=headers, follow_redirects=False, trust_env=False
+            )
         return self._client
 
     async def close(self) -> None:

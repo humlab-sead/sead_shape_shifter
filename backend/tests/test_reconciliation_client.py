@@ -15,6 +15,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 import pytest
+from click.testing import CliRunner
 from loguru import logger
 from pydantic import SecretStr
 
@@ -155,6 +156,26 @@ class TestReconciliationClient:
         await client.close()
 
         assert [request.url.host for request in requests] == ["mute"]
+
+    @pytest.mark.asyncio
+    async def test_environment_proxy_is_ignored(self, monkeypatch: pytest.MonkeyPatch):
+        """Requests go straight to the service, so a proxy never receives the token."""
+        monkeypatch.setenv("HTTP_PROXY", "http://proxy.test:3128")
+        monkeypatch.delenv("NO_PROXY", raising=False)
+        monkeypatch.delenv("no_proxy", raising=False)
+        client = ReconciliationClient(base_url=RECONCILIATION_SERVICE_URL, api_token="t0ken")
+        http_client = await client._get_client()
+
+        assert http_client._transport_for_url(httpx.URL(RECONCILIATION_SERVICE_URL)) is http_client._transport
+        await client.close()
+
+    def test_auto_reconcile_help_explains_when_the_token_is_sent(self):
+        """The help names both settings that must change together."""
+        result = CliRunner().invoke(auto_reconcile.main, ["--help"])
+
+        assert result.exit_code == 0
+        assert "SHAPE_SHIFTER_RECONCILIATION_SERVICE_URL" in result.output
+        assert "SHAPE_SHIFTER_AUTHORITY_SERVICE_TOKEN" in result.output
 
     @pytest.mark.asyncio
     async def test_token_is_absent_from_logs(self):

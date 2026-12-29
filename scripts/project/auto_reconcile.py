@@ -203,7 +203,15 @@ def print_results(target_field: str, result: AutoReconcileResult, verbose: bool)
     help="Review threshold (0.0-1.0). Default: the value saved in the specification",
 )
 @click.option("--max-candidates", "-m", type=int, default=3, help="Maximum candidates per query. Default: 3", show_default=True)
-@click.option("--service-url", "-s", type=str, default=None, help="Reconciliation service URL. Default: from settings")
+@click.option(
+    "--service-url",
+    "-s",
+    type=str,
+    default=None,
+    help="Reconciliation service URL. Default: SHAPE_SHIFTER_RECONCILIATION_SERVICE_URL. The Authority Service token is sent "
+    "only to that configured address. For another service that needs a token, set SHAPE_SHIFTER_RECONCILIATION_SERVICE_URL and "
+    "SHAPE_SHIFTER_AUTHORITY_SERVICE_TOKEN together in the environment or .env instead of using this option.",
+)
 @click.option(
     "--project-dir",
     "-p",

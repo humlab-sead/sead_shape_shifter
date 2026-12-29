@@ -115,6 +115,9 @@ printf %s "$TOKEN" | sha256sum    # give this hash to the operator
 unset TOKEN
 ```
 
+Shape Shifter connects directly to the Authority Service. It does not follow redirects, and it ignores `HTTP_PROXY`,
+`HTTPS_PROXY`, `ALL_PROXY`, `SSL_CERT_FILE` and `SSL_CERT_DIR` for these requests.
+
 An Authority Service release without caller authentication ignores the token. Then set up the registration
 secret:
 
