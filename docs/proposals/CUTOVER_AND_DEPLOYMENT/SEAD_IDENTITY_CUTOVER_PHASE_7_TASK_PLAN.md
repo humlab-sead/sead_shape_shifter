@@ -163,7 +163,7 @@ On 2026-12-19 gates 1 and 2 had passed.
 
 **Tasks:**
 
-* [ ] `T2.1` **Change:** Update the Authority Service to the release from `T1.2`.
+* [x] `T2.1` **Change:** Update the Authority Service to the release from `T1.2`.
   * **Implementation:**
     1. Note the current `SEAD_AUTHORITY_IMAGE_TAG` in `~/container/.env`, for the record.
     2. From a checkout of the release, run `deployment/scripts/sync-to-deploy authority-service.sead.se --dry-run`. Record which of the four configuration files differ. If `entities.yml` differs, compare it with the release first: an image that does not match its classifier configuration does not start.
@@ -177,6 +177,8 @@ On 2026-12-19 gates 1 and 2 had passed.
   * **Progress 2026-12-28:** The running service has `minimum` `0`, so it runs the phase 3 software. The release from `T1.2` does not exist yet. The image tag and the configuration files on the host were not read.
   * **Progress 2026-12-29:** The staging validation in the security plan has passed, so this task waited only for the release from `T1.2`. That release is v2.5.0, so the task can start: the tag for step 6 is `v2.5.0`, and the checkout for step 2 is the tag of the same name.
   * **Changed 2026-12-29:** Steps 4, 5 and 7 and the last two constraints were added, because the release will contain the caller tokens of [sead_authority_service#182](https://github.com/humlab-sead/sead_authority_service/pull/182).
+  * **Done 2026-12-29:** Roger Mähler deployed v2.5.0. Checked afterwards with reads only: the container runs the image of the release commit; `/is_alive` answers 200 without a token, and `/docs`, `/openapi.json`, `/reconcile`, `/identity/capabilities` and `/identity/scopes` answer 401; the startup log has no warnings; and the "Shape Shifter test" passes with Shape Shifter's own token. With the results of `T2.2` and `T2.3`, `V-3` passes.
+  * **Deviations 2026-12-29:** All four configuration files on the host now equal the release, including `identity_policy.yml`, which this task should have left unchanged; see `T4.2`. No copy of the earlier `config.yml` or `identity_policy.yml` was found in `~/container`. The hash of an operator token (step 5) is not set yet. `V-5` needs it.
 * [x] `T2.2` **Change:** Update Shape Shifter, and then its target models and its token.
   * **Implementation:**
     1. Confirm in `~/config/deployment.env` which local port belongs to `shape-shifter.sead.se`, and note the current ref.
@@ -295,6 +297,7 @@ On 2026-12-19 gates 1 and 2 had passed.
     2. Back up the identity database with `make backup` in `~/container`.
     3. Run `V-5` and record the differences.
   * **Validation:** `V-5`, `V-6`.
+  * **Changed 2026-12-29:** `T4.2` was carried out first. This task can still serve its purpose, because the service had received no identity writes between its restart with the new policy and the check that day. Do it before the first allocation. The daily backup of 2026-12-29, 02:30, was made before the change.
 * [ ] `T4.2` **Change:** Replace the policy file on the host.
   * **Implementation:**
     1. From the checkout used in `T2.1`, run `deployment/scripts/sync-to-deploy authority-service.sead.se --dry-run`.
@@ -310,6 +313,8 @@ On 2026-12-19 gates 1 and 2 had passed.
     5. Run `V-5`. No restart is needed.
   * **Constraints:** If `V-5` reports anything, put the old file back and stop.
   * **Validation:** `V-5`.
+  * **Carried out early, 2026-12-29:** The file was replaced together with `T2.1`, before `T3.3` and `T4.1`. It equals the file of v2.5.0. The running service reports 71 types with `allocate_new` and 67 with `bind_existing`; the policy of v2.4.0 has 11 and 10. There is no `identity_policy.yml.before-gate-7`. If the change must be undone, use the file of v2.4.0, which may differ from the one that was on the host.
+  * **Decision 2026-12-29:** Roger Mähler keeps the new policy. Nobody else dispatches change requests, and none are planned in the near future, so an unplanned allocation is unlikely. `T3.3` and `T4.1` are still required before the first allocation. This task stays open until `V-5` has passed.
 
 **Completion evidence:** `V-5` exits with 0 on the running service (`VM-16`). Record the date and time.
 
@@ -499,10 +504,10 @@ The last comparison is for staging. In the rehearsal, it can be left out.
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
 | Area 1: Policy file | Done | The phase 3 release | `T1.1` and `T1.2` done 2026-12-29; released in Authority Service v2.5.0 |
-| Area 2: Running services | In progress | Gate 3, Area 1 | `T2.2` done 2026-12-29 with 2.19.0; the token is checked in `T2.1`. `T2.1` can start: the release is v2.5.0. `T2.3` done 2026-12-29 |
+| Area 2: Running services | Done | Gate 3, Area 1 | `T2.1` done with v2.5.0, `T2.2` with 2.19.0, and `T2.3`, all 2026-12-29 |
 | Area 3: Write and rehearse | In progress | `T1.1`; gate 6 and the release of `CR_s` for `T3.3` | `T3.2` done 2026-12-19; the plan line on #523 still needs the requirement on `CR_s`. `T3.1`: the reviewer remains. `T3.3`: gate 6 and `CR_s` are in place; needs the owner's approval |
-| Area 4: Turn on allocation | Not started | Gate 6, Areas 1 to 3 | The five taxonomy types are already on; `T4.2` is still needed for the other 60 |
-| Area 5: Deploy and pass the gate | Not started | Area 4 | |
+| Area 4: Turn on allocation | In progress | Gate 6, Areas 1 to 3 | `T4.2` was carried out early, on 2026-12-29, and allocation is on. `V-5` needs an operator token. `T4.1` remains, and must be done before the first allocation |
+| Area 5: Deploy and pass the gate | Not started | Area 4 | Allocation is already on, but do not start before `T3.3` and `T4.1` are done |
 
 ## Definition Of Done
 
@@ -522,7 +527,7 @@ The last comparison is for staging. In the rehearsal, it can be left out.
 No open question changes the work.
 
 - **Decided 2026-12-29: how the steps use caller tokens.** The release from `T1.2` will contain [sead_authority_service#182](https://github.com/humlab-sead/sead_authority_service/pull/182), which this plan was written without. The service then needs a token and a grant for every request except `GET /is_alive`. Shape Shifter gets its token first (`T2.2`), and the host gets the `api_access` block and the hashes with the release (`T2.1`). `V-3` no longer reads `/openapi.json`, which no caller may read. `V-5` sends an operator token, which the policy check supports since [sead_authority_service#185](https://github.com/humlab-sead/sead_authority_service/pull/185). The test change request uses a temporary caller (`T5.1`), also in the rehearsal (`T3.3`).
-- **Projects could deliver before their checklist.** When allocation is on, a project with a saved pair can run a delivery if the registration token is set. It would not make SEAD inconsistent, but it fixes the scope name and the registered keys for good. Recommendation: set the token only when the first project reaches step 6 of its checklist. Whether it is set now was not checked. [Set Up the SIMS Integration](../../OPERATIONS.md#set-up-the-sims-integration) has a check that changes nothing. If it is set, tell the project users to wait.
+- **Projects could deliver before their checklist.** When allocation is on, a project with a saved pair can run a delivery if the registration token is set. It would not make SEAD inconsistent, but it fixes the scope name and the registered keys for good. Recommendation: set the token only when the first project reaches step 6 of its checklist. **Checked 2026-12-29:** it is set in Shape Shifter, and allocation is on (`T4.2`), so a run would allocate permanent IDs. It stays set, because only Roger Mähler dispatches change requests and plans none in the near future. If anyone else is to dispatch, first remove the token or tell the project users to wait.
 - **The test does not use Shape Shifter.** The gate proves allocation, the policy and the coverage check on the real systems. Deliveries from Shape Shifter are proved on disposable databases in phase 3, and on the real ones with the first project in phase 8.
 - **A build from empty lacks the sample type until the change is tagged.** `bin/deploy-staging` deploys up to a tag. Copies of staging have the row. Include the change in the next `sead_change_control` release.
 - **A restore of the identity database to a time before `T5.1`** would let SIMS issue the same ID again. The backup in `T4.1` is for faults found before `T5.1`. After that, follow "Restoring an older backup" in `docs/SIMS/OPERATIONS.md` in `sead_authority_service`.
