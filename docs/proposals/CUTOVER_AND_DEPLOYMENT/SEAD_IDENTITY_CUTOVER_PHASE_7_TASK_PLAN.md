@@ -141,13 +141,14 @@ On 2026-12-19 gates 1 and 2 had passed.
   * **Progress 2026-12-28:** The other 117 values and the comments are changed on branch `feat/enable-cutover-operations` of `sead_authority_service`, not yet committed. The tests in the table are changed and the `sample` test is added. `V-1` passes: `No findings`; 419 identity tests passed and 107 were skipped, 1288 other tests passed and 19 were skipped. `V-2` passes: Ruff and `make lint` are clean, and the `confirm_proposed` database test passed on the helper database. The other database tests there do not all pass on unchanged `dev`: `test_reject_invalidates_minted_identities_only` fails, and tests in `TestResolveAndBindSite` fail and one hangs. The database tests resolve only `site`, `sample`, `sample_group` and `taxa`, whose operations these 117 values do not change.
   * **Progress 2026-12-29:** The branch was updated from `dev`, and the changes are merged into `dev` in [sead_authority_service#184](https://github.com/humlab-sead/sead_authority_service/pull/184). Before the merge, `V-1` passed on the updated branch: `No findings`; 419 identity tests passed and 107 were skipped, 1386 other tests passed and 19 were skipped. `V-2` passed: Ruff and `make lint` are clean, and the `confirm_proposed` database test passed on the helper database. The other database tests were not run again.
   * **Validation:** `V-1`, `V-2`.
-* [ ] `T1.2` **Change:** Document and release.
+* [x] `T1.2` **Change:** Document and release.
   * **Target:** `docs/SIMS/OPERATIONS.md`, "Operations in the repository file"; an Authority Service release.
   * **Implementation:** Update the table and its date. Merge into `dev` through a pull request with commit type `feat`, then promote to `staging` and `main` when the owner asks. State in the pull request that a release does not change the policy on a host, and that `--sync-config` must not be used before gate 6 has passed.
   * **Progress 2026-12-28:** The table and its date are updated on the same branch. The pull request, promotion and release remain.
   * **Progress 2026-12-29:** Merged into `dev` with `T1.1` in [sead_authority_service#184](https://github.com/humlab-sead/sead_authority_service/pull/184), which has the two statements about the host policy and `--sync-config`. Promotion to `staging` and `main` and the release remain. The release will also contain the caller tokens of [sead_authority_service#182](https://github.com/humlab-sead/sead_authority_service/pull/182); see [Risks And Open Questions](#risks-and-open-questions).
   * **Progress 2026-12-29, promotion:** Promoted to `staging` in [sead_authority_service#186](https://github.com/humlab-sead/sead_authority_service/pull/186), which published the `staging` image. Promotion to `main` waits for the staging validation that `T2.1` names.
   * **Progress 2026-12-29, staging validation:** Passed with the `staging` image of that promotion (`9e63908`) and Shape Shifter 2.19.0. It is `T4.2` in the security plan, with that plan's own `V-7` and `V-8`. The promotion to `main` no longer waits for it; it is made when the owner asks. The release follows from it.
+  * **Result 2026-12-29:** Done. Promoted to `main` in [sead_authority_service#188](https://github.com/humlab-sead/sead_authority_service/pull/188) and released as [v2.5.0](https://github.com/humlab-sead/sead_authority_service/releases/tag/v2.5.0). The image is published. The code, configuration, schema and deployment files are the same as in `9e63908`, which passed the staging validation. The release does not change the running service or its policy.
   * **Validation:** `V-1`, `V-2`.
 
 **Completion evidence:** `V-1` and `V-2` pass, and the release exists.
@@ -174,7 +175,7 @@ On 2026-12-19 gates 1 and 2 had passed.
   * **Constraints:** The policy on the host stays unchanged here, so do not use `--sync-config`. Do not start before Shape Shifter sends its token (`T2.2`), and before the staging validation in the [security plan](https://github.com/humlab-sead/sead_authority_service/blob/dev/docs/proposals/SECURITY_HARDENING/SECURITY_HARDENING_PHASE_3_TASK_PLAN.md) has passed. Do not go back to a release without caller tokens: if the new one fails, run `make down` and deploy a fix. See "Rollback" in the guide.
   * **Validation:** `V-3`.
   * **Progress 2026-12-28:** The running service has `minimum` `0`, so it runs the phase 3 software. The release from `T1.2` does not exist yet. The image tag and the configuration files on the host were not read.
-  * **Progress 2026-12-29:** The staging validation in the security plan has passed, so this task now waits only for the release from `T1.2`.
+  * **Progress 2026-12-29:** The staging validation in the security plan has passed, so this task waited only for the release from `T1.2`. That release is v2.5.0, so the task can start: the tag for step 6 is `v2.5.0`, and the checkout for step 2 is the tag of the same name.
   * **Changed 2026-12-29:** Steps 4, 5 and 7 and the last two constraints were added, because the release will contain the caller tokens of [sead_authority_service#182](https://github.com/humlab-sead/sead_authority_service/pull/182).
 * [x] `T2.2` **Change:** Update Shape Shifter, and then its target models and its token.
   * **Implementation:**
@@ -497,8 +498,8 @@ The last comparison is for staging. In the rehearsal, it can be left out.
 
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
-| Area 1: Policy file | In progress | The phase 3 release | `T1.1` done; merged into `dev` 2026-12-29. `T1.2`: promoted to `staging` 2026-12-29; staging validation passed 2026-12-29; promotion to `main` and release remain |
-| Area 2: Running services | In progress | Gate 3, Area 1 | `T2.2` done 2026-12-29 with 2.19.0; the token is checked in `T2.1`. `T2.1` waits for the `T1.2` release. `T2.3` done 2026-12-29 |
+| Area 1: Policy file | Done | The phase 3 release | `T1.1` and `T1.2` done 2026-12-29; released in Authority Service v2.5.0 |
+| Area 2: Running services | In progress | Gate 3, Area 1 | `T2.2` done 2026-12-29 with 2.19.0; the token is checked in `T2.1`. `T2.1` can start: the release is v2.5.0. `T2.3` done 2026-12-29 |
 | Area 3: Write and rehearse | In progress | `T1.1`; gate 6 and the release of `CR_s` for `T3.3` | `T3.2` done 2026-12-19; the plan line on #523 still needs the requirement on `CR_s`. `T3.1`: the reviewer remains. `T3.3`: gate 6 and `CR_s` are in place; needs the owner's approval |
 | Area 4: Turn on allocation | Not started | Gate 6, Areas 1 to 3 | The five taxonomy types are already on; `T4.2` is still needed for the other 60 |
 | Area 5: Deploy and pass the gate | Not started | Area 4 | |
