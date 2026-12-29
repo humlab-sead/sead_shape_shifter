@@ -63,7 +63,7 @@ On 2026-12-19 gates 1 and 2 had passed.
 | Source | Finding | Planning implication |
 |---|---|---|
 | `GET /identity/capabilities` on the Authority Service | 12 entries, and 66 differences with `--cutover-operations`: `taxa_tree_master` is unknown, 62 types have no entry, and `method`, `data_type` and `unit` do not allocate. `site`, `feature_type`, `sample_group`, `sample`, `dataset` and `submission` already allocate. | The baseline for `V-5`. Six types can allocate as soon as the backfill has added their allocators, before this phase. |
-| `GET /openapi.json` on the Authority Service | `approved_aggregate_id` must be above 0, so the phase 3 software is not running. The response has no release number. | `V-3` uses this limit to recognise the new software. |
+| `GET /openapi.json` on the Authority Service | `approved_aggregate_id` must be above 0, so the phase 3 software is not running. The response has no release number. | `V-3` used this limit to recognize the phase 3 software. Since 2026-12-29 it checks the image tag instead, because the next release refuses this request. |
 | `https://authority-service.sead.se` from the host | The server presents a certificate for `browser.sead.se`, so the policy check with that address fails. `http://localhost:8024` works. | Run `V-5` on the host with the local port. Do not turn off certificate checks. The certificate is outside this phase; see Risks. |
 | `GET /api/v1/health` on the two local Shape Shifter ports | 8012 runs 2.3.0 and 8013 runs 2.13.0. Neither has the phase 3 software. | No other phase plan updates the running services, and phase 6 leaves it to phase 7. Area 2 does it. |
 | `shared/target-models/` in the data folder of `shape-shifter.sead.se` | Standard model 2.11.0 and taxa model 1.0.0, without `public_uuid`. Both equal a committed version, so nobody has edited them there. All 15 projects that load a shared model use these files. | Replace them after the software is updated: older software refuses `public_uuid`. |
@@ -91,6 +91,7 @@ On 2026-12-19 gates 1 and 2 had passed.
 
 - the operations of `D15` in the repository policy file and on the host
 - the phase 3 software and target model files on the running services
+- caller tokens for the running services, and a temporary caller for the test change request
 - one hand-written change request with live SIMS allocation, rehearsed and then deployed on staging
 - the result of gate 7
 
@@ -155,27 +156,34 @@ On 2026-12-19 gates 1 and 2 had passed.
 
 **Affected systems:** the deployment accounts `authority-service.sead.se` and `shape-shifter.sead.se`; `test-shape-shifter.sead.se` is only checked.
 
-**Dependencies:** gate 3; `T1.2`. If a service has already been updated, only check it.
+**Dependencies:** gate 3; `T1.2`. If a service has already been updated, only check it. Do `T2.2` before `T2.1`: the new Authority Service refuses requests without a token, and the current one ignores tokens.
 
 **Tasks:**
 
 * [ ] `T2.1` **Change:** Update the Authority Service to the release from `T1.2`.
   * **Implementation:**
-    1. Note the current `SEAD_AUTHORITY_IMAGE_TAG` in `~/container/.env`. It is the version to go back to.
+    1. Note the current `SEAD_AUTHORITY_IMAGE_TAG` in `~/container/.env`, for the record.
     2. From a checkout of the release, run `deployment/scripts/sync-to-deploy authority-service.sead.se --dry-run`. Record which of the four configuration files differ. If `entities.yml` differs, compare it with the release first: an image that does not match its classifier configuration does not start.
-    3. Run the same command without `--dry-run` and without `--sync-config`. Then set the new tag and, as the deployment account in `~/container`, run `make pull`, `make restart` and `make healthcheck`.
-  * **Constraints:** The policy on the host stays unchanged here.
+    3. Run the same command without `--dry-run` and without `--sync-config`.
+    4. As the deployment account, copy `~/container/config/config.yml` to `config.yml.before-tokens` in the same folder. Then copy the `api_access` block from `config/config.yml` of the release into the host's `config.yml`, and change nothing else in it.
+    5. In `~/container/.env`, set `API_TOKEN_SHA256_SHAPE_SHIFTER` to the hash from `T2.2`, and `API_TOKEN_SHA256_SIMS_OPERATOR_1` to the hash of the token of the person who runs `V-5`. "Caller Access" in `docs/OPERATIONS.md` in `sead_authority_service` describes how a token is issued. Only hashes go in this file.
+    6. Set the new tag and, as the deployment account in `~/container`, run `make pull`, `make restart` and `make healthcheck`. The startup log must have no warning about an API caller.
+    7. Run the "Shape Shifter test" in the same guide. It sends Shape Shifter's own token.
+  * **Constraints:** The policy on the host stays unchanged here, so do not use `--sync-config`. Do not start before Shape Shifter sends its token (`T2.2`), and before the staging validation in the [security plan](https://github.com/humlab-sead/sead_authority_service/blob/dev/docs/proposals/SECURITY_HARDENING/SECURITY_HARDENING_PHASE_3_TASK_PLAN.md) has passed. Do not go back to a release without caller tokens: if the new one fails, run `make down` and deploy a fix. See "Rollback" in the guide.
   * **Validation:** `V-3`.
   * **Progress 2026-12-28:** The running service has `minimum` `0`, so it runs the phase 3 software. The release from `T1.2` does not exist yet. The image tag and the configuration files on the host were not read.
-  * **Open constraint, 2026-12-29:** The release will refuse every request without a caller token, except `GET /is_alive`. Do not deploy it before the open question about caller tokens is answered; see [Risks And Open Questions](#risks-and-open-questions).
-* [x] `T2.2` **Change:** Update Shape Shifter, and then its target models.
+  * **Changed 2026-12-29:** Steps 4, 5 and 7 and the last two constraints were added, because the release will contain the caller tokens of [sead_authority_service#182](https://github.com/humlab-sead/sead_authority_service/pull/182).
+* [ ] `T2.2` **Change:** Update Shape Shifter, and then its target models and its token.
   * **Implementation:**
     1. Confirm in `~/config/deployment.env` which local port belongs to `shape-shifter.sead.se`, and note the current ref.
     2. Deploy the phase 3 release with `sudo deployment/container-host/deploy/deploy_environment.sh shape-shifter.sead.se --host-port <port> --ref <release>`, after refreshing `~/container` with `sync-to-deploy`. See the [deployment guide](../../../deployment/container/DEPLOYMENT.md).
     3. Copy the two files in `resources/target_models/` of the same release over those in `~/container-data/shared/target-models/`. Keep the owner and mode. Then run `make restart`.
+    4. Deploy a release that contains [sead_shape_shifter#1081](https://github.com/humlab-sead/sead_shape_shifter/pull/1081) by repeating steps 1 to 3 with it. Version 2.18.0 does not contain it.
+    5. Set the service token as [Set Up the SIMS Integration](../../OPERATIONS.md#set-up-the-sims-integration) describes, and run `make restart`. Do not set the registration secret, which that section also describes; see Risks. Give only the printed hash to the person who does `T2.1`.
   * **Constraints:** Follow this order. The old software refuses the new files, and the new software refuses to add tracked rows with the old files. Copy the files again if the two differ from the committed versions named in Repository Findings: someone may have edited them.
   * **Validation:** `V-3`.
   * **Progress 2026-12-28:** Already updated, so only checked. Port 8013 runs 2.18.0, and the standard model 2.12.2 and the taxa model 1.2.0 in the data folder equal the files of v2.18.0. The port was told apart by its version; `~/config/deployment.env` was not read.
+  * **Reopened 2026-12-29:** Steps 4 and 5 were added, because Shape Shifter 2.18.0 sends no token. The release does not exist yet.
 * [ ] `T2.3` **Change:** Make sure that no test instance uses the real SIMS.
   * **Implementation:** Read `SHAPE_SHIFTER_SIMS_SERVICE_URL` of `test-shape-shifter.sead.se`, which runs 2.3.0. If it points to the running Authority Service, the owner removes it or updates the instance in the same way as `T2.2`.
   * **Validation:** `V-3`.
@@ -237,8 +245,18 @@ On 2026-12-19 gates 1 and 2 had passed.
        scripts/restore_identity_schema.sh --file "$copy" --host 127.0.0.1 --port 55457 --user postgres --database sead_identity_phase7
        ```
 
-    3. Set the variables under [Connections](#connections) to the two copies, and start the service with the repository policy: `uv run uvicorn main:app --host 127.0.0.1 --port 8099`.
-    4. With `SIMS=http://127.0.0.1:8099`, run `V-5`, then the request, confirmation and association from `T5.1`. Repeat the request once, and check that SIMS returns the same ID and UUID.
+    3. Copy the configuration, and add the caller `gate-7` from `T5.1` to `tmp/phase7-config/config.yml`. Set the variables under [Connections](#connections) to the two copies, make two tokens for the rehearsal only, and start the service with the repository policy:
+
+       ```bash
+       cp -r config tmp/phase7-config      # then add the caller
+       export CONFIG_FILE=tmp/phase7-config/config.yml
+       (umask 077; openssl rand -hex 32 > tmp/phase7-operator-token; openssl rand -hex 32 > tmp/phase7-gate-token)
+       export API_TOKEN_SHA256_SIMS_OPERATOR_1=$(printf %s "$(cat tmp/phase7-operator-token)" | sha256sum | cut -d' ' -f1)
+       export API_TOKEN_SHA256_GATE_7=$(printf %s "$(cat tmp/phase7-gate-token)" | sha256sum | cut -d' ' -f1)
+       uv run uvicorn main:app --host 127.0.0.1 --port 8099
+       ```
+
+    4. With `SIMS=http://127.0.0.1:8099`, run `V-5` with `--url "$SIMS"` and `--token-file tmp/phase7-operator-token`. Then, with `token_file=tmp/phase7-gate-token`, send the request, confirmation and association from `T5.1`. Repeat the request once, and check that SIMS returns the same ID and UUID.
     5. Run `V-6`. It exits with 0 and prints `info sims_only: sample_type`, because the ID is not deployed yet.
     6. Put the rehearsal values in the deploy and verify files, in place of `null`, without committing them, and deploy with the command that `bin/deploy-staging` uses:
 
@@ -249,7 +267,7 @@ On 2026-12-19 gates 1 and 2 had passed.
 
     7. Run `V-7`, `V-8` and `V-6`. The `sims_only` line for `sample_type` is gone.
     8. Run the deploy file again with `psql`. It fails on the existing row, and `V-8` still passes.
-    9. Set the values in the SQL files back to `null`. Stop the service and the container, and delete the roles file and the copy of the identity database.
+    9. Set the values in the SQL files back to `null`. Stop the service and the container, and delete the roles file, the copy of the identity database, `tmp/phase7-config` and the two token files.
   * **Constraints:** Check the two targets that `V-6` prints before going on. Do not touch other containers on the machine.
   * **Validation:** `V-4`.
 
@@ -300,11 +318,33 @@ On 2026-12-19 gates 1 and 2 had passed.
 **Tasks:**
 
 * [ ] `T5.1` **Change:** Allocate the ID and UUID.
-  * **Implementation:** On the host, with `SIMS=http://localhost:8024`:
+  * **Implementation:** First add a temporary caller, so that the log shows who made these requests and Shape Shifter's token is not used for them. The person who sends the requests makes the token on the host, and gives only the printed hash to the service operator:
+
+    ```bash
+    token_file="$HOME/.config/sead/gate-7-token"
+    (umask 077; mkdir -p ~/.config/sead; openssl rand -hex 32 > "$token_file")
+    printf %s "$(cat "$token_file")" | sha256sum
+    ```
+
+    As the deployment account, set `API_TOKEN_SHA256_GATE_7` in `~/container/.env` to the hash. Add this entry at the end of `api_access.callers` in `~/container/config/config.yml`, and run `make restart`. Do not commit the entry:
+
+    ```yaml
+        - name: "gate-7"
+          grants:
+            - "sims.resolve"
+            - "sims.binding_sets.confirm"
+            - "sims.binding_sets.reject"
+            - "sims.binding_sets.associate"
+          token_sha256:
+            - "${API_TOKEN_SHA256_GATE_7}"
+    ```
+
+    Then send the request on the host, with `SIMS=http://localhost:8024`:
 
     ```bash
     out="$HOME/.cache/sead-authority-service/dating_sample_type.json"
-    curl -fsS -X POST "$SIMS/identity/resolve" -H 'Content-Type: application/json' -o "$out" -d '{
+    auth() { printf 'Authorization: Bearer %s' "$(cat "$token_file")"; }
+    curl -fsS -X POST "$SIMS/identity/resolve" -H @<(auth) -H 'Content-Type: application/json' -o "$out" -d '{
       "scope_name": "sead://admin", "run_id": "20261219_DML_ADD_DATING_SAMPLE_TYPE",
       "submission_name": "20261219_DML_ADD_DATING_SAMPLE_TYPE", "created_by": "gate-7",
       "requests": [{"entity_type": "sample_type",
@@ -317,12 +357,19 @@ On 2026-12-19 gates 1 and 2 had passed.
 
     ```bash
     set_uuid=$(jq -r .binding_set.binding_set_uuid "$out")
-    curl -fsS -X POST "$SIMS/identity/binding-sets/$set_uuid/confirm"
-    curl -fsS -X POST "$SIMS/identity/binding-sets/$set_uuid/change-request" -H 'Content-Type: application/json' \
+    curl -fsS -X POST "$SIMS/identity/binding-sets/$set_uuid/confirm" -H @<(auth)
+    curl -fsS -X POST "$SIMS/identity/binding-sets/$set_uuid/change-request" -H @<(auth) -H 'Content-Type: application/json' \
       -d '{"change_request_name": "general:20261219_DML_ADD_DATING_SAMPLE_TYPE"}'
     ```
 
-  * **Constraints:** Repeating the same request is safe: SIMS returns the first answer. Never change `run_id` to get another ID. If the result is not as expected, do not confirm. Reject the set with `POST …/reject` and report it.
+    Last, remove the temporary caller: delete the entry from `config.yml` and the variable from `.env`, and run `make restart`. Check that the token no longer works, and delete it:
+
+    ```bash
+    curl -sS -o /dev/null -w '%{http_code}\n' -X POST "$SIMS/identity/resolve" -H @<(auth)      # 401
+    rm "$token_file"
+    ```
+
+  * **Constraints:** Repeating the same request is safe: SIMS returns the first answer. Never change `run_id` to get another ID. If the result is not as expected, do not confirm. Reject the set with `POST …/reject` and report it. Remove the temporary caller in that case too.
   * **Validation:** `V-7`.
 * [ ] `T5.2` **Change:** Put the values in the change request, and merge it.
   * **Target:** the deploy and verify files from `T3.2`.
@@ -373,7 +420,7 @@ Run `V-1`, `V-2`, `V-5` and `V-6` from the `sead_authority_service` root, and `V
 |---|---|---|---|---|---|
 | `V-1` | Policy file and tests | `uv run python -m src.scripts.check_identity_policy --cutover-operations`; `uv run pytest -o addopts='' -q tests/identity`; `uv run pytest -o addopts='' -q tests --ignore=tests/identity --ignore=tests/integration` | `PH7-AC-3` | Exit status 0; tests pass, only database tests skipped | Check: 65 findings. Tests: 417 passed and 107 skipped; 1174 passed and 19 skipped |
 | `V-2` | Code quality, and the changed database test | `uv run ruff check src tests`; `make lint`. On the helper database from `docs/DEVELOPMENT.md`, with its connection variables set: `SIMS_INTEGRATION_DB=1 uv run pytest -o addopts='' -q tests/identity/test_service_integration.py -k confirm_proposed` | `PH7-AC-3`, existing behavior | Pass, and the database test is not skipped | Not run: the change does not exist yet |
-| `V-3` | Running versions | The commands below. For `T2.3`, read the setting | `PH7-AC-1` | `minimum` is `0`; the Shape Shifter version is the phase 3 release; the standard model is 2.12.0 or later, the taxa model 1.1.0 or later, and both equal the release; no test instance uses the real SIMS | Fail: `exclusiveMinimum` 0, 2.13.0, 2.11.0 and 1.0.0. The setting was not read |
+| `V-3` | Running versions | The commands below. For `T2.3`, read the setting | `PH7-AC-1` | The Authority Service runs the image of the release from `T1.2`, and answers 401 without a token; the Shape Shifter version is the release from step 4 of `T2.2`; the standard model is 2.12.0 or later, the taxa model 1.1.0 or later, and both equal the release; no test instance uses the real SIMS | Fail: `exclusiveMinimum` 0, 2.13.0, 2.11.0 and 1.0.0. The setting was not read |
 | `V-4` | Rehearsal | The steps in `T3.3` | All criteria | As described in each step | Not run: needs a container and gate 6 |
 | `V-5` | Policy of the running service (`VM-16`) | On the host: `uv run python -m src.scripts.check_identity_policy --url http://localhost:8024 --token-file ~/.config/sead/sims-operator-token --cutover-operations`, as a SIMS operator whose token hash is set on the service. Needs a checkout with [sead_authority_service#185](https://github.com/humlab-sead/sead_authority_service/pull/185) | `PH7-AC-3` | `No findings`, exit status 0 | Fail: 66 findings, exit status 1 |
 | `V-6` | Coverage (`VM-12`) | With [Connections](#connections) set: `uv run python -m src.scripts.check_identity_coverage` | `PH7-AC-1` | Exit status 0. `sims_only` lines are allowed, but after the deployment none for `sample_type` | Not run on the real databases: they are not backfilled. Clean in the trial run that the phase 6 plan describes |
@@ -385,7 +432,8 @@ Run `V-1`, `V-2`, `V-5` and `V-6` from the `sead_authority_service` root, and `V
 **`V-3`,** on the host. Use the local port found in `T2.2`:
 
 ```bash
-curl -fsS http://localhost:8024/openapi.json | jq -c '.components.schemas.ResolutionRequest.properties.approved_aggregate_id.anyOf[0]'
+podman ps --format '{{.Image}}'      # as the deployment account of the Authority Service: the tag of the release
+curl -sS -o /dev/null -w '%{http_code}\n' http://localhost:8024/identity/capabilities      # 401
 curl -fsS http://localhost:<port>/api/v1/health | jq -r .version
 for f in sead_standard_model sead_taxa_tree_model; do
   git show "<release>:resources/target_models/$f.yml" | cmp - "/data/shape-shifter.sead.se/container-data/shared/target-models/$f.yml" && echo "$f equal"
@@ -445,7 +493,7 @@ The last comparison is for staging. In the rehearsal, it can be left out.
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
 | Area 1: Policy file | In progress | The phase 3 release | `T1.1` done; merged into `dev` 2026-12-29. `T1.2`: documentation merged; promotion and release remain |
-| Area 2: Running services | In progress | Gate 3, Area 1 | `T2.2` checked 2026-12-28. `T2.1` waits for the `T1.2` release and for the answer about caller tokens; the `T2.3` setting is not read |
+| Area 2: Running services | In progress | Gate 3, Area 1 | `T2.2` checked 2026-12-28, and reopened 2026-12-29 for the token; it waits for a Shape Shifter release. `T2.1` waits for the `T1.2` release and for `T2.2`; the `T2.3` setting is not read |
 | Area 3: Write and rehearse | In progress | `T1.1`; gate 6 and the release of `CR_s` for `T3.3` | `T3.2` done 2026-12-19; the plan line on #523 still needs the requirement on `CR_s`. `T3.1`: the reviewer remains. `T3.3`: gate 6 and `CR_s` are in place; needs the owner's approval |
 | Area 4: Turn on allocation | Not started | Gate 6, Areas 1 to 3 | The five taxonomy types are already on; `T4.2` is still needed for the other 60 |
 | Area 5: Deploy and pass the gate | Not started | Area 4 | |
@@ -458,21 +506,16 @@ The last comparison is for staging. In the rehearsal, it can be left out.
 * [ ] The behavior listed under "Must keep working" still has passing tests.
 * [ ] The policy on the host equals the released file.
 * [ ] No ID or UUID from the rehearsal is in a repository or a shared database, and the container and the copy of the identity database are removed.
+* [ ] The temporary caller `gate-7`, its hash and its token are removed from the host.
 * [ ] The gate 7 result is recorded, with owner and date.
 * [ ] Deviations from this plan are recorded under the task they belong to.
 * [ ] No open question affects the result.
 
 ## Risks And Open Questions
 
-One open question changes the work.
+No open question changes the work.
 
-- **Open, 2026-12-29: How do the steps of this plan use caller tokens?** The release from `T1.2` will contain [sead_authority_service#182](https://github.com/humlab-sead/sead_authority_service/pull/182), which this plan was written without. The service then needs a token and a grant for every request except `GET /is_alive`. "Caller Access" in `docs/OPERATIONS.md` in `sead_authority_service` describes both. Decide these points before `T2.1`:
-  - `T2.1` leaves `config.yml` on the host unchanged. Without its `api_access` block and the token hashes in `~/container/.env`, the service refuses every caller.
-  - Shape Shifter 2.18.0, checked in `T2.2`, sends no token. A release with [sead_shape_shifter#1081](https://github.com/humlab-sead/sead_shape_shifter/pull/1081) must be deployed, with its token set, before `T2.1`.
-  - Answered 2026-12-29 for `V-5`: the policy check can send a token since [sead_authority_service#185](https://github.com/humlab-sead/sead_authority_service/pull/185), and the command in `V-5` now does. The person who runs it needs a SIMS operator token, issued as "Caller Access" describes.
-  - `V-3` reads `/openapi.json`, which no caller is allowed to read by default.
-  - The requests in `T5.1`, and in the rehearsal in `T3.3`, send no token. By default only the caller `shape-shifter` may resolve, confirm and associate.
-
+- **Decided 2026-12-29: how the steps use caller tokens.** The release from `T1.2` will contain [sead_authority_service#182](https://github.com/humlab-sead/sead_authority_service/pull/182), which this plan was written without. The service then needs a token and a grant for every request except `GET /is_alive`. Shape Shifter gets its token first (`T2.2`), and the host gets the `api_access` block and the hashes with the release (`T2.1`). `V-3` no longer reads `/openapi.json`, which no caller may read. `V-5` sends an operator token, which the policy check supports since [sead_authority_service#185](https://github.com/humlab-sead/sead_authority_service/pull/185). The test change request uses a temporary caller (`T5.1`), also in the rehearsal (`T3.3`).
 - **Projects could deliver before their checklist.** When allocation is on, a project with a saved pair can run a delivery if the registration token is set. It would not make SEAD inconsistent, but it fixes the scope name and the registered keys for good. Recommendation: set the token only when the first project reaches step 6 of its checklist. Whether it is set now was not checked. [Set Up the SIMS Integration](../../OPERATIONS.md#set-up-the-sims-integration) has a check that changes nothing. If it is set, tell the project users to wait.
 - **The test does not use Shape Shifter.** The gate proves allocation, the policy and the coverage check on the real systems. Deliveries from Shape Shifter are proved on disposable databases in phase 3, and on the real ones with the first project in phase 8.
 - **A build from empty lacks the sample type until the change is tagged.** `bin/deploy-staging` deploys up to a tag. Copies of staging have the row. Include the change in the next `sead_change_control` release.
