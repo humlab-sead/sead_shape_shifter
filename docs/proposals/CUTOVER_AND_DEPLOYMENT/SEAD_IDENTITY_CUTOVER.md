@@ -2,7 +2,7 @@
 
 ## Status
 
-- Approved 2026-12-19 by Roger Mähler; gates 1 to 5 passed
+- Approved 2026-12-19 by Roger Mähler; gates 1 to 6 passed
 - Amended 2026-12-25 and 2026-12-26 by Roger Mähler: the cutover does not touch production (see [Staging and production](#staging-and-production))
 - Amended 2026-12-26 by Roger Mähler: the change request `CR_s` defines state S, instead of a dump ([identity snapshot proposal](IDENTITY_SNAPSHOT_CHANGE_REQUEST.md))
 - Scope: the order and gates for switching SEAD to SIMS-issued identities
@@ -44,6 +44,7 @@ The work spans Shape Shifter, the Authority Service and SEAD change control. Don
 - [Fixed IDs for tracked tables](https://github.com/humlab-sead/sead_change_control/blob/dev/docs/proposals/done/FIXED_IDS_FOR_TRACKED_TABLES/FIXED_IDS_FOR_TRACKED_TABLES.md) are complete (checked 2026-12-17). Every change up to `@2026.10` writes tracked IDs as literal values, and in a build from empty the ID columns of the 75 tracked tables have no default and no sequence. UUID defaults are unchanged. Databases not rebuilt from v1.24.0 or later keep their ID defaults. Writers outside change control must supply tracked IDs.
 - Staging (`sead_staging`) was rebuilt on 2026-12-19 with the changes of v1.26.0. Read the same day: it has the 165 changes of `@2026.12`, a UUID column on each of the 71 tracked tables, no missing or shared UUID, no site in `4235–5531`, no default or sequence on any tracked ID column, 6 submissions and no dataset without one. The UUID columns still had defaults then.
 - Staging is in state S since 2026-12-27. `CR_s` is released in `sead_change_control` v1.27.0, with the tag `@2027.01`, and deployed to staging: no ID or UUID column of a tracked table has a default, and the 269,524 tracked rows have the IDs and UUIDs in M (read 2026-12-27).
+- The identity database was backfilled from S on 2026-12-27 (gate 6). It holds the IDs and UUIDs of the 269,524 tracked rows, and an allocator for each of the 71 tracked entity types. The end of the freeze was announced the same day.
 - Up to Shape Shifter 2.12.0, a generated change request that inserts datasets or submissions ends with a step that advances the table's sequence, and raises an error when the table has no sequence. On a build from empty at v1.24.0 or later, which includes staging since 2026-12-17, such a generated change request fails. Found by reading the code; not run. The step and its target-model flag `synchronize_sequence_after_insert` were removed on 2026-12-17 and the removal is released in Shape Shifter 2.13.0 (checked 2026-12-18).
 - Both artifact strategies passed the [PostgreSQL contract validation](../done/CHANGE_REQUEST_INGESTER/done/POSTGRESQL_CONTRACT_VALIDATION.md) for submissions and datasets, with a SIMS test double. Live Authority Service allocation has not been verified by that run.
 
@@ -58,7 +59,7 @@ Work on gates 1 to 3 may overlap (decided 2026-12-19 by Roger Mähler). Gates 1 
 | 3. Software | Release the backfill procedure, the coverage check and the SIMS and Shape Shifter changes of the backfill and lifecycle proposals | Roger Mähler (by proxy) | 2026-12-18 | Passed 2026-12-21, Roger Mähler |
 | 4. Freeze | Stop all inserts into tracked tables | Roger Mähler (by proxy) | 2026-12-18 | Passed 2026-12-21, Roger Mähler |
 | 5. State S | Release the change request `CR_s`, which defines [state S](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md#starting-state-s), and deploy it to staging | Roger Mähler (by proxy) | 2026-12-18 | Passed 2026-12-27, Roger Mähler |
-| 6. Backfill | Backfill and initialize allocators | Roger Mähler (by proxy) | 2026-12-18 | |
+| 6. Backfill | Backfill and initialize allocators | Roger Mähler (by proxy) | 2026-12-18 | Passed 2026-12-27, Roger Mähler |
 | 7. Enable allocation | Enable the required operations in the Authority Service identity policy | Roger Mähler (by proxy) | 2026-12-18 | |
 | 8. Projects | Enable one project at a time, using the [project checklist](PROJECT_PROVIDER_SCOPE_CUTOVER.md) | Roger Mähler (by proxy) | 2026-12-18 | |
 

@@ -150,6 +150,7 @@ def _build_sims_adapter(
     return SeadChangeRequestSimsAdapter(
         SimsClient(
             base_url=settings.SIMS_SERVICE_URL,
+            api_token=settings.authority_service_token,
             contract_caller=settings.SIMS_CONTRACT_CALLER,
             contract_registration_token=settings.SIMS_CONTRACT_REGISTRATION_TOKEN,
             transport=transport,

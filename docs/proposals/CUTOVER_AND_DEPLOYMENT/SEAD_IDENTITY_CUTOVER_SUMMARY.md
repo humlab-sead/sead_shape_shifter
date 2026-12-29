@@ -1,6 +1,6 @@
 # SEAD Identity Cutover: Summary
 
-This page summarizes the [cutover proposal](SEAD_IDENTITY_CUTOVER.md), the [backfill proposal](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), the [identity snapshot proposal](IDENTITY_SNAPSHOT_CHANGE_REQUEST.md) and the [phase plan](SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md). Where they differ from this page, they apply. Status is as of 2026-12-26.
+This page summarizes the [cutover proposal](SEAD_IDENTITY_CUTOVER.md), the [backfill proposal](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), the [identity snapshot proposal](IDENTITY_SNAPSHOT_CHANGE_REQUEST.md) and the [phase plan](SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md). Where they differ from this page, they apply. Status is as of 2026-12-27.
 
 ## Purpose
 
@@ -17,7 +17,7 @@ Gates 1 to 3 could overlap. From gate 4 on, each gate must pass before the next 
 | 3. Software | Release the backfill, the coverage check and the related SIMS and Shape Shifter changes | Passed 2026-12-21 |
 | 4. Freeze | Stop all inserts into tracked tables until gate 6 passes | Passed 2026-12-21 |
 | 5. State S | Release the change request `CR_s` and deploy it to staging | Passed 2026-12-27 |
-| 6. Backfill | Register the IDs and UUIDs of S in SIMS | Not started |
+| 6. Backfill | Register the IDs and UUIDs of S in SIMS | Passed 2026-12-27 |
 | 7. Enable allocation | Turn on operations in the Authority Service identity policy | Not started |
 | 8. Projects | Enable one project at a time | Not started |
 
@@ -100,4 +100,4 @@ Once the allocators exist, the running Authority Service can issue real IDs for 
 
 ## Where S stands
 
-Staging is in state S since 2026-12-27, when `CR_s` was deployed to it, and gate 5 has passed. The backfill has not run, and the freeze lasts until gate 6 passes. See the [phase 5 task plan](SEAD_IDENTITY_CUTOVER_PHASE_5_TASK_PLAN.md) for the checks and the [phase 6 task plan](SEAD_IDENTITY_CUTOVER_PHASE_6_TASK_PLAN.md) for the backfill commands.
+Staging is in state S since 2026-12-27, when `CR_s` was deployed to it. The backfill ran the same day, and gates 5 and 6 have passed. The end of the freeze was announced the same day. See the [phase 5 task plan](SEAD_IDENTITY_CUTOVER_PHASE_5_TASK_PLAN.md) and the [phase 6 task plan](SEAD_IDENTITY_CUTOVER_PHASE_6_TASK_PLAN.md) for the checks.

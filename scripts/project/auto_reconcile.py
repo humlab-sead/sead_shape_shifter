@@ -67,6 +67,16 @@ def resolve_resolution_set(
     return target_field, resolution_set
 
 
+def service_token(service_url: str) -> str | None:
+    """Return the Authority Service token when *service_url* is the configured service, otherwise None.
+
+    ``--service-url`` can name any address, and the token must not be sent to another service.
+    """
+    if service_url.rstrip("/") != settings.RECONCILIATION_SERVICE_URL.rstrip("/"):
+        return None
+    return settings.authority_service_token
+
+
 async def run_reconciliation(
     project_name: str,
     entity_name: str,
@@ -79,7 +89,7 @@ async def run_reconciliation(
 ) -> tuple[str, AutoReconcileResult]:
     """Execute the reconciliation workflow and return the field used with its result."""
     logger.info(f"Connecting to reconciliation service: {service_url}")
-    recon_client = ReconciliationClient(base_url=service_url)
+    recon_client = ReconciliationClient(base_url=service_url, api_token=service_token(service_url))
     config_dir: Path = project_dir if project_dir else settings.PROJECTS_DIR
     service = ReconciliationService(config_dir=config_dir, reconciliation_client=recon_client)
 
@@ -193,7 +203,15 @@ def print_results(target_field: str, result: AutoReconcileResult, verbose: bool)
     help="Review threshold (0.0-1.0). Default: the value saved in the specification",
 )
 @click.option("--max-candidates", "-m", type=int, default=3, help="Maximum candidates per query. Default: 3", show_default=True)
-@click.option("--service-url", "-s", type=str, default=None, help="Reconciliation service URL. Default: from settings")
+@click.option(
+    "--service-url",
+    "-s",
+    type=str,
+    default=None,
+    help="Reconciliation service URL. Default: SHAPE_SHIFTER_RECONCILIATION_SERVICE_URL. The Authority Service token is sent "
+    "only to that configured address. For another service that needs a token, set SHAPE_SHIFTER_RECONCILIATION_SERVICE_URL and "
+    "SHAPE_SHIFTER_AUTHORITY_SERVICE_TOKEN together in the environment or .env instead of using this option.",
+)
 @click.option(
     "--project-dir",
     "-p",

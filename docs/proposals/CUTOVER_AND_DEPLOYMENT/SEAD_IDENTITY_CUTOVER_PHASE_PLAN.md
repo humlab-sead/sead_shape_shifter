@@ -45,6 +45,7 @@ Checked on 2026-12-17 unless stated otherwise:
 - Decided 2026-12-26 (Roger Mähler): the change request `CR_s` defines state S, instead of a dump. Phase 5 is planned again.
 - Staging and a separately built database have the same content under the same ID in all 269,524 tracked rows (read 2026-12-26).
 - Gate 5 passed on 2026-12-27 (Roger Mähler). `CR_s` is released in `sead_change_control` v1.27.0, with the tag `@2027.01`, and deployed to staging, which is in state S. The [record](starting_point/STARTING_POINT.md) has the checks.
+- Gate 6 passed on 2026-12-27 (Roger Mähler). The backfill registered the 269,524 rows of S and 71 allocators in the identity database with Authority Service v2.4.0, and the coverage check reported nothing. The [task plan](SEAD_IDENTITY_CUTOVER_PHASE_6_TASK_PLAN.md) has the checks. The end of the freeze was announced the same day.
 - Stated by the user, not independently verified: the atomic Change Request identity-confirmation feature is deployed and its SIMS policy is applied. Its staging Validate→Dispatch verification (`V-5`) remains to be recorded in phase 8.
 - Stated by the user, not rechecked here: one Authority Service instance runs, and it already uses the shared identity database. The identity schema was installed from a `dev` checkout; `schema/sql/identity/` in v2.2.0 does not differ from that commit (checked 2026-12-20). The host `identity_policy.yml` had no local changes against v2.1.0 and was replaced by the v2.2.0 file on 2026-12-20 and by the v2.3.0 file on 2026-12-21. Both operations are therefore on for the five taxonomy types before gate 7, which Roger Mähler decided to keep.
 
@@ -346,7 +347,7 @@ Copy every identity in S into the identity database in one run, and initialize t
 
 **Readiness**
 
-Ready for a task plan.
+Done. Gate 6 passed on 2026-12-27. See the [task plan](SEAD_IDENTITY_CUTOVER_PHASE_6_TASK_PLAN.md).
 
 ### Phase 7: Enable Allocation
 
@@ -460,4 +461,4 @@ Requires a named decision: the step 6 rule for a taxa-only delivery.
 
 ## Final Recommendation
 
-Phases 1 to 5 have passed, the last on 2026-12-27. Phase 6 is next, and the freeze lasts until it passes.
+Phases 1 to 6 have passed, the last on 2026-12-27. The end of the freeze was announced the same day. Phase 7 follows.
