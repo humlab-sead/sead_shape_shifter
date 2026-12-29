@@ -15,6 +15,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 import pytest
+from loguru import logger
+from pydantic import SecretStr
 
 from backend.app.clients import reconciliation_client as reconciliation_client_module
 from backend.app.clients.reconciliation_client import (
@@ -29,10 +31,12 @@ from backend.app.clients.reconciliation_client import (
     RecordSelectionUnavailableError,
     RecordSelectionUnsupportedError,
 )
+from backend.app.core.config import Settings
 from backend.app.models.reconciliation import (
     CandidateVerificationRequestItem,
     ReconciliationCandidate,
 )
+from scripts.project import auto_reconcile
 
 # pylint: disable=redefined-outer-name
 
@@ -112,6 +116,81 @@ class TestReconciliationClient:
         client = ReconciliationClient(base_url=RECONCILIATION_SERVICE_URL, timeout=60.0)
 
         assert client.timeout == 60.0
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("token", "expected"), [("t0ken", "Bearer t0ken"), (None, None), ("", None)])
+    async def test_token_is_sent_with_get_and_post(self, token: str | None, expected: str | None):
+        """Every request carries the token; without one no Authorization header is sent."""
+        requests: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            requests.append(request)
+            return httpx.Response(200, json={"q0": {"result": []}})
+
+        client = ReconciliationClient(base_url=RECONCILIATION_SERVICE_URL, api_token=token)
+        http_client = await client._get_client()
+        http_client._transport = httpx.MockTransport(handler)
+        http_client._mounts = {}
+        await client.check_health()
+        await client.reconcile_batch({"q0": ReconciliationQuery(query="Test", entity_type="site")})
+        await client.close()
+
+        assert [request.method for request in requests] == ["GET", "POST"]
+        assert [request.headers.get("Authorization") for request in requests] == [expected, expected]
+
+    @pytest.mark.asyncio
+    async def test_token_is_not_sent_to_a_redirect_target(self):
+        """A redirect is not followed, so the token stays with the configured service."""
+        requests: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            requests.append(request)
+            return httpx.Response(302, headers={"Location": "http://elsewhere.test/reconcile"})
+
+        client = ReconciliationClient(base_url=RECONCILIATION_SERVICE_URL, api_token="t0ken")
+        http_client = await client._get_client()
+        http_client._transport = httpx.MockTransport(handler)
+        http_client._mounts = {}
+        await client.check_health()
+        await client.close()
+
+        assert [request.url.host for request in requests] == ["mute"]
+
+    @pytest.mark.asyncio
+    async def test_token_is_absent_from_logs(self):
+        """Client logging never contains the token."""
+        messages: list[str] = []
+        handler_id = logger.add(lambda message: messages.append(str(message)), level="DEBUG")
+        try:
+            client = ReconciliationClient(base_url=RECONCILIATION_SERVICE_URL, api_token="recognizable-t0ken")
+            http_client = await client._get_client()
+            http_client._transport = httpx.MockTransport(lambda _: httpx.Response(401, json={"detail": "refused"}))
+            http_client._mounts = {}
+            await client.check_health()
+            await client.close()
+        finally:
+            logger.remove(handler_id)
+
+        assert messages
+        assert "recognizable-t0ken" not in "".join(messages)
+
+    @pytest.mark.parametrize(
+        ("service_url", "expected"),
+        [
+            ("http://configured:8000", "t0ken"),
+            ("http://configured:8000/", "t0ken"),
+            ("http://other:8000", None),
+            ("http://configured:8000.other.test", None),
+        ],
+    )
+    def test_auto_reconcile_sends_the_token_only_to_the_configured_service(
+        self, monkeypatch: pytest.MonkeyPatch, service_url: str, expected: str | None
+    ):
+        """--service-url can name any address; only the configured one receives the token."""
+        settings = Settings(RECONCILIATION_SERVICE_URL="http://configured:8000", AUTHORITY_SERVICE_TOKEN=SecretStr("t0ken"))
+        monkeypatch.setattr(auto_reconcile, "settings", settings)
+
+        assert auto_reconcile.service_token(service_url) == expected
 
     @pytest.mark.asyncio
     async def test_get_client_creates_client(self):
