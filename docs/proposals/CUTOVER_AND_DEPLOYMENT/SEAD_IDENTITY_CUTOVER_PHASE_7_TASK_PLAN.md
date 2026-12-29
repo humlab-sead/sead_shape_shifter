@@ -119,7 +119,7 @@ On 2026-12-19 gates 1 and 2 had passed.
 
 **Tasks:**
 
-* [ ] `T1.1` **Change:** Turn on the operations.
+* [x] `T1.1` **Change:** Turn on the operations.
   * **Target:** `config/identity_policy.yml`; `test_capabilities.py`, `test_policy.py`, `test_policy_check.py` and `test_service_integration.py` in `tests/identity/`.
   * **Current → required:** 65 types differ from `D15` → `bind_existing` and `allocate_new` are `true` for every type under `entities` in `src/identity_backfill/entity_set.yml`, except `sample_group`, `sample`, `dataset` and `submission`, which stay as they are.
   * **Implementation:**
@@ -137,10 +137,12 @@ On 2026-12-19 gates 1 and 2 had passed.
     4. Add a test that binding an existing `sample` is refused with HTTP 422.
   * **Constraints:** The diff of the policy file has 126 changed values and the comments, and nothing else.
   * **Progress 2026-12-21:** 9 of the 126 values are changed, merged into `dev` in [sead_authority_service#169](https://github.com/humlab-sead/sead_authority_service/pull/169) and released in [v2.3.0](https://github.com/humlab-sead/sead_authority_service/releases/tag/v2.3.0): both operations are on for `taxa` and the four `taxa_tree_*` types (E3 of the [`arbodat-taxa` review](ARBODAT_TAXA_REVIEW.md)). 117 values for 60 types remain. The v2.3.0 file is also on the host since 2026-12-21, before gate 6, and stays there (decided by Roger Mähler). In the test table, the first and last rows are done. The last row had listed only the first of its four tests; the other three also failed when `taxa` allocated.
+  * **Progress 2026-12-28:** The other 117 values and the comments are changed on branch `feat/enable-cutover-operations` of `sead_authority_service`, not yet committed. The tests in the table are changed and the `sample` test is added. `V-1` passes: `No findings`; 419 identity tests passed and 107 were skipped, 1288 other tests passed and 19 were skipped. `V-2` passes: Ruff and `make lint` are clean, and the `confirm_proposed` database test passed on the helper database. The other database tests there do not all pass on unchanged `dev`: `test_reject_invalidates_minted_identities_only` fails, and tests in `TestResolveAndBindSite` fail and one hangs. The database tests resolve only `site`, `sample`, `sample_group` and `taxa`, whose operations these 117 values do not change.
   * **Validation:** `V-1`, `V-2`.
 * [ ] `T1.2` **Change:** Document and release.
   * **Target:** `docs/SIMS/OPERATIONS.md`, "Operations in the repository file"; an Authority Service release.
   * **Implementation:** Update the table and its date. Merge into `dev` through a pull request with commit type `feat`, then promote to `staging` and `main` when the owner asks. State in the pull request that a release does not change the policy on a host, and that `--sync-config` must not be used before gate 6 has passed.
+  * **Progress 2026-12-28:** The table and its date are updated on the same branch. The pull request, promotion and release remain.
   * **Validation:** `V-1`, `V-2`.
 
 **Completion evidence:** `V-1` and `V-2` pass, and the release exists.
@@ -162,16 +164,19 @@ On 2026-12-19 gates 1 and 2 had passed.
     3. Run the same command without `--dry-run` and without `--sync-config`. Then set the new tag and, as the deployment account in `~/container`, run `make pull`, `make restart` and `make healthcheck`.
   * **Constraints:** The policy on the host stays unchanged here.
   * **Validation:** `V-3`.
-* [ ] `T2.2` **Change:** Update Shape Shifter, and then its target models.
+  * **Progress 2026-12-28:** The running service has `minimum` `0`, so it runs the phase 3 software. The release from `T1.2` does not exist yet. The image tag and the configuration files on the host were not read.
+* [x] `T2.2` **Change:** Update Shape Shifter, and then its target models.
   * **Implementation:**
     1. Confirm in `~/config/deployment.env` which local port belongs to `shape-shifter.sead.se`, and note the current ref.
     2. Deploy the phase 3 release with `sudo deployment/container-host/deploy/deploy_environment.sh shape-shifter.sead.se --host-port <port> --ref <release>`, after refreshing `~/container` with `sync-to-deploy`. See the [deployment guide](../../../deployment/container/DEPLOYMENT.md).
     3. Copy the two files in `resources/target_models/` of the same release over those in `~/container-data/shared/target-models/`. Keep the owner and mode. Then run `make restart`.
   * **Constraints:** Follow this order. The old software refuses the new files, and the new software refuses to add tracked rows with the old files. Copy the files again if the two differ from the committed versions named in Repository Findings: someone may have edited them.
   * **Validation:** `V-3`.
+  * **Progress 2026-12-28:** Already updated, so only checked. Port 8013 runs 2.18.0, and the standard model 2.12.2 and the taxa model 1.2.0 in the data folder equal the files of v2.18.0. The port was told apart by its version; `~/config/deployment.env` was not read.
 * [ ] `T2.3` **Change:** Make sure that no test instance uses the real SIMS.
   * **Implementation:** Read `SHAPE_SHIFTER_SIMS_SERVICE_URL` of `test-shape-shifter.sead.se`, which runs 2.3.0. If it points to the running Authority Service, the owner removes it or updates the instance in the same way as `T2.2`.
   * **Validation:** `V-3`.
+  * **Progress 2026-12-28:** Port 8012 still runs 2.3.0. The setting was not read, because the deployment account's files are not open to other accounts. Without the setting, 2.3.0 uses `http://localhost:8000`.
 
 **Completion evidence:** `V-3` passes.
 
@@ -192,6 +197,7 @@ On 2026-12-19 gates 1 and 2 had passed.
     3. Add a reviewer to the `Reviewer` line of the SQL header.
   * **Constraints:** Do not merge it into `dev` before `T5.2`. Without its values the deploy script stops, and so does every build that includes it, such as the build of S in phase 5.
   * **Validation:** `V-9`.
+  * **Progress 2026-12-28:** Steps 1 and 2 are done: the [freeze start record](freeze/FREEZE_START_STATE.md) lists #523 as a held draft. A reviewer (step 3) is still missing.
 * [x] `T3.2` **Change:** Rewrite the SQL so that it uses only values from SIMS. Done on 2026-12-19.
   * **Target:** the deploy, verify and revert files.
   * **Current → required:** a calculated ID and no UUID → both values are constants that are `null` until SIMS has issued them.
@@ -201,6 +207,7 @@ On 2026-12-19 gates 1 and 2 had passed.
     - Revert does nothing, because change control is forward-only.
   * **Constraints:** Keep the change name. Its line must come last in `general/sqitch.plan`, after the tag that phase 5 adds, and require `sead_model:<CR_s>`, because it inserts a tracked row.
   * **Validation:** Tested on 2026-12-19 in an in-process PostgreSQL 19 (PGlite) with a copy of the table definition, with and without the UUID default. Seven cases had the expected result: values missing, ID in use, verify before deployment, deploy, verify, verify with another UUID, and deploy again. `V-4` repeats it on a full copy.
+  * **Open constraint, 2026-12-28:** The plan line on the branch of #523 was written before `CR_s` existed. It requires nothing, and its planner is not the identity to use for new plan lines. Before `T3.3`, merge `dev` into the branch and give the line `[sead_model:20261226_DML_SET_TRACKED_IDENTITIES]` and planner `Roger Mähler <roger.mahler@umu.se>`. Tried without committing: the merge is clean, the change stays last in `general/sqitch.plan`, and Sqitch 1.6.1 parses the corrected line.
 * [ ] `T3.3` **Change:** Rehearse on disposable copies, with the owner's approval of the container and of the copy of the identity database.
   * **Target:** container `sead-cutover-phase7` on `127.0.0.1:55457`. Choose another port if it is taken.
   * **Implementation:**
@@ -434,9 +441,9 @@ The last comparison is for staging. In the rehearsal, it can be left out.
 
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
-| Area 1: Policy file | In progress | The phase 3 release | `T1.1`: the five taxonomy types are released in v2.3.0; 60 types remain |
-| Area 2: Running services | Not started | Gate 3, Area 1 | |
-| Area 3: Write and rehearse | In progress | `T1.1`; gate 6 and the release of `CR_s` for `T3.3` | `T3.2` done 2026-12-19. `T3.1`: #523 is open; the notice to the owner of gate 4 and the reviewer remain |
+| Area 1: Policy file | In progress | The phase 3 release | `T1.1` done 2026-12-28, not committed. `T1.2`: documentation updated; pull request and release remain |
+| Area 2: Running services | In progress | Gate 3, Area 1 | `T2.2` checked 2026-12-28. `T2.1` waits for the `T1.2` release; the `T2.3` setting is not read |
+| Area 3: Write and rehearse | In progress | `T1.1`; gate 6 and the release of `CR_s` for `T3.3` | `T3.2` done 2026-12-19; the plan line on #523 still needs the requirement on `CR_s`. `T3.1`: the reviewer remains. `T3.3`: gate 6 and `CR_s` are in place; needs the owner's approval |
 | Area 4: Turn on allocation | Not started | Gate 6, Areas 1 to 3 | The five taxonomy types are already on; `T4.2` is still needed for the other 60 |
 | Area 5: Deploy and pass the gate | Not started | Area 4 | |
 
