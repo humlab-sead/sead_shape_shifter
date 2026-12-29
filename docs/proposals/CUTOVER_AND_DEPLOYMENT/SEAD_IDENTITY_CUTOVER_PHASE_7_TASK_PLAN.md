@@ -34,9 +34,9 @@ On 2026-12-19 gates 1 and 2 had passed.
 
 **Acceptance criteria:**
 
-1. [ ] `PH7-AC-1` (from `CUT P-AC-3`) A test change request that used live SIMS allocation is deployed, and the coverage check is clean afterwards.
-2. [ ] `PH7-AC-2` (from `LC P-AC-1`) The test change request inserts no tracked row with an ID or UUID that SIMS did not issue.
-3. [ ] `PH7-AC-3` (from `CUT P-AC-6`) Before the test change request is deployed, the identity policy check against `GET /identity/capabilities` on the running service reports no difference from the target model or `D15`.
+1. [x] `PH7-AC-1` (from `CUT P-AC-3`) A test change request that used live SIMS allocation is deployed, and the coverage check is clean afterwards.
+2. [x] `PH7-AC-2` (from `LC P-AC-1`) The test change request inserts no tracked row with an ID or UUID that SIMS did not issue.
+3. [x] `PH7-AC-3` (from `CUT P-AC-6`) Before the test change request is deployed, the identity policy check against `GET /identity/capabilities` on the running service reports no difference from the target model or `D15`.
 
 ## Repository Findings
 
@@ -209,7 +209,7 @@ On 2026-12-19 gates 1 and 2 had passed.
 
 **Tasks:**
 
-* [ ] `T3.1` **Change:** Keep the change request on its own branch until it has its values.
+* [x] `T3.1` **Change:** Keep the change request on its own branch until it has its values.
   * **Implementation:**
     1. Done on 2026-12-19: the four files are on branch `feat/add-dating-sample-type`, in draft pull request [#523](https://github.com/humlab-sead/sead_change_control/pull/523).
     2. Tell the owner of gate 4 about it. The search of phase 4 (`V-4` there) lists the branch, because it inserts a tracked row. It is held in the same way as #429.
@@ -217,6 +217,7 @@ On 2026-12-19 gates 1 and 2 had passed.
   * **Constraints:** Do not merge it into `dev` before `T5.2`. Without its values the deploy script stops, and so does every build that includes it, such as the build of S in phase 5.
   * **Validation:** `V-9`.
   * **Progress 2026-12-28:** Steps 1 and 2 are done: the [freeze start record](freeze/FREEZE_START_STATE.md) lists #523 as a held draft. A reviewer (step 3) is still missing.
+  * **Done 2026-12-29:** Roger Mähler is the reviewer.
 * [x] `T3.2` **Change:** Rewrite the SQL so that it uses only values from SIMS. Done on 2026-12-19.
   * **Target:** the deploy, verify and revert files.
   * **Current → required:** a calculated ID and no UUID → both values are constants that are `null` until SIMS has issued them.
@@ -227,7 +228,8 @@ On 2026-12-19 gates 1 and 2 had passed.
   * **Constraints:** Keep the change name. Its line must come last in `general/sqitch.plan`, after the tag that phase 5 adds, and require `sead_model:<CR_s>`, because it inserts a tracked row.
   * **Validation:** Tested on 2026-12-19 in an in-process PostgreSQL 19 (PGlite) with a copy of the table definition, with and without the UUID default. Seven cases had the expected result: values missing, ID in use, verify before deployment, deploy, verify, verify with another UUID, and deploy again. `V-4` repeats it on a full copy.
   * **Open constraint, 2026-12-28:** The plan line on the branch of #523 was written before `CR_s` existed. It requires nothing, and its planner is not the identity to use for new plan lines. Before `T3.3`, merge `dev` into the branch and give the line `[sead_model:20261226_DML_SET_TRACKED_IDENTITIES]` and planner `Roger Mähler <roger.mahler@umu.se>`. Tried without committing: the merge is clean, the change stays last in `general/sqitch.plan`, and Sqitch 1.6.1 parses the corrected line.
-* [ ] `T3.3` **Change:** Rehearse on disposable copies, with the owner's approval of the container and of the copy of the identity database.
+  * **Closed 2026-12-29:** `dev` is merged into the branch, and the line has the requirement and the planner.
+* [x] `T3.3` **Change:** Rehearse on disposable copies, with the owner's approval of the container and of the copy of the identity database.
   * **Target:** container `sead-cutover-phase7` on `127.0.0.1:55457`. Choose another port if it is taken.
   * **Implementation:**
     1. From the `sead_change_control` root, start the server and build a database from empty that includes `CR_s`. `$TAG` is the Sqitch tag of `CR_s`. The only expected error from the roles file is that role `postgres` exists.
@@ -278,6 +280,8 @@ On 2026-12-19 gates 1 and 2 had passed.
     9. Set the values in the SQL files back to `null`. Stop the service and the container, and delete the roles file, the copy of the identity database, `tmp/phase7-config` and the two token files.
   * **Constraints:** Check the two targets that `V-6` prints before going on. Do not touch other containers on the machine.
   * **Validation:** `V-4`.
+  * **Result 2026-12-29:** Done, with the approval of Roger Mähler. The SEAD database was built from empty to `@2027.01`, and the identity database was copied the same day. `V-5` had no findings. SIMS issued `sample_type` ID 23 with a UUID in a `proposed` Binding Set, which was confirmed and linked to the change. The repeated request gave the same ID and UUID. Before the deployment, `V-6` exited with 0 and printed `info sims_only: sample_type`. The SQL stopped while its values were `null`. With the values, it deployed, and `V-7`, `V-8` and `V-6` passed, without the `sims_only` line. A second run failed on the existing row, and `V-8` still passed. The container, the copies and the tokens are deleted.
+  * **Deviation 2026-12-29:** The build ran in a temporary clone of `origin/dev`, because `bin/deploy-staging` runs `git pull` and stops when a merge is not committed. The rehearsal values were written only in that clone, never on the branch of #523.
 
 **Completion evidence:** `V-4` passes, and no rehearsal value is left in a file.
 
@@ -291,13 +295,14 @@ On 2026-12-19 gates 1 and 2 had passed.
 
 **Tasks:**
 
-* [ ] `T4.1` **Change:** Record the state before the change.
+* [x] `T4.1` **Change:** Record the state before the change.
   * **Implementation:**
     1. Run `V-6`. It must be clean, as it was when gate 6 passed.
     2. Back up the identity database with `make backup` in `~/container`.
     3. Run `V-5` and record the differences.
   * **Validation:** `V-5`, `V-6`.
   * **Changed 2026-12-29:** `T4.2` was carried out first. This task can still serve its purpose, because the service had received no identity writes between its restart with the new policy and the check that day. Do it before the first allocation. Step 3 can no longer record the differences before the change, because the new policy is already in place. The daily backup of 2026-12-29, 02:30, was made before the change.
+  * **Done 2026-12-29:** `V-5` and `V-6` ran on the real systems with no findings, exit code 0. `make backup` made a backup at 22:15. If `T5.1` is not done the same day, repeat this task first.
 * [x] `T4.2` **Change:** Replace the policy file on the host.
   * **Implementation:**
     1. From the checkout used in `T2.1`, run `deployment/scripts/sync-to-deploy authority-service.sead.se --dry-run`.
@@ -329,7 +334,7 @@ On 2026-12-19 gates 1 and 2 had passed.
 
 **Tasks:**
 
-* [ ] `T5.1` **Change:** Allocate the ID and UUID.
+* [x] `T5.1` **Change:** Allocate the ID and UUID.
   * **Implementation:** First add a temporary caller, so that the log shows who made these requests and Shape Shifter's token is not used for them. The person who sends the requests makes the token on the host, and gives only the printed hash to the service operator:
 
     ```bash
@@ -383,12 +388,14 @@ On 2026-12-19 gates 1 and 2 had passed.
 
   * **Constraints:** Repeating the same request is safe: SIMS returns the first answer. Never change `run_id` to get another ID. If the result is not as expected, do not confirm. Reject the set with `POST …/reject` and report it. Remove the temporary caller in that case too.
   * **Validation:** `V-7`.
-* [ ] `T5.2` **Change:** Put the values in the change request, and merge it.
+  * **Result 2026-12-29:** Done, with the approval of Roger Mähler. SIMS issued `sample_type` ID 23 with UUID `96995b9c-51d3-4ce4-9b8c-d7d39d239175`. Binding Set `e6cff2dd-16fd-44ec-8086-2419a6517ef0` was `proposed`, and is now confirmed and linked to `general:20261219_DML_ADD_DATING_SAMPLE_TYPE`. The operator script reads it. Afterwards the temporary caller was removed, its token got 401 and was deleted, and it is not in the logs.
+* [x] `T5.2` **Change:** Put the values in the change request, and merge it.
   * **Target:** the deploy and verify files from `T3.2`.
   * **Implementation:** In both files, replace the two `null` values with the ID and the quoted UUID from the response. Update the branch from `dev`, and check that the change is still the last line of `general/sqitch.plan`. Run `V-7`, then merge the pull request from `T3.1` into `dev`. Use `Refs #461`, and name the Binding Set in the pull request. Close the issue when gate 7 has passed.
   * **Constraints:** The change has no Sqitch tag yet. It gets one with the next release of `sead_change_control`.
+  * **Done 2026-12-29:** `V-7` passes for both files, and [#523](https://github.com/humlab-sead/sead_change_control/pull/523) is merged into `dev`. #461 stays open until gate 7 has passed.
   * **Validation:** `V-7`, `V-9`.
-* [ ] `T5.3` **Change:** Deploy it on staging (`VM-12`).
+* [x] `T5.3` **Change:** Deploy it on staging (`VM-12`).
   * **Implementation:**
     1. Run `V-5` again, so that the check comes before the deployment (`PH7-AC-3`). Run `V-9`.
     2. Save the table counts with the command of `V-2` in the [phase 4 plan](SEAD_IDENTITY_CUTOVER_PHASE_4_TASK_PLAN.md#validation-and-testing), to `/tmp/before.csv`.
@@ -402,7 +409,9 @@ On 2026-12-19 gates 1 and 2 had passed.
     4. Save the counts to `/tmp/after.csv`, and run `V-8` and `V-6`.
   * **Constraints:** A failed deployment writes nothing. Correct the SQL and deploy again with the same ID and UUID. If the change is given up after the Binding Set is confirmed, leave the identity: an unused ID is only a gap.
   * **Validation:** `V-5`, `V-6`, `V-8`, `V-9`.
-* [ ] `T5.4` **Change:** Record the result.
+  * **Result 2026-12-29:** Done at 23:08, with the approval of Roger Mähler. Just before it, `V-5` had no findings and `V-9` listed only this change. The verify script succeeds, and the row equals the SIMS response. Of the 71 tracked tables, only `tbl_sample_types` changed: from 18 to 19 rows, with 23 as the highest ID. `V-6` has no findings and no `sims_only` line, and `V-9` lists nothing.
+  * **Deviation 2026-12-29:** The deployment ran from the branch of #523, whose files were the same as `dev` after the merge. The table counts were saved in another temporary folder than `/tmp`.
+* [x] `T5.4` **Change:** Record the result.
   * **Target and content:**
     - this plan: results with date, release versions, ID, UUID and Binding Set, the criteria, and the Progress Tracker
     - [cutover proposal](SEAD_IDENTITY_CUTOVER.md): the gate 7 `Result` cell, "Passed YYYY-MM-DD, <owner>", and the note under `D15` that the host file was not read
@@ -411,6 +420,7 @@ On 2026-12-19 gates 1 and 2 had passed.
     - `sead_change_control` #461: the new `sample_type_id`, for the Strucke project. Then close it
   * **Constraints:** The owner of gate 7, Roger Mähler, decides that the gate has passed. Ask before committing or opening a pull request.
   * **Validation:** `V-10`.
+  * **Result 2026-12-29:** Roger Mähler decided that gate 7 has passed. The proposal, summary, phase plan, lifecycle proposal and index are updated, and #461 has the new ID and is closed. The policy file on the host equals the file of v2.5.0. Nothing of the caller `gate-7` is left on the host, and no value from the rehearsal is in a repository or on staging.
 
 **Completion evidence:** `V-5` to `V-9` pass on the real systems, and the gate 7 result is recorded.
 
@@ -506,22 +516,22 @@ The last comparison is for staging. In the rehearsal, it can be left out.
 |---|---|---|---|
 | Area 1: Policy file | Done | The phase 3 release | `T1.1` and `T1.2` done 2026-12-29; released in Authority Service v2.5.0 |
 | Area 2: Running services | Done | Gate 3, Area 1 | `T2.1` done with v2.5.0, `T2.2` with 2.19.0, and `T2.3`, all 2026-12-29 |
-| Area 3: Write and rehearse | In progress | `T1.1`; gate 6 and the release of `CR_s` for `T3.3` | `T3.2` done 2026-12-19; the plan line on #523 still needs the requirement on `CR_s`. `T3.1`: the reviewer remains. `T3.3`: gate 6 and `CR_s` are in place; needs the owner's approval |
-| Area 4: Turn on allocation | In progress | Gate 6, Areas 1 to 3 | `T4.2` done early, on 2026-12-29: allocation is on and `V-5` passes. `T4.1` remains, and must be done before the first allocation |
-| Area 5: Deploy and pass the gate | Not started | Area 4 | Allocation is already on, but do not start before `T3.3` and `T4.1` are done |
+| Area 3: Write and rehearse | Done | `T1.1`; gate 6 and the release of `CR_s` for `T3.3` | `T3.2` done 2026-12-19, `T3.1` and `T3.3` done 2026-12-29 |
+| Area 4: Turn on allocation | Done | Gate 6, Areas 1 to 3 | `T4.2` done early and `T4.1` done, both 2026-12-29. `V-5` and `V-6` pass |
+| Area 5: Deploy and pass the gate | Done | Area 4 | `T5.1` to `T5.4` done 2026-12-29. Gate 7 passed |
 
 ## Definition Of Done
 
-* [ ] `PH7-AC-1` to `PH7-AC-3` have the results listed in Acceptance-Criteria Coverage.
-* [ ] `V-1` to `V-10` pass, with dates recorded, and the last `V-5` ran before the deployment.
-* [ ] Gate 6 was recorded as passed before Area 4 started.
-* [ ] The behavior listed under "Must keep working" still has passing tests.
-* [ ] The policy on the host equals the released file.
-* [ ] No ID or UUID from the rehearsal is in a repository or a shared database, and the container and the copy of the identity database are removed.
-* [ ] The temporary caller `gate-7`, its hash and its token are removed from the host.
-* [ ] The gate 7 result is recorded, with owner and date.
-* [ ] Deviations from this plan are recorded under the task they belong to.
-* [ ] No open question affects the result.
+* [x] `PH7-AC-1` to `PH7-AC-3` have the results listed in Acceptance-Criteria Coverage.
+* [x] `V-1` to `V-10` pass, with dates recorded, and the last `V-5` ran before the deployment.
+* [x] Gate 6 was recorded as passed before Area 4 started.
+* [x] The behavior listed under "Must keep working" still has passing tests.
+* [x] The policy on the host equals the released file.
+* [x] No ID or UUID from the rehearsal is in a repository or a shared database, and the container and the copy of the identity database are removed.
+* [x] The temporary caller `gate-7`, its hash and its token are removed from the host.
+* [x] The gate 7 result is recorded, with owner and date.
+* [x] Deviations from this plan are recorded under the task they belong to.
+* [x] No open question affects the result.
 
 ## Risks And Open Questions
 

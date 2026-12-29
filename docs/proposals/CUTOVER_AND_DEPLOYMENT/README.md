@@ -4,7 +4,7 @@ Documents for switching SEAD to SIMS-issued identities. Start with the cutover p
 
 | Document | Type | Decides or covers |
 |---|---|---|
-| [Cutover summary](SEAD_IDENTITY_CUTOVER_SUMMARY.md) | Summary | The gates, state S, the change requests behind it and the backfill, with status as of 2026-12-27 |
+| [Cutover summary](SEAD_IDENTITY_CUTOVER_SUMMARY.md) | Summary | The gates, state S, the change requests behind it and the backfill, with status as of 2026-12-29 |
 | [Cutover](SEAD_IDENTITY_CUTOVER.md) | Proposal | The eight gates and their order, the freeze, the rule for regenerated change requests |
 | [Cutover phase plan](SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md) | Phase plan | One phase per gate: what it delivers, when it passes, and which decisions it waits for |
 | [Backfill](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md) | Proposal | How existing SEAD identities get into SIMS (gates 2, 3, 5 and 6) |
