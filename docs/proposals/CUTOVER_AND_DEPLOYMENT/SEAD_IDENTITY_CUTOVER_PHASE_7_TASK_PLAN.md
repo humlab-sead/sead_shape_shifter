@@ -178,7 +178,7 @@ On 2026-12-19 gates 1 and 2 had passed.
   * **Progress 2026-12-29:** The staging validation in the security plan has passed, so this task waited only for the release from `T1.2`. That release is v2.5.0, so the task can start: the tag for step 6 is `v2.5.0`, and the checkout for step 2 is the tag of the same name.
   * **Changed 2026-12-29:** Steps 4, 5 and 7 and the last two constraints were added, because the release will contain the caller tokens of [sead_authority_service#182](https://github.com/humlab-sead/sead_authority_service/pull/182).
   * **Done 2026-12-29:** Roger Mähler deployed v2.5.0. Checked afterwards with reads only: the container runs the image of the release commit; `/is_alive` answers 200 without a token, and `/docs`, `/openapi.json`, `/reconcile`, `/identity/capabilities` and `/identity/scopes` answer 401; the startup log has no warnings; and the "Shape Shifter test" passes with Shape Shifter's own token. With the results of `T2.2` and `T2.3`, `V-3` passes.
-  * **Deviations 2026-12-29:** All four configuration files on the host now equal the release, including `identity_policy.yml`, which this task should have left unchanged; see `T4.2`. No copy of the earlier `config.yml` or `identity_policy.yml` was found in `~/container`. The hash of an operator token (step 5) is not set yet. `V-5` needs it.
+  * **Deviations 2026-12-29:** All four configuration files on the host now equal the release, including `identity_policy.yml`, which this task should have left unchanged; see `T4.2`. No copy of the earlier `config.yml` or `identity_policy.yml` was found in `~/container`. The hash of an operator token (step 5) was set later the same day, followed by a second restart. The service accepts the token.
 * [x] `T2.2` **Change:** Update Shape Shifter, and then its target models and its token.
   * **Implementation:**
     1. Confirm in `~/config/deployment.env` which local port belongs to `shape-shifter.sead.se`, and note the current ref.
@@ -297,8 +297,8 @@ On 2026-12-19 gates 1 and 2 had passed.
     2. Back up the identity database with `make backup` in `~/container`.
     3. Run `V-5` and record the differences.
   * **Validation:** `V-5`, `V-6`.
-  * **Changed 2026-12-29:** `T4.2` was carried out first. This task can still serve its purpose, because the service had received no identity writes between its restart with the new policy and the check that day. Do it before the first allocation. The daily backup of 2026-12-29, 02:30, was made before the change.
-* [ ] `T4.2` **Change:** Replace the policy file on the host.
+  * **Changed 2026-12-29:** `T4.2` was carried out first. This task can still serve its purpose, because the service had received no identity writes between its restart with the new policy and the check that day. Do it before the first allocation. Step 3 can no longer record the differences before the change, because the new policy is already in place. The daily backup of 2026-12-29, 02:30, was made before the change.
+* [x] `T4.2` **Change:** Replace the policy file on the host.
   * **Implementation:**
     1. From the checkout used in `T2.1`, run `deployment/scripts/sync-to-deploy authority-service.sead.se --dry-run`.
     2. As the deployment account, copy the current file to `~/container/config/identity_policy.yml.before-gate-7`.
@@ -314,7 +314,8 @@ On 2026-12-19 gates 1 and 2 had passed.
   * **Constraints:** If `V-5` reports anything, put the old file back and stop.
   * **Validation:** `V-5`.
   * **Carried out early, 2026-12-29:** The file was replaced together with `T2.1`, before `T3.3` and `T4.1`. It equals the file of v2.5.0. The running service reports 71 types with `allocate_new` and 67 with `bind_existing`; the policy of v2.4.0 has 11 and 10. There is no `identity_policy.yml.before-gate-7`. If the change must be undone, use the file of v2.4.0, which may differ from the one that was on the host.
-  * **Decision 2026-12-29:** Roger Mähler keeps the new policy. Nobody else dispatches change requests, and none are planned in the near future, so an unplanned allocation is unlikely. `T3.3` and `T4.1` are still required before the first allocation. This task stays open until `V-5` has passed.
+  * **Decision 2026-12-29:** Roger Mähler keeps the new policy. Nobody else dispatches change requests, and none are planned in the near future, so an unplanned allocation is unlikely. `T3.3` and `T4.1` are still required before the first allocation.
+  * **Done 2026-12-29:** `V-5` ran at 18:51 against the running v2.5.0 service, with the operator token: "No findings", exit code 0. It must be run again before the deployment (`T5.3`).
 
 **Completion evidence:** `V-5` exits with 0 on the running service (`VM-16`). Record the date and time.
 
@@ -506,7 +507,7 @@ The last comparison is for staging. In the rehearsal, it can be left out.
 | Area 1: Policy file | Done | The phase 3 release | `T1.1` and `T1.2` done 2026-12-29; released in Authority Service v2.5.0 |
 | Area 2: Running services | Done | Gate 3, Area 1 | `T2.1` done with v2.5.0, `T2.2` with 2.19.0, and `T2.3`, all 2026-12-29 |
 | Area 3: Write and rehearse | In progress | `T1.1`; gate 6 and the release of `CR_s` for `T3.3` | `T3.2` done 2026-12-19; the plan line on #523 still needs the requirement on `CR_s`. `T3.1`: the reviewer remains. `T3.3`: gate 6 and `CR_s` are in place; needs the owner's approval |
-| Area 4: Turn on allocation | In progress | Gate 6, Areas 1 to 3 | `T4.2` was carried out early, on 2026-12-29, and allocation is on. `V-5` needs an operator token. `T4.1` remains, and must be done before the first allocation |
+| Area 4: Turn on allocation | In progress | Gate 6, Areas 1 to 3 | `T4.2` done early, on 2026-12-29: allocation is on and `V-5` passes. `T4.1` remains, and must be done before the first allocation |
 | Area 5: Deploy and pass the gate | Not started | Area 4 | Allocation is already on, but do not start before `T3.3` and `T4.1` are done |
 
 ## Definition Of Done
