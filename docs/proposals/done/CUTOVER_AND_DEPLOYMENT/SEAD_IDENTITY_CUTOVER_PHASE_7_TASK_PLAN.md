@@ -98,7 +98,7 @@ On 2026-12-19 gates 1 and 2 had passed.
 **Out of scope:**
 
 - project deliveries, registration of project keys, and `SHAPE_SHIFTER_INGEST_STAGING_TARGET_SCHEMA` (phase 8)
-- [new classifier rows](../future/ALLOW_NEW_CLASSIFIER_ROWS.md) from Shape Shifter projects
+- [new classifier rows](../../future/ALLOW_NEW_CLASSIFIER_ROWS.md) from Shape Shifter projects
 - tools for manual allocation ([sead_change_control#509](https://github.com/humlab-sead/sead_change_control/issues/509))
 - installing `test-authority-service.sead.se` ([sead_authority_service#147](https://github.com/humlab-sead/sead_authority_service/issues/147))
 - the pH unit in `sead_change_control` #429
@@ -137,7 +137,7 @@ On 2026-12-19 gates 1 and 2 had passed.
 
     4. Add a test that binding an existing `sample` is refused with HTTP 422.
   * **Constraints:** The diff of the policy file has 126 changed values and the comments, and nothing else.
-  * **Progress 2026-12-21:** 9 of the 126 values are changed, merged into `dev` in [sead_authority_service#169](https://github.com/humlab-sead/sead_authority_service/pull/169) and released in [v2.3.0](https://github.com/humlab-sead/sead_authority_service/releases/tag/v2.3.0): both operations are on for `taxa` and the four `taxa_tree_*` types (E3 of the [`arbodat-taxa` review](ARBODAT_TAXA_REVIEW.md)). 117 values for 60 types remain. The v2.3.0 file is also on the host since 2026-12-21, before gate 6, and stays there (decided by Roger Mähler). In the test table, the first and last rows are done. The last row had listed only the first of its four tests; the other three also failed when `taxa` allocated.
+  * **Progress 2026-12-21:** 9 of the 126 values are changed, merged into `dev` in [sead_authority_service#169](https://github.com/humlab-sead/sead_authority_service/pull/169) and released in [v2.3.0](https://github.com/humlab-sead/sead_authority_service/releases/tag/v2.3.0): both operations are on for `taxa` and the four `taxa_tree_*` types (E3 of the [`arbodat-taxa` review](../../ENABLE_ARBODAT_PROJECTS/ARBODAT_TAXA_REVIEW.md)). 117 values for 60 types remain. The v2.3.0 file is also on the host since 2026-12-21, before gate 6, and stays there (decided by Roger Mähler). In the test table, the first and last rows are done. The last row had listed only the first of its four tests; the other three also failed when `taxa` allocated.
   * **Progress 2026-12-28:** The other 117 values and the comments are changed on branch `feat/enable-cutover-operations` of `sead_authority_service`, not yet committed. The tests in the table are changed and the `sample` test is added. `V-1` passes: `No findings`; 419 identity tests passed and 107 were skipped, 1288 other tests passed and 19 were skipped. `V-2` passes: Ruff and `make lint` are clean, and the `confirm_proposed` database test passed on the helper database. The other database tests there do not all pass on unchanged `dev`: `test_reject_invalidates_minted_identities_only` fails, and tests in `TestResolveAndBindSite` fail and one hangs. The database tests resolve only `site`, `sample`, `sample_group` and `taxa`, whose operations these 117 values do not change.
   * **Progress 2026-12-29:** The branch was updated from `dev`, and the changes are merged into `dev` in [sead_authority_service#184](https://github.com/humlab-sead/sead_authority_service/pull/184). Before the merge, `V-1` passed on the updated branch: `No findings`; 419 identity tests passed and 107 were skipped, 1386 other tests passed and 19 were skipped. `V-2` passed: Ruff and `make lint` are clean, and the `confirm_proposed` database test passed on the helper database. The other database tests were not run again.
   * **Validation:** `V-1`, `V-2`.
@@ -182,10 +182,10 @@ On 2026-12-19 gates 1 and 2 had passed.
 * [x] `T2.2` **Change:** Update Shape Shifter, and then its target models and its token.
   * **Implementation:**
     1. Confirm in `~/config/deployment.env` which local port belongs to `shape-shifter.sead.se`, and note the current ref.
-    2. Deploy the phase 3 release with `sudo deployment/container-host/deploy/deploy_environment.sh shape-shifter.sead.se --host-port <port> --ref <release>`, after refreshing `~/container` with `sync-to-deploy`. See the [deployment guide](../../../deployment/container/DEPLOYMENT.md).
+    2. Deploy the phase 3 release with `sudo deployment/container-host/deploy/deploy_environment.sh shape-shifter.sead.se --host-port <port> --ref <release>`, after refreshing `~/container` with `sync-to-deploy`. See the [deployment guide](../../../../deployment/container/DEPLOYMENT.md).
     3. Copy the two files in `resources/target_models/` of the same release over those in `~/container-data/shared/target-models/`. Keep the owner and mode. Then run `make restart`.
     4. Deploy a release that contains [sead_shape_shifter#1081](https://github.com/humlab-sead/sead_shape_shifter/pull/1081) by repeating steps 1 to 3 with it. Version 2.18.0 does not contain it.
-    5. Set the service token as [Set Up the SIMS Integration](../../OPERATIONS.md#set-up-the-sims-integration) describes, and run `make restart`. Do not set the registration secret, which that section also describes; see Risks. Give only the printed hash to the person who does `T2.1`.
+    5. Set the service token as [Set Up the SIMS Integration](../../../OPERATIONS.md#set-up-the-sims-integration) describes, and run `make restart`. Do not set the registration secret, which that section also describes; see Risks. Give only the printed hash to the person who does `T2.1`.
   * **Constraints:** Follow this order. The old software refuses the new files, and the new software refuses to add tracked rows with the old files. Copy the files again if the two differ from the committed versions named in Repository Findings: someone may have edited them.
   * **Validation:** `V-3`.
   * **Progress 2026-12-28:** Already updated, so only checked. Port 8013 runs 2.18.0, and the standard model 2.12.2 and the taxa model 1.2.0 in the data folder equal the files of v2.18.0. The port was told apart by its version; `~/config/deployment.env` was not read.
@@ -449,7 +449,7 @@ Run `V-1`, `V-2`, `V-5` and `V-6` from the `sead_authority_service` root, and `V
 | `V-7` | The SQL has the values from SIMS | The command below | `PH7-AC-2` | `ok` for both files, and no `null` value left | Not run: future step |
 | `V-8` | The deployed row (`VM-12`) | The commands below | `PH7-AC-1`, `PH7-AC-2` | The verify script succeeds. The row equals the response. The comparison shows only `tbl_sample_types`, with one more row and the new ID as the highest | Staging has 18 sample types, highest ID 22, and no "Dating sample". The verify script fails there, as it should |
 | `V-9` | Nothing else is pending | `V-3` of the [phase 4 plan](SEAD_IDENTITY_CUTOVER_PHASE_4_TASK_PLAN.md#validation-and-testing), after `T5.2` is merged | `PH7-AC-1` | Before the deployment, only `general\|20261219_DML_ADD_DATING_SAMPLE_TYPE`, or also changes in other projects that the owner knows of. After it, that line is gone | Not run: future step |
-| `V-10` | Changed documents | From the `sead_shape_shifter` root: `lychee --offline --no-progress --root-dir . docs/proposals/CUTOVER_AND_DEPLOYMENT/*.md`. Review that the record is complete and has no database address, port or user name | `PH7-AC-1` | 0 errors; the record is complete | Links pass, with this plan included |
+| `V-10` | Changed documents | From the `sead_shape_shifter` root: `lychee --offline --no-progress --root-dir . docs/proposals/done/CUTOVER_AND_DEPLOYMENT/*.md`. Review that the record is complete and has no database address, port or user name | `PH7-AC-1` | 0 errors; the record is complete | Links pass, with this plan included |
 
 **`V-3`,** on the host. Use the local port found in `T2.2`:
 

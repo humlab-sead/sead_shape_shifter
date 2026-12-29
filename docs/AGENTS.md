@@ -15,6 +15,7 @@ Each main document has a defined scope. Do not add content to the wrong file.
 | `DEVELOPMENT.md` | Local setup, contributor workflow, common commands, coding conventions, and day-to-day development practices. |
 | `TESTING.md` | Test strategy, test levels, quality expectations, validation workflow, and repository-specific testing guidance. |
 | `OPERATIONS.md` | Runtime environments, deployment, release flow, verification, rollback, recovery, and operational dependencies. |
+| `PROJECT_DELIVERY_CHECKLIST.md` | Steps for enabling a project to deliver to SEAD, and the list of projects. |
 | `USER_GUIDE.md` | End-user workflows, task-oriented guidance, and common user scenarios. Write for researchers and data managers, not developers. |
 | `GLOSSARY.md` | Key Shape Shifter terms for import, transformation, and implementation. |
 | `DIAGRAMS.md` | Active runtime diagrams. Historical diagrams go in `docs/archive/`. |

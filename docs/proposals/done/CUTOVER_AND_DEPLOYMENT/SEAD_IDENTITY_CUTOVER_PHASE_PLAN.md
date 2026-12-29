@@ -1,8 +1,10 @@
 # Phase Plan: Cut Over SEAD To SIMS-Issued Identities
 
+**Complete:** phases 1 to 7 have passed, the last on 2026-12-29. Phase 8 was [moved out of this plan](#phase-8-projects) the same day.
+
 ## Summary
 
-This plan orders the delivery of the [cutover proposal](SEAD_IDENTITY_CUTOVER.md) and the four design proposals it sequences: the [backfill](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), the [identity snapshot change request](IDENTITY_SNAPSHOT_CHANGE_REQUEST.md), the [identity lifecycle after cutover](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md) and the [project checklist](PROJECT_PROVIDER_SCOPE_CUTOVER.md). Phase N is gate N of the cutover proposal. The proposal records the decisions about the order, the freeze and regenerated change requests; this plan holds what each gate delivers and when it passes. Phase 8 also includes the staging verification (`V-5`) for the deployed [atomic Change Request identity-confirmation feature](../done/ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION/ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION.md).
+This plan orders the delivery of the [cutover proposal](SEAD_IDENTITY_CUTOVER.md) and the four design proposals it sequences: the [backfill](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), the [identity snapshot change request](IDENTITY_SNAPSHOT_CHANGE_REQUEST.md), the [identity lifecycle after cutover](IDENTITY_LIFECYCLE_AFTER_CUTOVER.md) and the [project checklist](PROJECT_PROVIDER_SCOPE_CUTOVER.md). Phase N is gate N of the cutover proposal. The proposal records the decisions about the order, the freeze and regenerated change requests; this plan holds what each gate delivers and when it passes.
 
 Acceptance criteria name their source proposal with a prefix: `CUT` for the cutover proposal, `BF` for the backfill, `IS` for the identity snapshot, `LC` for the identity lifecycle, `PS` for the project checklist and `ACR` for the atomic Change Request identity-confirmation proposal. For example, `BF P-AC-1` is `P-AC-1` of the backfill proposal.
 
@@ -14,11 +16,11 @@ The work spans Shape Shifter, the Authority Service, SEAD change control and ope
 
 ## Scope
 
-This plan covers the eight gates, from recorded decisions to enabling projects one at a time.
+This plan covers the seven gates, from recorded decisions to enabling allocation in SIMS.
 
 It does not cover:
 
-- work after the last project is enabled, including [Allow new classifier rows](../future/ALLOW_NEW_CLASSIFIER_ROWS.md), which follows gate 7 as its own work
+- work after gate 7, including enabling projects and [Allow new classifier rows](../../future/ALLOW_NEW_CLASSIFIER_ROWS.md), which follows gate 7 as its own work
 - automatic reruns and resubmission (see the lifecycle proposal's Non-Goals)
 - production, including how and when it is updated (cutover proposal, "Staging and production")
 - owners, dates and release scheduling, which phase 1 records but this plan does not set
@@ -47,7 +49,7 @@ Checked on 2026-12-17 unless stated otherwise:
 - Gate 5 passed on 2026-12-27 (Roger Mähler). `CR_s` is released in `sead_change_control` v1.27.0, with the tag `@2027.01`, and deployed to staging, which is in state S. The [record](starting_point/STARTING_POINT.md) has the checks.
 - Gate 6 passed on 2026-12-27 (Roger Mähler). The backfill registered the 269,524 rows of S and 71 allocators in the identity database with Authority Service v2.4.0, and the coverage check reported nothing. The [task plan](SEAD_IDENTITY_CUTOVER_PHASE_6_TASK_PLAN.md) has the checks. The end of the freeze was announced the same day.
 - Gate 7 passed on 2026-12-29 (Roger Mähler). `authority-service.sead.se` runs v2.5.0 and `shape-shifter.sead.se` runs v2.19.0. The service allows `bind_existing` and `allocate_new` for every tracked type, except `sample_group`, `sample`, `dataset` and `submission`, which allow only `allocate_new`. The test change request, `general:20261219_DML_ADD_DATING_SAMPLE_TYPE`, added sample type 23 on staging with an ID and UUID from SIMS, and the coverage check reported nothing. The [task plan](SEAD_IDENTITY_CUTOVER_PHASE_7_TASK_PLAN.md) has the checks.
-- Stated by the user, not independently verified: the atomic Change Request identity-confirmation feature is deployed and its SIMS policy is applied. Its staging Validate→Dispatch verification (`V-5`) remains to be recorded in phase 8.
+- Stated by the user, not independently verified: the atomic Change Request identity-confirmation feature is deployed and its SIMS policy is applied. Its staging Validate→Dispatch verification (`V-5`) remains to be recorded in the [Arbodat proposal](../../ENABLE_ARBODAT_PROJECTS/ENABLE_ARBODAT_PROJECTS.md).
 - Stated by the user, not rechecked here: one Authority Service instance runs, and it already uses the shared identity database. The identity schema was installed from a `dev` checkout; `schema/sql/identity/` in v2.2.0 does not differ from that commit (checked 2026-12-20). The host `identity_policy.yml` had no local changes against v2.1.0 and was replaced by the v2.2.0 file on 2026-12-20 and by the v2.3.0 file on 2026-12-21. Both operations are therefore on for the five taxonomy types before gate 7, which Roger Mähler decided to keep.
 
 ## Phase Plan
@@ -393,56 +395,18 @@ Ready for a task plan.
 
 ### Phase 8: Projects
 
-**Goal**
+Moved out of this plan on 2026-12-29 by Roger Mähler, before it started. The two Arbodat projects have their [own proposal](../../ENABLE_ARBODAT_PROJECTS/ENABLE_ARBODAT_PROJECTS.md) (`ARB`), and the steps for any project are in the [project delivery checklist](../../../PROJECT_DELIVERY_CHECKLIST.md).
 
-Enable projects one at a time with the [project checklist](PROJECT_PROVIDER_SCOPE_CUTOVER.md).
-
-**Focus**
-
-- the one-time check of old `sead-change-request:*` scopes
-- the staging verification (`V-5`) for the deployed atomic Change Request identity-confirmation feature and applied SIMS policy
-- the checklist for each project, starting with `arbodat-taxa` and then `rebecka-arbodat-2`
-- the earlier `isotope` exports, added as new change requests that use SIMS-issued IDs and UUIDs
-
-**Depends On**
-
-- phase 7 passed for checklist steps 6 and 7; steps 1 to 5 may start earlier
-- the atomic identity-confirmation feature is deployed and the policy is applied; confirm other-client compatibility before the staging run
-- the open questions of the project checklist
-- before `arbodat-taxa` delivers, the [taxa changes](PROJECT_PROVIDER_SCOPE_CUTOVER.md#taxa-changes-prerequisite) ([#977](https://github.com/humlab-sead/sead_shape_shifter/issues/977))
-- before checklist step 6 for a project on the standard target model, a fix or decision for [#830](https://github.com/humlab-sead/sead_shape_shifter/issues/830)
-- before checklist step 6 for a delivery that adds child rows, `SHAPE_SHIFTER_INGEST_STAGING_TARGET_SCHEMA` set on the server, so that `inline_staging` can be selected ([#980](https://github.com/humlab-sead/sead_shape_shifter/issues/980))
-
-**Outputs**
-
-- enabled projects, each with a completed checklist
-- a staging record that Validate rejects its proposed set and Dispatch confirms only after the package is ready
-
-**Acceptance Criteria**
-
-- `PH8-AC-1` (from `PS P-AC-1`) Old `sead-change-request:*` scopes and the decision about them are recorded before the first project is enabled.
-- `PH8-AC-2` (from `PS P-AC-2`, `PS P-AC-3`) Each enabled project has an approved pair, reviewed keys, one verified provider row and a recorded delivery whose `scope_name` and `run_id` match between response and manifest, deployed and reconciled.
-- `PH8-AC-3` (from `PS P-AC-4`, `LC P-AC-5`) After the first project's delivery is deployed, a later delivery, from that project or another, links by approved ID to a row it created.
-- `PH8-AC-4` (from `CUT P-AC-4`) No regenerated change request enters the Sqitch plan while an earlier generated change request for the same submission is pending.
-- `PH8-AC-5` (from `ACR P-AC-2`, `ACR P-AC-5`) In the approved staging Validate→Dispatch run, the effective policy has `auto_confirm: false` for all five affected types; Validate rejects its proposed set, and Dispatch confirms only after checks pass and package files are written, then publishes the final package without manual confirmation.
-
-**Validation Milestones**
-
-- `VM-13` The completed checklist for each project. Covers `PH8-AC-1`, `PH8-AC-2`, `PH8-AC-3`.
-- `VM-14` Review of the Sqitch plan for each regenerated change request. Covers `PH8-AC-4`.
-- `VM-19` Verify the deployed Shape Shifter version precedes the policy application, confirm other SIMS clients are compatible, inspect the effective policy, and run approved staging Validate and Dispatch actions. Validate rejects the proposed set without publishing a package; Dispatch confirms after checks and package writing, then publishes the final bundle. Covers `PH8-AC-5` and carries forward `V-5` from the [atomic identity-confirmation task plan](../done/ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION/ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION_PHASE_1_TASK_PLAN.md#validation-and-testing).
-
-**Task-Plan Handoff**
-
-- One checklist per project; no automated suite is added.
-- Run `V-5` before the first project delivery that exercises the deployed feature. Record the deployed version, effective five-type policy, other-client compatibility and observed Binding Set states.
-- To stop a project, remove or invalidate its saved pair. Do not rename the scope or schema code.
-- Before the first delivery, check whether new datasets get a `master_set_id` (cutover open question on the old tables).
-- Blocking: how step 6 applies to a taxa-only delivery; the projects after the first two (`D16`).
-
-**Readiness**
-
-Requires a named decision: the step 6 rule for a taxa-only delivery.
+| Criterion | Where it went |
+|---|---|
+| `PH8-AC-1` old `sead-change-request:*` scopes | Done: none existed on 2026-12-18 |
+| `PH8-AC-2` pair, keys, provider row and recorded delivery | Checklist; `ARB P-AC-4` |
+| `PH8-AC-3` later delivery links to an earlier row (`LC P-AC-5`) | `ARB P-AC-5` |
+| `PH8-AC-4` no regenerated change request while an earlier one is pending | Checklist, step 8 |
+| `PH8-AC-5` staging Validate and Dispatch (`V-5`) | `ARB P-AC-1` and `P-AC-3` |
+| Glykou and Strucke `isotope` exports; later projects (`D16`) | Checklist, [Projects](../../../PROJECT_DELIVERY_CHECKLIST.md#projects) |
+| `master_set_id` check | `ARB`, step 4 |
+| Step 6 rule for a taxa-only delivery (`D16`) | Settled: the taxa model has a `submission` entity since 2026-12-20 |
 
 ## Cross-Phase Rules
 
@@ -457,9 +421,8 @@ Requires a named decision: the step 6 rule for a taxa-only delivery.
 
 - Phases 2 and 3 are checked on disposable databases: builds from empty, backfill runs, and generated change requests deployed in every deploy strategy.
 - Phases 5 to 7 are checked on the real databases after a rehearsal, mainly with the coverage check and comparisons of staging and builds from empty with M.
-- Phase 8 is checked by the completed project checklists and the staging Validate→Dispatch verification of the deployed atomic identity-confirmation feature.
 - Exact commands, scripts and test names belong in the phase task plans.
 
 ## Final Recommendation
 
-Phases 1 to 7 have passed, the last on 2026-12-29. The freeze ended on 2026-12-27. Phase 8 follows.
+Phases 1 to 7 have passed, the last on 2026-12-29. The freeze ended on 2026-12-27. Projects are enabled outside this plan.

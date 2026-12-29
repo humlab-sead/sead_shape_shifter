@@ -2,7 +2,7 @@
 
 ## Status
 
-- Approved 2026-12-19 by Roger Mähler. The software changes planned in cutover phase 3 are released in Authority Service v2.2.0 and [Shape Shifter v2.14.0](https://github.com/humlab-sead/sead_shape_shifter/releases/tag/v2.14.0) (2026-12-20). `shape-shifter.sead.se` runs v2.19.0 (checked 2026-12-29). SIMS has issued IDs and UUIDs for all tracked types since cutover gate 7 passed on 2026-12-29.
+- Approved 2026-12-19 by Roger Mähler. The software changes planned in cutover phase 3 are released in Authority Service v2.2.0 and [Shape Shifter v2.14.0](https://github.com/humlab-sead/sead_shape_shifter/releases/tag/v2.14.0) (2026-12-20). `shape-shifter.sead.se` runs v2.19.0 (checked 2026-12-29). SIMS has issued IDs and UUIDs for all tracked types since cutover gate 7 passed on 2026-12-29. `P-AC-5` is still to be shown with real data, in the [Arbodat proposal](../../ENABLE_ARBODAT_PROJECTS/ENABLE_ARBODAT_PROJECTS.md).
 - Scope: rules and software changes for identities created after the [backfill](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md)
 - Goal: every SEAD row added after cutover has a matching SIMS identity, and later deliveries can link to it
 
@@ -33,7 +33,7 @@ This describes the behavior before cutover phase 3. Authority Service v2.2.0 cha
 
 - backfill of existing rows
 - tools for allocating and administering identities by hand; see [sead_change_control#509](https://github.com/humlab-sead/sead_change_control/issues/509)
-- automatic reruns, resubmission and guards against stale generated change requests; see [ingester idempotency and resubmission](../CHANGE_REQUEST_INGESTER_POST_MVP/INGESTER_IDEMPOTENCY_AND_RESUBMISSION/INGESTER_IDEMPOTENCY_AND_RESUBMISSION.md)
+- automatic reruns, resubmission and guards against stale generated change requests; see [ingester idempotency and resubmission](../../CHANGE_REQUEST_INGESTER_POST_MVP/INGESTER_IDEMPOTENCY_AND_RESUBMISSION/INGESTER_IDEMPOTENCY_AND_RESUBMISSION.md)
 - when a Binding Set is associated with a change request
 - dropping ID and UUID defaults, which is part of the [starting state S](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md#starting-state-s)
 - removing SEAD sequence objects
@@ -75,7 +75,7 @@ A deployment may fail. What must not happen is a deployment that succeeds and le
 Constraints do not cover these cases, so generated change requests need guards for them:
 
 - an `UPDATE` that matches no row, which today succeeds and changes nothing
-- a reference in a column without a foreign key. The [schema reference](../../sead/columns.csv) shows `tbl_chronologies.relative_age_type_id`, `tbl_contacts.location_id`, `tbl_dating_labs.country_id`, `tbl_dendro_dates.season_id`, `tbl_site_preservation_status.assessment_author_contact_id` and `tbl_species_associations.associated_taxon_id`
+- a reference in a column without a foreign key. The [schema reference](../../../sead/columns.csv) shows `tbl_chronologies.relative_age_type_id`, `tbl_contacts.location_id`, `tbl_dating_labs.country_id`, `tbl_dendro_dates.season_id`, `tbl_site_preservation_status.assessment_author_contact_id` and `tbl_species_associations.associated_taxon_id`
 
 ### Coverage check
 

@@ -69,7 +69,7 @@ The Shape Shifter plan covers `PH3-AC-4`, `-5`, `-6` and `-8`, and proves the sh
 
 ### Target model
 
-The effective identity of an entity is declared, or follows from its role and `aggregate_parent`: see [effective_identity.py](../../../src/target_model/effective_identity.py). Of the 138 entities, 72 are `tracked` or `reconciled`. One of them, `abundance_element_group`, has no table. The other 66 are child or derived entities.
+The effective identity of an entity is declared, or follows from its role and `aggregate_parent`: see [effective_identity.py](../../../../src/target_model/effective_identity.py). Of the 138 entities, 72 are `tracked` or `reconciled`. One of them, `abundance_element_group`, has no table. The other 66 are child or derived entities.
 
 ## Scope
 
