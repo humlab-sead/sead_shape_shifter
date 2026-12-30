@@ -1,7 +1,7 @@
 model:
   name: SEAD Taxa Tree
   format_version: "1"
-  version: 1.2.0
+  version: 1.2.1
   description: >-
     SEAD taxonomy sub-model: the taxa tree (order, family, genus, taxon), synonyms, common names,
     measured attributes, associations, seasonality, notes and taxonomic order systems. It also has the
@@ -391,7 +391,7 @@ entities:
         nullable: true
       synonym_uuid:
         required: true
-        type: string
+        type: uuid
         nullable: false
     foreign_keys:
       - entity: taxa

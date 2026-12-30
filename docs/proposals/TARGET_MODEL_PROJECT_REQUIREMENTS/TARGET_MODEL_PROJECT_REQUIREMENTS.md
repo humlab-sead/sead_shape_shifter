@@ -3,10 +3,11 @@
 ## Status
 
 - Proposed change request — draft for review
-- Scope: project entity, link, and foreign-key value requirements, and the Shape Shifter rules and code changes that remain to apply them
+- Scope: decisions for project entity, link, and foreign-key value requirements; implementation is separate work
 - Goal: make project requirements describe the rows and relationships a project supplies or resolves, and close the model rules the format cannot express today
 - Related: [Target Model SEAD Backlog](../TARGET_MODEL_SEAD_BACKLOG.md) (model-to-SEAD gaps and model metadata decisions); [Target Model Coverage Review](TARGET_MODEL_COVERAGE_REVIEW.md) (2026-11-12 snapshot); [Report Target Model Coverage Against SEAD](../SEAD_TARGET_MODEL_COVERAGE_BOUNDARY/SEAD_TARGET_MODEL_COVERAGE_BOUNDARY.md) (coverage CLI)
 - Closed inputs: [archived target-model review](archive/TARGET_MODEL_REVIEW.md), [missing entity candidates](archive/TARGET_MODEL_MISSING_ENTITY_CANDIDATES.md), and [conditional FK candidates](archive/TARGET_MODEL_CONDITIONAL_CANDIDATES.md)
+- Conditional bridge implementation and the dependent `site_location` model change are tracked in [#1099](https://github.com/humlab-sead/sead_shape_shifter/issues/1099).
 
 ## Summary
 
@@ -25,8 +26,8 @@ Other parts of the rule have no support today. A target-model foreign key names 
 ## Scope
 
 - Define project entity, link, and foreign-key value requirements for target-model lookup, classifier, fact, and bridge entities.
-- Decide how the requirements interact with direct target IDs, local `system_id` links, and conditional foreign keys, and apply them to `location`, `site`/`site_location`, and `method`/`method_group`.
-- Add the remaining Shape Shifter support: conditional foreign keys behind a bridge, a local column name for ID-valued foreign keys, a conformance message for replaced project columns, and decisions for target-table defaults and schema resolution.
+- Decide how the requirements interact with direct target IDs, local `system_id` links, and conditional foreign keys, including the `location`, `site`/`site_location`, and `method`/`method_group` cases.
+- Specify the remaining Shape Shifter changes: conditional foreign keys behind a bridge, a local column name for ID-valued foreign keys, a conformance message for replaced project columns, and decisions for target-table defaults and schema resolution. Implementation is outside this proposal.
 
 ## Non-Goals
 
@@ -39,12 +40,12 @@ Other parts of the rule have no support today. A target-model foreign key names 
 
 ## Current Behavior
 
-Verified against the current tree on 2026-12-24. Model counts and model-to-SEAD differences are in the [backlog](../TARGET_MODEL_SEAD_BACKLOG.md).
+Verified against the tree on 2026-12-24; the `method` requirement was updated on 2026-12-30. Model counts and model-to-SEAD differences are in the [backlog](../TARGET_MODEL_SEAD_BACKLOG.md).
 
 - Target-model entity `required: true` means every conforming project must include that entity. Foreign-key `required: true` means every conforming project must declare the project link, including the bridge path for a `via` foreign key. Column `required` controls whether a project must provide that column. These are project conformance requirements, not target database nullability or evidence that a row will be inserted. See the [Target Model Guide](../../TARGET_MODEL_GUIDE.md).
 - The Change Request Ingester accepts `foreign_key_value_sources.<target>: public_id` for a supported direct foreign key. That exempts the lookup entity and Core link for that foreign key, and the ingester checks the supplied IDs against the target database. Core foreign-key links continue to use local `system_id` values, and `system_id` remains the default. See [Direct Target-Id Foreign Keys](../done/DIRECT_TARGET_ID_FOREIGN_KEYS/DIRECT_TARGET_ID_FOREIGN_KEYS.md).
 - A `required_when` foreign key is checked after reconciliation in the Change Request Ingester, against rows selected for insertion. Project-only conformance does not evaluate it; the `CONDITIONAL_FK_AWAITING_RECONCILIATION` info message was removed in `00d58df2`. The [Target Model Guide](../../TARGET_MODEL_GUIDE.md) still says conformance reports the rule as awaiting reconciliation and needs updating.
-- The current model sets `location.required: true`, `location_type.required: false`, and `location` → `location_type` conditional on new `location` rows. `site` is required, `site_location` is required, `site` → `location` is required via `site_location`, and `site` → `site_type` is optional via `site_site_type`. `method` is required, `method_group` is optional, the `method_group` foreign key is optional, and the `method_group_id` column is required.
+- The current model sets `location.required: true`, `location_type.required: false`, and `location` → `location_type` conditional on new `location` rows. `site` is required, `site_location` is required, `site` → `location` is required via `site_location`, and `site` → `site_type` is optional via `site_site_type`. `method` and `method_group` are optional, the `method_group` foreign key is optional, and the `method_group_id` column is required.
 - Project columns absent from the target model are not reported by conformance. The Change Request Ingester drops them from the package and reports a `skipped_columns` warning. Projects still declare `site.site_type_id`, for example [rebecka-arbodat-2/shapeshifter.yml](../../../data/projects/rebecka-arbodat-2/shapeshifter.yml).
 - `ColumnSpec` has no `default` field. `ForeignKeySpec` has `entity`, `required`, `via`, and `required_when`; the local foreign-key column is always the target entity's `public_id`.
 - Model `target_table` values are unqualified. The Change Request Ingester's `inline_staging` deploy strategy requires an explicit `staging_target_schema` and renders schema-qualified relations. The default direct deploy strategies render unqualified table names, relying on the connection's schema resolution.
@@ -69,14 +70,14 @@ Keep one value source per entity and foreign key. A project that needs direct ID
 Apply the rules to the open cases:
 
 - `location`: the mixed direct-ID and reconciliation question is answered by separate project entities. `location` → `location_type` stays conditional and `location_type` stays optional.
-- `site` and `site_location`: drop the project-wide `site_location` requirement and make `site` → `location` conditional on new `site` rows. A project that only references existing sites needs neither `site_location` rows nor the bridge link. Whether `site` itself must stay `required: true` for every conforming project remains open.
+- `site` and `site_location`: keep `site` required in every conforming project, drop the project-wide `site_location` requirement, and make `site` → `location` conditional on new `site` rows. A project that only references existing sites needs neither `site_location` rows nor the bridge link. This change awaits #1099.
 - `method` and `method_group`: `method_group` stays optional while `method_group_id` stays a required project column, so a project may supply a known group ID without declaring the group entity.
 
 ### Support conditional foreign keys behind a bridge
 
-Allow `required_when` on a foreign key that declares `via`. The structural validator accepts the combination while still rejecting one foreign key that declares both `required` and `required_when`.
+The implementation tracked in #1099 will allow `required_when` on a foreign key that declares `via`. The structural validator must accept the combination while still rejecting one foreign key that declares both `required` and `required_when`.
 
-Project-only conformance does not evaluate the condition. Validation after reconciliation requires the bridge entity and its link to the target only when reconciliation selects rows of the owning entity for insertion; rows that match existing records or are accepted as updates do not activate it. Apply the change to `site` → `location` (`required_when: {has_new_rows: site}`) and set `site_location.required` to `false`.
+Once implemented, project-only conformance will not evaluate the condition. Validation after reconciliation will require the bridge entity and its link to the target only when reconciliation selects rows of the owning entity for insertion; rows that match existing records or are accepted as updates will not activate it. Issue #1099 also covers changing `site` → `location` to `required_when: {has_new_rows: site}` and setting `site_location.required` to `false`.
 
 ### Give ID-valued foreign keys an explicit local column
 
@@ -84,7 +85,7 @@ A target-model foreign key links a local column to the target entity's `public_i
 
 Keep target-model foreign keys ID-based. A source foreign key that references a text column, such as `analysis_*.qualifier`, `low_qualifier`, or `high_qualifier` to `tbl_value_qualifier_symbols.symbol`, is not a link to an entity's `public_id`; do not declare it as a target-model foreign key. The columns stay listed and the database constraint stays in force. The foreign-key audit must treat source foreign keys that do not reference the target table's `public_id` separately instead of reporting a missing entity foreign key.
 
-A model foreign key without a database constraint stays allowed only with `reference_entity` on its column. `site_preservation_status` declares a foreign key to `contact` that implies a missing `contact_id` column while `assessment_author_contact_id` already declares `reference_entity: contact`; remove the inaccurate foreign key. The model declarations that need this work are tracked in backlog item TM-2.
+A model foreign key without a database constraint stays allowed only with `reference_entity` on its column. `site_preservation_status` no longer declares a foreign key to `contact`; `assessment_author_contact_id` keeps `reference_entity: contact`. The remaining model declarations that need this work are tracked in backlog item TM-2.
 
 ### Report project columns the model replaced
 
@@ -118,9 +119,11 @@ Keep model `target_table` values unqualified. Every path that reads or writes ta
 - Adding a local column to `ForeignKeySpec` touches every code path that derives a foreign-key column name and the schema-reference tests.
 - Leaving `target_table` unqualified keeps schema selection in deployment configuration; a wrong `search_path` still targets the wrong schema.
 - New conformance messages for replaced project columns may surface existing projects that were previously migrated only by ingest warnings.
-- Keeping `site.required: true` may force a project that only references existing sites to include a `site` entity; decide that before changing the model.
+- Keeping `site.required: true` requires a project that only references existing sites to include a `site` entity.
 
 ## Testing And Validation
+
+These checks apply to the separately tracked implementation work.
 
 - Project conformance: a project that only references existing `site` rows needs neither `site_location` nor the bridge link; a project inserting `site` rows needs `site_location` and its link to `location` after reconciliation; a mix of existing and new rows follows the insert set.
 - Structural validation: `required_when` with `via` is accepted; one foreign key declaring both `required` and `required_when` is rejected; direct conditional foreign keys keep their current behavior.
@@ -150,8 +153,9 @@ Keep model `target_table` values unqualified. Every path that reads or writes ta
 - Target-model foreign keys describe target database relationships; Core foreign-key links use local `system_id` values.
 - Direct target IDs require an explicit `foreign_key_value_sources.<target>: public_id` declaration and target-database existence checks; the exception applies only to that foreign key.
 - Entity `required: true` is an independent project-wide requirement; `required_when` applies after reconciliation against rows selected for insertion.
+- `site` remains independently required in every conforming project.
 - One value source per entity and foreign key; direct-ID and `system_id` values are not mixed in one foreign-key column. Separate project entities are the supported mixed-mode representation.
-- A conditional foreign key may declare `via`; `site` → `location` becomes conditional and `site_location` becomes optional.
+- The proposed conditional foreign key can declare `via`; `site` → `location` becomes conditional and `site_location` becomes optional in #1099.
 - Target-table defaults stay outside the model; model `target_table` names stay unqualified and deployment selects one schema.
 
 **Expected validation**
@@ -165,7 +169,6 @@ Keep model `target_table` values unqualified. Every path that reads or writes ta
 
 | Question | Resolve by |
 |---|---|
-| Does every conforming project include `site`, even when it only references existing sites (`site.required: true`)? | Before the model-edit step for `site`/`site_location` |
 | Is the optional local `column` on `ForeignKeySpec` the accepted representation for `value_qualifier_symbol.cardinal_qualifier_id`, or should the foreign key stay outside the model? | Before applying backlog item TM-2 |
 
 ## Recommended Delivery Order

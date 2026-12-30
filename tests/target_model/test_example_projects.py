@@ -4,6 +4,7 @@ import yaml
 
 from src.model import ShapeShiftProject
 from src.target_model.conformance import TargetModelConformanceValidator
+from src.target_model.effective_identity import resolve_effective_identity
 from src.target_model.models import TargetModel
 
 EXAMPLES_DIR = Path("tests/test_data/examples")
@@ -58,6 +59,66 @@ def test_broken_example_preserves_intended_conformance_gaps() -> None:
     assert project["metadata"]["name"] == "arbodat:sead-core-missing-sample-group"
     assert "sample_group" not in project["entities"]
     assert project["entities"]["sample"]["public_id"] == "sample_id"
+
+
+def test_dataset_fact_preserves_identity_and_checks_lookup_paths() -> None:
+    target_model = load_target_model()
+    identity = resolve_effective_identity(target_model.entities["dataset"])
+    assert (identity.identity_tracking, identity.reconciliation) == ("tracked", "allocate")
+
+    entities = {
+        "dataset": {"public_id": "dataset_id", "columns": ["dataset_name"]},
+        "analysis_entity": {
+            "public_id": "analysis_entity_id",
+            "foreign_keys": [{"entity": "dataset", "local_keys": ["dataset_id"], "remote_keys": ["dataset_id"]}],
+        },
+    }
+    project = ShapeShiftProject(cfg={"metadata": {"name": "test", "type": "shapeshifter-project"}, "entities": entities})
+    issues = TargetModelConformanceValidator().validate(target_model, project)
+
+    assert {(issue.entity, issue.severity) for issue in issues if issue.code == "ORPHAN_FACT_ENTITY"} == {
+        ("dataset", "warning"),
+        ("analysis_entity", "warning"),
+    }
+
+    linked_entities = {
+        **entities,
+        "dataset": {
+            **entities["dataset"],
+            "foreign_keys": [{"entity": "method", "local_keys": ["method_id"], "remote_keys": ["method_id"]}],
+        },
+        "method": {"public_id": "method_id"},
+    }
+    project = ShapeShiftProject(cfg={"metadata": {"name": "test", "type": "shapeshifter-project"}, "entities": linked_entities})
+    issues = TargetModelConformanceValidator().validate(target_model, project)
+
+    assert not [issue for issue in issues if issue.code == "ORPHAN_FACT_ENTITY"]
+
+
+def test_dataset_allows_optional_relationships_but_keeps_required_ones() -> None:
+    target_model = load_target_model()
+    project = ShapeShiftProject(
+        cfg={
+            "metadata": {"name": "test", "type": "shapeshifter-project"},
+            "entities": {"dataset": {"public_id": "dataset_id", "columns": ["dataset_name"]}},
+        }
+    )
+
+    issues = TargetModelConformanceValidator().validate(target_model, project)
+
+    missing_columns = {issue.message for issue in issues if issue.entity == "dataset" and issue.code == "MISSING_REQUIRED_COLUMN"}
+    assert missing_columns == {
+        "Entity 'dataset' is missing required target column 'data_type_id'",
+        "Entity 'dataset' is missing required target column 'submission_id'",
+    }
+    missing_links = {issue.message for issue in issues if issue.entity == "dataset" and issue.code == "MISSING_REQUIRED_FOREIGN_KEY_TARGET"}
+    assert missing_links == {
+        "Entity 'dataset' is missing required foreign key target 'data_type'",
+        "Entity 'dataset' is missing required foreign key target 'submission'",
+    }
+    missing_entities = {issue.entity for issue in issues if issue.code == "MISSING_REQUIRED_ENTITY"}
+    assert "submission" in missing_entities
+    assert not {"method", "master_dataset"} & missing_entities
 
 
 # ---------------------------------------------------------------------------
