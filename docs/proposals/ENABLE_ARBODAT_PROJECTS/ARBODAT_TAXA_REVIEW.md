@@ -260,8 +260,8 @@ Checked against the live `shapeshifter.yml` in the production project folder `pr
 
 ## G. Follow-ups
 
-- [ ] **G1. `rebecka-arbodat-2`:** map its species to the new IDs and to the existing taxa chosen in C1. Note that two existing taxa are each listed under two codes (ANGMO and INDET → 17997; CABIC, CARE and CATRI → 39575). The fix for #830, which blocked it, is deployed with v2.14.0 (#1007). The issue is still open on GitHub.
-- [ ] **G2. Update issue #977.** Most of the "missing" parents it lists already exist in SEAD.
+- [ ] **G1. `rebecka-arbodat-2`:** map its species to the new IDs and to the existing taxa chosen in C1. Note that two existing taxa are each listed under two codes (ANGMO and INDET → 17997; CABIC, CARE and CATRI → 39575). The fix for #830, which blocked it, is deployed with v2.14.0 (#1007), and the issue was closed 2026-12-29.
+- [x] **G2. Update issue #977.** Done 2026-12-29: the issue now lists what is done and what remains. Most of the "missing" parents it listed already exist in SEAD.
 - [x] **G3. Update [PROJECT_PROVIDER_SCOPE_CUTOVER.md](../done/CUTOVER_AND_DEPLOYMENT/PROJECT_PROVIDER_SCOPE_CUTOVER.md):** Done 2026-12-29, when the Arbodat proposal and the [checklist](../../PROJECT_DELIVERY_CHECKLIST.md) replaced it. The task was to close the open question about `submission` in the taxa model, and correct the overview table that marks both projects "Completed".
 - [ ] **G4. Investigate the wrong families for genera 1–58 in SEAD** (C12). Only staging has been checked. Find out whether production has the same error and where it came from, and have a specialist confirm the right families before a change request corrects them.
 
