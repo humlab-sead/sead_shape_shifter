@@ -1,7 +1,7 @@
 model:
   name: SEAD Clearinghouse Extended
   format_version: "1"
-  version: 2.14.1
+  version: 2.14.9
   description: SEAD archaeological research data model with enhanced spatial, dating, and metadata coverage
 
 entities:
@@ -354,8 +354,9 @@ entities:
         type: integer
         nullable: false
       sample_group_id:
+        required: true
         type: integer
-        nullable: true
+        nullable: false
     foreign_keys:
       - entity: sample_group_description_type
         required_when:
@@ -595,7 +596,7 @@ entities:
       sample_group_id:
         required: true
         type: integer
-        nullable: true
+        nullable: false
       biblio_id:
         required: true
         type: integer
@@ -782,11 +783,9 @@ entities:
     public_uuid: coordinate_method_dimension_uuid
     columns:
       method_id:
-        required: true
         type: integer
         nullable: false
       dimension_id:
-        required: true
         type: integer
         nullable: false
       limit_upper:
@@ -799,9 +798,11 @@ entities:
       - [method_id, dimension_id]
     foreign_keys:
       - entity: method
-        required: true
+        required_when:
+          has_new_rows: coordinate_method_dimension
       - entity: dimension
-        required: true
+        required_when:
+          has_new_rows: coordinate_method_dimension
 
   sample_coordinate:
     role: fact
@@ -887,7 +888,6 @@ entities:
     public_uuid: colour_uuid
     columns:
       method_id:
-        required: true
         type: integer
         nullable: false
       colour_name:
@@ -901,7 +901,8 @@ entities:
       - [method_id, colour_name]
     foreign_keys:
       - entity: method
-        required: true
+        required_when:
+          has_new_rows: colour
 
   value_qualifier:
     role: classifier
@@ -1019,11 +1020,9 @@ entities:
     public_uuid: value_class_uuid
     columns:
       value_type_id:
-        required: true
         type: integer
         nullable: false
       method_id:
-        required: true
         type: integer
         nullable: false
       parent_id:
@@ -1041,9 +1040,11 @@ entities:
       - [value_type_id, method_id, name]
     foreign_keys:
       - entity: value_type
-        required: true
+        required_when:
+          has_new_rows: value_class
       - entity: method
-        required: true
+        required_when:
+          has_new_rows: value_class
       - entity: value_class
         required: false
 
@@ -1233,14 +1234,14 @@ entities:
         type: string
         nullable: true
       method_id:
-        required: true
         type: integer
         nullable: false
     unique_sets:
       - [horizon_name, method_id]
     foreign_keys:
       - entity: method
-        required: true
+        required_when:
+          has_new_rows: horizon
 
   record_type:
     role: classifier
@@ -1263,7 +1264,7 @@ entities:
 
   method:
     role: classifier
-    required: true
+    required: false
     description: Analytical or collection method referenced by datasets.
     reconciliation: lookup-extensible
     domains: [core]
@@ -1309,7 +1310,7 @@ entities:
         required: false
 
   dataset:
-    role: lookup
+    role: fact
     required: true
     description: Dataset context for imported analytical observations.
     identity_tracking: tracked
@@ -1328,18 +1329,15 @@ entities:
         type: integer
         nullable: false
       method_id:
-        required: true
         type: integer
         nullable: true
       master_set_id:
-        required: true
         type: integer
         nullable: true
       biblio_id:
         type: integer
         nullable: true
       project_id:
-        required: true
         type: integer
         nullable: true
       submission_id:
@@ -1353,13 +1351,13 @@ entities:
       - [dataset_name]
     foreign_keys:
       - entity: method
-        required: true
+        required: false
       - entity: master_dataset
-        required: true
+        required: false
       - entity: citation
         required: false
       - entity: project
-        required: true
+        required: false
       - entity: submission
         required: true
       - entity: data_type
@@ -1455,7 +1453,7 @@ entities:
 
   master_dataset:
     role: lookup
-    required: true
+    required: false
     description: Master dataset grouping referenced by one or more datasets.
     domains: [core, provenance]
     target_table: tbl_dataset_masters
@@ -1733,7 +1731,7 @@ entities:
 
   citation:
     role: lookup
-    required: true
+    required: false
     description: Bibliographic reference reused by datasets, methods, and other SEAD entities.
     reconciliation: reconcile-fuzzy
     domains: [provenance, bibliography]
@@ -1828,10 +1826,6 @@ entities:
       dating_specifier:
         type: string
         nullable: true
-      age_range:
-        type: string
-        nullable: true
-        description: PostgreSQL int4range value represented as a string.
     foreign_keys:
       - entity: analysis_entity
         required: false
@@ -2825,7 +2819,7 @@ entities:
         nullable: true
       synonym_uuid:
         required: true
-        type: string
+        type: uuid
         nullable: false
     foreign_keys:
       - entity: citation
@@ -3068,11 +3062,9 @@ entities:
       - [location_id, rdb_system, rdb_version]
     columns:
       biblio_id:
-        required: true
         type: integer
         nullable: false
       location_id:
-        required: true
         type: integer
         nullable: false
       rdb_first_published:
@@ -3091,9 +3083,11 @@ entities:
         nullable: true
     foreign_keys:
       - entity: citation
-        required: true
+        required_when:
+          has_new_rows: rdb_system
       - entity: location
-        required: true
+        required_when:
+          has_new_rows: rdb_system
 
   rdb_code:
     role: classifier
@@ -3190,7 +3184,6 @@ entities:
     public_uuid: ecocode_group_uuid
     columns:
       ecocode_system_id:
-        required: true
         type: integer
         nullable: true
       definition:
@@ -3207,7 +3200,8 @@ entities:
       - [ecocode_system_id, name]
     foreign_keys:
       - entity: ecocode_system
-        required: true
+        required_when:
+          has_new_rows: ecocode_group
 
   ecocode_definition:
     role: classifier
@@ -3225,7 +3219,6 @@ entities:
         type: string
         nullable: true
       ecocode_group_id:
-        required: true
         type: integer
         nullable: true
       name:
@@ -3242,7 +3235,8 @@ entities:
       - [ecocode_group_id, name]
     foreign_keys:
       - entity: ecocode_group
-        required: true
+        required_when:
+          has_new_rows: ecocode_definition
 
   ecocode:
     role: fact
@@ -3452,6 +3446,7 @@ entities:
       date_prepared:
         type: date
         nullable: true
+        description: Date prepared; the time of day is not recorded.
       notes:
         type: string
         nullable: true
@@ -3685,9 +3680,6 @@ entities:
         nullable: true
       age_younger:
         type: integer
-        nullable: true
-      age_range:
-        type: string
         nullable: true
       season_id:
         type: integer
@@ -3957,7 +3949,6 @@ entities:
       - [feature_type_id, feature_name]
     columns:
       feature_type_id:
-        required: true
         type: integer
         nullable: false
       feature_name:
@@ -3969,7 +3960,8 @@ entities:
         nullable: true
     foreign_keys:
       - entity: feature_type
-        required: true
+        required_when:
+          has_new_rows: feature
 
   site_preservation_status:
     role: fact
@@ -4004,8 +3996,6 @@ entities:
       - entity: site
         required_when:
           has_new_rows: site_preservation_status
-      - entity: contact
-        required: false
 
   site_property:
     role: fact

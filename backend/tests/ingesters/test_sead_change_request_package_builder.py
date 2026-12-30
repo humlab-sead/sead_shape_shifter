@@ -1,9 +1,11 @@
 """Tests for SEAD change request in-memory package building."""
 
 from datetime import datetime
+from pathlib import Path
 
 import pandas as pd
 import pytest
+import yaml
 
 from ingesters.sead_change_request import (
     ChangeRowState,
@@ -678,3 +680,73 @@ class TestColumnsOutsideTheTargetModel:
         package = self._build("direct", pd.DataFrame({"system_id": [1], "taxon_id": [501], "species": ["sp."]}))
 
         assert not package.skipped_columns
+
+
+@pytest.mark.parametrize("builder", ["direct", "staging"])
+@pytest.mark.parametrize(("entity", "public_id"), [("dendro_date", "dendro_date_id"), ("analysis_entity_age", "analysis_entity_age_id")])
+def test_generated_age_range_is_not_written(builder: str, entity: str, public_id: str) -> None:
+    path = Path(__file__).resolve().parents[3] / "resources" / "target_models" / "sead_standard_model.yml"
+    model = TargetModel.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+    frame = pd.DataFrame({"system_id": [1], public_id: [501], "age_older": [20], "age_younger": [10], "age_range": ["[20,10]"]})
+    resolved = ResolvedIdentityTable(
+        entity_name=entity,
+        frame=frame,
+        row_states=pd.Series([ChangeRowState.NEWLY_ALLOCATED_ENTITY]),
+        resolved_target_ids=pd.Series([501], dtype="Int64"),
+    )
+    identity = IdentityResolutionResult(tables={entity: resolved})
+    planned = [
+        PlannedTable(
+            entity_name=entity,
+            frame=frame,
+            planned_actions=pd.Series([PlannedRowAction.ALLOCATE]),
+        )
+    ]
+
+    if builder == "staging":
+        package = build_staging_package(identity, planned, model, "public")
+    else:
+        projection = TargetProjectionResult(tables={entity: ProjectedTable(entity_name=entity, frame=frame.copy())})
+        package = build_change_request_package(projection, identity, planned, target_model=model)
+        artifact = build_deploy_artifact(package, model, SubmissionContext("s", "p", datetime(2026, 1, 1)))
+        assert '"age_range"' not in artifact.deploy_sql
+        assert '"age_older"' in artifact.deploy_sql
+        assert '"age_younger"' in artifact.deploy_sql
+
+    assert "age_range" not in package.tables[entity].frame.columns
+    assert {"age_older", "age_younger"} <= set(package.tables[entity].frame.columns)
+    assert package.skipped_columns == {entity: ["age_range"]}
+
+
+@pytest.mark.parametrize("builder", ["direct", "staging"])
+def test_site_preservation_status_keeps_author_reference_without_contact_fk(builder: str) -> None:
+    path = Path(__file__).resolve().parents[3] / "resources" / "target_models" / "sead_standard_model.yml"
+    model = TargetModel.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+    entity = "site_preservation_status"
+    frame = pd.DataFrame(
+        {"system_id": [1], "site_preservation_status_id": [501], "site_id": [7], "assessment_author_contact_id": [12], "contact_id": [12]}
+    )
+    resolved = ResolvedIdentityTable(
+        entity_name=entity,
+        frame=frame,
+        row_states=pd.Series([ChangeRowState.NEWLY_ALLOCATED_ENTITY]),
+        resolved_target_ids=pd.Series([501], dtype="Int64"),
+    )
+    identity = IdentityResolutionResult(tables={entity: resolved})
+    planned = [PlannedTable(entity_name=entity, frame=frame, planned_actions=pd.Series([PlannedRowAction.ALLOCATE]))]
+
+    if builder == "staging":
+        package = build_staging_package(identity, planned, model, "public")
+    else:
+        projection = TargetProjectionResult(tables={entity: ProjectedTable(entity_name=entity, frame=frame.copy())})
+        package = build_change_request_package(projection, identity, planned, target_model=model)
+        artifact = build_deploy_artifact(package, model, SubmissionContext("s", "p", datetime(2026, 1, 1)))
+        insert = next(statement for statement in artifact.statements if statement.startswith('INSERT INTO "tbl_site_preservation_status"'))
+        assert '"assessment_author_contact_id"' in insert
+        assert '"contact_id"' not in insert
+        assert 'FROM "tbl_contacts" AS target WHERE target."contact_id" = referenced."assessment_author_contact_id"' in artifact.deploy_sql
+
+    assert model.entities[entity].columns["assessment_author_contact_id"].reference_entity == "contact"
+    assert package.tables[entity].frame["assessment_author_contact_id"].tolist() == [12]
+    assert "contact_id" not in package.tables[entity].frame.columns
+    assert package.skipped_columns == {entity: ["contact_id"]}

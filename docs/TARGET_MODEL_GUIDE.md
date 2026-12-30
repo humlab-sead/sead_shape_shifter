@@ -211,13 +211,13 @@ columns:
 |------------|----------|------------------------------------------------------------------------------------------------------|
 | `required` | No       | If `true`, the project entity must provide this column.                                               |
 | `type`     | No       | A hint such as `string`, `integer`, `decimal`, `boolean`, or `date`; not checked in v1.                |
-| `nullable` | No       | Whether the destination column may contain `null` (no value); used by row validation and Change Request checks. |
+| `nullable` | No       | Whether the model allows `null` (no value); used by row validation and Change Request checks. It can be stricter than the database. |
 | `description` | No    | Note shown to reviewers and in generated documentation or editor help.                               |
 | `reference_entity` | No | Entity whose target ID the column holds, when the column has no foreign key in the target database. See [Columns Without A Foreign Key](#columns-without-a-foreign-key). |
 
 Each group in `unique_sets` is a separate target-side uniqueness declaration. A group can contain one column, including a UUID column, or several columns. The structural validator checks that each listed column is declared. Membership in `unique_sets` does not set the column's `required` flag. The Change Request Ingester uses complete, non-null groups for bridge collision checks; the target-model validator does not prove that values are unique in the database or use these groups to match provider records. The `required` setting controls whether a project must declare a column, while `nullable` describes whether the target column may contain null.
 
-Data validation checks null values in required, non-nullable columns on new rows. Reconciliation curation and Change Request preparation also use `nullable`; required foreign keys are checked separately. A nullable column can still be required in the project configuration.
+Data validation checks null values in required, non-nullable columns on new rows. Reconciliation curation and Change Request preparation also use `nullable`; required foreign keys are checked separately. A nullable column can still be required in the project configuration. The standard model's deliberate differences from SEAD nullability are listed in the [target-model README](../resources/target_models/README.md#stricter-nullability-rules).
 
 Shape Shifter treats a column as present if the project defines it directly or a relationship or transformation adds it. For example, a column is present when it appears as:
 - an explicit entry in `columns` or `keys`
@@ -226,7 +226,7 @@ Shape Shifter treats a column as present if the project defines it directly or a
   - a column added by a foreign key (the related entity's `public_id`)
   - a column kept or created by an `unnest` transformation (`id_vars`, `var_name`, or `value_name`)
 
-The SEAD Change Request Ingester writes only entities that are in the model, and only the columns that the model gives an entity: those under `columns`, the `public_id`, the `public_uuid`, and the ID column of each foreign key without `via`. Other project entities and columns are reported in warnings and not written. List every column of the target table that a project may supply, or its values never reach SEAD. `tests/target_model/test_sead_model_schema_reference.py` checks this for the SEAD models against `docs/sead/columns.csv`.
+The SEAD Change Request Ingester writes only entities that are in the model, and only the columns that the model gives an entity: those under `columns`, the `public_id`, the `public_uuid`, and the ID column of each foreign key without `via`. Other project entities and columns are reported in warnings and not written. List every column of the target table that a project may supply, or its values never reach SEAD. `tests/target_model/test_sead_model_schema_reference.py` checks this for the SEAD models against `docs/sead/columns.csv`, with exceptions for columns intentionally left out, such as the database-generated `dendro_date.age_range`.
 
 #### UUID Column
 

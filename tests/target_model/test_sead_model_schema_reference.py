@@ -7,7 +7,9 @@ import pandas as pd
 import pytest
 import yaml
 
+from src.model import ShapeShiftProject
 from src.reconciliation.curation import validate_curated_row
+from src.target_model.conformance import TargetModelConformanceValidator
 from src.target_model.data_validators import NullabilityConformanceValidator
 from src.target_model.effective_identity import resolve_effective_identity
 from src.target_model.models import TargetModel
@@ -19,8 +21,17 @@ MODEL_FILES: list[str] = ["sead_standard_model.yml", "sead_taxa_tree_model.yml"]
 # These entities declare a foreign key to themselves, so the key column is the table's own primary key.
 SELF_REFERENCING_ENTITIES: frozenset[str] = frozenset({"value_class", "dataset"})
 
-# The taxa model has no location entity, and the ingester never writes a contact row.
-COLUMNS_LEFT_OUT: frozenset[tuple[str, str, str]] = frozenset({("sead_taxa_tree_model.yml", "contact", "location_id")})
+# The database generates both age ranges; the taxa model does not write contacts.
+COLUMNS_LEFT_OUT: frozenset[tuple[str, str, str]] = frozenset(
+    {
+        ("sead_standard_model.yml", "analysis_entity_age", "age_range"),
+        ("sead_standard_model.yml", "dendro_date", "age_range"),
+        ("sead_taxa_tree_model.yml", "contact", "location_id"),
+    }
+)
+NULLABILITY_EXCEPTIONS: frozenset[tuple[str, str]] = frozenset(
+    {("sample_group_description", "sample_group_id"), ("sample_group_reference", "sample_group_id")}
+)
 
 
 @pytest.fixture(scope="module", name="sead_columns")
@@ -35,9 +46,10 @@ def load_model(file_name: str) -> TargetModel:
     return TargetModel.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
 
 
-def test_standard_model_explicit_nullability_matches_schema(sead_columns: dict) -> None:
+def test_standard_model_explicit_nullability_matches_schema_except_recorded_differences(sead_columns: dict) -> None:
     model = load_model("sead_standard_model.yml")
     problems: list[str] = []
+    differences: set[tuple[str, str]] = set()
     for name, spec in model.entities.items():
         if not spec.target_table:
             continue
@@ -45,20 +57,49 @@ def test_standard_model_explicit_nullability_matches_schema(sead_columns: dict) 
             if column_spec.nullable is None:
                 continue
             column = sead_columns.get((spec.target_table, column_name))
-            if column is None or column_spec.nullable != (column["is_nullable"] == "YES"):
+            if column is None:
                 problems.append(f"{name}: {spec.target_table}.{column_name}")
+            elif column_spec.nullable != (column["is_nullable"] == "YES"):
+                differences.add((name, column_name))
 
     assert not problems, problems
+    assert differences == NULLABILITY_EXCEPTIONS
 
 
 @pytest.mark.parametrize(
     ("entity", "column"),
-    [("sample_group", "site_id"), ("sample_group_reference", "sample_group_id")],
+    [
+        ("sample_group", "site_id"),
+        ("sample_group_description", "sample_group_id"),
+        ("sample_group_reference", "sample_group_id"),
+    ],
 )
 def test_standard_model_keeps_project_required_columns(entity: str, column: str) -> None:
     model = load_model("sead_standard_model.yml")
 
     assert model.entities[entity].columns[column].required is True
+
+
+@pytest.mark.parametrize("entity", ["sample_group_description", "sample_group_reference"])
+def test_sample_group_children_require_non_null_sample_group_id(entity: str) -> None:
+    model = load_model("sead_standard_model.yml")
+    spec = model.entities[entity]
+    project = ShapeShiftProject(
+        cfg={
+            "metadata": {"name": "test", "type": "shapeshifter-project"},
+            "entities": {entity: {"columns": []}},
+        }
+    )
+    issues = TargetModelConformanceValidator().validate(model, project)
+    assert any(issue.code == "MISSING_REQUIRED_COLUMN" and "'sample_group_id'" in issue.message for issue in issues)
+
+    invalid = pd.DataFrame({spec.public_id: [None], "sample_group_id": [None]})
+    issues = NullabilityConformanceValidator.validate(invalid, spec, entity)
+    assert ("sample_group_id", "NULL_IN_REQUIRED_COLUMN") in {(issue.field, issue.code) for issue in issues}
+
+    valid = pd.DataFrame({spec.public_id: [None, 42], "sample_group_id": [7, None]})
+    issues = NullabilityConformanceValidator.validate(valid, spec, entity)
+    assert not [issue for issue in issues if issue.field == "sample_group_id"]
 
 
 def test_standard_model_nullable_dating_high_value_passes_new_row_validation() -> None:
@@ -79,6 +120,16 @@ def test_standard_model_non_nullable_sort_order_rejects_curated_null() -> None:
     assert ("sort_order", "null_not_allowed") in {(issue.field, issue.code) for issue in issues}
 
 
+@pytest.mark.parametrize(("value", "accepted"), [("2026-12-30", True), ("2026-12-30T12:34:56", False)])
+def test_chronology_date_prepared_curated_strings_are_date_only(value: str, accepted: bool) -> None:
+    model = load_model("sead_standard_model.yml")
+    spec = model.entities["chronology"]
+
+    issues = validate_curated_row("chronology", spec, model, {"date_prepared": value}, None)
+
+    assert (("date_prepared", "invalid_type") not in {(issue.field, issue.code) for issue in issues}) is accepted
+
+
 @pytest.mark.parametrize("file_name", MODEL_FILES)
 def test_tracked_entities_declare_a_not_null_uuid_column(file_name: str, sead_columns: dict) -> None:
     problems: list[str] = []
@@ -88,6 +139,18 @@ def test_tracked_entities_declare_a_not_null_uuid_column(file_name: str, sead_co
         column = sead_columns.get((spec.target_table, spec.public_uuid or ""))
         if column is None or column["data_type"] != "uuid" or column["is_nullable"] != "NO":
             problems.append(f"{name}: {spec.target_table}.{spec.public_uuid}")
+
+    assert not problems, problems
+
+
+@pytest.mark.parametrize("file_name", MODEL_FILES)
+def test_uuid_columns_use_the_schema_type(file_name: str, sead_columns: dict) -> None:
+    problems: list[str] = []
+    for name, spec in load_model(file_name).entities.items():
+        for column_name, column_spec in spec.columns.items():
+            column = sead_columns.get((spec.target_table or "", column_name))
+            if column and column["data_type"] == "uuid" and column_spec.type != "uuid":
+                problems.append(f"{name}: {spec.target_table}.{column_name}")
 
     assert not problems, problems
 

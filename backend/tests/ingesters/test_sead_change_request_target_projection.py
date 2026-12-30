@@ -19,6 +19,8 @@ from ingesters.sead_change_request.contracts import (
 from ingesters.sead_change_request.direct_fk_validation import validate_direct_foreign_keys
 from ingesters.sead_change_request.staging_eligibility import PendingDeploymentMap
 from ingesters.sead_change_request.target_projection import known_required_value_diagnostics
+from src.model import ShapeShiftProject
+from src.target_model.conformance import TargetModelConformanceValidator
 from src.target_model.models import TargetModel
 
 
@@ -26,6 +28,144 @@ from src.target_model.models import TargetModel
 def standard_model() -> TargetModel:
     path = Path(__file__).resolve().parents[3] / "resources" / "target_models" / "sead_standard_model.yml"
     return TargetModel.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+
+
+@pytest.mark.parametrize(
+    ("owner", "target", "column"),
+    [
+        ("feature", "feature_type", "feature_type_id"),
+        ("ecocode_group", "ecocode_system", "ecocode_system_id"),
+        ("ecocode_definition", "ecocode_group", "ecocode_group_id"),
+        ("coordinate_method_dimension", "dimension", "dimension_id"),
+        ("value_class", "value_type", "value_type_id"),
+        ("coordinate_method_dimension", "method", "method_id"),
+        ("colour", "method", "method_id"),
+        ("value_class", "method", "method_id"),
+        ("horizon", "method", "method_id"),
+        ("rdb_system", "citation", "biblio_id"),
+        ("rdb_system", "location", "location_id"),
+    ],
+)
+def test_standard_model_foreign_key_is_required_only_for_new_rows(
+    standard_model: TargetModel, owner: str, target: str, column: str
+) -> None:
+    public_id = standard_model.entities[owner].public_id
+    assert public_id is not None
+    project = ShapeShiftProject(
+        cfg={
+            "metadata": {"name": "test", "type": "shapeshifter-project"},
+            "entities": {owner: {"public_id": public_id, "columns": []}},
+        }
+    )
+    issues = TargetModelConformanceValidator().validate(standard_model, project)
+    assert not [
+        issue
+        for issue in issues
+        if issue.entity == owner
+        and (
+            (issue.code == "MISSING_REQUIRED_COLUMN" and f"'{column}'" in issue.message)
+            or (issue.code == "MISSING_REQUIRED_FOREIGN_KEY_TARGET" and f"'{target}'" in issue.message)
+        )
+    ]
+
+    frame = pd.DataFrame({"system_id": [1], public_id: [None]})
+    for row_state in (ChangeRowState.EXISTING_ENTITY, ChangeRowState.NEWLY_ALLOCATED_ENTITY):
+        resolved = make_resolved_table(owner, frame, [row_state], [101])
+        diagnostics = project_target_ids(IdentityResolutionResult(tables={owner: resolved}), standard_model).diagnostics
+        missing_fk = f"Entity '{owner}' is missing conditional FK column '{column}' for '{target}'"
+        assert (missing_fk in diagnostics) is (row_state == ChangeRowState.NEWLY_ALLOCATED_ENTITY)
+
+
+def test_standard_model_citation_is_optional_but_required_by_sample_group_references(standard_model: TargetModel) -> None:
+    project = ShapeShiftProject(
+        cfg={
+            "metadata": {"name": "test", "type": "shapeshifter-project"},
+            "entities": {"sample_group_reference": {"public_id": "sample_group_reference_id", "columns": []}},
+        }
+    )
+    issues = TargetModelConformanceValidator().validate(standard_model, project)
+
+    assert not [issue for issue in issues if issue.code == "MISSING_REQUIRED_ENTITY" and issue.entity == "citation"]
+    assert any(
+        issue.code == "MISSING_REQUIRED_FOREIGN_KEY_TARGET" and issue.entity == "sample_group_reference" and "'citation'" in issue.message
+        for issue in issues
+    )
+    assert any(issue.code == "MISSING_REQUIRED_ENTITY" and issue.entity == "location" for issue in issues)
+
+
+def test_standard_model_conditional_feature_fk_projects_new_rows_in_mixed_batch(standard_model: TargetModel) -> None:
+    features = pd.DataFrame(
+        {"system_id": [1, 2], "feature_id": [None, None], "feature_name": ["existing", "new"], "feature_type_id": [None, 7]}
+    )
+    feature_types = pd.DataFrame({"system_id": [7], "feature_type_id": [None]})
+    identity_result = IdentityResolutionResult(
+        tables={
+            "feature": make_resolved_table(
+                "feature", features, [ChangeRowState.EXISTING_ENTITY, ChangeRowState.NEWLY_ALLOCATED_ENTITY], [11, 12]
+            ),
+            "feature_type": make_resolved_table("feature_type", feature_types, [ChangeRowState.EXISTING_ENTITY], [71]),
+        }
+    )
+
+    result = project_target_ids(identity_result, standard_model)
+
+    assert not result.diagnostics
+    projected = result.tables["feature"].frame["feature_type_id"]
+    assert projected.isna().tolist() == [True, False]
+    assert projected.iloc[1] == 71
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("is_new", [False, True])
+async def test_standard_model_conditional_nullable_direct_fk_requires_value_for_new_rows(standard_model: TargetModel, is_new: bool) -> None:
+    table = ChangeRequestTable(
+        name="ecocode_group",
+        frame=pd.DataFrame({"ecocode_system_id": [None]}),
+        row_states=pd.Series([ChangeRowState.NEWLY_ALLOCATED_ENTITY if is_new else ChangeRowState.EXISTING_ENTITY]),
+    )
+    package = ChangeRequestPackage(
+        tables={"ecocode_group": table},
+        direct_foreign_keys=[DirectForeignKey("ecocode_group", "ecocode_system", "ecocode_system_id")],
+    )
+
+    diagnostics = await validate_direct_foreign_keys(package, standard_model, checker=None)
+
+    message = "Entity 'ecocode_group' row '0' is missing direct FK value for column 'ecocode_system_id'"
+    assert (message in diagnostics) is is_new
+
+
+@pytest.mark.parametrize("include_optional", [False, True], ids=["omitted", "null"])
+def test_standard_model_dataset_allows_optional_foreign_key_values(standard_model: TargetModel, include_optional: bool) -> None:
+    frame = pd.DataFrame({"dataset_name": ["dataset"], "data_type_id": [1], "submission_id": [2]})
+    if include_optional:
+        for column in ("method_id", "master_set_id", "project_id"):
+            frame[column] = None
+    table = make_planned_table("dataset", frame, [PlannedRowAction.ALLOCATE])
+
+    assert known_required_value_diagnostics([table], standard_model) == []
+
+
+@pytest.mark.parametrize("column", ["data_type_id", "submission_id"])
+def test_standard_model_dataset_still_requires_mandatory_foreign_key_values(standard_model: TargetModel, column: str) -> None:
+    frame = pd.DataFrame({"dataset_name": ["dataset"], "data_type_id": [1], "submission_id": [2]})
+    frame[column] = None
+    table = make_planned_table("dataset", frame, [PlannedRowAction.ALLOCATE])
+
+    diagnostics = known_required_value_diagnostics([table], standard_model)
+
+    assert f"Entity 'dataset' has 1 missing required FK value(s) for '{column}'" in diagnostics
+
+
+@pytest.mark.parametrize(("column", "parent"), [("method_id", "method"), ("master_set_id", "master_dataset"), ("project_id", "project")])
+def test_standard_model_dataset_rejects_unresolvable_optional_foreign_keys(standard_model: TargetModel, column: str, parent: str) -> None:
+    frame = pd.DataFrame({"system_id": [1], "dataset_id": [None], "dataset_name": ["dataset"], column: [99]})
+    identity_result = IdentityResolutionResult(
+        tables={"dataset": make_resolved_table("dataset", frame, [ChangeRowState.NEWLY_ALLOCATED_ENTITY], [601])}
+    )
+
+    result = project_target_ids(identity_result, standard_model)
+
+    assert f"Entity 'dataset' cannot project foreign key '{column}' because resolved table '{parent}' is missing" in result.diagnostics
 
 
 @pytest.mark.parametrize(
@@ -38,6 +178,40 @@ def test_standard_model_still_requires_foreign_key_values(standard_model: Target
     diagnostics = known_required_value_diagnostics([table], standard_model)
 
     assert f"Entity '{entity}' has 1 missing required FK value(s) for '{column}'" in diagnostics
+
+
+@pytest.mark.parametrize(("sample_group_id", "expect_error"), [(None, True), (7, False)])
+def test_standard_model_description_requires_sample_group_id(
+    standard_model: TargetModel, sample_group_id: int | None, expect_error: bool
+) -> None:
+    frame = pd.DataFrame({"sample_group_id": [sample_group_id], "sample_group_description_type_id": [1]})
+    table = make_planned_table("sample_group_description", frame, [PlannedRowAction.ALLOCATE])
+
+    diagnostics = known_required_value_diagnostics([table], standard_model)
+
+    message = "Entity 'sample_group_description' has 1 null value(s) in required target column 'sample_group_id'"
+    assert (message in diagnostics) is expect_error
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("entity", ["sample_group_description", "sample_group_reference"])
+@pytest.mark.parametrize("is_update", [False, True])
+async def test_standard_model_sample_group_direct_id_rejects_null(standard_model: TargetModel, entity: str, is_update: bool) -> None:
+    table = ChangeRequestTable(
+        name=entity,
+        frame=pd.DataFrame({"sample_group_id": [None], "sample_group_id__existing": [7]}),
+        row_states=pd.Series([ChangeRowState.EXISTING_ENTITY if is_update else ChangeRowState.NEWLY_ALLOCATED_ENTITY]),
+        planned_actions=pd.Series([PlannedRowAction.UPDATE_EXISTING_CANDIDATE]) if is_update else None,
+        mutable_fields=["sample_group_id"] if is_update else None,
+    )
+    package = ChangeRequestPackage(
+        tables={entity: table},
+        direct_foreign_keys=[DirectForeignKey(entity, "sample_group", "sample_group_id")],
+    )
+
+    diagnostics = await validate_direct_foreign_keys(package, standard_model, checker=None)
+
+    assert diagnostics == [f"Entity '{entity}' row '0' is missing direct FK value for column 'sample_group_id'"]
 
 
 @pytest.mark.asyncio
