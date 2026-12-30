@@ -72,7 +72,7 @@ Across the project inventory, 26 affected project-column pairs had local materia
 
 | ID | Observation | Evidence | Assessment |
 | --- | --- | --- | --- |
-| E1 | All 43 named backlog differences match the repository export, 39/4 by direction. | [column-differences.csv](column-differences.csv), [TM-3](../../proposals/TARGET_MODEL_SEAD_BACKLOG.md#tm-3-decide-the-43-nullability-differences), [collect.py](collect.py) | **Verified** against the checked-in export, not live SEAD. |
+| E1 | All 43 named backlog differences match the repository export, 39/4 by direction. | [column-differences.csv](column-differences.csv), [TM-3](../../proposals/done/TARGET_MODEL_SEAD_BACKLOG.md#tm-3-decide-the-43-nullability-differences), [collect.py](collect.py) | **Verified** against the checked-in export, not live SEAD. |
 | E2 | Nullability changes data, curation, and direct-ID checks; column-presence `required` remains separate. | [data validator](../../../src/target_model/data_validators.py#L27), [projection](../../../ingesters/sead_change_request/target_projection.py#L143), [direct FK](../../../ingesters/sead_change_request/direct_fk_validation.py#L36), [curation](../../../src/reconciliation/curation.py#L42), [probe.py](probe.py) | **Verified** for the listed code paths and synthetic inputs. |
 | E3 | The saved `lund_archaeology` range snapshot produces one current-validator issue counting 6,966 nulls; the issue disappears for `high_value` after alignment. | [Project definition](../../../sead-tools/shape-shifter.sead.se/container-data/projects/lund_archaeology/shapeshifter.yml#L463), snapshot count and hash above | **Verified** by a direct validator call on saved columns; actual pipeline outcome is **unverified**. |
 | E4 | 22 project configurations were parsed; the matrix contains 43 entries for each. | [project-impact.csv](project-impact.csv), [collector](collect.py) | **Verified** static inventory; effective model resolution and complete row output are **unverified**. |
@@ -196,7 +196,7 @@ PY
 ## References
 
 - [Investigation brief](brief.md)
-- [TM-3 backlog](../../proposals/TARGET_MODEL_SEAD_BACKLOG.md#tm-3-decide-the-43-nullability-differences)
+- [TM-3 backlog](../../proposals/done/TARGET_MODEL_SEAD_BACKLOG.md#tm-3-decide-the-43-nullability-differences)
 - [Column differences](column-differences.csv)
 - [Project impact matrix](project-impact.csv)
 - [Collector](collect.py) and [synthetic behavior probe](probe.py)

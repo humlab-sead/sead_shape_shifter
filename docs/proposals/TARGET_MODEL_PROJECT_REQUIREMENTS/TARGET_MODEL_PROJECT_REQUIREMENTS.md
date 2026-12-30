@@ -5,7 +5,7 @@
 - Proposed change request — draft for review
 - Scope: decisions for project entity, link, and foreign-key value requirements; implementation is separate work
 - Goal: make project requirements describe the rows and relationships a project supplies or resolves, and close the model rules the format cannot express today
-- Related: [Target Model SEAD Backlog](../TARGET_MODEL_SEAD_BACKLOG.md) (model-to-SEAD gaps and model metadata decisions); [Target Model Coverage Review](TARGET_MODEL_COVERAGE_REVIEW.md) (2026-11-12 snapshot); [Report Target Model Coverage Against SEAD](../SEAD_TARGET_MODEL_COVERAGE_BOUNDARY/SEAD_TARGET_MODEL_COVERAGE_BOUNDARY.md) (coverage CLI)
+- Related: [Target Model SEAD Backlog](../done/TARGET_MODEL_SEAD_BACKLOG.md) (model-to-SEAD gaps and model metadata decisions); [Target Model Coverage Review](TARGET_MODEL_COVERAGE_REVIEW.md) (2026-11-12 snapshot); [Report Target Model Coverage Against SEAD](../SEAD_TARGET_MODEL_COVERAGE_BOUNDARY/SEAD_TARGET_MODEL_COVERAGE_BOUNDARY.md) (coverage CLI)
 - Closed inputs: [archived target-model review](archive/TARGET_MODEL_REVIEW.md), [missing entity candidates](archive/TARGET_MODEL_MISSING_ENTITY_CANDIDATES.md), and [conditional FK candidates](archive/TARGET_MODEL_CONDITIONAL_CANDIDATES.md)
 - Conditional bridge implementation and the dependent `site_location` model change are tracked in [#1099](https://github.com/humlab-sead/sead_shape_shifter/issues/1099).
 
@@ -13,7 +13,7 @@
 
 Keep target-model foreign keys as declarations of target database relationships. Define project requirements from the rows and relationships a project supplies or resolves: a project includes an entity when it supplies rows to reconcile or create, declares a link when it resolves a foreign key through local `system_id` values, and supplies foreign-key values for the rows selected for insertion.
 
-Direct target IDs and conditional direct foreign keys already follow this contract. The remaining work is to support conditional foreign keys behind a bridge, apply the rule to `site`/`site_location`, give ID-valued foreign keys an explicit local column name, report project columns the model replaced, and record decisions for target-table defaults and schema resolution. Model-to-SEAD gaps and other model metadata decisions are tracked in the [Target Model SEAD Backlog](../TARGET_MODEL_SEAD_BACKLOG.md).
+Direct target IDs and conditional direct foreign keys already follow this contract. The remaining work is to support conditional foreign keys behind a bridge, apply the rule to `site`/`site_location`, give ID-valued foreign keys an explicit local column name, report project columns the model replaced, and record decisions for target-table defaults and schema resolution. Model-to-SEAD gaps and other model metadata decisions are tracked in the [Target Model SEAD Backlog](../done/TARGET_MODEL_SEAD_BACKLOG.md).
 
 ## Problem
 
@@ -31,7 +31,7 @@ Other parts of the rule have no support today. A target-model foreign key names 
 
 ## Non-Goals
 
-- Aligning `resources/target_models/sead_standard_model.yml` with `docs/sead/columns.csv`: unmapped tables, column type and nullability differences, foreign-key defects, the conditional foreign-key pair list, entity metadata decisions, and the deployment-time ID generator audit. The [Target Model SEAD Backlog](../TARGET_MODEL_SEAD_BACKLOG.md) owns these.
+- Aligning `resources/target_models/sead_standard_model.yml` with `docs/sead/columns.csv`: unmapped tables, column type and nullability differences, foreign-key defects, the conditional foreign-key pair list, entity metadata decisions, and the deployment-time ID generator audit. The [Target Model SEAD Backlog](../done/TARGET_MODEL_SEAD_BACKLOG.md) owns these.
 - Reporting model coverage or adding the coverage CLI; the [coverage boundary proposal](../SEAD_TARGET_MODEL_COVERAGE_BOUNDARY/SEAD_TARGET_MODEL_COVERAGE_BOUNDARY.md) owns that.
 - Changing target database tables, columns, or foreign-key constraints.
 - Changing Core foreign-key links from local `system_id` values to target IDs, or extending direct target-ID value sources beyond the Change Request Ingester contract, including bridge foreign keys that use `via`.
@@ -40,7 +40,7 @@ Other parts of the rule have no support today. A target-model foreign key names 
 
 ## Current Behavior
 
-Verified against the tree on 2026-12-24; the `method` requirement was updated on 2026-12-30. Model counts and model-to-SEAD differences are in the [backlog](../TARGET_MODEL_SEAD_BACKLOG.md).
+Verified against the tree on 2026-12-24; the `method` requirement was updated on 2026-12-30. Model counts and model-to-SEAD differences are in the [backlog](../done/TARGET_MODEL_SEAD_BACKLOG.md).
 
 - Target-model entity `required: true` means every conforming project must include that entity. Foreign-key `required: true` means every conforming project must declare the project link, including the bridge path for a `via` foreign key. Column `required` controls whether a project must provide that column. These are project conformance requirements, not target database nullability or evidence that a row will be inserted. See the [Target Model Guide](../../TARGET_MODEL_GUIDE.md).
 - The Change Request Ingester accepts `foreign_key_value_sources.<target>: public_id` for a supported direct foreign key. That exempts the lookup entity and Core link for that foreign key, and the ingester checks the supplied IDs against the target database. Core foreign-key links continue to use local `system_id` values, and `system_id` remains the default. See [Direct Target-Id Foreign Keys](../done/DIRECT_TARGET_ID_FOREIGN_KEYS/DIRECT_TARGET_ID_FOREIGN_KEYS.md).
@@ -180,4 +180,4 @@ These checks apply to the separately tracked implementation work.
 
 ## Final Recommendation
 
-Adopt project requirements based on the rows and relationships a project supplies or resolves, not on the full target-model graph. Support conditional foreign keys behind bridges, give ID-valued foreign keys an explicit local column, report project columns the model replaced, keep target defaults and schema selection outside the model, and track model-to-SEAD gaps in the [backlog](../TARGET_MODEL_SEAD_BACKLOG.md).
+Adopt project requirements based on the rows and relationships a project supplies or resolves, not on the full target-model graph. Support conditional foreign keys behind bridges, give ID-valued foreign keys an explicit local column, report project columns the model replaced, keep target defaults and schema selection outside the model, and track model-to-SEAD gaps in the [backlog](../done/TARGET_MODEL_SEAD_BACKLOG.md).

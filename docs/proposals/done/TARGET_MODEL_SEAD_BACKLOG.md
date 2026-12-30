@@ -6,13 +6,13 @@
 
 **Scope:** Gaps and differences between `resources/target_models/sead_standard_model.yml` and `docs/sead/columns.csv`, plus the remaining model metadata decisions and audits carried by the standard model
 
-**Related:** [Target Model Project Requirements](TARGET_MODEL_PROJECT_REQUIREMENTS/TARGET_MODEL_PROJECT_REQUIREMENTS.md) (project requirement rules and remaining Shape Shifter changes); [Report Target Model Coverage Against SEAD](SEAD_TARGET_MODEL_COVERAGE_BOUNDARY/SEAD_TARGET_MODEL_COVERAGE_BOUNDARY.md) (coverage CLI); [Target Model Coverage Review](TARGET_MODEL_PROJECT_REQUIREMENTS/TARGET_MODEL_COVERAGE_REVIEW.md) (2026-11-12 snapshot); closed inputs [TARGET_MODEL_REVIEW.md](TARGET_MODEL_PROJECT_REQUIREMENTS/archive/TARGET_MODEL_REVIEW.md), [TARGET_MODEL_MISSING_ENTITY_CANDIDATES.md](TARGET_MODEL_PROJECT_REQUIREMENTS/archive/TARGET_MODEL_MISSING_ENTITY_CANDIDATES.md), and [TARGET_MODEL_CONDITIONAL_CANDIDATES.md](TARGET_MODEL_PROJECT_REQUIREMENTS/archive/TARGET_MODEL_CONDITIONAL_CANDIDATES.md)
+**Related:** [Target Model Project Requirements](../TARGET_MODEL_PROJECT_REQUIREMENTS/TARGET_MODEL_PROJECT_REQUIREMENTS.md) (project requirement rules and remaining Shape Shifter changes); [Report Target Model Coverage Against SEAD](../SEAD_TARGET_MODEL_COVERAGE_BOUNDARY/SEAD_TARGET_MODEL_COVERAGE_BOUNDARY.md) (coverage CLI); [Target Model Coverage Review](../TARGET_MODEL_PROJECT_REQUIREMENTS/TARGET_MODEL_COVERAGE_REVIEW.md) (2026-11-12 snapshot); closed inputs [TARGET_MODEL_REVIEW.md](../TARGET_MODEL_PROJECT_REQUIREMENTS/archive/TARGET_MODEL_REVIEW.md), [TARGET_MODEL_MISSING_ENTITY_CANDIDATES.md](../TARGET_MODEL_PROJECT_REQUIREMENTS/archive/TARGET_MODEL_MISSING_ENTITY_CANDIDATES.md), and [TARGET_MODEL_CONDITIONAL_CANDIDATES.md](../TARGET_MODEL_PROJECT_REQUIREMENTS/archive/TARGET_MODEL_CONDITIONAL_CANDIDATES.md)
 
 Each active item below is intended for its own GitHub issue. The `Tracking issue` line gives a suggested title; replace `TBD` with the number when the issue is created. When an item is complete, close its tracking issue with links to the merged pull request and validation, and remove its detailed entry from this backlog. These entries describe open work, not an approved phase plan.
 
 ## Current measurement (2026-12-30)
 
-Coverage and specification validation were measured against `docs/sead/columns.csv` (158 `public` tables) and [sead_standard_model.yml](../../resources/target_models/sead_standard_model.yml) (model version 2.14.9). The 2026-11-12 snapshot in the [coverage review](TARGET_MODEL_PROJECT_REQUIREMENTS/TARGET_MODEL_COVERAGE_REVIEW.md) is historical.
+Coverage and specification validation were measured against `docs/sead/columns.csv` (158 `public` tables) and [sead_standard_model.yml](../../../resources/target_models/sead_standard_model.yml) (model version 2.14.9). The 2026-11-12 snapshot in the [coverage review](../TARGET_MODEL_PROJECT_REQUIREMENTS/TARGET_MODEL_COVERAGE_REVIEW.md) is historical.
 
 | Measure                                                                 | Value                                               |
 |-------------------------------------------------------------------------|-----------------------------------------------------|
@@ -97,7 +97,7 @@ Model version 2.14.1 aligned the 43 explicit nullability differences with the sa
 | `analysis_dating_range`    | `value_qualifier_symbol` | `qualifier_symbol_id` | `low_qualifier`, `high_qualifier` (text) | `tbl_value_qualifier_symbols.symbol` |
 | `value_qualifier_symbol`   | `value_qualifier`        | `qualifier_id`        | `cardinal_qualifier_id` (integer)        | `tbl_value_qualifiers.qualifier_id`  |
 
-**Design status.** The [Target Model Project Requirements proposal](TARGET_MODEL_PROJECT_REQUIREMENTS/TARGET_MODEL_PROJECT_REQUIREMENTS.md) recommends the approach below, but the representations of text-key foreign keys and differently named ID-valued foreign keys have not been decided:
+**Design status.** The [Target Model Project Requirements proposal](../TARGET_MODEL_PROJECT_REQUIREMENTS/TARGET_MODEL_PROJECT_REQUIREMENTS.md) recommends the approach below, but the representations of text-key foreign keys and differently named ID-valued foreign keys have not been decided:
 
 - Use the local `column` field for the ID-valued foreign key `value_qualifier_symbol.cardinal_qualifier_id` to `value_qualifier`.
 - Remove the five analysis text-symbol foreign-key declarations; the columns stay listed and the database constraints stay in force. Update the foreign-key audit so a source foreign key on a non-`public_id` column is reported separately instead of as a missing entity foreign key.
@@ -170,7 +170,7 @@ For `sample_group.site_id` and `sample_group_reference.sample_group_id`, the pro
 
 `citation` is optional at the entity level: projects without citations need not include it. Its other required foreign keys remain required. `location` remains required in every project, as decided under TM-6; making `rdb_system` → `location` conditional does not change that independent requirement. `method` is already optional at the entity level.
 
-**Remaining scope.** Apply `value_qualifier_symbol` → `value_qualifier` after #1098 resolves how to represent `cardinal_qualifier_id`; that deferred implementation does not block closure of TM-5. The 11 applied FK columns retain their existing nullability without an unconditional project requirement. No other candidates from the closed [conditional-FK inventory](TARGET_MODEL_PROJECT_REQUIREMENTS/archive/TARGET_MODEL_CONDITIONAL_CANDIDATES.md) are included.
+**Remaining scope.** Apply `value_qualifier_symbol` → `value_qualifier` after #1098 resolves how to represent `cardinal_qualifier_id`; that deferred implementation does not block closure of TM-5. The 11 applied FK columns retain their existing nullability without an unconditional project requirement. No other candidates from the closed [conditional-FK inventory](../TARGET_MODEL_PROJECT_REQUIREMENTS/archive/TARGET_MODEL_CONDITIONAL_CANDIDATES.md) are included.
 
 `feature` and `rdb_system` default to `reconcile-exact` and can allocate locally approved rows. The other owners default to `lookup-only`, which blocks allocation in the normal reconciled-ID path; a supported project override can use `tracked` / `allocate` instead. Several FK columns also belong to model unique sets, so projects matching on those keys may still need the values even when the foreign key is conditional.
 
@@ -209,7 +209,7 @@ All source UUID columns on modelled tables are now represented (as `public_uuid`
 
 **Tracking issue:** `TBD` — "Target model: refresh the staging ID generator audit" (labels: `target-model`, `change-request-ingester`)
 
-**Completed (2026-12-30).** The read-only audit checked all 59 aggregate children in model version 2.14.7 against `sead_staging`, schema `public`. All 59 have supported generators; the command and per-entity results are in the [coverage review](TARGET_MODEL_PROJECT_REQUIREMENTS/TARGET_MODEL_COVERAGE_REVIEW.md#staging-id-generator-audit-2026-12-30).
+**Completed (2026-12-30).** The read-only audit checked all 59 aggregate children in model version 2.14.7 against `sead_staging`, schema `public`. All 59 have supported generators; the command and per-entity results are in the [coverage review](../TARGET_MODEL_PROJECT_REQUIREMENTS/TARGET_MODEL_COVERAGE_REVIEW.md#staging-id-generator-audit-2026-12-30).
 
 `value_type_item` now has a sequence-backed default and is supported by the generator audit. This supersedes its earlier `missing_id_generator` result for this staging schema. The 2026-10-17 audit covered 40 candidates: 39 supported and one unsupported.
 
@@ -227,7 +227,7 @@ All source UUID columns on modelled tables are now represented (as `public_uuid`
 
 **Decision (2026-12-30).** Keep `colour` and `sample_colour` in the standard model and include `tbl_colours` and `tbl_sample_colours` in coverage counts. Both tables are mapped. `image_type` (`tbl_image_types`) also remains modelled; every table that refers to it is an excluded `%images` table.
 
-**Remaining scope.** None for this item. The proposed coverage CLI is not implemented; its expected counts are recorded in the [coverage proposal](SEAD_TARGET_MODEL_COVERAGE_BOUNDARY/SEAD_TARGET_MODEL_COVERAGE_BOUNDARY.md).
+**Remaining scope.** None for this item. The proposed coverage CLI is not implemented; its expected counts are recorded in the [coverage proposal](../SEAD_TARGET_MODEL_COVERAGE_BOUNDARY/SEAD_TARGET_MODEL_COVERAGE_BOUNDARY.md).
 
 **Acceptance criteria.**
 
