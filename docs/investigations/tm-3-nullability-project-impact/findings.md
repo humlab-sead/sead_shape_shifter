@@ -149,11 +149,16 @@ Before any later rollout, pin the model and project inputs, test both directions
 
 ## Verification record
 
-Commands were run from the repository root with Python 3.13.7 and the existing dependencies. The collector reads project files and local snapshots, writes only the specified output directory, and does not resolve directives or connect to a service.
+The original checks ran from the repository root with Python 3.13.7 and the existing dependencies. To repeat them from the current checkout, pass the recorded baseline model to both scripts. The collector reads project files and local snapshots, writes to the temporary directory below, and does not resolve directives or connect to a service.
 
 ```bash
-PYTHONDONTWRITEBYTECODE=1 rtk uv run python docs/investigations/tm-3-nullability-project-impact/collect.py --output-dir docs/investigations/tm-3-nullability-project-impact
-PYTHONDONTWRITEBYTECODE=1 rtk uv run python docs/investigations/tm-3-nullability-project-impact/probe.py
+scratch=$(mktemp -d)
+git show d91b9e97b8de97fd5a4b1a5361ef049250430ce0:resources/target_models/sead_standard_model.yml \
+  > "$scratch/sead_standard_model.yml"
+PYTHONDONTWRITEBYTECODE=1 uv run --no-sync python docs/investigations/tm-3-nullability-project-impact/collect.py \
+  --model-path "$scratch/sead_standard_model.yml" --output-dir "$scratch"
+PYTHONDONTWRITEBYTECODE=1 uv run --no-sync python docs/investigations/tm-3-nullability-project-impact/probe.py \
+  --model-path "$scratch/sead_standard_model.yml"
 ```
 
 - Collector: **passed**, 43 differences, 22 projects, 946 matrix rows, 26 snapshot columns counted. A second collection into a separate session directory reproduced both CSV files byte-for-byte.
