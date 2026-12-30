@@ -10,7 +10,7 @@ The main comparison changes `nullable` only. Keep project `required` flags and o
 
 ## Issue description
 
-**Observed behavior:** The [TM-3 backlog entry](../../proposals/TARGET_MODEL_SEAD_BACKLOG.md#tm-3-decide-the-43-nullability-differences) reports 43 differences between the model and the SEAD column export: 39 columns where the model is stricter and four where it is looser. These are the backlog's measurements from 2026-12-25, not counts independently verified while preparing this brief.
+**Observed behavior:** The [TM-3 backlog entry](../../proposals/done/TARGET_MODEL_SEAD_BACKLOG.md#tm-3-decide-the-43-nullability-differences) reports 43 differences between the model and the SEAD column export: 39 columns where the model is stricter and four where it is looser. These are the backlog's measurements from 2026-12-25, not counts independently verified while preparing this brief.
 
 **Expected behavior / invariant:** The proposed scenario sets each affected model column's `nullable` value to match the corresponding SEAD database column. Database nullability and project `required` settings have different purposes; matching the former must not silently change the latter. The backlog also calls for an explicit decision about the existing `required` settings for `sample_group.site_id` and `sample_group_reference.sample_group_id`.
 
@@ -20,9 +20,9 @@ The main comparison changes `nullable` only. Keep project `required` flags and o
 
 | Observation or artifact | Source / location | Date or version | Status / qualification |
 | --- | --- | --- | --- |
-| TM-3 lists 39 model-stricter and four model-looser columns and names every difference. | [Target Model SEAD Backlog](../../proposals/TARGET_MODEL_SEAD_BACKLOG.md#tm-3-decide-the-43-nullability-differences) | 2026-12-25; model version 2.14.0 | Verified as a backlog claim; the comparison has not been rerun. |
+| TM-3 lists 39 model-stricter and four model-looser columns and names every difference. | [Target Model SEAD Backlog](../../proposals/done/TARGET_MODEL_SEAD_BACKLOG.md#tm-3-decide-the-43-nullability-differences) | 2026-12-25; model version 2.14.0 | Verified as a backlog claim; the comparison has not been rerun. |
 | The model declares version 2.14.0 and includes `nullable` and `required` on columns. | [SEAD standard model](../../../resources/target_models/sead_standard_model.yml) | Working tree at brief creation | Verified from the file header and example columns, not a full model audit. |
-| The maintained column export includes nullability but not defaults, unique constraints, sequences, or triggers. | [SEAD schema reference](../../sead/README.md), [backlog measurement notes](../../proposals/TARGET_MODEL_SEAD_BACKLOG.md#current-measurement-2026-12-25) | Working tree at brief creation | Documentation claim; record export provenance and freshness during the investigation. |
+| The maintained column export includes nullability but not defaults, unique constraints, sequences, or triggers. | [SEAD schema reference](../../sead/README.md), [backlog measurement notes](../../proposals/done/TARGET_MODEL_SEAD_BACKLOG.md#current-measurement-2026-12-25) | Working tree at brief creation | Documentation claim; record export provenance and freshness during the investigation. |
 | The target model guide says `nullable` describes the destination column and is not checked in v1; `required` controls whether the project provides the column. | [Target Model Guide](../../TARGET_MODEL_GUIDE.md#column-specs) | Working tree at brief creation | Documentation claim; verify against current implementation and tests before drawing conclusions. |
 | The requested projects path exists and is reached through the `sead-tools/shape-shifter.sead.se` symlink. One project references `@load: ${GLOBAL_TARGET_MODEL_DIR}/sead_standard_model.yml`. | [Projects directory](../../../sead-tools/shape-shifter.sead.se/container-data/projects), [living trees project](../../../sead-tools/shape-shifter.sead.se/container-data/projects/living_trees_gothenburg_stockholm/shapeshifter.yml) | Inspected during brief creation | The effective environment value and deployed model content are unknown. This example does not establish how other projects load their models. |
 
@@ -41,7 +41,7 @@ The [standard target model](../../../resources/target_models/sead_standard_model
 
 **Relevant entry points:**
 
-- [TM-3 and its complete column list](../../proposals/TARGET_MODEL_SEAD_BACKLOG.md#tm-3-decide-the-43-nullability-differences).
+- [TM-3 and its complete column list](../../proposals/done/TARGET_MODEL_SEAD_BACKLOG.md#tm-3-decide-the-43-nullability-differences).
 - [SEAD standard target model](../../../resources/target_models/sead_standard_model.yml) and [SEAD columns export](../../sead/columns.csv).
 - [Requested deployment projects](../../../sead-tools/shape-shifter.sead.se/container-data/projects), including nested project directories and separately identified archives.
 - [Target-model code](../../../src/target_model/), [target-model tests](../../../tests/target_model/), and the [SEAD Change Request Ingester](../../../ingesters/sead_change_request/). Follow actual consumers and tests from these entry points as needed.
@@ -110,7 +110,7 @@ Produce [findings.md](findings.md) in this directory with:
 
 ## References
 
-- [TM-3: Decide the 43 nullability differences](../../proposals/TARGET_MODEL_SEAD_BACKLOG.md#tm-3-decide-the-43-nullability-differences).
+- [TM-3: Decide the 43 nullability differences](../../proposals/done/TARGET_MODEL_SEAD_BACKLOG.md#tm-3-decide-the-43-nullability-differences).
 - [SEAD standard target model](../../../resources/target_models/sead_standard_model.yml).
 - [SEAD schema reference](../../sead/README.md) and [column export](../../sead/columns.csv).
 - [Target Model Guide](../../TARGET_MODEL_GUIDE.md).

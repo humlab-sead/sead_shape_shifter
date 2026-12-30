@@ -21,6 +21,8 @@ from src.reconciliation.curation import validate_curated_row
 from src.target_model.data_validators import NullabilityConformanceValidator
 from src.target_model.models import TargetModel
 
+ROOT = Path(__file__).resolve().parents[3]
+
 
 def data_codes(model: TargetModel, entity: str, column: str) -> list[str | None]:
     frame = pd.DataFrame({column: [None]})
@@ -59,7 +61,7 @@ async def direct_diagnostics(model: TargetModel) -> list[str]:
 
 async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model-path", type=Path, required=True, help="Path to the SEAD standard model 2.14.0 baseline YAML.")
+    parser.add_argument("--model-path", type=Path, default=ROOT / "resources/target_models/sead_standard_model.yml")
     args = parser.parse_args()
     current = TargetModel.model_validate(yaml.safe_load(args.model_path.read_text(encoding="utf-8")))
     aligned = current.model_copy(deep=True)
