@@ -39,7 +39,7 @@ Delivered since the cutover proposals were written:
 
 - SIMS can issue IDs for every tracked type (gate 7, 2026-12-29).
 - The taxa model has `submission`, `submission_state` and `data_provider` entities, so a taxa-only delivery gets a submission row like any other. The checklist needs no exception for it.
-- The ingester accepts a project's `data_provider` table when it holds only the registered provider row. This was the conflict in [#830](https://github.com/humlab-sead/sead_shape_shifter/issues/830), fixed in [#1007](https://github.com/humlab-sead/sead_shape_shifter/pull/1007). The issue is still open.
+- The ingester accepts a project's `data_provider` table when it holds only the registered provider row. This was the conflict in [#830](https://github.com/humlab-sead/sead_shape_shifter/issues/830), fixed in [#1007](https://github.com/humlab-sead/sead_shape_shifter/pull/1007) and closed on 2026-12-29.
 - `inline_staging` can be selected for a saved project ([#980](https://github.com/humlab-sead/sead_shape_shifter/issues/980)). Its target schema is set on the server (checked 2026-12-21).
 - On 2026-12-18 SIMS had no `sead-change-request:*` scopes, so there are none to keep or migrate.
 
