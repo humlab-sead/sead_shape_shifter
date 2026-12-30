@@ -23,7 +23,7 @@ import yaml
 
 from backend.app.clients.reconciliation_client import ReconciliationClient
 from backend.app.core.config import settings
-from backend.app.models.reconciliation import CandidateVerificationResult, ReconciliationCandidate
+from backend.app.models.reconciliation import CandidateVerificationResult, ReconciliationCandidate, ReconciliationQueryResult
 from backend.app.services import project_service, validation_service, yaml_service
 from src.normalizer import ShapeShifter
 
@@ -176,9 +176,12 @@ def _install_mocked_service(monkeypatch, case: CaseConfig) -> dict[str, list[Any
         captured["manifests"].append(True)
         return _manifest(case)
 
-    async def reconcile_batch(_client: ReconciliationClient, queries: dict[str, Any]) -> dict[str, list[ReconciliationCandidate]]:
+    async def reconcile_batch(_client: ReconciliationClient, queries: dict[str, Any]) -> dict[str, ReconciliationQueryResult]:
         captured["queries"].append({query_id: query.to_dict() for query_id, query in queries.items()})
-        return {query_id: [ReconciliationCandidate(id=case.candidate_uri, name=SEARCH_LABEL, score=100.0)] for query_id in queries}
+        return {
+            query_id: ReconciliationQueryResult(candidates=[ReconciliationCandidate(id=case.candidate_uri, name=SEARCH_LABEL, score=100.0)])
+            for query_id in queries
+        }
 
     async def verify_candidates(_client: ReconciliationClient, items: list[Any]) -> list[CandidateVerificationResult]:
         captured["verifications"].append(list(items))

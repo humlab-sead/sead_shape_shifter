@@ -71,6 +71,11 @@
           </div>
         </div>
 
+        <div v-if="row.translation" class="mb-3 text-caption" data-testid="pane-translation">
+          Search terms ({{ row.translation.source_language }} to {{ row.translation.target_language }}):
+          {{ row.translation.terms.join(', ') }}
+        </div>
+
         <div class="d-flex align-center">
           <v-tabs :model-value="tab" density="compact" bg-color="transparent" @update:model-value="onTabChange">
             <v-tab value="info" data-testid="pane-tab-info">Info</v-tab>
@@ -130,7 +135,7 @@
           <div v-if="candidates.length" class="decision-pane-grid" data-testid="pane-candidates">
             <SelectionBrowseGrid
               :items="candidateRecords"
-              :columns="CANDIDATE_COLUMNS"
+              :columns="candidateColumns"
               match-mode="ranked"
               :score-bands="scoreBands"
               :selected-id="selectedCandidate?.id ?? null"
@@ -456,6 +461,14 @@ const savedText = computed(() => {
   return status === 'local-only' ? 'New' : status === 'rejected' ? 'Rejected' : 'Proposed'
 })
 const candidates = computed(() => props.row?.candidates ?? [])
+const candidateColumns = computed<SelectionDisplayField[]>(() =>
+  props.row?.translation
+    ? [
+        ...CANDIDATE_COLUMNS,
+        { name: 'score_from', source: 'fields', label: 'Score from', value_type: 'string', display: true },
+      ]
+    : CANDIDATE_COLUMNS
+)
 const draft = computed(() => (key.value ? props.drafts.rowDrafts.value[key.value] : undefined) ?? emptyRowDraft())
 
 // ---------- Groups ----------
@@ -733,7 +746,12 @@ watch(capabilityState, (state) => {
 onMounted(() => void selection.loadCapabilities())
 onBeforeUnmount(stopSuggestTimer)
 
-const candidateRecords = computed(() => candidates.value.map(suggestionRecord))
+const candidateRecords = computed(() =>
+  candidates.value.map((candidate) => ({
+    ...suggestionRecord(candidate),
+    fields: props.row?.translation ? { score_from: candidate.matched_term ?? 'Original label' } : {},
+  }))
+)
 
 const scoreBands = computed(() => ({
   review: props.entitySpec.review_threshold * 100,

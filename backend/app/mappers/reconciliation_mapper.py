@@ -5,6 +5,7 @@ and domain models (business logic layer), following the same pattern as ProjectM
 """
 
 from backend.app import models as api
+from backend.app.models.reconciliation import ReconciliationTranslation
 from src.reconciliation import model as core
 
 
@@ -54,6 +55,16 @@ class ReconciliationMapper:
     def candidate_to_dto(domain: core.ResolutionCandidate) -> api.ReconciliationCandidate:
         """Convert a domain candidate to the API model."""
         return api.ReconciliationCandidate(**vars(domain))
+
+    @staticmethod
+    def translation_to_domain(dto: ReconciliationTranslation) -> core.ResolutionTranslation:
+        """Convert translated search terms to a domain value."""
+        return core.ResolutionTranslation(**dto.model_dump())
+
+    @staticmethod
+    def translation_to_dto(domain: core.ResolutionTranslation) -> ReconciliationTranslation:
+        """Convert translated search terms to the API model."""
+        return ReconciliationTranslation(**vars(domain))
 
     @staticmethod
     def mapping_item_to_domain(dto: api.ResolvedEntityPair) -> core.ResolvedEntityPair:

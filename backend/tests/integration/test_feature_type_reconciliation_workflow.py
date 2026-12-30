@@ -20,7 +20,7 @@ import yaml
 
 from backend.app.clients.reconciliation_client import ReconciliationClient
 from backend.app.core.config import settings
-from backend.app.models.reconciliation import CandidateVerificationResult, ReconciliationCandidate
+from backend.app.models.reconciliation import CandidateVerificationResult, ReconciliationCandidate, ReconciliationQueryResult
 from backend.app.services import project_service, validation_service, yaml_service
 from src.normalizer import ShapeShifter
 
@@ -98,9 +98,12 @@ def _install_mocked_service(monkeypatch) -> dict[str, list[Any]]:
     async def get_service_manifest(_client: ReconciliationClient) -> dict[str, Any]:
         return _MANIFEST
 
-    async def reconcile_batch(_client: ReconciliationClient, queries: dict[str, Any]) -> dict[str, list[ReconciliationCandidate]]:
+    async def reconcile_batch(_client: ReconciliationClient, queries: dict[str, Any]) -> dict[str, ReconciliationQueryResult]:
         captured["queries"].append({query_id: query.to_dict() for query_id, query in queries.items()})
-        return {query_id: [ReconciliationCandidate(id=CANDIDATE_URI, name="Trench", score=100.0)] for query_id in queries}
+        return {
+            query_id: ReconciliationQueryResult(candidates=[ReconciliationCandidate(id=CANDIDATE_URI, name="Trench", score=100.0)])
+            for query_id in queries
+        }
 
     async def verify_candidates(_client: ReconciliationClient, items: list[Any]) -> list[CandidateVerificationResult]:
         captured["verifications"].append(list(items))
@@ -169,6 +172,34 @@ class TestFeatureTypeReconciliationWorkflow:
 
     def teardown_method(self) -> None:
         _reset_singletons()
+
+    async def test_source_language_mapping_is_sent_for_each_row(self, authorized_client, tmp_path: Path, monkeypatch) -> None:
+        monkeypatch.setattr(settings, "PROJECTS_DIR", tmp_path)
+        monkeypatch.setitem(
+            _ENTITIES,
+            ENTITY_NAME,
+            {
+                **_ENTITIES[ENTITY_NAME],
+                "columns": ["system_id", PUBLIC_ID, LOCAL_KEY, TARGET_FIELD, "source_language_code"],
+                "values": [[10001, None, "FT-001", "härd", "sv"], [10002, None, "FT-002", "grop", "sv"]],
+            },
+        )
+        monkeypatch.setitem(_MANIFEST, "extend", {"property_settings": [{"name": "source_language", "entity_types": [ENTITY_NAME]}]})
+        captured = _install_mocked_service(monkeypatch)
+        await _create_project(authorized_client)
+        response = await authorized_client.post(
+            f"/api/v1/projects/{PROJECT_NAME}/reconciliation/mapping-registry",
+            json={
+                "entity_name": ENTITY_NAME,
+                "target_field": TARGET_FIELD,
+                "spec": {"remote": {"service_type": ENTITY_NAME}, "property_mappings": {"source_language": "source_language_code"}},
+            },
+        )
+        assert response.status_code == 201, response.text
+        matched = await authorized_client.post(f"{PATH}/auto-reconcile-sync")
+        assert matched.status_code == 200, matched.text
+        assert [query["query"] for query in captured["queries"][0].values()] == ["härd", "grop"]
+        assert all(query["properties"] == [{"pid": "source_language", "v": "sv"}] for query in captured["queries"][0].values())
 
     async def test_feature_type_review_export_and_unchanged_rerun(self, authorized_client, tmp_path: Path, monkeypatch) -> None:
         monkeypatch.setattr(settings, "PROJECTS_DIR", tmp_path)

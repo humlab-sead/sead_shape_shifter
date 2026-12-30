@@ -284,6 +284,59 @@ describe('ReconciliationDecisionPane', () => {
     expect(document.body.querySelector('.v-overlay--active')).toBeNull()
   })
 
+  it('shows translated terms and the score source for each candidate after remounting', async () => {
+    const translated: ReconciliationPreviewRow = {
+      local_key_value: 'A',
+      site_name: 'härd',
+      translation: { source_language: 'sv', target_language: 'en', terms: ['hearth', 'fireplace'] },
+      candidates: [
+        { id: 'site/101', name: 'Hearth', score: 85, matched_term: 'hearth', match: false },
+        { id: 'site/102', name: 'Original', score: 40 },
+      ],
+    }
+    const host = await mountPane(0, { rows: [translated] })
+    expect(byId('pane-translation').text()).toContain('Search terms (sv to en): hearth, fireplace')
+    expect(byId('grid-columns').text()).toBe('Name|Description|ID|Score from|Score')
+    const grid = pane.findComponent({ name: 'SelectionBrowseGrid' })
+    const items = grid.props('items') as SelectionRecord[]
+    const columns = grid.findComponent({ name: 'AgGridVue' }).props('columnDefs')
+    const scoreFrom = columns.find((column: { headerName: string }) => column.headerName === 'Score from')
+    expect(items.map((item) => scoreFrom.valueGetter({ data: item }))).toEqual(['hearth', 'Original label'])
+    host.unmount()
+
+    await mountPane(0, { rows: [structuredClone(translated)] })
+    expect(byId('pane-translation').text()).toContain('hearth, fireplace')
+    expect(pane.findComponent({ name: 'SelectionBrowseGrid' }).props('items')[0].fields.score_from).toBe('hearth')
+  })
+
+  it('shows translated terms for an empty search and an omission error without stale candidates', async () => {
+    const empty: ReconciliationPreviewRow = {
+      local_key_value: 'A',
+      site_name: 'grop',
+      candidates: [],
+      translation: { source_language: 'sv', target_language: 'en', terms: ['pit'] },
+    }
+    const omitted: ReconciliationPreviewRow = {
+      local_key_value: 'B',
+      site_name: 'unknown',
+      candidates: [],
+      errors: ['Matching service omitted query result'],
+    }
+    const host = await mountPane(0, { rows: [empty, omitted, withCandidates] })
+    expect(byId('pane-translation').text()).toContain('Search terms (sv to en): pit')
+    await click('pane-tab-candidates')
+    expect(byId('pane-no-candidates').exists()).toBe(true)
+    await host.setProps({ index: 1 })
+    await flushPromises()
+    expect(byId('pane-row-errors').text()).toContain('Matching service omitted query result')
+    expect(byId('pane-translation').exists()).toBe(false)
+    expect(byId('pane-candidates').exists()).toBe(false)
+    await host.setProps({ index: 2 })
+    await flushPromises()
+    expect(byId('pane-translation').exists()).toBe(false)
+    expect(byId('grid-columns').text()).toBe('Name|Description|ID|Score')
+  })
+
   it('stages nothing for a candidate ID without a number', async () => {
     await mountPane(0)
 

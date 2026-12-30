@@ -180,6 +180,22 @@ class ReconciliationCandidate(BaseModel):
     match: bool | None = Field(default=None, description="High-confidence match flag")
     distance_km: float | None = Field(default=None, description="Geographic distance (for sites)")
     description: str | None = Field(default=None, description="Additional context")
+    matched_term: str | None = Field(default=None, description="Translated term that supplied the score")
+
+
+class ReconciliationTranslation(BaseModel):
+    """Search terms supplied by the matching service for a translated query."""
+
+    source_language: str
+    target_language: str
+    terms: list[str]
+
+
+class ReconciliationQueryResult(BaseModel):
+    """Candidates and optional translation for one matching-service query."""
+
+    candidates: list[ReconciliationCandidate]
+    translation: ReconciliationTranslation | None = None
 
 
 class ReconciliationPreviewRow(BaseModel):
@@ -191,6 +207,7 @@ class ReconciliationPreviewRow(BaseModel):
     confidence: float | None = None
     notes: str | None = None
     candidates: list[ReconciliationCandidate] | None = None
+    translation: ReconciliationTranslation | None = None
     match_status: str | None = None
 
 

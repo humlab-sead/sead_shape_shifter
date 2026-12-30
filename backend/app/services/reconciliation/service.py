@@ -53,6 +53,7 @@ from backend.app.models.reconciliation import (
     ExportToMappingOutcome,
     ExportToMappingResult,
     ReconciliationIssue,
+    ReconciliationQueryResult,
     ReconciliationRecord,
     ReconciliationRecordDetails,
     ReconciliationRowError,
@@ -66,6 +67,7 @@ from backend.app.models.reconciliation import (
 from backend.app.models.shapeshift import PreviewResult
 from backend.app.services import ProjectService, ShapeShiftService
 from backend.app.services.mapping_service import MappingService
+from backend.app.services.reconciliation.candidate_cache import CachedSearchResult
 from backend.app.services.reconciliation.mapping_manager import (
     EntityMappingManager,
     has_catalog_curated_values,
@@ -434,7 +436,7 @@ class ReconciliationService:
 
         source_data = await self.get_resolved_source_data(project_name, entity_name, entity_mapping)
         cache = self.catalog_manager.candidate_cache(project_name)
-        cached = await asyncio.to_thread(cache.read, entity_name, target_field)
+        cached = await asyncio.to_thread(cache.read_results, entity_name, target_field)
         row_keys, key_errors = self.query_builder.index_rows(source_data.rows, source_data.local_key)
         errors: dict[int, list[str]] = {}
         for error in key_errors + source_data.errors:
@@ -449,7 +451,10 @@ class ReconciliationService:
             key = row_keys.get(index)
             mapping = entity_mapping.get(key) if key else None
             row_errors = list(errors.get(index, []))
-            candidates = cached.get(key, []) if key else []
+            search_result = cached.get(key) if key else None
+            candidates = search_result.candidates if search_result else []
+            if search_result is not None and search_result.error:
+                row_errors.append(search_result.error)
             parent_key = entity_mapping.parent_of(key) if key else None
             # A row with cached candidates and no catalog entry is waiting for review, unless it follows a parent.
             status = mapping.status if mapping else (core.DecisionStatus.PROPOSED if candidates and parent_key is None else None)
@@ -474,6 +479,8 @@ class ReconciliationService:
                 "candidates": [ReconciliationMapper.candidate_to_dto(candidate).model_dump() for candidate in candidates],
                 "errors": row_errors,
             }
+            if search_result is not None and search_result.translation is not None:
+                enriched_row["translation"] = ReconciliationMapper.translation_to_dto(search_result.translation).model_dump()
             enriched_data.append(enriched_row)
 
         logger.info(f"Retrieved {len(enriched_data)} preview rows for entity '{entity_name}'")
@@ -1697,7 +1704,7 @@ class ReconciliationService:
 
         # For progress tracking, we'll process in smaller batches
         batch_size = 50
-        all_results: dict[str, list[ReconciliationCandidate]] = {}
+        all_results: dict[str, ReconciliationQueryResult] = {}
 
         # Convert dict to list of items for batching
         queries_items = list(query_data.queries.items())
@@ -1729,7 +1736,7 @@ class ReconciliationService:
         errors = query_data.errors.copy()
         blocked = {error.row_index for error in source_data.errors}
         candidate_map: dict[str, list[ReconciliationCandidate]] = {}
-        searched: dict[str, list[core.ResolutionCandidate]] = {}
+        searched: dict[str, CachedSearchResult] = {}
         for index, key in query_data.row_keys.items():
             if index in blocked or entity_mapping.parent_of(key) is not None:
                 continue
@@ -1738,11 +1745,21 @@ class ReconciliationService:
                 continue
             query_id = f"q{index}"
             if query_id in query_data.queries and query_id not in all_results:
-                errors.append(ReconciliationRowError(row_index=index, local_key_value=key, message="Matching service omitted query result"))
+                message = "Matching service omitted query result"
+                errors.append(ReconciliationRowError(row_index=index, local_key_value=key, message=message))
+                searched[key] = CachedSearchResult(error=message)
                 continue
-            candidates = all_results.get(query_id, [])
+            result = all_results.get(query_id)
+            candidates = result.candidates if result is not None else []
             candidate_map[key] = candidates
-            searched[key] = [ReconciliationMapper.candidate_to_domain(candidate) for candidate in candidates]
+            searched[key] = CachedSearchResult(
+                candidates=[ReconciliationMapper.candidate_to_domain(candidate) for candidate in candidates],
+                translation=(
+                    ReconciliationMapper.translation_to_domain(result.translation)
+                    if result is not None and result.translation is not None
+                    else None
+                ),
+            )
             # Candidates go to the cache. The catalog keeps a searched row only to carry its notes.
             if existing is not None and not existing.is_empty_proposal:
                 entity_mapping.add(
@@ -1783,7 +1800,9 @@ class ReconciliationService:
             for key in [key for key in candidate_map if latest_mapping.parent_of(key) is not None]:
                 del candidate_map[key]
                 searched.pop(key, None)
-            cache.replace(entity_name, target_field, searched)
+            for key in [key for key in searched if latest_mapping.parent_of(key) is not None]:
+                searched.pop(key)
+            cache.replace_results(entity_name, target_field, searched)
 
             proposed_keys = {
                 key for key in candidate_map if (entry := latest_mapping.get(key)) is None or entry.status == core.DecisionStatus.PROPOSED
