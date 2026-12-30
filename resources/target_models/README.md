@@ -6,7 +6,7 @@ completeness state. Counts last verified 2026-12-25 against the source declared 
 target-model completeness investigation (`docs/investigations/sead-target-model-completeness/`,
 now closed; see its `findings.md` for how the investigation resolved).
 
-`sead_standard_model.yml` (version 2.14.0) is the shared standard target model.
+`sead_standard_model.yml` (version 2.14.1) is the shared standard target model.
 `sead_superset_model.yml` is a symlink to it, so both names resolve to one file.
 
 ## Current status (verified 2026-12-25)

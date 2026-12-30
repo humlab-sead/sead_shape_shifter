@@ -1,7 +1,7 @@
 model:
   name: SEAD Clearinghouse Extended
   format_version: "1"
-  version: 2.14.0
+  version: 2.14.1
   description: SEAD archaeological research data model with enhanced spatial, dating, and metadata coverage
 
 entities:
@@ -46,7 +46,7 @@ entities:
       location_type:
         required: true
         type: string
-        nullable: false
+        nullable: true
       description:
         type: string
         nullable: true
@@ -67,7 +67,7 @@ entities:
       site_name:
         required: true
         type: string
-        nullable: false
+        nullable: true
       national_site_identifier:
         type: string
         nullable: true
@@ -292,7 +292,7 @@ entities:
       site_id:
         required: true
         type: integer
-        nullable: false
+        nullable: true
       method_id:
         required: true
         type: integer
@@ -416,7 +416,7 @@ entities:
         nullable: true
       sort_order:
         type: integer
-        nullable: true
+        nullable: false
     unique_sets:
       - [sampling_context]
 
@@ -516,7 +516,7 @@ entities:
       sample_group_position:
         required: true
         type: decimal
-        nullable: false
+        nullable: true
       position_accuracy:
         type: string
         nullable: true
@@ -576,7 +576,7 @@ entities:
       note:
         required: true
         type: string
-        nullable: false
+        nullable: true
     unique_sets:
       - [sample_group_id, note]
     foreign_keys:
@@ -595,7 +595,7 @@ entities:
       sample_group_id:
         required: true
         type: integer
-        nullable: false
+        nullable: true
       biblio_id:
         required: true
         type: integer
@@ -750,7 +750,7 @@ entities:
       dimension_abbrev:
         required: true
         type: string
-        nullable: false
+        nullable: true
       dimension_name:
         required: true
         type: string
@@ -918,7 +918,7 @@ entities:
         nullable: false
       description:
         type: string
-        nullable: true
+        nullable: false
     unique_sets:
       - [symbol]
 
@@ -999,7 +999,7 @@ entities:
       name:
         required: true
         type: string
-        nullable: false
+        nullable: true
       description:
         type: string
         nullable: true
@@ -1128,7 +1128,7 @@ entities:
       location_type:
         required: true
         type: string
-        nullable: false
+        nullable: true
       location_type_description:
         type: string
         nullable: true
@@ -1155,7 +1155,7 @@ entities:
       location:
         required: true
         type: string
-        nullable: false
+        nullable: true
     unique_sets:
       - [physical_sample_id, sample_location_type_id, location]
     foreign_keys:
@@ -1330,7 +1330,7 @@ entities:
       method_id:
         required: true
         type: integer
-        nullable: false
+        nullable: true
       master_set_id:
         required: true
         type: integer
@@ -1559,7 +1559,7 @@ entities:
       submission_state_id:
         required: true
         type: integer
-        nullable: false
+        nullable: true
       biblio_id:
         type: integer
         nullable: true
@@ -1786,11 +1786,11 @@ entities:
       physical_sample_id:
         required: true
         type: integer
-        nullable: false
+        nullable: true
       dataset_id:
         required: true
         type: integer
-        nullable: false
+        nullable: true
     foreign_keys:
       - entity: sample
         required: true
@@ -2014,7 +2014,7 @@ entities:
       value:
         required: true
         type: boolean
-        nullable: false
+        nullable: true
     foreign_keys:
       - entity: analysis_value
         required: true
@@ -2072,7 +2072,7 @@ entities:
       value:
         required: true
         type: integer
-        nullable: false
+        nullable: true
       is_variant:
         type: boolean
         nullable: true
@@ -2100,11 +2100,11 @@ entities:
       low_value:
         required: true
         type: integer
-        nullable: false
+        nullable: true
       high_value:
         required: true
         type: integer
-        nullable: false
+        nullable: true
       low_is_uncertain:
         type: boolean
         nullable: true
@@ -2150,7 +2150,7 @@ entities:
       value:
         required: true
         type: decimal
-        nullable: false
+        nullable: true
       is_variant:
         type: boolean
         nullable: true
@@ -2333,11 +2333,11 @@ entities:
       low_value:
         required: true
         type: integer
-        nullable: false
+        nullable: true
       high_value:
         required: true
         type: integer
-        nullable: false
+        nullable: true
       low_is_uncertain:
         type: boolean
         nullable: true
@@ -2354,7 +2354,7 @@ entities:
         nullable: true
       age_type_id:
         type: integer
-        nullable: true
+        nullable: false
       season_id:
         type: integer
         nullable: true
@@ -2604,11 +2604,11 @@ entities:
       identification_level_abbrev:
         required: true
         type: string
-        nullable: false
+        nullable: true
       identification_level_name:
         required: true
         type: string
-        nullable: false
+        nullable: true
       notes:
         type: string
         nullable: true
@@ -3167,7 +3167,7 @@ entities:
       name:
         required: true
         type: string
-        nullable: false
+        nullable: true
       notes:
         type: string
         nullable: true
@@ -3192,14 +3192,14 @@ entities:
       ecocode_system_id:
         required: true
         type: integer
-        nullable: false
+        nullable: true
       definition:
         type: string
         nullable: true
       name:
         required: true
         type: string
-        nullable: false
+        nullable: true
       abbreviation:
         type: string
         nullable: true
@@ -3227,11 +3227,11 @@ entities:
       ecocode_group_id:
         required: true
         type: integer
-        nullable: false
+        nullable: true
       name:
         required: true
         type: string
-        nullable: false
+        nullable: true
       notes:
         type: string
         nullable: true
@@ -3256,11 +3256,11 @@ entities:
       ecocode_definition_id:
         required: true
         type: integer
-        nullable: false
+        nullable: true
       taxon_id:
         required: true
         type: integer
-        nullable: false
+        nullable: true
     unique_sets:
       - [taxon_id, ecocode_definition_id]
     foreign_keys:
@@ -3300,11 +3300,11 @@ entities:
       taxon_id:
         required: true
         type: integer
-        nullable: false
+        nullable: true
       taxonomic_order_system_id:
         required: true
         type: integer
-        nullable: false
+        nullable: true
       taxonomic_code:
         required: true
         type: decimal
@@ -3353,7 +3353,7 @@ entities:
       season_type:
         required: true
         type: string
-        nullable: false
+        nullable: true
       description:
         type: string
         nullable: true
@@ -3438,7 +3438,7 @@ entities:
       chronology_name:
         required: true
         type: string
-        nullable: false
+        nullable: true
       age_model:
         type: string
         nullable: true
@@ -3475,7 +3475,7 @@ entities:
       uncertainty:
         required: true
         type: string
-        nullable: false
+        nullable: true
       description:
         type: string
         nullable: true
@@ -3501,7 +3501,7 @@ entities:
       material_dated:
         required: true
         type: string
-        nullable: false
+        nullable: true
       description:
         type: string
         nullable: true
@@ -3983,7 +3983,7 @@ entities:
       site_id:
         required: true
         type: integer
-        nullable: false
+        nullable: true
       preservation_status_or_threat:
         type: string
         nullable: true
@@ -4148,7 +4148,7 @@ entities:
       data_type_group_name:
         required: true
         type: string
-        nullable: false
+        nullable: true
       description:
         type: string
         nullable: true
@@ -4167,10 +4167,10 @@ entities:
       data_type_name:
         required: true
         type: string
-        nullable: false
+        nullable: true
       data_type_group_id:
         type: integer
-        nullable: true
+        nullable: false
       definition:
         type: string
         nullable: true

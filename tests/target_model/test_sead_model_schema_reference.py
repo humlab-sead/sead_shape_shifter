@@ -3,9 +3,12 @@
 import csv
 from pathlib import Path
 
+import pandas as pd
 import pytest
 import yaml
 
+from src.reconciliation.curation import validate_curated_row
+from src.target_model.data_validators import NullabilityConformanceValidator
 from src.target_model.effective_identity import resolve_effective_identity
 from src.target_model.models import TargetModel
 
@@ -30,6 +33,50 @@ def fixture_sead_columns() -> dict[tuple[str, str], dict[str, str]]:
 def load_model(file_name: str) -> TargetModel:
     path: Path = REPO_ROOT / "resources" / "target_models" / file_name
     return TargetModel.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+
+
+def test_standard_model_explicit_nullability_matches_schema(sead_columns: dict) -> None:
+    model = load_model("sead_standard_model.yml")
+    problems: list[str] = []
+    for name, spec in model.entities.items():
+        if not spec.target_table:
+            continue
+        for column_name, column_spec in spec.columns.items():
+            if column_spec.nullable is None:
+                continue
+            column = sead_columns.get((spec.target_table, column_name))
+            if column is None or column_spec.nullable != (column["is_nullable"] == "YES"):
+                problems.append(f"{name}: {spec.target_table}.{column_name}")
+
+    assert not problems, problems
+
+
+@pytest.mark.parametrize(
+    ("entity", "column"),
+    [("sample_group", "site_id"), ("sample_group_reference", "sample_group_id")],
+)
+def test_standard_model_keeps_project_required_columns(entity: str, column: str) -> None:
+    model = load_model("sead_standard_model.yml")
+
+    assert model.entities[entity].columns[column].required is True
+
+
+def test_standard_model_nullable_dating_high_value_passes_new_row_validation() -> None:
+    model = load_model("sead_standard_model.yml")
+    frame = pd.DataFrame({"analysis_dating_range_id": [None], "high_value": [None]})
+
+    issues = NullabilityConformanceValidator.validate(frame, model.entities["analysis_dating_range"], "analysis_dating_range")
+
+    assert not [issue for issue in issues if issue.field == "high_value"]
+
+
+def test_standard_model_non_nullable_sort_order_rejects_curated_null() -> None:
+    model = load_model("sead_standard_model.yml")
+    spec = model.entities["sample_group_sampling_context"]
+
+    issues = validate_curated_row("sample_group_sampling_context", spec, model, {"sort_order": None}, None)
+
+    assert ("sort_order", "null_not_allowed") in {(issue.field, issue.code) for issue in issues}
 
 
 @pytest.mark.parametrize("file_name", MODEL_FILES)

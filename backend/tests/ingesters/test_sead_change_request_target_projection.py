@@ -1,18 +1,69 @@
 """Tests for SEAD change request PK/FK target projection."""
 
+from pathlib import Path
+
 import pandas as pd
 import pytest
+import yaml
 
 from ingesters.sead_change_request import ChangeRowState, project_target_ids
 from ingesters.sead_change_request.contracts import (
+    ChangeRequestPackage,
+    ChangeRequestTable,
+    DirectForeignKey,
     IdentityResolutionResult,
     PlannedRowAction,
     PlannedTable,
     ResolvedIdentityTable,
 )
+from ingesters.sead_change_request.direct_fk_validation import validate_direct_foreign_keys
 from ingesters.sead_change_request.staging_eligibility import PendingDeploymentMap
 from ingesters.sead_change_request.target_projection import known_required_value_diagnostics
 from src.target_model.models import TargetModel
+
+
+@pytest.fixture(scope="module")
+def standard_model() -> TargetModel:
+    path = Path(__file__).resolve().parents[3] / "resources" / "target_models" / "sead_standard_model.yml"
+    return TargetModel.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+
+
+@pytest.mark.parametrize(
+    ("entity", "column"),
+    [("sample_group", "site_id"), ("sample_group_reference", "sample_group_id")],
+)
+def test_standard_model_still_requires_foreign_key_values(standard_model: TargetModel, entity: str, column: str) -> None:
+    table = make_planned_table(entity, pd.DataFrame({column: [None]}), [PlannedRowAction.ALLOCATE])
+
+    diagnostics = known_required_value_diagnostics([table], standard_model)
+
+    assert f"Entity '{entity}' has 1 missing required FK value(s) for '{column}'" in diagnostics
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("is_update", "assigned", "expect_error"),
+    [(False, False, True), (True, True, True), (True, False, False)],
+)
+async def test_standard_model_dating_age_type_direct_id_null(
+    standard_model: TargetModel, is_update: bool, assigned: bool, expect_error: bool
+) -> None:
+    table = ChangeRequestTable(
+        name="analysis_dating_range",
+        frame=pd.DataFrame({"age_type_id": [None], "age_type_id__existing": [7]}),
+        row_states=pd.Series([ChangeRowState.EXISTING_ENTITY if is_update else ChangeRowState.NEWLY_ALLOCATED_ENTITY]),
+        planned_actions=pd.Series([PlannedRowAction.UPDATE_EXISTING_CANDIDATE]) if is_update else None,
+        mutable_fields=(["age_type_id"] if assigned else []) if is_update else None,
+    )
+    package = ChangeRequestPackage(
+        tables={"analysis_dating_range": table},
+        direct_foreign_keys=[DirectForeignKey("analysis_dating_range", "age_type", "age_type_id")],
+    )
+
+    diagnostics = await validate_direct_foreign_keys(package, standard_model, checker=None)
+
+    expected = ["Entity 'analysis_dating_range' row '0' is missing direct FK value for column 'age_type_id'"] if expect_error else []
+    assert diagnostics == expected
 
 
 def _staging_model() -> TargetModel:

@@ -144,7 +144,7 @@ entities:
       site_name:
         required: true
         type: string
-        nullable: false
+        nullable: true
     unique_sets:
       - [site_name]
     foreign_keys:
@@ -198,7 +198,7 @@ columns:
   site_name:
     required: true
     type: string
-    nullable: false
+    nullable: true
   latitude_dd:
     type: decimal
     nullable: true
@@ -211,11 +211,13 @@ columns:
 |------------|----------|------------------------------------------------------------------------------------------------------|
 | `required` | No       | If `true`, the project entity must provide this column.                                               |
 | `type`     | No       | A hint such as `string`, `integer`, `decimal`, `boolean`, or `date`; not checked in v1.                |
-| `nullable` | No       | Whether the destination column may contain `null` (no value); not checked in v1.                      |
+| `nullable` | No       | Whether the destination column may contain `null` (no value); used by row validation and Change Request checks. |
 | `description` | No    | Note shown to reviewers and in generated documentation or editor help.                               |
 | `reference_entity` | No | Entity whose target ID the column holds, when the column has no foreign key in the target database. See [Columns Without A Foreign Key](#columns-without-a-foreign-key). |
 
 Each group in `unique_sets` is a separate target-side uniqueness declaration. A group can contain one column, including a UUID column, or several columns. The structural validator checks that each listed column is declared. Membership in `unique_sets` does not set the column's `required` flag. The Change Request Ingester uses complete, non-null groups for bridge collision checks; the target-model validator does not prove that values are unique in the database or use these groups to match provider records. The `required` setting controls whether a project must declare a column, while `nullable` describes whether the target column may contain null.
+
+Data validation checks null values in required, non-nullable columns on new rows. Reconciliation curation and Change Request preparation also use `nullable`; required foreign keys are checked separately. A nullable column can still be required in the project configuration.
 
 Shape Shifter treats a column as present if the project defines it directly or a relationship or transformation adds it. For example, a column is present when it appears as:
 - an explicit entry in `columns` or `keys`
@@ -575,7 +577,7 @@ naming:
 - Start with only the entities and columns you need to check. An entity may be absent from the project without causing an error unless the target model marks it `required: true`.
 - Use `required: false` (or omit `required`) for optional/conditional entities that only appear in some project shapes.
 - Set a column's `required: true` only when the project must provide it.
-- In version 1, conformance records the column's `type` and `nullable` settings but does not check them.
+- Project conformance checks column presence, not row values. Data validation and Change Request preparation also use the `nullable` setting.
 - Use `domains` tags to group entities so you can generate partial project scaffolds.
 
 ---

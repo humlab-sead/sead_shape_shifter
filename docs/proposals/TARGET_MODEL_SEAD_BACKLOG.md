@@ -33,6 +33,8 @@ Measured against `docs/sead/columns.csv` (158 `public` tables) and [sead_standar
 
 Measurement notes: table coverage and specification validation come from `.agents/skills/add-target-model-entity/scripts/verify_model_change.py --unmapped`; column and foreign-key comparisons compare the model to `docs/sead/columns.csv`. `docs/sead/columns.csv` does not report defaults, unique constraints, sequences, or triggers.
 
+Since this measurement, model version 2.14.1 aligns the 43 explicit nullability differences with the same export. The other measurements above remain the 2026-12-25 snapshot.
+
 ## How to read an item
 
 - **Status:** Open means no part of the item is complete; Partial means the remaining scope is described in the item; Deferred means the work is postponed with a named condition.
@@ -46,7 +48,7 @@ Measurement notes: table coverage and specification validation come from `.agent
 |---|---|---|---|---|
 | TM-1 | Give the unmapped source tables an outcome | Complete | Early | — |
 | TM-2 | Fix the 7 foreign-key declarations that name missing columns | Open | Early | Proposal decision on local foreign-key columns and text-symbol references |
-| TM-3 | Decide the 43 nullability differences | Open | Early | — |
+| TM-3 | Decide the 43 nullability differences | Complete | Early | — |
 | TM-4 | Decide the 4 type differences | Open | Early | — |
 | TM-5 | Apply or reject the 12 conditional foreign-key pairs | Open | Next | TM-2 for the `value_qualifier_symbol` pair |
 | TM-6 | Resolve the remaining entity metadata decisions | Open | Next | — |
@@ -109,13 +111,13 @@ Also decide the two self-referencing foreign keys that currently use the table's
 
 **Tracking issue:** `TBD` — "Target model: decide column nullability differences" (labels: `target-model`)
 
-**Remaining scope.** 43 model columns declare `nullable` differently from `docs/sead/columns.csv`. For each, either correct the model `nullable` to match the source or record an accepted difference with a reason. Keep `nullable` (target schema property) separate from `required` (project requirement).
+**Outcome.** Model version 2.14.1 aligns all 43 explicit `nullable` differences with `docs/sead/columns.csv`. All existing `required` declarations remain unchanged. The lists below describe the differences in version 2.14.0.
 
 Model stricter (39; model `nullable: false` while the source allows null): `location_type.location_type`, `site.site_name`, `sample_group.site_id`, `sample_group_coordinate.sample_group_position`, `sample_group_note.note`, `sample_group_reference.sample_group_id`, `dimension.dimension_abbrev`, `value_type_item.name`, `sample_location_type.location_type`, `sample_location.location`, `dataset.method_id`, `submission.submission_state_id`, `analysis_entity.physical_sample_id`, `analysis_entity.dataset_id`, `analysis_boolean_value.value`, `analysis_integer_value.value`, `analysis_integer_range.low_value`, `analysis_integer_range.high_value`, `analysis_numerical_value.value`, `analysis_dating_range.low_value`, `analysis_dating_range.high_value`, `identification_level.identification_level_abbrev`, `identification_level.identification_level_name`, `ecocode_system.name`, `ecocode_group.ecocode_system_id`, `ecocode_group.name`, `ecocode_definition.ecocode_group_id`, `ecocode_definition.name`, `ecocode.ecocode_definition_id`, `ecocode.taxon_id`, `taxonomic_order.taxon_id`, `taxonomic_order.taxonomic_order_system_id`, `season_type.season_type`, `chronology.chronology_name`, `dating_uncertainty.uncertainty`, `dating_material.material_dated`, `site_preservation_status.site_id`, `data_type_group.data_type_group_name`, `data_type.data_type_name`.
 
 Model looser (4; model `nullable: true` while the source column is `NOT NULL`): `sample_group_sampling_context.sort_order`, `value_qualifier.description`, `analysis_dating_range.age_type_id`, `data_type.data_type_group_id`.
 
-For `sample_group.site_id` and `sample_group_reference.sample_group_id`, confirm after the nullability decision whether the project `required` flag stays as declared.
+For `sample_group.site_id` and `sample_group_reference.sample_group_id`, the project `required: true` declarations remain in place. The required foreign-key checks also remain in place.
 
 **Acceptance criteria.**
 
@@ -170,7 +172,7 @@ Before applying, confirm the owner's effective reconciliation mode. For a `recon
 
 - `value_type_item`: confirm the `classifier` role and `aggregate_parent: value_type`; decide whether an existing role expresses a categorical item scoped to a value type or a role is needed.
 - `dataset`: decide the `fact` versus `lookup` role. Identity behavior does not change while `identity_tracking: tracked` and `reconciliation: allocate` are explicit. Confirm the required foreign-key and column settings for `method`, `master_dataset`, `project`, `submission`, and `data_type`, especially where the source column is nullable.
-- `sample_group` and `sample_group_reference`: the nullability side is covered in TM-3; record the project-requiredness decision for `site_id` and `sample_group_id`.
+- `sample_group` and `sample_group_reference`: TM-3 retained `required: true` for `site_id` and `sample_group_id`; review any broader relationship requirement separately.
 - The project-requirement cases for `location`, `site`/`site_location`, and `method`/`method_group` follow the [Target Model Project Requirements proposal](TARGET_MODEL_PROJECT_REQUIREMENTS/TARGET_MODEL_PROJECT_REQUIREMENTS.md); record the model setting changes from that proposal with the related work.
 
 All source UUID columns on modelled tables are now represented (as `public_uuid` or listed columns). The provider-UUID identity policy (which keys stay stable, conflict precedence, Business Key and SIMS representation) remains deferred from the archived review and is not a model-defect item.
