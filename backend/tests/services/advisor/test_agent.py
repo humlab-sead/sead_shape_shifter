@@ -143,7 +143,7 @@ def test_model_is_not_built_without_configuration(monkeypatch: pytest.MonkeyPatc
 
 
 @pytest.mark.asyncio
-async def test_agent_offers_read_entity_without_a_project_argument() -> None:
+async def test_agent_offers_tools_without_a_project_argument() -> None:
     """The application chooses the project, so the model must not be able to name one."""
     offered: list[AgentInfo] = []
 
@@ -153,9 +153,12 @@ async def test_agent_offers_read_entity_without_a_project_argument() -> None:
 
     await build_agent(FunctionModel(respond)).run("question", deps=make_deps())
 
-    schemas = {tool.name: tool.parameters_json_schema for tool in offered[0].function_tools}
-    assert list(schemas) == ["read_entity"]
-    assert list(schemas["read_entity"]["properties"]) == ["entity_name"]
+    arguments = {tool.name: list(tool.parameters_json_schema["properties"]) for tool in offered[0].function_tools}
+    assert arguments == {
+        "project_overview": [],
+        "read_entity": ["entity_name"],
+        "run_checks": ["check", "entity_name", "full_data"],
+    }
     assert "tool results" in (offered[0].instructions or "")
 
 

@@ -8,7 +8,7 @@ from pydantic_ai.models.openai import OpenAIChatModel, OpenAIChatModelSettings
 from pydantic_ai.providers.openai_compatible import OpenAICompatibleProvider
 
 from backend.app.core.config import settings
-from backend.app.services.advisor.tools import AdvisorDeps, read_entity
+from backend.app.services.advisor.tools import AdvisorDeps, project_overview, read_entity, run_checks
 
 INSTRUCTIONS = """\
 You are the Advisor in Shape Shifter, an application that transforms source data into the SEAD database model.
@@ -58,5 +58,5 @@ def build_agent(model: Model | None = None) -> Agent[AdvisorDeps, str]:
         name="advisor",
         deps_type=AdvisorDeps,
         instructions=INSTRUCTIONS,
-        tools=[read_entity],
+        tools=[project_overview, read_entity, run_checks],
     )
