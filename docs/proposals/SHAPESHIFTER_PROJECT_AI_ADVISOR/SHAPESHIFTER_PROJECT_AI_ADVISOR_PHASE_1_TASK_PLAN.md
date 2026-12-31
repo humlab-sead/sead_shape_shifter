@@ -124,12 +124,12 @@
 **Affected code:** `backend/app/services/advisor/`, `backend/app/models/advisor.py` (`NEW`), `backend/app/api/v1/endpoints/advisor.py` (`NEW`), `backend/app/api/v1/api.py`, `backend/app/main.py::lifespan`.\
 **Dependencies:** Area 2.
 
-* [ ] `T3.1` **Change:** Keep conversations in memory.
+* [x] `T3.1` **Change:** Keep conversations in memory.
   * **Target:** `backend/app/services/advisor/conversation_store.py` (`NEW`).
   * **Implementation:** Follow `LinkExperimentContextStore`: an owner, a project locator, a replaceable clock, a cleanup task, and `start`/`stop` in `lifespan`. Store the Pydantic AI message history, the time of last use, and whether a question is running. Expire a conversation two hours after its last use. Allow 20 questions per conversation.
   * **Constraints:** Treat an unknown, expired, or foreign conversation the same way, so that the response does not show whether it exists. Nothing is written to disk.
   * **Validation:** `V-2`: expiry, extended expiry, another user, another project, the question limit, and cleanup on stop.
-* [ ] `T3.2` **Change:** Run a question in the background.
+* [x] `T3.2` **Change:** Run a question in the background.
   * **Target:** `backend/app/services/advisor/service.py::AdvisorService` and `get_advisor_service` (`NEW`).
   * **Implementation:**
     1. `ask(...)` opens or finds the conversation, creates an operation of type `advisor_question`, starts a task, keeps a reference to it, and returns the operation and conversation IDs.
@@ -141,7 +141,7 @@
     7. Remove a finished operation after 60 seconds if no browser has read it, so that answers do not stay in memory.
   * **Constraints:** Log only the operation ID, tool names, duration, token counts, and exception type. Never log the question, the answer, or exception text. A check that blocks the process delays cancellation until it finishes.
   * **Validation:** `V-2`: success, follow-up question, each failure message, cancellation, a disappeared operation, the slot limit, a second question while one is running, and log output without question or answer text.
-* [ ] `T3.3` **Change:** Add the routes.
+* [x] `T3.3` **Change:** Add the routes.
   * **Target:** `backend/app/api/v1/endpoints/advisor.py` and `backend/app/models/advisor.py` (`NEW`), `backend/app/api/v1/api.py`, `docs/AUTHORIZATION_ROUTE_INVENTORY.md`.
   * **Implementation:**
 
@@ -272,7 +272,7 @@ PY
 |---|---|---|---|
 | 1. Connect to the model with one tool | Done | None | The model calls the tool reliably, so Area 2 can start |
 | 2. Add the other two tools | Done | Area 1 | The model chooses between the three tools correctly, so Area 3 can start |
-| 3. Conversations and routes | Not started | Area 2 | |
+| 3. Conversations and routes | Done | Area 2 | A viewer can ask, follow progress, and cancel through the API, so Area 4 can start |
 | 4. Chat drawer | Not started | Area 3 | |
 | 5. Documentation and staging | Not started | Areas 1–4 | The operator sets the model address |
 
@@ -298,6 +298,17 @@ Area 2, 2027-01-01:
 | `V-5` | Pass again with all three tools: five of five runs described `abundance` correctly. In 23 extra runs with eight other questions, the model used the expected tools, said when a check did not run, and said when a result came from a sample. Answers took 0.4–3.9 seconds |
 | `V-7` | `make lint-changed`, `pyright` for the Advisor package, `make check-layer-imports`, and `make check-doc-links` pass. The full `tests` and `backend/tests` suites pass: 7,110 passed, 73 skipped |
 
+Area 3, 2027-01-01:
+
+| ID | Result |
+|---|---|
+| `V-2` | Pass: 111 tests, of which 41 are new in `test_conversation_store.py` and `test_service.py` |
+| `V-3` | Pass: 13 tests. A viewer asks, reads the answer from the stream, and cancels, and the project folder is unchanged |
+| `V-4` | Pass: 527 tests, including the route inventory with the three new routes |
+| `V-5` | Extra runs through `AdvisorService`, with the project changed between two questions. At first, 3 of 5 follow-up questions about a selected entity were answered from the old text. With the note described below, all 40 follow-up questions in four runs read the project again |
+| `V-7` | `make lint-changed`, `pyright` for the Advisor package, model, routes, and tests, `make check-layer-imports`, and `make check-doc-links` pass. The full `tests` and `backend/tests` suites pass: 7,170 passed, 73 skipped |
+| Extra | With a real `uvicorn` server and a scripted model, a question stopped 0.5 seconds after the client disconnected, and the conversation could be used again. Nginx is not covered; see `V-9` |
+
 ### Differences From The Plan
 
 - `prepare_for_model` also removes the whole value of a credential field in structured data. The text patterns stop at a space or comma and would leave the rest of such a password.
@@ -309,15 +320,24 @@ Area 2, 2027-01-01:
 - The target-model check always covers the whole project, also when an entity is named. That entity's issues come first. An error that stops the check can belong to another entity, so leaving out other entities could hide it.
 - A data check leaves out the structural warnings of other entities, which the service adds to every result.
 - The source of a check that did not run starts with "Could not check" instead of "Checked".
+- The overview and the selected entity that start a question are read with the Advisor's own tools and are listed as sources. A selected entity is also sent with a follow-up question. If it is not saved, the model gets the names of the saved entities.
+- Each follow-up question tells the model that the project may have changed and that it must call the tools again. Without this note, some answers described the project as it was before (`PH1-AC-1`).
+- The time limit starts when a question gets a free slot. Otherwise, a long wait would end with advice to ask a narrower question.
+- A request that the model server rejects, for example because it has too much text, and an unusable response give "The Advisor could not answer this question." Trying again later would not help. A wrong key or model name counts as an unavailable service.
+- A conversation that has reached 20 questions returns `409` with "Start a new chat". Failed and cancelled questions count.
+- The cancel route returns `204` after the question has stopped, or after five seconds. It leaves a finished answer as it is.
+- Progress messages are not written to the debug log, because they can contain text from the model.
+- `AdvisorService` owns the conversation store, so `lifespan` starts and stops the service. Stopping it also cancels running questions.
 
 ### Notes For Later Tasks
 
 - Settings: the model server lists only `low`, `high`, and `max` as reasoning efforts, so `none` and `medium` may be rejected.
 - Instructions: in Area 1 the model sometimes repeated `@value: entities.analysis_entity.keys` instead of naming the columns. In the Area 2 runs it looked the columns up every time, so the instructions are unchanged.
-- `T3.2`: two wrong entity names in a row raise `ToolRetriesExceeded`, which is not a `ModelAPIError`. It belongs to "The Advisor could not answer this question."
-- `T3.2`: an unavailable provider registry raises `ProjectProviderRegistryUnavailable` from a check and ends the question in the same way.
 - `run_checks`: when an error such as an unreadable target-model file stops a structural or target-model check early, the result says that the check ran and lists that error. There may be more problems than the ones listed.
-- `T3.2`: a redirect raises `ModelAPIError`, a failed connection `ModelConnectionError`, and a slow response `ModelTimeoutError`. All are, or derive from, `ModelAPIError`, so catch that one; `ModelHTTPError` alone misses them.
+- `T4.1`: the last event of the stream has `status` `completed`, with `metadata.answer` and `metadata.sources`, or `failed`, with the message for the user in `error`, or `cancelled`. Close the `EventSource` then. Otherwise the browser connects again and gets `404`, because the operation is deleted.
+- `T4.1`: a lost connection stops the question within about half a second, so the browser cannot continue the same stream. The question has to be sent again.
+- `T4.1`: a `404` or `409` response has its message in `detail.message`. For `503`, `detail` is the message itself.
+- `T5.2`: the history contains all earlier tool results, so a long conversation could become too large for the model. The user then sees "The Advisor could not answer this question.", and a new chat helps. This has not been seen in the test runs.
 
 ## Definition Of Done
 
