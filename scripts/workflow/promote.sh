@@ -29,6 +29,7 @@ Usage:
   scripts/workflow/promote.sh <target> prepare
   scripts/workflow/promote.sh <target> publish <pull-request-number>
   scripts/workflow/promote.sh <target> merge <pull-request-number>
+  scripts/workflow/promote.sh main record-validation <pull-request-number> --commit <sha> --validation <text> [--validation <text> ...] [--dry-run]
 
 Targets:
   staging             Promote dev into staging.
@@ -39,6 +40,9 @@ Commands:
                       description to the PR on GitHub. Review or edit it there.
   publish <number>    Verify provenance again and mark the PR ready for review.
                       Keeps the description as it is on GitHub.
+  record-validation   Replace the main promotion PR's Validation section with the
+                      tested staging commit and supplied check results. Does not
+                      run checks or merge. Use --dry-run to preview the description.
   merge <number>      Merge the PR with a merge commit once its checks pass. For main,
                       the description must name the staging commit; after merging, the
                       command waits for the Release workflow and merges main back into dev.
@@ -182,6 +186,123 @@ publish_promotion() {
   printf 'After required reviews and checks pass, merge with: %s %s merge %s\n' "$cli_path" "$target_branch" "$pull_request_number"
 }
 
+record_validation_promotion() {
+  local pull_request_number="$1"
+  shift
+  [[ "$target_branch" == "main" ]] || die "record-validation is only available for promotions into main."
+
+  local commit="" dry_run=false
+  local -a validation_lines=()
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --commit)
+        [[ $# -ge 2 && "$2" != --* && -z "$commit" ]] || die "Provide --commit once with a staging commit."
+        commit="${2,,}"
+        shift 2
+        ;;
+      --validation)
+        [[ $# -ge 2 && "$2" != --* ]] || die "Provide a result after each --validation."
+        [[ "$2" =~ [^[:space:]] && "$2" != *$'\n'* && "$2" != *$'\r'* ]] \
+          || die "Each --validation result must be a non-empty single line."
+        validation_lines+=("$2")
+        shift 2
+        ;;
+      --dry-run)
+        dry_run=true
+        shift
+        ;;
+      *) die "Unknown record-validation option: $1" ;;
+    esac
+  done
+  [[ "$commit" =~ ^[0-9a-f]{7,40}$ ]] || die "Provide --commit as 7 to 40 hexadecimal characters."
+  [[ ${#validation_lines[@]} -gt 0 ]] || die "Provide at least one --validation result."
+
+  read_promotion "$pull_request_number"
+  [[ "${head_oid:0:${#commit}}" == "$commit" ]] \
+    || die "Commit ${commit} does not match the current staging commit ${head_oid}."
+
+  local body updated_body current_head current_body
+  body="$(gh pr view "$pull_request_number" --repo "$repository" --json body --template '{{.body}}' && printf '\034')" \
+    || die "Could not read the description of PR #${pull_request_number}."
+  body="${body%$'\034'}"
+  updated_body="$(
+    # The Python program is passed literally; its backticks are Markdown.
+    # shellcheck disable=SC2016
+    printf '%s' "$body" | "$python" -c '
+import re
+import sys
+
+body = sys.stdin.buffer.read().decode("utf-8")
+lines = body.splitlines(keepends=True)
+headings = []
+fence = None
+in_comment = False
+for index, line in enumerate(lines):
+    content = line.rstrip("\r\n")
+    marker = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)\Z", content)
+    if fence:
+        if marker and marker[1][0] == fence[0] and len(marker[1]) >= len(fence) and not marker[2].strip():
+            fence = None
+        continue
+    if marker and not in_comment:
+        fence = marker[1]
+        continue
+    visible = ""
+    while content:
+        if in_comment:
+            _, delimiter, content = content.partition("-->")
+            if not delimiter:
+                break
+            in_comment = False
+        else:
+            before, delimiter, content = content.partition("<!--")
+            visible += before
+            if not delimiter:
+                break
+            in_comment = True
+    content = visible
+    heading = re.match(r"^ {0,3}(#{1,2})[ \t]+(.+?)[ \t]*\Z", content)
+    if heading:
+        title = re.sub(r"[ \t]+#+[ \t]*\Z", "", heading[2]).strip()
+        headings.append((index, heading[1], title))
+
+matches = [(index, level) for index, level, title in headings if level == "##" and title == "Validation"]
+if len(matches) != 1:
+    sys.exit("PR description must contain exactly one ## Validation heading.")
+start = matches[0][0]
+end = next((index for index, _, _ in headings if index > start), len(lines))
+newline = "\r\n" if lines[start].endswith("\r\n") else "\n"
+header = lines[start] if lines[start].endswith("\n") else lines[start] + newline
+section = header + newline + f"- Staging commit: `{sys.argv[1]}`" + newline
+section += "".join(f"- {result}{newline}" for result in sys.argv[2:])
+if end < len(lines):
+    section += newline
+sys.stdout.buffer.write(("".join(lines[:start]) + section + "".join(lines[end:])).encode("utf-8"))
+' "$head_oid" "${validation_lines[@]}" && printf '\034'
+  )" || die "Could not prepare the Validation section of PR #${pull_request_number}."
+  updated_body="${updated_body%$'\034'}"
+
+  current_head="$(gh pr view "$pull_request_number" --repo "$repository" --json headRefOid --jq .headRefOid)" \
+    || die "Could not recheck the staging commit of PR #${pull_request_number}."
+  [[ "$current_head" == "$head_oid" ]] || die "The staging commit changed; test the new commit and try again."
+  if [[ "$dry_run" == "true" ]]; then
+    printf '%s\n' "$updated_body"
+    return
+  fi
+
+  current_body="$(gh pr view "$pull_request_number" --repo "$repository" --json body --template '{{.body}}' && printf '\034')" \
+    || die "Could not recheck the description of PR #${pull_request_number}."
+  current_body="${current_body%$'\034'}"
+  [[ "$current_body" == "$body" ]] || die "The PR description changed; review it and try again."
+  printf '%s' "$updated_body" | gh pr edit "$pull_request_number" --repo "$repository" --body-file - \
+    || die "Could not update the description of PR #${pull_request_number}."
+  current_head="$(gh pr view "$pull_request_number" --repo "$repository" --json headRefOid --jq .headRefOid)" \
+    || die "The description was updated, but the staging commit could not be rechecked."
+  [[ "$current_head" == "$head_oid" ]] \
+    || die "The description was updated for ${head_oid}, but staging changed; test and record the new commit."
+  printf 'Recorded validation for staging commit %s in PR #%s. No checks were run.\n' "$head_oid" "$pull_request_number"
+}
+
 # Wait for the release that the merge started, then bring its commit back to dev.
 release_and_back_merge() {
   local pull_request_number="$1"
@@ -261,6 +382,11 @@ main() {
     publish | merge)
       [[ $# -eq 2 ]] || die "Usage: ${cli_path} ${target_branch} $1 <pull-request-number>"
       "$1_promotion" "$2"
+      ;;
+    record-validation)
+      [[ $# -ge 2 ]] || die "Usage: ${cli_path} main record-validation <pull-request-number> --commit <sha> --validation <text>"
+      shift
+      record_validation_promotion "$@"
       ;;
     *)
       usage >&2

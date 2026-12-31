@@ -5,6 +5,7 @@ Shape Shifter and SEAD Authority Service keep identical copies of this file.
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -51,9 +52,25 @@ elif args[:2] == ["pr", "create"]:
 elif args[:2] == ["pr", "view"] and "state" in option("--json"):
     print("\\t".join(["OPEN", state["base"], state["head"], state["draft"], state["head_oid"]]))
 elif args[:2] == ["pr", "view"] and option("--json") == "body":
-    print(state["body"])
+    body = state["body"]
+    if "body_after_read" in state:
+        state["body"] = state.pop("body_after_read")
+        Path(os.environ["FAKE_GH_STATE"]).write_text(json.dumps(state), encoding="utf-8")
+    if "--template" in args:
+        sys.stdout.write(body)
+    else:
+        print(body)
+elif args[:2] == ["pr", "view"] and option("--json") == "headRefOid":
+    print(state.get("head_before_edit", state["head_oid"]))
 elif args[:2] == ["pr", "view"] and option("--json") == "mergeCommit":
     print("merge-commit-oid")
+elif args[:2] == ["pr", "edit"]:
+    if state.get("edit_exit", 0):
+        sys.exit(state["edit_exit"])
+    state["body"] = sys.stdin.buffer.read().decode("utf-8")
+    if "head_after_edit" in state:
+        state["head_oid"] = state["head_after_edit"]
+    Path(os.environ["FAKE_GH_STATE"]).write_text(json.dumps(state), encoding="utf-8")
 elif args[:2] == ["pr", "checks"]:
     sys.exit(state["checks_exit"])
 elif args[:2] == ["run", "list"]:
@@ -125,7 +142,8 @@ def sandbox_fixture(tmp_path: Path) -> Sandbox:
     (work / SCRIPT).parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(REPO_ROOT / SCRIPT, work / SCRIPT)
     for stub, name in STUBS.items():
-        _executable(work / stub, f'#!/bin/sh\necho "{name} $*" >> "$CALL_LOG"\n')
+        python_call = f'if [ "$1" = "-c" ]; then exec {shlex.quote(sys.executable)} "$@"; fi\n' if name == "description" else ""
+        _executable(work / stub, f'#!/bin/sh\n{python_call}echo "{name} $*" >> "$CALL_LOG"\n')
     return Sandbox(work, state_path, log, env)
 
 
@@ -190,3 +208,117 @@ def test_merge_into_main_is_refused(sandbox: Sandbox, problem: dict[str, Any]) -
 
     assert result.returncode != 0
     assert not sandbox.calls("gh pr merge")
+
+
+def test_record_validation_replaces_only_the_section(sandbox: Sandbox) -> None:
+    before = "## Summary\n\n```markdown\n## Validation\n```\n\n<!--\n## Validation\n-->\n\nKeep this.\n\n"
+    after = "## Upgrade notes\n\nKeep these too.\n\n"
+    sandbox.pull_request(body=before + "## Validation\n\nOld result. <!--\n## Not a heading\n-->\n```\n## Not a heading\n```\n\n" + after)
+
+    result = sandbox.run(
+        "main", "record-validation", "7", "--commit", "abc1234", "--validation", "pytest: passed", "--validation", "Smoke: passed"
+    )
+
+    assert result.returncode == 0, result.stderr
+    body = json.loads(sandbox.state_path.read_text(encoding="utf-8"))["body"]
+    assert body == (before + f"## Validation\n\n- Staging commit: `{STAGING_HEAD}`\n- pytest: passed\n- Smoke: passed\n\n" + after)
+    assert "No checks were run" in result.stdout
+    assert len(sandbox.calls("gh pr edit")) == 1
+    assert not sandbox.calls("gh pr checks")
+    assert not sandbox.calls("gh pr merge")
+
+
+def test_record_validation_preserves_other_sections_and_line_endings(sandbox: Sandbox) -> None:
+    sandbox.pull_request(body="## Summary\r\n\r\nMås.\r\n\r\n## Validation\r\n\r\nOld.\r\n\r\n## Notes\r\n\r\nUnchanged.\r\n")
+
+    result = sandbox.run("main", "record-validation", "7", "--commit", "abc1234", "--validation", r"C:\tests: passed")
+
+    assert result.returncode == 0, result.stderr
+    body = json.loads(sandbox.state_path.read_text(encoding="utf-8"))["body"]
+    assert body == (
+        "## Summary\r\n\r\nMås.\r\n\r\n"
+        f"## Validation\r\n\r\n- Staging commit: `{STAGING_HEAD}`\r\n- C:\\tests: passed\r\n\r\n"
+        "## Notes\r\n\r\nUnchanged.\r\n"
+    )
+
+
+def test_record_validation_dry_run_does_not_edit(sandbox: Sandbox) -> None:
+    sandbox.pull_request(body="## Validation\n\nNot verified.\n")
+
+    result = sandbox.run("main", "record-validation", "7", "--commit", STAGING_HEAD, "--validation", "Smoke: passed", "--dry-run")
+
+    assert result.returncode == 0, result.stderr
+    assert f"- Staging commit: `{STAGING_HEAD}`" in result.stdout
+    assert "- Smoke: passed" in result.stdout
+    assert not sandbox.calls("gh pr edit")
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ("main", "record-validation", "7", "--commit", "bad", "--validation", "passed"),
+        ("main", "record-validation", "7", "--commit", "9999999", "--validation", "passed"),
+        ("main", "record-validation", "7", "--commit", "abc1234"),
+        ("main", "record-validation", "7", "--commit", "abc1234", "--validation", " "),
+        ("main", "record-validation", "7", "--commit", "abc1234", "--validation", "passed\n## Summary"),
+        ("main", "record-validation", "7", "--commit", "abc1234", "--commit", "abc1234", "--validation", "passed"),
+        ("staging", "record-validation", "7", "--commit", "abc1234", "--validation", "passed"),
+    ],
+)
+def test_record_validation_rejects_invalid_input(sandbox: Sandbox, arguments: tuple[str, ...]) -> None:
+    sandbox.pull_request(body="## Validation\n\nNot verified.\n")
+
+    result = sandbox.run(*arguments)
+
+    assert result.returncode != 0
+    assert not sandbox.calls("gh pr edit")
+
+
+@pytest.mark.parametrize("body", ["## Summary\n\nNo validation.\n", "## Validation\n\nOne.\n\n## Validation\n\nTwo.\n"])
+def test_record_validation_rejects_missing_or_ambiguous_section(sandbox: Sandbox, body: str) -> None:
+    sandbox.pull_request(body=body)
+
+    result = sandbox.run("main", "record-validation", "7", "--commit", "abc1234", "--validation", "passed")
+
+    assert result.returncode != 0
+    assert "exactly one ## Validation heading" in result.stderr
+    assert not sandbox.calls("gh pr edit")
+
+
+def test_record_validation_stops_if_staging_changes_before_edit(sandbox: Sandbox) -> None:
+    sandbox.pull_request(body="## Validation\n\nNot verified.\n", head_before_edit="9999999" + STAGING_HEAD[7:])
+
+    result = sandbox.run("main", "record-validation", "7", "--commit", "abc1234", "--validation", "passed")
+
+    assert result.returncode != 0
+    assert "staging commit changed" in result.stderr
+    assert not sandbox.calls("gh pr edit")
+
+
+def test_record_validation_stops_if_description_changes_before_edit(sandbox: Sandbox) -> None:
+    sandbox.pull_request(body="## Validation\n\nNot verified.\n", body_after_read="## Validation\n\nSomeone updated this.\n")
+
+    result = sandbox.run("main", "record-validation", "7", "--commit", "abc1234", "--validation", "passed")
+
+    assert result.returncode != 0
+    assert "PR description changed" in result.stderr
+    assert not sandbox.calls("gh pr edit")
+
+
+def test_record_validation_reports_staging_change_after_edit(sandbox: Sandbox) -> None:
+    sandbox.pull_request(body="## Validation\n\nNot verified.\n", head_after_edit="9999999" + STAGING_HEAD[7:])
+
+    result = sandbox.run("main", "record-validation", "7", "--commit", "abc1234", "--validation", "passed")
+
+    assert result.returncode != 0
+    assert "description was updated" in result.stderr
+    assert len(sandbox.calls("gh pr edit")) == 1
+
+
+def test_record_validation_reports_edit_failure(sandbox: Sandbox) -> None:
+    sandbox.pull_request(body="## Validation\n\nNot verified.\n", edit_exit=1)
+
+    result = sandbox.run("main", "record-validation", "7", "--commit", "abc1234", "--validation", "passed")
+
+    assert result.returncode != 0
+    assert "Could not update" in result.stderr
