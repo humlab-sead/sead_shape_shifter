@@ -24,8 +24,8 @@ from src.target_model.conformance import TargetModelConformanceValidator
 from src.target_model.models import TargetModel
 
 
-@pytest.fixture(scope="module")
-def standard_model() -> TargetModel:
+@pytest.fixture(scope="module", name="standard_model")
+def _standard_model() -> TargetModel:
     path = Path(__file__).resolve().parents[3] / "resources" / "target_models" / "sead_standard_model.yml"
     return TargetModel.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
 
@@ -142,7 +142,7 @@ def test_standard_model_dataset_allows_optional_foreign_key_values(standard_mode
             frame[column] = None
     table = make_planned_table("dataset", frame, [PlannedRowAction.ALLOCATE])
 
-    assert known_required_value_diagnostics([table], standard_model) == []
+    assert not known_required_value_diagnostics([table], standard_model)
 
 
 @pytest.mark.parametrize("column", ["data_type_id", "submission_id"])
