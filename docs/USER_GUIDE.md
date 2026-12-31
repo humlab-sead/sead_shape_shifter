@@ -878,6 +878,10 @@ You need:
 8. Adjust **Match Thresholds** if needed. The **Review Threshold** marks rows that need attention. The **Auto-accept Threshold** is kept for compatibility and does not accept candidates on its own.
 9. Select **Save**.
 
+For a remote type that serves `source_language`, you can map that property to a source column containing language codes,
+such as `sv`. The service must have translation enabled for that type. If the service operator removes the translation
+setting, remove this property mapping before matching again; the service will no longer declare it.
+
 The specification is saved in the project folder as `shapeshifter.reconciliation.yml`, alongside `shapeshifter.yml`.
 
 To enter the same content as raw YAML, use the **YAML** tab inside the specification dialog, or the project's **Reconciliation → YAML** tab.
@@ -908,7 +912,7 @@ Select the **Reconcile & Review** button on the specification row, then **Find C
 
 ## How Mappings Are Stored
 
-Applied ID links and manual overrides are persisted in a **mapping sidecar file** (`shapeshifter.mapping.yml`) stored alongside `shapeshifter.yml`. This file is the source of truth for links applied during normalization. Review choices are held separately in `shapeshifter.reconciliation.yml` and do not become applied links merely by being accepted there. The candidates found by matching are cached in the project's `.cache/candidates/` folder; if that folder is deleted, run **Find Candidates** again. This brings back candidates only for rows without a decision. Accepted, rejected, and local-only rows keep their decisions but stay without candidates until you select **Clear decision** and run **Find Candidates** again.
+Applied ID links and manual overrides are persisted in a **mapping sidecar file** (`shapeshifter.mapping.yml`) stored alongside `shapeshifter.yml`. This file is the source of truth for links applied during normalization. Review choices are held separately in `shapeshifter.reconciliation.yml` and do not become applied links merely by being accepted there. The candidates, translated search terms, and matching errors are cached in the project's `.cache/candidates/` folder; deleting that folder removes this search information but not the saved decisions. Run **Find Candidates** again to restore search information for rows without a decision. Accepted, rejected, and local-only rows keep their decisions but stay without candidates until you select **Clear decision** and run **Find Candidates** again.
 
 Shape Shifter blocks renaming an entity that has a mapping entry, including an entry with no links. Ask a project maintainer to move or remove that entry before renaming the entity.
 
@@ -964,6 +968,12 @@ Point at a column header or a cut-off value to read it. Columns are sized to the
 ### Use the review controls
 
 The decision pane beside the grid shows the selected row. Its header shows the row's label and key, with an **Unsaved** chip while the row has a staged decision.
+
+For a translated search, the pane shows the source and target languages and the English search terms, even when no candidates
+were found. The **Score from** column identifies the English term that supplied a candidate's score, or says **Original label**
+when the score came from the original label. A term explains the score, not every way the candidate was found, and does not
+accept the candidate. If the service omits a query, the pane shows an error for that row instead of old candidates.
+After you save a decision for the row, the old search error is no longer shown.
 
 | Control | What it does |
 |---|---|

@@ -74,7 +74,7 @@
 - a dump of S. One can be made at any time to build faster, but nothing depends on it
 - production
 
-**Affected:** `sead_change_control` (`sead_model/`, `archaeobotany/`, `bugs/`, all plans, documentation), this folder, and `sead_staging`. The target model and [columns.csv](../../sead/columns.csv) do not record defaults, so they do not change.
+**Affected:** `sead_change_control` (`sead_model/`, `archaeobotany/`, `bugs/`, all plans, documentation), this folder, and `sead_staging`. The target model and [columns.csv](../../../sead/columns.csv) do not record defaults, so they do not change.
 
 **Must keep working:** builds from `empty`; IDs that SEAD assigns in child tables; the services that use staging.
 
@@ -403,7 +403,7 @@
 | `V-7` | Later change request (`VM-10`) | The commands below | `PH5-AC-5` | On `sead_staging_s2`: exit status 0 and one more row in `sqitch.changes`. On `sead_staging_rstop`, the build of `T3.5` in which `CR_s` stops: Sqitch reports the missing required change. `sead_staging_before_crs` cannot be used, because it has the replaced `@2027.01` tag | 2026-12-26, commit `dcbe4a17`: passed on `sead_staging_s2`. Refused with `Missing required change` on `sead_staging_rstop`, the build in which `CR_s` had stopped |
 | `V-8` | The freeze held | Run `V-2` of the [phase 4 plan](SEAD_IDENTITY_CUTOVER_PHASE_4_TASK_PLAN.md#validation-and-testing) on staging into a new file, then its comparison with `start_staging.csv` | `T2.1` and `T4.2` precondition | No output | 2026-12-26, before the export of M: no difference. Repeat right before `T4.2` 2026-12-27, right before `T4.2`: no difference |
 | `V-9` | Services after the deployment | Open each service that uses staging and read one site. `GET /identity/capabilities` on the Authority Service answers | Existing behavior | Every service works | 2026-12-27, after `T4.2` (`a1bb5dc2`): the staging site, PostgREST, the query API and the JSON API answered, and PostgREST returned site 1 with the UUID in M. The Authority Service answered `/identity/capabilities` and showed site 1 on its local port. Its public name serves a certificate for another name |
-| `V-10` | Release and records | The hash of M in the release tag equals the record; `lychee --offline --no-progress --root-dir . docs/proposals/CUTOVER_AND_DEPLOYMENT/*.md docs/proposals/CUTOVER_AND_DEPLOYMENT/starting_point/*.md` from the `sead_shape_shifter` root; review the record for addresses, ports, user names and row contents | All criteria | Equal; 0 errors; none found | 2026-12-26: links pass. 2026-12-27: M at the tag `@2027.01` has the recorded hash; links pass; the review of the records found no address, port or row contents of a real server |
+| `V-10` | Release and records | The hash of M in the release tag equals the record; `lychee --offline --no-progress --root-dir . docs/proposals/done/CUTOVER_AND_DEPLOYMENT/*.md docs/proposals/done/CUTOVER_AND_DEPLOYMENT/starting_point/*.md` from the `sead_shape_shifter` root; review the record for addresses, ports, user names and row contents | All criteria | Equal; 0 errors; none found | 2026-12-26: links pass. 2026-12-27: M at the tag `@2027.01` has the recorded hash; links pass; the review of the records found no address, port or row contents of a real server |
 
 Passwords come from `~/.pgpass`. Run the commands from this folder unless stated otherwise. Connections are written as `psql` connection strings:
 

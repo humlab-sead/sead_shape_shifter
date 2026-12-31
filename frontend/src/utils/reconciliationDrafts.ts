@@ -2,7 +2,8 @@
  * Builds and reads the decisions staged in the browser before a batch save.
  */
 
-import { rowKey } from '@/utils/reconciliationReview'
+import { sourceColumns } from '@/utils/reconciliationInfo'
+import { rowKey, sourceValue } from '@/utils/reconciliationReview'
 import type {
   CuratedValues,
   CurationColumnOption,
@@ -39,7 +40,7 @@ export function emptyRowDraft(): WorkspaceRowDraft {
  */
 export function displayedValuesFor(row: ReconciliationPreviewRow): Record<string, unknown> {
   const values: Record<string, unknown> = {}
-  for (const [column, value] of Object.entries(row)) {
+  for (const [column, value] of sourceColumns(row)) {
     if (STATUS_FIELDS.has(column)) continue
     if (value === null || ['string', 'number', 'boolean'].includes(typeof value)) {
       values[column] = value
@@ -124,7 +125,7 @@ export function otherNewNames(
         ? values[nameColumn.name]
         : staged
           ? staged.displayedValues[nameColumn.name]
-          : (row.curation_source_values?.[nameColumn.name] ?? row[nameColumn.name])
+          : (row.curation_source_values?.[nameColumn.name] ?? sourceValue(row, nameColumn.name))
     if (typeof value === 'string' && value !== '') names.push(value)
   }
   for (const [key, draft] of Object.entries(drafts)) {

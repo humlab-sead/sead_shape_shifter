@@ -2,11 +2,12 @@
 
 ## Status
 
-- Approved 2026-12-19 by Roger Mähler; not implemented
+- **Superseded 2026-12-29** by the [Arbodat proposal](../../ENABLE_ARBODAT_PROJECTS/ENABLE_ARBODAT_PROJECTS.md) and the [project delivery checklist](../../../PROJECT_DELIVERY_CHECKLIST.md). Do not follow the steps or prerequisites below; several are out of date
+- Approved 2026-12-19 by Roger Mähler
 - Scope: a per-project checklist for using a provider-schema scope in production; no application code
 - Goal: enable projects one at a time, with a recorded check for each
 
-Related: [cutover proposal](SEAD_IDENTITY_CUTOVER.md) (this checklist is its gate 8 and phase 8 of the [phase plan](SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md)) and the completed [provider scope proposal](../done/PROJECT_DATA_PROVIDER_SCOPE/PROJECT_DATA_PROVIDER_SCOPE.md).
+Related: [cutover proposal](SEAD_IDENTITY_CUTOVER.md) (this checklist was its gate 8 and phase 8 of the [phase plan](SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md)) and the completed [provider scope proposal](../PROJECT_DATA_PROVIDER_SCOPE/PROJECT_DATA_PROVIDER_SCOPE.md).
 
 ## Summary
 
@@ -91,29 +92,7 @@ Step 1 approval still applies to both pairs.
 
 ### Project overview
 
-| Project                           | Status      | Notes |
-|-----------------------------------|-------------|-------|
-| arbodat-taxa                      | Completed   |       |
-| rebecka-arbodat-2                 | Completed   |       |
-| Athena_Ceramics                   | Not started |       |
-| Riia-PetterLarrsonsDatasets       | Not started |       |
-| Victoria-pilot-bone-data          | Not started |       |
-| living_trees_gothenburg_stockholm | In progress |       |
-| lund_archaeology                  | In progress |       |
-| lund_living_trees                 | In progress |       |
-| riia-glykou_et_al_2021            | In progress |       |
-| Strucke_zenodo_v3                 | In progress |       |
-
-#### Test projects, or old copies
-
-| Project                      | Notes                 |
-|------------------------------|-----------------------|
-| arbodat-rebecka              | Copy of Arbodat pilot |
-| Riia_copy_Brunos-Strucke     | Copy of early Strucke |
-| Athena_copy__Brunos-Strucke  | Copy of early Strucke |
-| Strucke_zenodo_v3_MS         | Copy of early Strucke |
-| Victoria_copy_Brunos-Strucke | Copy of early Strucke |
-| copy_strucke_MS              | Copy of early Strucke |
+Moved to the [checklist](../../../PROJECT_DELIVERY_CHECKLIST.md#projects).
 
 ## Alternatives Considered
 

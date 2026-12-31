@@ -11,7 +11,7 @@ import yaml
 from backend.app import models as dto
 from backend.app.exceptions import DependencyError, ResourceConflictError, ResourceNotFoundError, ValidationError
 from backend.app.mappers.reconciliation_mapper import ReconciliationMapper
-from backend.app.models.reconciliation import DecisionDraft, ReconciliationRowError
+from backend.app.models.reconciliation import DecisionDraft, ReconciliationQueryResult, ReconciliationRowError, ReconciliationTranslation
 from backend.app.models.shapeshift import PreviewResult
 from backend.app.services.project_service import ProjectService
 from backend.app.services.reconciliation import ReconciliationQueryService, ReconciliationService
@@ -471,6 +471,20 @@ class TestReconciliationQueryService:
         assert result.key_mapping["q0"] == "SITE001"
         assert result.key_mapping["q1"] == "SITE002"
 
+    def test_create_maps_source_language_from_its_own_column(self, sample_entity_spec):
+        sample_entity_spec.metadata.property_mappings = {"source_language": "source_language_code"}
+        source = ResolvedSourceRows(
+            local_key="site_code",
+            rows=[{"site_code": "A", "site_name": "härd", "source_language_code": "sv"}],
+        )
+        result = ReconciliationQueryService().create("site_name", sample_entity_spec, 3, source, "feature_type")
+        assert result.queries["q0"].to_dict() == {
+            "query": "härd",
+            "type": "feature_type",
+            "limit": 3,
+            "properties": [{"pid": "source_language", "v": "sv"}],
+        }
+
     def test_create_skips_rows_with_all_none_keys(self, sample_entity_spec):
         """Test create skips rows where target field is None."""
         service = ReconciliationQueryService()
@@ -711,7 +725,9 @@ class TestReconciliationService:
         with patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock()) as mock_source:
             mock_source.return_value = ResolvedSourceRows(rows=source_data, local_key="site_code")
 
-            reconciliation_service.reconciliation_client.reconcile_batch.return_value = {"q0": candidates}  # type: ignore
+            reconciliation_service.reconciliation_client.reconcile_batch.return_value = {
+                "q0": ReconciliationQueryResult(candidates=candidates)
+            }
 
             # Create empty config file with v2 format in nested project structure
             project_dir = tmp_path / "test"
@@ -768,7 +784,9 @@ class TestReconciliationService:
 
         with patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock()) as mock_source:
             mock_source.return_value = ResolvedSourceRows(rows=source_data, local_key="site_code")
-            reconciliation_service.reconciliation_client.reconcile_batch.return_value = {"q0": candidates}  # type: ignore
+            reconciliation_service.reconciliation_client.reconcile_batch.return_value = {
+                "q0": ReconciliationQueryResult(candidates=candidates)
+            }
 
             # Create config in nested structure
             project_dir = tmp_path / "test"
@@ -816,7 +834,9 @@ class TestReconciliationService:
 
         with patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock()) as mock_source:
             mock_source.return_value = ResolvedSourceRows(rows=source_data, local_key="site_code")
-            reconciliation_service.reconciliation_client.reconcile_batch.return_value = {"q0": candidates}
+            reconciliation_service.reconciliation_client.reconcile_batch.return_value = {
+                "q0": ReconciliationQueryResult(candidates=candidates)
+            }
 
             # Create config in nested structure
             project_dir = tmp_path / "test"
@@ -857,7 +877,7 @@ class TestReconciliationService:
 
         with patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock()) as mock_source:
             mock_source.return_value = ResolvedSourceRows(rows=source_data, local_key="site_code")
-            reconciliation_service.reconciliation_client.reconcile_batch.return_value = {"q0": []}
+            reconciliation_service.reconciliation_client.reconcile_batch.return_value = {"q0": ReconciliationQueryResult(candidates=[])}
 
             # Create config in nested structure
             project_dir = tmp_path / "test"
@@ -1078,7 +1098,9 @@ class TestReconciliationService:
 
         async def respond(queries):
             return {
-                query_id: [dto.ReconciliationCandidate(id="https://w3id.org/sead/id/site/123", name="Same", score=100.0)]
+                query_id: ReconciliationQueryResult(
+                    candidates=[dto.ReconciliationCandidate(id="https://w3id.org/sead/id/site/123", name="Same", score=100.0)]
+                )
                 for query_id in queries
             }
 
@@ -1127,7 +1149,9 @@ class TestReconciliationService:
             local_key="site_code",
             rows=[{"site_code": key, "site_name": "Same"} for key in ("A", "B", "C", "D")],
         )
-        mock_recon_client.reconcile_batch.return_value = {"q3": [dto.ReconciliationCandidate(id="new", name="New", score=100.0)]}
+        mock_recon_client.reconcile_batch.return_value = {
+            "q3": ReconciliationQueryResult(candidates=[dto.ReconciliationCandidate(id="new", name="New", score=100.0)])
+        }
         with patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock(return_value=source)):
             result = await reconciliation_service.auto_reconcile_entity("rerun", "site", "site_name", sample_entity_spec)
             result = await reconciliation_service.auto_reconcile_entity("rerun", "site", "site_name", sample_entity_spec)
@@ -1176,7 +1200,7 @@ class TestReconciliationService:
                 "reviewed",
                 candidate_id="https://w3id.org/sead/id/site/101",
             )
-            return {"q0": [dto.ReconciliationCandidate(id="new", name="New", score=100.0)]}
+            return {"q0": ReconciliationQueryResult(candidates=[dto.ReconciliationCandidate(id="new", name="New", score=100.0)])}
 
         mock_recon_client.reconcile_batch.side_effect = respond
         source = ResolvedSourceRows(local_key="site_code", rows=[{"site_code": "A", "site_name": "Same"}])
@@ -1204,7 +1228,9 @@ class TestReconciliationService:
                 version="3.0", service_url="http://localhost:8000", entities={"site": {"site_name": sample_entity_spec}}
             ),
         )
-        mock_recon_client.reconcile_batch.return_value = {"q1": [dto.ReconciliationCandidate(id="new", name="New", score=100.0)]}
+        mock_recon_client.reconcile_batch.return_value = {
+            "q1": ReconciliationQueryResult(candidates=[dto.ReconciliationCandidate(id="new", name="New", score=100.0)])
+        }
         source = ResolvedSourceRows(local_key="site_code", rows=[{"site_code": key, "site_name": "Same"} for key in ("A", "B")])
         with patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock(return_value=source)):
             await reconciliation_service.auto_reconcile_entity("damaged", "site", "site_name", sample_entity_spec)
@@ -1301,6 +1327,16 @@ class TestReconciliationService:
                 {"old_property": "site_name"},
                 ValidationError,
             ),
+            (
+                {
+                    "defaultTypes": [{"id": "feature_type"}],
+                    "reconciliation": {"supportedTypes": ["feature_type"]},
+                    "extend": {"property_settings": []},
+                },
+                "feature_type",
+                {"source_language": "source_language_code"},
+                ValidationError,
+            ),
             ({"defaultTypes": [{"id": "site"}]}, "site", {}, DependencyError),
         ],
     )
@@ -1356,7 +1392,9 @@ class TestReconciliationService:
     ):
         sample_entity_spec.metadata.remote.service_type = "feature_type"
         sample_entity_spec.metadata.property_mappings = {}
-        mock_recon_client.reconcile_batch.return_value = {"q0": [dto.ReconciliationCandidate(id="feature/25", name="Trench", score=100)]}
+        mock_recon_client.reconcile_batch.return_value = {
+            "q0": ReconciliationQueryResult(candidates=[dto.ReconciliationCandidate(id="feature/25", name="Trench", score=100)])
+        }
         source_data = ResolvedSourceRows(rows=[{"site_code": "FT-1"}], local_key="site_code")
 
         with patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock(return_value=source_data)):
@@ -1414,7 +1452,7 @@ class TestReconciliationService:
         catalog = project_dir / "shapeshifter.reconciliation.yml"
         catalog.write_text("version: '2.0'\nentities: {site: {site_name: {mapping: []}}}\n", encoding="utf-8")
         source = ResolvedSourceRows(rows=[{"site_code": "A", "site_name": "Same"}], local_key="site_code")
-        mock_recon_client.reconcile_batch.return_value = {"q0": []}
+        mock_recon_client.reconcile_batch.return_value = {"q0": ReconciliationQueryResult(candidates=[])}
         with patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock(return_value=source)):
             result = await reconciliation_service.auto_reconcile_entity("old", "site", "site_name", sample_entity_spec)
         assert result.total == result.proposed == result.unmatched == 1
@@ -2325,10 +2363,167 @@ class TestReviewWithoutCatalogEntry:
         service.catalog_manager.candidate_cache("bare").replace("site", "site_name", {key: [candidate]})
 
     @pytest.mark.asyncio
+    async def test_preview_keeps_source_columns_separate_from_translation(
+        self, reconciliation_service, sample_entity_spec, mock_recon_client
+    ):
+        self._save_spec(reconciliation_service, sample_entity_spec)
+        source = ResolvedSourceRows(
+            local_key="site_code",
+            rows=[
+                {"site_code": "A", "site_name": "härd", "translation": "source translation", "reconciliation_metadata": "source metadata"}
+            ],
+        )
+        translation = ReconciliationTranslation(source_language="sv", target_language="en", terms=["hearth"])
+        mock_recon_client.reconcile_batch.return_value = {"q0": ReconciliationQueryResult(candidates=[], translation=translation)}
+
+        with (
+            patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock(return_value=source)),
+            patch.object(reconciliation_service, "_resolve_curation_target_model", return_value=None),
+        ):
+            before = (await reconciliation_service.get_reconciliation_preview("bare", "site", "site_name"))[0]
+            assert before["translation"] == "source translation"
+            assert before["reconciliation_metadata"]["source_value"] == "source metadata"
+            await reconciliation_service.auto_reconcile_entity("bare", "site", "site_name", sample_entity_spec)
+            after = (await reconciliation_service.get_reconciliation_preview("bare", "site", "site_name"))[0]
+
+        assert after["translation"] == "source translation"
+        assert after["reconciliation_metadata"] == {"source_value": "source metadata", "translation": translation.model_dump()}
+
+    @pytest.mark.asyncio
+    async def test_manual_decision_hides_cached_omission_after_reload_and_rerun(
+        self, reconciliation_service, sample_entity_spec, mock_recon_client
+    ):
+        self._save_spec(reconciliation_service, sample_entity_spec)
+        mock_recon_client.reconcile_batch.return_value = {}
+        source = self._source("A")
+        with (
+            patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock(return_value=source)),
+            patch.object(reconciliation_service, "_resolve_curation_target_model", return_value=None),
+        ):
+            await reconciliation_service.auto_reconcile_entity("bare", "site", "site_name", sample_entity_spec)
+            before = (await reconciliation_service.get_reconciliation_preview("bare", "site", "site_name"))[0]
+            assert before["errors"] == ["Matching service omitted query result"]
+            await reconciliation_service.save_decision_batch(
+                "bare", "site", "site_name", [DecisionDraft(local_key_value="A", status="rejected")]
+            )
+            after = (await reconciliation_service.get_reconciliation_preview("bare", "site", "site_name"))[0]
+            await reconciliation_service.auto_reconcile_entity("bare", "site", "site_name", sample_entity_spec)
+            rerun = (await reconciliation_service.get_reconciliation_preview("bare", "site", "site_name"))[0]
+
+        assert (after["status"], after["errors"]) == ("rejected", [])
+        assert (rerun["status"], rerun["errors"]) == ("rejected", [])
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("status", [core.DecisionStatus.ACCEPTED, core.DecisionStatus.REJECTED, core.DecisionStatus.LOCAL_ONLY])
+    async def test_decided_row_still_reports_source_errors(self, status, reconciliation_service, sample_entity_spec, mock_recon_client):
+        self._save_spec(reconciliation_service, sample_entity_spec)
+        source = self._source("A")
+        with (
+            patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock(return_value=source)),
+            patch.object(reconciliation_service, "_resolve_curation_target_model", return_value=None),
+        ):
+            mock_recon_client.reconcile_batch.return_value = {}
+            await reconciliation_service.auto_reconcile_entity("bare", "site", "site_name", sample_entity_spec)
+            await reconciliation_service.update_mapping(
+                "bare",
+                "site",
+                "site_name",
+                "A",
+                status,
+                101 if status == core.DecisionStatus.ACCEPTED else None,
+                candidate_id=self.CANDIDATE_URI if status == core.DecisionStatus.ACCEPTED else None,
+            )
+            source.errors.append(ReconciliationRowError(row_index=0, message="Source error"))
+            preview = (await reconciliation_service.get_reconciliation_preview("bare", "site", "site_name"))[0]
+
+        assert preview["status"] == status.value
+        assert preview["errors"] == ["Source error"]
+
+    @pytest.mark.asyncio
+    async def test_grouped_child_hides_cached_omission(self, reconciliation_service, sample_entity_spec, mock_recon_client):
+        self._save_spec(reconciliation_service, sample_entity_spec)
+        source = self._source("A", "B")
+        mock_recon_client.reconcile_batch.return_value = {}
+        with (
+            patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock(return_value=source)),
+            patch.object(reconciliation_service, "_resolve_curation_target_model", return_value=None),
+        ):
+            await reconciliation_service.auto_reconcile_entity("bare", "site", "site_name", sample_entity_spec)
+            sample_entity_spec.group("A", "B")
+            self._save_spec(reconciliation_service, sample_entity_spec)
+            rows = {
+                row["local_key_value"]: row for row in await reconciliation_service.get_reconciliation_preview("bare", "site", "site_name")
+            }
+
+        assert rows["A"]["errors"] == ["Matching service omitted query result"]
+        assert rows["B"]["parent_key"] == "A"
+        assert rows["B"]["errors"] == []
+
+    @pytest.mark.asyncio
+    async def test_translations_and_omissions_survive_reload_and_successful_rerun(
+        self, reconciliation_service, sample_entity_spec, mock_recon_client
+    ):
+        sample_entity_spec.links = [
+            core.ResolvedEntityPair(local_key_value="D", source_value="Name D", status=core.DecisionStatus.REJECTED, notes="keep")
+        ]
+        self._save_spec(reconciliation_service, sample_entity_spec)
+        self._cache_candidate(reconciliation_service, "C")
+        self._cache_candidate(reconciliation_service, "D")
+        translation = ReconciliationTranslation(source_language="sv", target_language="en", terms=["hearth", "fireplace"])
+        candidate = dto.ReconciliationCandidate(id=self.CANDIDATE_URI, name="Hearth", score=85, match=False, matched_term="hearth")
+        mock_recon_client.reconcile_batch.return_value = {
+            "q0": ReconciliationQueryResult(candidates=[candidate], translation=translation),
+            "q1": ReconciliationQueryResult(candidates=[], translation=translation),
+        }
+        source = self._source("A", "B", "C", "D")
+        reopened = ReconciliationService(config_dir=reconciliation_service.config_dir, reconciliation_client=mock_recon_client)
+        with (
+            patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock(return_value=source)),
+            patch.object(reopened, "get_resolved_source_data", new=AsyncMock(return_value=source)),
+            patch.object(reopened, "_resolve_curation_target_model", return_value=None),
+        ):
+            result = await reconciliation_service.auto_reconcile_entity("bare", "site", "site_name", sample_entity_spec)
+            preview = await reopened.get_reconciliation_preview("bare", "site", "site_name")
+            rows = {row["local_key_value"]: row for row in preview}
+            assert (result.proposed, result.unmatched, result.total) == (2, 1, 4)
+            assert [(error.local_key_value, error.message) for error in result.errors] == [("C", "Matching service omitted query result")]
+            assert rows["A"]["candidates"][0]["matched_term"] == "hearth"
+            assert rows["A"]["reconciliation_metadata"]["translation"] == translation.model_dump()
+            assert rows["B"]["candidates"] == [] and rows["B"]["reconciliation_metadata"]["translation"] == translation.model_dump()
+            assert rows["C"]["candidates"] == [] and rows["C"]["errors"] == ["Matching service omitted query result"]
+            assert "reconciliation_metadata" not in rows["C"]
+            assert rows["D"]["status"] == "rejected" and rows["D"]["notes"] == "keep"
+            assert rows["D"]["candidates"][0]["name"] == "Original"
+
+            mock_recon_client.reconcile_batch.return_value = {f"q{index}": ReconciliationQueryResult(candidates=[]) for index in range(3)}
+            await reconciliation_service.auto_reconcile_entity("bare", "site", "site_name", sample_entity_spec)
+            rerun = {row["local_key_value"]: row for row in await reopened.get_reconciliation_preview("bare", "site", "site_name")}
+            assert all("reconciliation_metadata" not in rerun[key] for key in ("A", "B", "C"))
+            assert rerun["C"]["errors"] == []
+
+    @pytest.mark.asyncio
+    async def test_later_batch_failure_does_not_save_partial_results(self, reconciliation_service, sample_entity_spec, mock_recon_client):
+        self._save_spec(reconciliation_service, sample_entity_spec)
+        self._cache_candidate(reconciliation_service, "A")
+        cache_path = reconciliation_service.catalog_manager.candidate_cache("bare").path("site", "site_name")
+        before = cache_path.read_bytes()
+        catalog_before = reconciliation_service.catalog_manager.load_catalog("bare")
+        source = self._source("A", *(f"K{index}" for index in range(50)))
+        first = {f"q{index}": ReconciliationQueryResult(candidates=[]) for index in range(50)}
+        mock_recon_client.reconcile_batch.side_effect = [first, httpx.ReadTimeout("matching timed out")]
+        with patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock(return_value=source)):
+            with pytest.raises(httpx.ReadTimeout):
+                await reconciliation_service.auto_reconcile_entity("bare", "site", "site_name", sample_entity_spec)
+        assert cache_path.read_bytes() == before
+        assert reconciliation_service.catalog_manager.load_catalog("bare") == catalog_before
+
+    @pytest.mark.asyncio
     async def test_search_keeps_a_noted_proposal(self, reconciliation_service, sample_entity_spec, mock_recon_client):
         sample_entity_spec.links = [core.ResolvedEntityPair(local_key_value="A", source_value="Old", notes="check spelling")]
         self._save_spec(reconciliation_service, sample_entity_spec)
-        mock_recon_client.reconcile_batch.return_value = {"q0": [dto.ReconciliationCandidate(id="new", name="New", score=100.0)]}
+        mock_recon_client.reconcile_batch.return_value = {
+            "q0": ReconciliationQueryResult(candidates=[dto.ReconciliationCandidate(id="new", name="New", score=100.0)])
+        }
         with patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock(return_value=self._source("A"))):
             result = await reconciliation_service.auto_reconcile_entity("bare", "site", "site_name", sample_entity_spec)
 
@@ -2339,7 +2534,7 @@ class TestReviewWithoutCatalogEntry:
     @pytest.mark.asyncio
     async def test_searched_row_without_candidates_is_unresolved(self, reconciliation_service, sample_entity_spec, mock_recon_client):
         self._save_spec(reconciliation_service, sample_entity_spec)
-        mock_recon_client.reconcile_batch.return_value = {"q0": []}
+        mock_recon_client.reconcile_batch.return_value = {"q0": ReconciliationQueryResult(candidates=[])}
         with patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock(return_value=self._source("A"))):
             result = await reconciliation_service.auto_reconcile_entity("bare", "site", "site_name", sample_entity_spec)
             with patch.object(reconciliation_service, "_resolve_curation_target_model", return_value=None):

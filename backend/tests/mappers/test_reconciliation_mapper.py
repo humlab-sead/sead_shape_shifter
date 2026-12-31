@@ -5,6 +5,16 @@ from backend.app.models import reconciliation as api
 from src.reconciliation import model as core
 
 
+def test_candidate_and_translation_round_trip():
+    candidate = api.ReconciliationCandidate(id="feature/1", name="Hearth", match=False, matched_term="hearth")
+    domain = ReconciliationMapper.candidate_to_domain(candidate)
+    assert ReconciliationMapper.candidate_to_dto(domain) == candidate
+
+    translation = api.ReconciliationTranslation(source_language="sv", target_language="en", terms=["hearth", "fireplace"])
+    domain_translation = ReconciliationMapper.translation_to_domain(translation)
+    assert ReconciliationMapper.translation_to_dto(domain_translation) == translation
+
+
 class TestReconciliationSourceMapper:
     """Test ReconciliationSource DTO <-> Domain mapping."""
 

@@ -3,6 +3,7 @@
  */
 
 import type { ReconciliationPreviewRow, ReconciliationRecordDetails } from '@/types/reconciliation'
+import { sourceValue } from '@/utils/reconciliationReview'
 
 /** Which target ID the record being shown belongs to. */
 export type RecordOrigin = 'selected candidate' | 'selected record' | 'staged' | 'saved' | 'current'
@@ -48,10 +49,15 @@ export function compareLines(
     return has(fields, property) ? fields[property] : undefined
   }
   const lines: CompareLine[] = [
-    { label: 'name', sourceColumn: targetField, sourceValue: row[targetField], recordValue: record?.name },
+    { label: 'name', sourceColumn: targetField, sourceValue: sourceValue(row, targetField), recordValue: record?.name },
   ]
   for (const [property, column] of Object.entries(propertyMappings)) {
-    lines.push({ label: property, sourceColumn: column, sourceValue: row[column], recordValue: recordValue(property) })
+    lines.push({
+      label: property,
+      sourceColumn: column,
+      sourceValue: sourceValue(row, column),
+      recordValue: recordValue(property),
+    })
   }
   const unmapped = [...Object.keys(fields), 'description'].filter((property) => !has(propertyMappings, property))
   for (const property of unmapped) {
@@ -124,7 +130,7 @@ export function infoTableLines(
   const sourceLine = (column: string, matches: RowTableMatch[]): RowTableSourceLine => ({
     kind: 'source',
     column,
-    sourceValue: row[column],
+    sourceValue: sourceValue(row, column),
     matches,
     hasEdit: has(curatedValues, column),
     editedValue: curatedValues[column],
@@ -166,8 +172,8 @@ export function distanceKm(
 ): number | null {
   const { latitude: latitudeColumn, longitude: longitudeColumn } = propertyMappings
   if (!record || !latitudeColumn || !longitudeColumn) return null
-  const lat1 = coordinate(row[latitudeColumn], 90)
-  const lon1 = coordinate(row[longitudeColumn], 180)
+  const lat1 = coordinate(sourceValue(row, latitudeColumn), 90)
+  const lon1 = coordinate(sourceValue(row, longitudeColumn), 180)
   const lat2 = coordinate(record.fields.latitude, 90)
   const lon2 = coordinate(record.fields.longitude, 180)
   if (lat1 === null || lon1 === null || lat2 === null || lon2 === null) return null
@@ -181,7 +187,15 @@ export function distanceKm(
 
 /** The source columns of a preview row, in order. */
 export function sourceColumns(row: ReconciliationPreviewRow): [string, unknown][] {
-  return Object.entries(row).filter(([column]) => !RECONCILIATION_FIELDS.has(column))
+  return Object.entries(row).flatMap(([column, value]): [string, unknown][] => {
+    if (column === 'reconciliation_metadata') {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return [[column, value]]
+      return row.reconciliation_metadata && has(row.reconciliation_metadata, 'source_value')
+        ? [[column, sourceValue(row, column)]]
+        : []
+    }
+    return RECONCILIATION_FIELDS.has(column) ? [] : [[column, value]]
+  })
 }
 
 /** A value as text. A missing or empty value is shown as a dash. */

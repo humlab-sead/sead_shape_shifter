@@ -6,6 +6,8 @@ Reviewed 2026-12-20 against `dev` (`c739e8b9`) and a disposable copy of SEAD sta
 
 ## Status
 
+Part of the [Arbodat proposal](ENABLE_ARBODAT_PROJECTS.md) since 2026-12-29. The backfill (gate 6, 2026-12-27) and gate 7 (2026-12-29) have passed since this review was written, so the notes below about waiting for them no longer apply. "Gate 8" now means that proposal.
+
 - **The live project cannot generate a change request yet.** The project changes in D are in place since 2026-12-20 20:53. What stops it now is the two genera called `indet.` (C3), and after that 127 rows without a SEAD ID or an approval (E5).
 - **A reworked copy can.** Its SQL deployed cleanly and was rolled back with `inline_insert` and `copy_csv`: 82 species, 17 genera, 1 family, 1 order and 10 authors.
 - **`inline_staging` failed** on a software bug (A1). The fix is in production with v2.14.0; its SQL is now generated (2026-12-20, with stand-ins), but has not been deployed.
@@ -137,7 +139,7 @@ All items here except C6 are about the data and need a specialist. The data stay
 These are not for the specialist.
 
 - [x] **Q1. Should the provider's `contact_id` stay empty?** Yes, for this project (2026-12-20). It is empty in SEAD staging (D9). A later change may let the taxa model add contacts; `contact` is `lookup-only` there now (B1).
-- [x] **Q2. When are the operations for the taxonomy types turned on** in the identity service? As soon as possible (2026-12-20), which depends on the [cutover](SEAD_IDENTITY_CUTOVER.md): the plan was gate 7, but they are on since 2026-12-21 (E3). They work only after the backfill at gate 6. `arbodat-taxa` is one of the two first projects.
+- [x] **Q2. When are the operations for the taxonomy types turned on** in the identity service? As soon as possible (2026-12-20), which depends on the [cutover](../done/CUTOVER_AND_DEPLOYMENT/SEAD_IDENTITY_CUTOVER.md): the plan was gate 7, but they are on since 2026-12-21 (E3). They work only after the backfill at gate 6. `arbodat-taxa` is one of the two first projects.
 - [x] **Q3. Should their binding sets be confirmed automatically?** Yes, by Dispatch and not by the identity service (2026-12-21). (E4) Reconciliation is the only review. [Confirm Change Request Identities After Dispatch Checks](../done/ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION/ATOMIC_CHANGE_REQUEST_IDENTITY_CONFIRMATION.md) describes the change. Until it is released, sets are confirmed by hand:
   - The first run stops with "Binding Set Confirmation Required" and shows the set's UUID. Shape Shifter has no button for it.
   - Someone calls `POST /identity/binding-sets/{uuid}/confirm` on the Authority Service, or `.../reject` to discard the set.
@@ -258,9 +260,9 @@ Checked against the live `shapeshifter.yml` in the production project folder `pr
 
 ## G. Follow-ups
 
-- [ ] **G1. `rebecka-arbodat-2`:** map its species to the new IDs and to the existing taxa chosen in C1. Note that two existing taxa are each listed under two codes (ANGMO and INDET → 17997; CABIC, CARE and CATRI → 39575). The fix for #830, which blocked it, is deployed with v2.14.0 (#1007). The issue is still open on GitHub.
-- [ ] **G2. Update issue #977.** Most of the "missing" parents it lists already exist in SEAD.
-- [ ] **G3. Update [PROJECT_PROVIDER_SCOPE_CUTOVER.md](PROJECT_PROVIDER_SCOPE_CUTOVER.md):** close the open question about `submission` in the taxa model, and correct the overview table that marks both projects "Completed".
+- [ ] **G1. `rebecka-arbodat-2`:** map its species to the new IDs and to the existing taxa chosen in C1. Note that two existing taxa are each listed under two codes (ANGMO and INDET → 17997; CABIC, CARE and CATRI → 39575). The fix for #830, which blocked it, is deployed with v2.14.0 (#1007), and the issue was closed 2026-12-29.
+- [x] **G2. Update issue #977.** Done 2026-12-29: the issue now lists what is done and what remains. Most of the "missing" parents it listed already exist in SEAD.
+- [x] **G3. Update [PROJECT_PROVIDER_SCOPE_CUTOVER.md](../done/CUTOVER_AND_DEPLOYMENT/PROJECT_PROVIDER_SCOPE_CUTOVER.md):** Done 2026-12-29, when the Arbodat proposal and the [checklist](../../PROJECT_DELIVERY_CHECKLIST.md) replaced it. The task was to close the open question about `submission` in the taxa model, and correct the overview table that marks both projects "Completed".
 - [ ] **G4. Investigate the wrong families for genera 1–58 in SEAD** (C12). Only staging has been checked. Find out whether production has the same error and where it came from, and have a specialist confirm the right families before a change request corrects them.
 
 ## What was and was not tested

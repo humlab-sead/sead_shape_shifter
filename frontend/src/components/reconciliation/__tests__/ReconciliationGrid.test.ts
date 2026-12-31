@@ -274,6 +274,20 @@ describe('ReconciliationGrid', () => {
     expect(mappingGroup?.children[1]?.columnGroupShow).toBe('open')
   })
 
+  it('uses the original metadata-named source value for search labels and mapped columns', async () => {
+    const row = { ...makeRow('A'), reconciliation_metadata: { source_value: 'source label' } }
+    const { wrapper } = mountGrid([row], null, { property: 'reconciliation_metadata' })
+    const definitions = wrapper.findComponent({ name: 'AgGridVue' }).props('columnDefs') as Array<ColDef | ColGroupDef>
+    const group = definitions.find((definition): definition is ColGroupDef => 'children' in definition)
+    const property = group!.children[0] as ColDef
+    const value = property.valueGetter as (params: unknown) => unknown
+    expect(value({ data: gridData(wrapper)[0] })).toBe('source label')
+
+    await wrapper.setProps({ targetField: 'reconciliation_metadata' })
+    const label = column(wrapper, 'reconciliation_metadata').valueGetter as (params: unknown) => unknown
+    expect(label({ data: gridData(wrapper)[0] })).toBe('source label')
+  })
+
   it('does not show a property mapping group when there are no mappings', () => {
     const { wrapper } = mountGrid()
     const gridProps = wrapper.findComponent({ name: 'AgGridVue' }).props() as Record<string, unknown>

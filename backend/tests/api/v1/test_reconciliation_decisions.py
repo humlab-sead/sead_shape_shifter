@@ -12,8 +12,8 @@ from backend.app.core.config import settings
 from backend.app.core.operation_manager import OperationStatus, operation_manager
 from backend.app.models.reconciliation import AutoReconcileResult, CandidateVerificationResult, ReconciliationCandidate
 from backend.app.services import project_service, validation_service, yaml_service
-from backend.app.services.reconciliation.candidate_cache import CandidateCache
-from backend.app.services.reconciliation.service import ReconciliationService
+from backend.app.services.reconciliation.candidate_cache import CachedSearchResult, CandidateCache
+from backend.app.services.reconciliation.service import ReconciliationService, ResolvedSourceRows
 from src.reconciliation import model as core
 
 
@@ -186,6 +186,32 @@ class TestReconciliationDecisionRoutes:
         assert candidates == {row["local_key_value"]: row["candidates"] for row in before.json()}
         assert [candidate["score"] for candidate in candidates["A"]] == [82, None, 0, 100]
         assert candidates["B"] == []
+
+    @pytest.mark.asyncio
+    async def test_preview_returns_translation_without_overwriting_source_columns(self, authorized_client, tmp_path, monkeypatch) -> None:
+        await _create_project(authorized_client, tmp_path, monkeypatch)
+        _write_catalog(tmp_path)
+        _candidate_cache(tmp_path).replace_results(
+            "site",
+            "site_name",
+            {"A": CachedSearchResult(translation=core.ResolutionTranslation("sv", "en", ["hearth"]))},
+        )
+        source = ResolvedSourceRows(
+            local_key="site_code",
+            rows=[
+                {"site_code": "A", "site_name": "härd", "translation": "source translation", "reconciliation_metadata": "source metadata"}
+            ],
+        )
+        with patch.object(ReconciliationService, "get_resolved_source_data", new=AsyncMock(return_value=source)):
+            preview = await authorized_client.get("/api/v1/projects/review/reconciliation/site/site_name/preview")
+
+        assert preview.status_code == 200, preview.text
+        row = preview.json()[0]
+        assert row["translation"] == "source translation"
+        assert row["reconciliation_metadata"] == {
+            "source_value": "source metadata",
+            "translation": {"source_language": "sv", "target_language": "en", "terms": ["hearth"]},
+        }
 
     async def test_alternative_uri_with_same_target_id_does_not_reuse_saved_candidate_confidence(
         self, authorized_client, tmp_path, monkeypatch

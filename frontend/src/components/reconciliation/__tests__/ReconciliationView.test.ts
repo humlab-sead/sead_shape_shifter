@@ -1056,6 +1056,37 @@ describe('ReconciliationView', () => {
       expect(wrapper.get<HTMLInputElement>('[data-testid="manual-link-key"] input').element.value).toBe('A')
     })
 
+    it('reloads translated search details into review after matching', async () => {
+      const wrapper = await openReconcile()
+      const translation = { source_language: 'sv', target_language: 'en', terms: ['hearth'] }
+      const candidate = { id: 'site/1', name: 'Hearth', score: 85, matched_term: 'hearth' }
+      reconciliationStore.loadPreviewData = vi.fn(async () => {
+        reconciliationStore.previewData = {
+          test_project: {
+            site: {
+              site_code: [
+                {
+                  local_key_value: 'A',
+                  site_code: 'Same',
+                  reconciliation_metadata: { translation },
+                  candidates: [candidate],
+                },
+              ],
+            },
+          },
+        }
+      })
+
+      await wrapper.get('[data-testid="find-candidates-button"]').trigger('click')
+      await flushPromises()
+
+      expect(reconciliationStore.loadPreviewData).toHaveBeenCalledWith('test_project', 'site', 'site_code')
+      expect(wrapper.findComponent({ name: 'ReconciliationReview' }).props('previewRows')[0]).toMatchObject({
+        reconciliation_metadata: { translation },
+        candidates: [candidate],
+      })
+    })
+
     const actions = [
       ['Export to Mapping', 'export-to-mapping-button', () => reconciliationStore.exportToMapping],
       ['Find Candidates', 'find-candidates-button', () => reconciliationStore.autoReconcile],
