@@ -1037,8 +1037,23 @@ release, and name that commit (at least 7 characters) and the results in the
 Validation section of the pull request. `main merge` refuses to merge if the
 description does not name the current `staging` commit.
 
+After testing, record the results without merging:
+
+```bash
+scripts/workflow/promote.sh main record-validation <pr-number> \
+  --commit <tested-commit> \
+  --validation "<check and result>" \
+  --validation "<another check and result>"
+```
+
+The command requires the supplied commit to match the current staging head and
+replaces the PR's single `## Validation` section. It does not run checks.
+Use one `--validation` per single-line result and add `--dry-run` to preview
+the updated description without saving it. If staging changes during the
+update, test and record the new commit before merging.
+
 If `staging` moves while the pull request is open, rewrite the description, then
-test and record the new commit:
+test and record the new commit. The rewrite replaces the previous validation:
 
 ```bash
 .venv/bin/python scripts/workflow/update_pr_descriptions.py <pr-number> --update-promotion
