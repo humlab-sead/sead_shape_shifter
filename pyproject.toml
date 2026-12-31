@@ -37,6 +37,7 @@ dependencies = [
 # Backend API dependencies (FastAPI + related)
 api = [
     "fastapi>=0.109.0",
+    "pydantic-ai-slim[openai]>=2.85.0",
     "uvicorn[standard]>=0.27.0",
 ]
 # Development dependencies
@@ -57,10 +58,6 @@ dev = [
 # All dependencies (for full development setup)
 all = [
     "shape-shifter[api,dev]",
-]
-advisor-spike = [
-    "openai>=3.77.0",
-    "pydantic-ai-slim[openai]>=2.85.0",
 ]
 
 [project.scripts]

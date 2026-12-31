@@ -1794,14 +1794,11 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
-advisor-spike = [
-    { name = "openai" },
-    { name = "pydantic-ai-slim", extra = ["openai"] },
-]
 all = [
     { name = "black" },
     { name = "fastapi" },
     { name = "pandas-stubs" },
+    { name = "pydantic-ai-slim", extra = ["openai"] },
     { name = "pylint" },
     { name = "pyright" },
     { name = "pytest" },
@@ -1814,6 +1811,7 @@ all = [
 ]
 api = [
     { name = "fastapi" },
+    { name = "pydantic-ai-slim", extra = ["openai"] },
     { name = "uvicorn", extra = ["standard"] },
 ]
 dev = [
@@ -1848,7 +1846,6 @@ requires-dist = [
     { name = "jpype1", specifier = "==1.5.2" },
     { name = "loguru", specifier = ">=0.7.3" },
     { name = "networkx", specifier = ">=3.0" },
-    { name = "openai", marker = "extra == 'advisor-spike'", specifier = ">=3.77.0" },
     { name = "openpyxl", specifier = ">=3.1.5" },
     { name = "pandas", specifier = ">=2.3.3" },
     { name = "pandas-stubs", marker = "extra == 'dev'", specifier = ">=2.3.3,<2.4" },
@@ -1856,7 +1853,7 @@ requires-dist = [
     { name = "pyaml", specifier = ">=25.7.0" },
     { name = "pyarrow", specifier = ">=17.0.0" },
     { name = "pydantic", specifier = ">=2.0.0" },
-    { name = "pydantic-ai-slim", extras = ["openai"], marker = "extra == 'advisor-spike'", specifier = ">=2.85.0" },
+    { name = "pydantic-ai-slim", extras = ["openai"], marker = "extra == 'api'", specifier = ">=2.85.0" },
     { name = "pydantic-settings", specifier = ">=2.0.0" },
     { name = "pylint", marker = "extra == 'dev'", specifier = ">=3.3.8" },
     { name = "pyproj", specifier = ">=3.7.2" },
@@ -1877,7 +1874,7 @@ requires-dist = [
     { name = "vulture", marker = "extra == 'dev'", specifier = ">=2.14" },
     { name = "xxhash", specifier = ">=3.6.0" },
 ]
-provides-extras = ["api", "dev", "all", "advisor-spike"]
+provides-extras = ["api", "dev", "all"]
 
 [package.metadata.requires-dev]
 dev = [

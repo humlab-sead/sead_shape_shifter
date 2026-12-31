@@ -58,25 +58,25 @@
 **Affected code:** `pyproject.toml`, `uv.lock`, `backend/app/core/config.py`, `backend/app/utils/safe_logging.py`, `backend/app/services/advisor/` (`NEW`).\
 **Dependencies:** None.
 
-* [ ] `T1.1` **Change:** Make Pydantic AI a normal backend dependency.
+* [x] `T1.1` **Change:** Make Pydantic AI a normal backend dependency.
   * **Target:** `pyproject.toml`, `uv.lock`.
   * **Current → required:** The `advisor-spike` extra → `pydantic-ai-slim[openai]>=2.85.0` in the `api` extra.
   * **Implementation:** Delete the `advisor-spike` extra, including its separate `openai` line, and run `uv lock`.
   * **Constraints:** Do not upgrade other packages.
   * **Validation:** `V-1`, `V-8`.
-* [ ] `T1.2` **Change:** Add the Advisor settings.
+* [x] `T1.2` **Change:** Add the Advisor settings.
   * **Target:** `backend/app/core/config.py::Settings`, `.env.example`, `deployment/container/resources/backend.env.example`.
   * **Current → required:** No Advisor settings → the settings below, all with the `SHAPE_SHIFTER_` prefix.
   * **Implementation:** `ADVISOR_BASE_URL: str | None = None`, `ADVISOR_MODEL: str | None = None`, `ADVISOR_API_KEY: SecretStr | None = None`, `ADVISOR_REASONING_EFFORT: Literal["none", "low", "medium", "high", "max"] = "low"`, `ADVISOR_MAX_CONCURRENT_QUESTIONS: int = 2`, `ADVISOR_TIMEOUT_SECONDS: int = 180`. Add a property `advisor_enabled` that is true when both the URL and the model are set and not blank.
   * **Constraints:** Leave the example values empty. The real address must not be committed.
   * **Validation:** `V-2`: enabled only when both values are set; blank values count as unset.
-* [ ] `T1.3` **Change:** Add the one function that prepares everything sent to the model.
+* [x] `T1.3` **Change:** Add the one function that prepares everything sent to the model.
   * **Target:** `backend/app/services/advisor/outbound.py::prepare_for_model` (`NEW`); `backend/app/utils/safe_logging.py::redact_credentials` (`NEW` function).
   * **Current → required:** Credential removal only for single-line log text → text for the model without credentials or resolved environment values, and with a size limit.
   * **Implementation:** Move the pattern replacement from `sanitize_log_value` into `redact_credentials(text)` and let `sanitize_log_value` call it. `prepare_for_model(value: object) -> str` writes non-text values as YAML, calls `redact_credentials`, and replaces the current value of each variable in `settings.resolver_allowed_env_vars` with `${NAME}`. Replace longer values first and only whole tokens. Skip values that are shorter than four characters or contain only digits. Cut the text at 40,000 characters and add a line that says it was cut.
   * **Constraints:** `sanitize_log_value` must return the same results as before.
   * **Validation:** `V-2`: a password in a connection URL, a `password:` line in multi-line YAML, a resolved shared-data path, an unchanged `${ENV_VAR}` directive, and text over the limit. `V-4` for the existing log behavior.
-* [ ] `T1.4` **Change:** Build the agent with its first tool.
+* [x] `T1.4` **Change:** Build the agent with its first tool.
   * **Target:** `backend/app/services/advisor/agent.py` (`NEW`), `backend/app/services/advisor/tools.py` (`NEW`).
   * **Current → required:** No agent → `build_agent() -> Agent[AdvisorDeps, str]` with the tool `read_entity`.
   * **Implementation:**
@@ -270,11 +270,37 @@ PY
 
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
-| 1. Connect to the model with one tool | Not started | None | Do `T1.5` before Area 2 |
+| 1. Connect to the model with one tool | In progress | None | `T1.1`–`T1.4` done. `T1.5` waits for the model address in the local `.env`. Do `T1.5` before Area 2 |
 | 2. Add the other two tools | Not started | Area 1 | |
 | 3. Conversations and routes | Not started | Area 2 | |
 | 4. Chat drawer | Not started | Area 3 | |
 | 5. Documentation and staging | Not started | Areas 1–4 | The operator sets the model address |
+
+### Results
+
+Area 1, 2026-12-31:
+
+| ID | Result |
+|---|---|
+| `V-1` | Pass. The dependency moved to `api`; no package version changed |
+| `V-2` | Pass: 44 tests in `test_settings.py`, `test_outbound.py`, `test_agent.py`, and `test_tools.py` |
+| `V-4` | Pass: 521 tests, including `test_request_error_logging.py`, which also covers the redaction helper |
+| `V-5` | Not run: the Advisor settings are not in the local environment |
+| `V-7` | `make lint-changed`, `pyright`, `make check-layer-imports`, and `make check-doc-links` pass. The full `tests` and `backend/tests` suites pass: 7,083 passed, 73 skipped |
+| `V-8` | Pass with `--context <repository root>` added to the build command: Pydantic AI 2.85.0 and the Advisor package import in the image, and the Advisor is off without settings. Without `--context`, `build.sh --local` uses `deployment/` as build context and fails; this is an older error in the script. Run again before deploying (`T5.2`) |
+
+### Differences From The Plan
+
+- `prepare_for_model` also removes the whole value of a credential field in structured data. The text patterns stop at a space or comma and would leave the rest of such a password.
+- The two Pydantic AI variables are set in `backend/app/services/advisor/__init__.py`, so that they apply before any module in the package imports it.
+- The client always gets a key: the configured one or a placeholder. Without one, the OpenAI client sends `OPENAI_API_KEY` from the environment to the model server.
+- `read_entity` finds dependent entities with `TableConfig.referenced_entities`. `DependencyService` fails on some invalid entities, which are the ones users ask about, and leaves out deferred foreign keys.
+
+### Notes For Later Tasks
+
+- `T1.5`: the model server lists only `low`, `high`, and `max` as reasoning efforts, so `medium` may be rejected.
+- `T2.1`: `DependencyService.analyze_dependencies` can raise `AttributeError` as well as `DataIntegrityError`, for example when `foreign_keys` is a directive.
+- `T3.2`: a redirect raises `ModelAPIError`, a failed connection `ModelConnectionError`, and a slow response `ModelTimeoutError`. All are, or derive from, `ModelAPIError`, so catch that one; `ModelHTTPError` alone misses them.
 
 ## Definition Of Done
 
