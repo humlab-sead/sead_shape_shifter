@@ -2,15 +2,15 @@
 
 **Date:** November 8, 2026\
 **Revised:** December 31, 2026\
-**Status:** Delivery plan; implementation has not started\
+**Status:** Delivery plan; Phase 2 is in progress, and the Advisor backend has not started\
 **Source:** [AI Project Advisor proposal](./SHAPESHIFTER_PROJECT_AI_ADVISOR.md), revised December 31, 2026\
 **Repository baseline:** `staging` commit `6be3d1090f0fbf2ed972dcd20fa05a6b88b971e1`
 
 ## Summary
 
-Phases 1–3 deliver a deployable MVP for explaining and recommending changes. Establish input provenance, claim-support rules, provider disclosure, and reviewed evaluation scenarios first; then select the harness and build the MVP. It can ship once the Phase 3 backend and user-evaluation gates pass for the supported deployment. Phases 4–7 are post-MVP: investigation, the generated-experiment decision, proposal generation, and approved apply do not block MVP release.
+Phases 1–3 deliver a deployable MVP for explaining and recommending changes. Establish input provenance, claim-support rules, provider disclosure, and reviewed evaluation scenarios; use Pydantic AI for the pilot and build the MVP. It can ship once the Phase 3 backend and user-evaluation gates pass for the supported deployment. Phases 4–7 are post-MVP: investigation, the generated-experiment decision, proposal generation, and approved apply do not block MVP release.
 
-This plan groups the proposal's nine delivery steps into seven phases. The evaluation runner and framework spike share Phase 2. The MVP backend and frontend share Phase 3, with backend acceptance required before user evaluation.
+This plan groups the proposal's nine delivery steps into seven phases. The evaluation runner and pilot harness verification share Phase 2. The MVP backend and frontend share Phase 3, with backend acceptance required before user evaluation.
 
 ## Problem
 
@@ -24,11 +24,11 @@ Exclude general shell or IDE-agent access, silent project changes, identity allo
 
 ## Current Position
 
-- The revised proposal records the staging review and defines `P-AC-1` through `P-AC-16`. No Advisor implementation is claimed by this plan.
+- The revised proposal records the staging review and defines `P-AC-1` through `P-AC-16`. The Phase 2 evaluation runner and spike exist; no production Advisor backend is claimed by this plan.
 - Preview and data validation already execute the pipeline. Data-validation results expose mode and per-entity status, but not input provenance or individual check outcomes. On `dev`, the four MVP validation paths read the saved project. A target-model request can return a valid result even when conformance was skipped because no model was configured.
 - Integrity inspection, link baseline reproduction, retained link snapshots, and alternative-key trials are reuse candidates. Their existing output caps and projected merge budgets do not establish full-operation time, memory, or concurrency guarantees.
 - General project normalization writes shared caches. Investigation must use an isolated path or disable those writes.
-- Pydantic AI is preferred pending its spike. Generated-code compatibility and isolation are a separate later decision. Deployment availability and source freshness must be reconfirmed during foundation work.
+- Pydantic AI is selected for the pilot. Its synthetic provider runs produced typed responses, but the reviewed output did not pass the frozen quality rubric; see the [decision record](./foundation/PHASE_2_HARNESS_DECISION.md). Generated-code compatibility and isolation are a separate later decision.
 
 ## Phase Plan
 
@@ -78,13 +78,13 @@ Ready for a task plan. Provider, provenance, and storage choices will be made du
 
 **Goal**
 
-Establish reproducible evaluation and select the harness before production integration.
+Establish reproducible evaluation and record Pydantic AI provider verification for the pilot.
 
 **Focus**
 
-- Build and exercise the minimal runner against the frozen scenarios before evaluating the candidate harness.
-- In a time-boxed comparison, use preassembled synthetic context to test Pydantic AI and direct provider SDK calls with the approved university-network provider.
-- Compare typed answers and clarifications, application rejection of unknown citations, failure handling, and integration cost. Include one in-process service call only if it can inform the choice.
+- Build and exercise the minimal runner against the frozen scenarios.
+- Use preassembled synthetic context to verify Pydantic AI with the approved university-network provider, including typed answers and clarifications, application rejection of unknown citations, failure handling, and provider limits.
+- Retain the completed direct SDK comparison as supporting evidence, not a harness-selection gate. Record model-quality failures and review limits for Phase 3.
 - Defer production tool integration, MCP compatibility, LangGraph evaluation, and generated-code isolation until after the MVP.
 
 **Depends On**
@@ -93,25 +93,25 @@ Establish reproducible evaluation and select the harness before production integ
 
 **Outputs**
 
-A versioned evaluation runner, recorded comparison runs, and a documented MVP harness decision.
+A versioned evaluation runner, recorded synthetic runs, and a documented provisional Pydantic AI decision.
 
 **Acceptance Criteria**
 
 - `PH2-AC-1` (from `P-AC-11`) The runner uses pinned fixture versions, scores accepted alternatives consistently, records repeated results and skill-run provenance, and detects deliberate contract violations.
-- `PH2-AC-2` (from `P-AC-16`) The time-boxed comparison records whether each candidate produces typed answers and clarifications and rejects out-of-allow-list citations at the application layer with the selected university-network provider. The report records provider support, failure handling, integration cost, and the MVP harness choice or blocker.
+- `PH2-AC-2` (from `P-AC-16`) Pydantic AI synthetic runs record typed answers and clarifications and application-layer rejection of out-of-allow-list citations with the selected university-network provider. The report records provider support, failure handling, known limits, and the provisional Pydantic AI decision.
 - `PH2-AC-3` (from `P-AC-4`, `P-AC-12`) Spike runs use approved synthetic input, obey disclosure policy, make provider calls only to the approved university-network endpoint without external fallback, and do not mutate project state.
 
 **Validation Milestones**
 
-- `VM-2` Runner verification and the framework comparison report cover `PH2-AC-1`, `PH2-AC-2`, and `PH2-AC-3`. A passing result and a recorded harness choice are required before MVP backend implementation.
+- `VM-2` Runner verification and the pilot harness report cover `PH2-AC-1`, `PH2-AC-2`, and `PH2-AC-3`. The recorded synthetic response-quality failures do not block backend implementation; they remain open for `VM-3`. Complete the remaining Phase 2 disclosure and mutation review before frontend user evaluation.
 
 **Task-Plan Handoff**
 
-Use reviewed fixtures and resolve source question 5 through the spike. Retain framework and provider versions and observed limitations. MCP is not a harness-selection gate for the MVP.
+Use reviewed fixtures, the selected Pydantic AI harness, and the recorded synthetic results. Retain framework and provider versions and observed limitations. MCP and a direct SDK comparison are not harness-selection gates for the MVP.
 
 **Readiness**
 
-Requires Phase 1 outputs, including the selected provider and approved evaluation/disclosure policies. No harness choice is treated as settled before `VM-2`.
+Ready for a task plan. Phase 1's `VM-1` accepted the provider selection and evaluation and disclosure policies; see the [Phase 1 task plan](./SHAPESHIFTER_PROJECT_AI_ADVISOR_PHASE_1_TASK_PLAN.md). Pydantic AI is selected for the pilot. Verify the served model, context window, and tokenizer before each applicable model call; retain the attestation and same-ID replacement limits in the decision record.
 
 ### Phase 3: Explanation MVP and user evaluation
 
@@ -123,13 +123,14 @@ Deliver usable, grounded explain/recommend chat without investigation tools or p
 
 - Record provenance and check outcomes as the four saved-project validation paths run, without changing their original results. Assemble `E1` and authorized `E2` and use the recorded inputs and coverage to limit claims.
 - Implement deterministic claim-support checks, citations, redaction, and bounded clarification. Show free-text interpretations separately as advisory.
-- Integrate the selected harness and governed conversation/audit records.
+- Integrate Pydantic AI and governed conversation/audit records. Review the Phase 2 scope-check and clarification judgments and resolve the missing limitation before backend acceptance.
 - Pass backend scenarios before frontend user evaluation. Then provide navigation to cited inputs, original validation results, historical/stale labels, and context completeness.
 - Record user-evaluation findings and the MVP release decision. Keep investigation tools and configuration changes unavailable.
 
 **Depends On**
 
-- Phases 1 and 2 contracts, knowledge pack, runner, policies, governed store, and harness decision.
+- Phase 1 contracts, knowledge pack and policies, the Phase 2 runner and Pydantic AI decision, and the governed-store decision. Backend development may begin while the remaining `VM-2` disclosure and mutation review is completed.
+- Before implementing provenance, resolve how the four validation paths capture actual inputs and check outcomes, as required by source question 3.
 - Before frontend implementation: decide the MVP UI placement, response/streaming behavior, citation navigation, and stale-context presentation.
 
 **Outputs**
@@ -146,16 +147,16 @@ The explanation MVP, passing backend evaluation, and recorded user-evaluation re
 
 **Validation Milestones**
 
-- `VM-3` Backend contract and model evaluations pass `PH3-AC-1`, `PH3-AC-2`, `PH3-AC-3`, and `PH3-AC-4` before frontend user evaluation.
+- `VM-3` Backend contract and model evaluations pass `PH3-AC-1`, `PH3-AC-2`, `PH3-AC-3`, and `PH3-AC-4` before frontend user evaluation. The remaining `VM-2` review must also be complete.
 - `VM-4` End-to-end user evaluation passes `PH3-AC-5` and confirms the backend guarantees remain visible. Record the disposition of user findings; unresolved findings that prevent safe or useful advice block MVP release and Phase 4.
 
 **Task-Plan Handoff**
 
-Use Phase 1's provenance decisions for the project structural, entity structural, data, and target-model conformance paths. Preserve mapper/directive rules and existing validator payloads. The MVP does not validate unsaved YAML or silently rerun stale checks. Resolve the MVP portion of source question 11 before frontend work; investigation artifact display belongs in Phase 4.
+Use Phase 1's provenance decisions for the project structural, entity structural, data, and target-model conformance paths. Preserve mapper/directive rules and existing validator payloads. Review the Phase 2 exact-string scope check and AI-only clarification judgments against the frozen requirements; resolve the missing limitation without weakening the approved quality or safety criteria. Do not send real project content until the separate disclosure and transport-risk decisions are approved. The MVP does not validate unsaved YAML or silently rerun stale checks. Resolve the MVP portion of source question 11 before frontend work; investigation artifact display belongs in Phase 4.
 
 **Readiness**
 
-Backend planning requires Phases 1–2 outputs. The frontend decision blocks frontend implementation, not backend work; `VM-3` must pass before frontend user evaluation.
+Backend planning and implementation may proceed with the Phase 1 inputs, the runner, and the Pydantic AI decision; they do not depend on passing model-quality scores. A repository-verified Phase 3 task plan must establish the implementation details. The frontend decision blocks frontend implementation, not backend work; `VM-2` and `VM-3` must pass before frontend user evaluation.
 
 ### Phase 4: Bounded investigations, MCP, and handoff
 
@@ -168,7 +169,7 @@ Enable evidence-backed verify/review through authorized source reads and approve
 - Reuse compatible integrity/link diagnostics, retained snapshots, and key trials; add source retrieval, bounded differential operations, and cross-entity scans as supported operations.
 - Select and prove enforceable limits across loading, upstream normalization, trials, serialization, and simultaneous requests before enabling each Tier 2 probe.
 - Expose the same authoritative services through in-process functions and an authenticated external MCP adapter.
-- Verify that the chosen model integration supports the investigation calls. If the MVP used direct SDK calls, decide how to add tool support without duplicating an agent loop. Consider LangGraph only if investigations need graph orchestration or durable workflow state.
+- Verify that the Pydantic AI integration supports the investigation calls without duplicating an agent loop. Reconsider the harness if a concrete problem warrants it; consider LangGraph only if investigations need graph orchestration or durable workflow state.
 - Persist artifacts and export investigation packets. Enable history comparisons only when authorized snapshots have sufficient provenance; otherwise state the limitation.
 
 **Depends On**
@@ -343,4 +344,4 @@ The source-criterion coverage below identifies the delivery gates; Phase 1 and P
 | `P-AC-15` | `PH6-AC-1`, `PH6-AC-2`, `PH7-AC-1`, `PH7-AC-2`; `VM-8`, `VM-9` |
 | `P-AC-16` | `PH2-AC-2`, `PH2-AC-3`; `VM-2` |
 
-At each exit, retain the phase-criterion-to-milestone results and update readiness before creating the next implementation task plan. If a spike fails or a policy remains unresolved, keep the affected capability disabled and record the required decision; do not treat phase ordering as evidence that a gate has passed.
+At each exit, retain the phase-criterion-to-milestone results and update readiness before creating the next implementation task plan. If an integration, disclosure, or safety check fails, keep the affected capability disabled and record the required decision. Model-quality failures remain acceptance blockers, not a reason to stop backend development. Do not treat phase ordering as evidence that a gate has passed.

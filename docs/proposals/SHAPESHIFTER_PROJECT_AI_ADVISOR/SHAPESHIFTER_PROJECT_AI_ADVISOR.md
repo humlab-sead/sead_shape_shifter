@@ -5,7 +5,7 @@
 **Status:** Feature proposal
 **Scope:** Project-level advisory chat for Shape Shifter, with SEAD as the target system.
 
-This revision defines which validation results can support MVP advice, restricts stronger claim labels to deterministic checks, and requires a conditional write for later apply. It preserves the explanation MVP ahead of investigation tools. The `review-shapeshifter-configuration` skill provides comparison runs, but its answers alone do not prove correctness; maintainer-reviewed fixtures set the expected results. The earlier phase plan and readiness assessment are archived in [archived/](./archived/) and should be rewritten from this proposal.
+This revision defines which validation results can support MVP advice, restricts stronger claim labels to deterministic checks, and requires a conditional write for later apply. It selects Pydantic AI for the pilot and preserves the explanation MVP ahead of investigation tools. The `review-shapeshifter-configuration` skill provides comparison runs, but its answers alone do not prove correctness; maintainer-reviewed fixtures set the expected results. Earlier plans and assessments are in [archived/](./archived/).
 
 ---
 
@@ -15,7 +15,7 @@ The **AI Project Advisor** helps Shape Shifter project authors and data managers
 
 The [`review-shapeshifter-configuration` skill](../../../.agents/skills/review-shapeshifter-configuration/SKILL.md) shows a useful review workflow. A coding agent can inspect the repository, run validation scripts, and ask a maintainer to resolve ambiguity. Use this workflow to identify Advisor capabilities and build comparison scenarios. Treat skill runs as supporting evidence; maintainer-reviewed fixtures define the expected results.
 
-First define how the Advisor will ground its answers and how those answers will be evaluated. Then build a small evaluation runner and run a time-boxed framework spike. Deliver the explanation MVP and evaluate it with users before adding limited investigation tools and the external MCP adapter. Add generated experiments, proposal generation, and apply only after each passes its safety and evaluation gates.
+First define how the Advisor will ground its answers and how those answers will be evaluated. Use the evaluation runner and Pydantic AI for the pilot. Deliver the explanation MVP and evaluate it with users before adding limited investigation tools and the external MCP adapter. Add generated experiments, proposal generation, and apply only after each passes its safety and evaluation gates.
 
 ---
 
@@ -387,7 +387,7 @@ Finding that a suspected cause is not responsible can be as useful as confirming
 
 ## Tool Harness
 
-Pydantic AI is the preferred harness: it runs the model/tool cycle and supports typed dependencies, function tools, structured outputs, and MCP integration. Compare it with direct provider calls for the MVP; consider LangGraph later if investigations need explicit graph steps, resumable workflows, or more control over branches.
+Pydantic AI is selected for the pilot: it runs the model/tool cycle and supports typed dependencies, function tools, structured outputs, and MCP integration. Revisit the choice if provider compatibility, functionality, or maintenance becomes a concrete problem. Changing frameworks would require integration work, but application-owned contracts and services should remain usable. Do not add a separate abstraction solely to make replacement hypothetical. Consider LangGraph later if investigations need explicit graph steps, resumable workflows, or more control over branches.
 
 ### Authoritative application tool services
 
@@ -407,27 +407,27 @@ The application services remain authoritative if the harness or MCP transport ch
 
 | Candidate | What it provides | Fit |
 |-----------|------------------|-----|
-| **Pydantic AI — preferred** | Python agent loop, typed dependencies and function tools, structured output, provider integrations, and MCP toolset/client support ([official documentation](https://ai.pydantic.dev/)) | Fits the Python/Pydantic v2 backend. The initial spike checks structured responses and the selected provider for the explanation MVP. |
-| **Direct provider SDK** | Provider calls without an agent framework | Compare the MVP's typed responses, provider support, citation rejection, and integration cost with Pydantic AI. It may be sufficient for preassembled context. |
+| **Pydantic AI — selected for the pilot** | Python agent loop, typed dependencies and function tools, structured output, provider integrations, and MCP toolset/client support ([official documentation](https://ai.pydantic.dev/)) | Fits the Python/Pydantic v2 backend. Verify the selected provider and application checks; model answer quality remains an MVP acceptance requirement. |
+| **Direct provider SDK** | Provider calls without an agent framework | A possible alternative if Pydantic AI becomes unsuitable. The Phase 2 comparison is supporting evidence, not a selection gate. |
 | **LangGraph — later alternative** | Graph-based stateful orchestration, durable execution, persistence, streaming, and human-in-the-loop controls ([official overview](https://langchain-ai.github.io/langgraph/)) | Consider if investigations need explicit workflow graphs, durable state, or more control over branches. Do not require it for the explanation MVP. |
 
 MCP is the external tool protocol, not the authoritative tool implementation. The internal service API and the MCP adapter share application services; the embedded Advisor does not require an MCP client/server round trip to use them.
 
-### Framework spike
+### Pilot harness verification
 
-Run a time-boxed framework spike before the MVP backend. Using preassembled synthetic context, test the approved university-network provider with Pydantic AI and compare a direct provider SDK call for:
+Use preassembled synthetic context to verify the approved university-network provider with Pydantic AI and record:
 
 1. typed responses for an answer and a bounded clarification;
 2. application rejection of a response containing a citation ID outside the supplied allow-list; and
-3. provider support, failure handling, and integration cost for those MVP behaviors.
+3. provider support, failure handling, and known integration limits for those MVP behaviors.
 
-One in-process call to an ordinary service may be included if it could change the harness choice. Record the results, choice, and reason; do not assume the preferred framework or either provider passes. Evaluate LangGraph later only if graph-level state or durable workflow could change the investigation design.
+The [Phase 2 decision record](./foundation/PHASE_2_HARNESS_DECISION.md) retains the direct SDK comparison and the observed Pydantic AI results. The comparison is not required to justify the selection. Typed responses do not establish answer quality: the recorded quality failures and review limits remain open and must be resolved through the Phase 3 backend evaluation before frontend user evaluation or MVP release.
 
-The spike does not require MCP compatibility or select a generated-code sandbox. Verify the external MCP adapter against the shared application services when MCP is exposed. The embedded Advisor continues to use in-process function tools for later investigation.
+Pilot harness verification does not require MCP compatibility or select a generated-code sandbox. Verify the external MCP adapter against the shared application services when MCP is exposed. The embedded Advisor continues to use in-process function tools for later investigation.
 
 ### Generated-code sandbox decision
 
-Decide on generated-code isolation later, in a separate spike. The framework spike does not select or test a sandbox. OSS Monty may run experiments that fit its Python subset, but it has no third-party libraries ([Monty limitations](https://pydantic.dev/docs/monty/reference/alternatives/)). Do not assume it can run Shape Shifter validators. Before enabling Tier 3, show that the chosen approach can run a representative validator with its actual dependencies. Compare this with running approved host tools instead.
+Decide on generated-code isolation later, in a separate spike. Pilot harness verification does not select or test a sandbox. OSS Monty may run experiments that fit its Python subset, but it has no third-party libraries ([Monty limitations](https://pydantic.dev/docs/monty/reference/alternatives/)). Do not assume it can run Shape Shifter validators. Before enabling Tier 3, show that the chosen approach can run a representative validator with its actual dependencies. Compare this with running approved host tools instead.
 
 ## Development-Environment Handoff
 
@@ -576,7 +576,7 @@ This later path keeps approval and apply under application control. The model ca
 New backend feature area:
 
 1. `backend/app/models/advisor.py` — Request and response models, including claims, citations, evidence artifacts, and application-managed proposal state.
-2. `backend/app/services/advisor_service.py` — Authenticates the request, assembles context, invokes the Pydantic AI agent (or the selected harness), parses the structured result, and returns it.
+2. `backend/app/services/advisor_service.py` — Authenticates the request, assembles context, invokes the Pydantic AI agent, parses the structured result, and returns it.
 3. `backend/app/services/advisor_context_service.py` — Builds deterministic context from project state, validation results, deployment context, dependency summaries, knowledge-pack rules, and citation IDs.
 4. `backend/app/services/advisor_tool_service.py` (or focused ordinary services) — Implements investigation operations and owns project authorization, provider disclosure filtering, resource enforcement, and evidence-artifact creation.
 5. `backend/app/services/advisor_investigation_service.py` — Post-MVP: prepares an investigation run, supplies trusted caller context, dependencies, and thin function-tool adapters backed by authoritative tool services, enforces aggregate run/session policy, and persists results. Pydantic AI runs the model/tool cycle; this service does not implement a second agent loop.
@@ -604,7 +604,7 @@ Add the project-level UI to the project detail page (tab or right-side drawer �
 
 ### Provider Configuration
 
-Do not hardwire one LLM vendor. For the MVP, configure the approved university-network provider through backend settings; no model needs to run on the Shape Shifter host. University-only mode permits calls to the approved provider endpoint and never falls back to another provider. If that endpoint is unavailable, report the failure without sending the request elsewhere. Keep an application-facing configuration layer that selects the Pydantic AI model/provider and supplies credentials and model options. Use the framework's provider adapters rather than maintaining duplicate provider implementations. The framework spike verifies the selected provider.
+Do not hardwire one LLM vendor. For the MVP, configure the approved university-network provider through backend settings; no model needs to run on the Shape Shifter host. University-only mode permits calls to the approved provider endpoint and never falls back to another provider. If that endpoint is unavailable, report the failure without sending the request elsewhere. Keep an application-facing configuration layer that selects the Pydantic AI model/provider and supplies credentials and model options when needed. Use the framework's provider adapters rather than maintaining duplicate provider implementations. Pilot verification records the selected provider's tested behavior and limits.
 
 The approved endpoint uses plain HTTP on the university network. HTTP does not protect request or response content from network observers. The spike may use approved synthetic input only; using real project content requires separate disclosure approval and a transport-risk decision.
 
@@ -844,7 +844,7 @@ Exposing project tools through MCP and in-process calls creates execution paths 
 
 Building on an external framework adds a dependency and a version-tracking cost. A custom service loop could also duplicate behavior already provided by the framework.
 
-**Mitigation:** compare Pydantic AI with direct provider calls for the MVP; keep authoritative tools and policy in ordinary application services. Consider LangGraph if later investigation needs graph orchestration. Keep the selected harness behind the application service boundary, and do not build a second model/tool loop in `advisor_investigation_service.py`.
+**Mitigation:** keep authoritative tools, response contracts, and policy in ordinary application code. Reconsider Pydantic AI if a concrete problem warrants the migration cost; consider LangGraph if later investigation needs graph orchestration. Keep framework integration within the application service boundary, and do not build a second model/tool loop in `advisor_investigation_service.py`.
 
 ### Risk: Generated code cannot reproduce the application
 
@@ -885,7 +885,7 @@ Matching the skill on every scenario immediately is impossible at MVP. The grid 
 - `P-AC-13` A session export includes its context manifest, question, claims, citations, artifacts, conclusions, and disclosure/retention handling.
 - `P-AC-14` The MVP has a context-size policy that selects relevant entity/project metadata and validation/dependency summaries, omits unnecessary raw rows, identifies truncation, and narrows claims when context is incomplete.
 - `P-AC-15` Later proposal/apply support stores the exact diff and digest, base configuration digest, candidate configuration digest, validation results/version, and approval state in the application. A deterministic endpoint rechecks authentication, project authorization, approval binding, and candidate validation. It compares the saved base and commits the exact approved change as one conditional write, using concurrency control shared with ordinary project writers. An intervening editor save survives and makes the proposal stale.
-- `P-AC-16` Before the MVP backend, a time-boxed spike compares Pydantic AI with direct provider SDK calls for typed answers and clarifications, the approved university-network provider, and application rejection of unknown citations. It records results, failure handling, and the harness choice. MCP compatibility and the generated-code sandbox are evaluated later.
+- `P-AC-16` Pydantic AI is selected for the pilot. Synthetic verification with the approved university-network provider records typed answers and clarifications, application rejection of unknown citations, failure handling, and provider limits. The direct SDK comparison is supporting evidence, not a selection gate. Model-quality thresholds remain part of `P-AC-11` and the Phase 3 backend evaluation; MCP compatibility and the generated-code sandbox are evaluated later.
 
 ## Planning Handoff
 
@@ -898,14 +898,14 @@ Matching the skill on every scenario immediately is impossible at MVP. The grid 
 5. Investigation calls are authorized and resource-bounded across the full operation and simultaneous requests. Tier 2 requires a demonstrated execution mechanism with termination, query cancellation where applicable, and cleanup before rollout. Estimates and output caps alone are insufficient. Approved host tools may make explicit read-only calls; generated code has no direct network, filesystem, environment, or database access.
 6. Advisor conversation, audit, manifest, citation, and artifact persistence is allowed only in a designated governed store. Project/source/provider/shared runtime mutations remain prohibited during investigation; caches are isolated or disabled.
 7. Ordinary backend services are the authoritative tool layer. Reuse the existing integrity and link investigation services where compatible, adding the required controls and artifacts. Pydantic AI function tools and the external MCP adapter call those services; each service enforces caller/project authorization and the shared disclosure, resource, and artifact rules.
-8. Pydantic AI is preferred, subject to an MVP spike comparing it with direct provider calls for typed outputs, citation rejection, and selected provider support. Test external MCP compatibility when the adapter is exposed; consider LangGraph for later orchestration needs.
+8. Pydantic AI is selected for the pilot. Retain the completed direct SDK comparison as supporting evidence, not a gate. Keep application rules and contracts independent of the framework; revisit the choice if a concrete problem warrants it. Test external MCP compatibility when the adapter is exposed; consider LangGraph for later orchestration needs.
 9. Generated-code sandbox compatibility is a separate later spike. OSS Monty's third-party-library limitation means it is not assumed to run Shape Shifter validators.
 10. G6 apply remains a separate later path requiring an application-managed proposal, exact diff, base digest, current validation, explicit approval, deterministic authorization, and recovery. Base comparison and commit are one conditional write shared with ordinary project writers.
 11. The MVP uses the approved university-network provider without external fallback; it does not require a model on the Shape Shifter host. Provider unavailability is an explicit failure. The HTTP spike uses approved synthetic inputs only; real-data disclosure and transport risks require separate approval.
 
 **Behavior and contracts to preserve:** API↔Core mapper and directive-resolution rules; existing validation workflows and stable issue codes; provider-binding enforcement; access controls on deployment state; provider-specific disclosure and retention rules.
 
-**Expected validation outcomes:** the minimal fixture runner and reviewed MVP scenarios precede backend delivery, including mismatched editor/saved inputs, changed references, an omitted check, partial/sample coverage, real citations attached to overbroad claims, and invalid support labels. The framework spike precedes the MVP backend; backend scenarios precede frontend user evaluation. Reused and new tools pass authorization, privacy, full-operation resource-limit, cancellation, cleanup, and concurrency scenarios before exposure. Generated experiments follow their separate compatibility and isolation spike. Later apply tests cover an intervening editor save and a race at commit.
+**Expected validation outcomes:** the minimal fixture runner and reviewed MVP scenarios support backend development, including mismatched editor/saved inputs, changed references, an omitted check, partial/sample coverage, real citations attached to overbroad claims, and invalid support labels. Backend implementation may begin while recorded model-quality failures are investigated; backend scenarios must pass before frontend user evaluation. Reused and new tools pass authorization, privacy, full-operation resource-limit, cancellation, cleanup, and concurrency scenarios before exposure. Generated experiments follow their separate compatibility and isolation spike. Later apply tests cover an intervening editor save and a race at commit.
 
 **Open questions with resolution points:** see [Open Questions](#open-questions).
 
@@ -913,7 +913,7 @@ Matching the skill on every scenario immediately is impossible at MVP. The grid 
 
 1. **Grounding foundation and fixtures:** confirm deployment availability against the staging inventory and identify reusable diagnostics; curate the knowledge pack and source provenance; define per-result provenance, input compatibility, support-label checks, context manifests, provider disclosure policy, and frozen maintainer-reviewed scenarios.
 2. **Minimal evaluation runner:** run the fixtures with deterministic expected findings, acceptable alternatives, claim-level evidence requirements, and recorded skill provenance. Set repeat-run and pass thresholds before rollout.
-3. **Framework spike:** compare Pydantic AI with direct provider calls for typed answers and clarifications, citation rejection, and the selected provider. A single in-process service call is optional if it informs the choice. Record the choice before the MVP backend; defer MCP and sandbox compatibility.
+3. **Pilot harness verification:** use Pydantic AI with the selected provider; record typed responses, citation rejection, failure handling, and provider limits. Retain the direct SDK comparison as background. Defer MCP and sandbox compatibility.
 4. **Explanation MVP backend:** implement `E1` and authorized `E2`, per-result provenance and compatibility checks, claim-support controls, response and citation shapes, context-size policy, redaction, clarification, and preservation of validator results and coverage. Require the MVP scenarios to pass.
 5. **Minimal frontend and user evaluation:** deliver answer, clarification, scope/support labels, citations, and context completeness indicators; evaluate with users before adding tool loops.
 6. **Bounded investigation tools and MCP adapter:** reuse compatible integrity/link services and add source retrieval and approved host probes with per-call authorization, provenance, artifacts, and isolated caches. Select and demonstrate the full-operation execution mechanism and limits before enabling each Tier 2 probe. Verify that the external MCP adapter calls the same services, and confirm client and authentication support. Gate reused and new operations by their scenarios.
@@ -927,7 +927,7 @@ Matching the skill on every scenario immediately is impossible at MVP. The grid 
 2. **Provider disclosure and retention:** which data categories may each provider receive, what audit content is retained, and for how long? Resolve before any provider rollout.
 3. **Input provenance and retention:** how will the four saved-project paths capture actual input identifiers and check outcomes, including repeated loads, resolved references, and data? Resolve before MVP backend implementation. Which snapshots can be retained for exact reproduction, and which can only be referenced? Resolve before investigation tools.
 4. **Evaluation standard:** who approves expected findings, acceptable alternatives, repeated-run count, and pass thresholds for each capability? Resolve before implementation.
-5. **Harness selection:** do Pydantic AI and the selected provider satisfy the MVP spike, and does Pydantic AI offer enough benefit over direct provider calls? Resolve before MVP backend implementation. Consider LangGraph separately if later investigations need graph orchestration.
+5. **Harness re-evaluation:** does a concrete provider, functionality, or maintenance problem justify replacing Pydantic AI during the pilot? Revisit when evidence warrants it. Consider LangGraph separately if later investigations need graph orchestration.
 6. **Generated-code sandbox:** can the selected isolated runtime reproduce a representative validator with actual dependencies, or are approved host tools sufficient? Resolve separately before enabling Tier 3.
 7. **Probe execution and limits:** which execution mechanism enforces time and memory limits through loading, normalization, trials, and serialization, and how are blocking work, database cancellation, cleanup, and concurrent requests controlled? Which numerical limits apply? Resolve and demonstrate the mechanism before enabling each Tier 2 probe; record any differences for reused services.
 8. **MCP exposure and authorization:** which deployments expose MCP, which clients are supported, and how is project access checked on each call? Resolve before investigation rollout.
@@ -949,7 +949,7 @@ General Shape Shifter and SEAD terms are defined in [docs/GLOSSARY.md](../../GLO
 | **Context manifest** | Version and snapshot identifiers for the project, application, target model, knowledge pack, validation, data, and deployment inputs used by a response or artifact. |
 | **Evidence artifact** | A record of one executed experiment: what ran, what it produced, the claim it supports or refutes, its limitations, and a reproduction command. |
 | **Grounded advisor** | An Advisor that answers from known project data and curated rules, not invented project state, YAML fields, or SEAD policy. |
-| **Harness** | The framework that runs the model/tool cycle. Pydantic AI is preferred, pending comparison with direct provider calls for the MVP; LangGraph is a later orchestration alternative. |
+| **Harness** | The framework that runs the model/tool cycle. Pydantic AI is selected for the pilot; LangGraph is a later orchestration alternative. |
 | **Investigation** | Deriving facts about the active project by reading framework source and probing the real pipeline, rather than only restating pre-computed validation output. |
 | **Knowledge pack** | A curated, versioned collection of structured rules about SEAD, SIMS, reconciliation, and target-model conformance, each with ID, confidence, sources, and scope tags. |
 | **MCP** | Model Context Protocol: an open, vendor-neutral protocol for exposing tools and resources to models. Used here as an external adapter to the same application services used by in-process function tools. |
@@ -968,7 +968,7 @@ Build the Advisor, and state its ambition as the full capability grid rather tha
 Three choices carry the design:
 
 1. **Use the skill to map the full capability range.** The `review-shapeshifter-configuration` workflow helps identify useful review capabilities and comparison scenarios. Maintainer-reviewed fixtures, including claim-level evidence and acceptable alternatives, determine correctness; skill-run agreement alone does not.
-2. **Prefer Pydantic AI, subject to the MVP spike.** Compare it with direct provider calls for typed responses and citation checks. Later function tools and the MCP adapter call ordinary Shape Shifter services, where authorization, disclosure filtering, resource limits, and artifacts are enforced.
+2. **Use Pydantic AI for the pilot.** Verify its provider integration and application checks, while keeping model-quality evaluation as an MVP gate. Later function tools and the MCP adapter call ordinary Shape Shifter services, where authorization, disclosure filtering, resource limits, and artifacts are enforced.
 3. **Keep proposals and apply under application control.** Store the exact diff, base digest, validation results, and approval state. A deterministic endpoint rechecks authorization and conditionally commits against the expected base; framework approval only coordinates the user interaction.
 
 Use these contracts for phase planning. Resolve input-provenance details before MVP backend implementation, and demonstrate enforceable execution limits before enabling each Tier 2 probe.
