@@ -49,7 +49,7 @@ Define the contracts and evaluation standard needed to implement the MVP without
 **Depends On**
 
 - The revised source proposal and access to its relevant configuration, target-model, and SEAD/SIMS sources.
-- A designated maintainer who can approve expected findings and the evaluation standard.
+- `@roger-mahler` will approve fixture expectations and evaluation thresholds as the designated maintainer, acting on behalf of Phil Buckland.
 
 **Outputs**
 
@@ -72,7 +72,7 @@ Use the proposal's Planning Handoff as fixed input. Scope the task plan to contr
 
 **Readiness**
 
-Requires a named decision: designate the maintainer who approves fixture expectations and evaluation thresholds. Provider, provenance, and storage choices are outputs of this phase, not assumed decisions.
+Ready for a task plan. Provider, provenance, and storage choices will be made during this phase.
 
 ### Phase 2: Minimal evaluation runner and framework spike
 
