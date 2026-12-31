@@ -15,7 +15,7 @@ Read the [configuration instructions](../../../.github/instructions/shapeshifter
 2. Read the raw YAML and relevant local files. Preserve `@include:`, `@load:`, `@value:`, and `${ENV_VAR}` as written. Check the actual loader and current model or specification when a rule is unclear.
 3. Trace each affected entity from extraction through filtering, linking, unnesting, translation, and storage. Check produced columns, identity fields, foreign keys, dependencies, and only the transforms the entity uses.
 4. Check project metadata and runtime state where relevant:
-   - Verify `data_provider_code` and `provider_schema` as a pair in the deployment's curated registry. Existing bound projects cannot change the pair or their established business keys through normal project saves.
+   - Verify `data_provider_code` and `provider_schema` as a pair in the deployment's curated registry. Existing bound projects cannot change the pair through normal project saves. Business keys remain editable; before identity resolution, SIMS checks ordered key contracts for requested entity types that declare keys.
    - Confirm a target-model reference resolves before reporting conformance as passed. Prefer a shared model when projects use the same target schema.
    - Inspect materialized snapshots and the mapping sidecar when the question concerns saved rows or assigned public IDs.
 5. Validate only the workflows needed and available:

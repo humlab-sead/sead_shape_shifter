@@ -1,0 +1,134 @@
+pack_id: shapeshifter-advisor-mvp
+version: 1.0.0
+review_status: approved
+reviewed_by: "@roger-mahler"
+approved_at: 2026-12-31
+reviewed_sources_at: 2026-12-31
+source_revisions:
+  shape_shifter: 67caf22c7590089abf5bd55ec9f314744ac49a54
+  sead_authority_service: 4e2fd3df3c0fcc484eb8df9a1913196503c74ee5
+identity_source: sead_authority_service:docs/SIMS/
+refresh_policy:
+  review: before_each_release_and_at_least_quarterly
+  stale: withhold_affected_claims_until_reviewed
+  access: maintainer_or_build_identity_with_read_only_repository_scope
+  runtime_advisor_repository_access: false
+  live_facts: Require an authorized current read; otherwise report unknown.
+rules:
+  - id: shapeshifter.validation.check-coverage
+    title: A valid result does not prove every check ran
+    status: stable
+    confidence: high
+    source:
+      - shape_shifter:backend/app/api/v1/endpoints/validation.py
+      - shape_shifter:backend/app/validators/data_validation_orchestrator.py
+    rule: Report a check as passed only when its recorded execution and attributable outcome establish that result.
+    caveats:
+      - Omitted selection enables selectable checks; an explicit empty selection enables none.
+      - Selected checks after the empty-frame return do not run, and some checks are outside the selectable set.
+      - Current API results do not record per-check outcomes.
+    applies_to: [validation, coverage, data]
+    last_reviewed: 2026-12-31
+
+  - id: shapeshifter.config.directives
+    title: Preserve saved directives
+    status: stable
+    confidence: high
+    source:
+      - shape_shifter:backend/app/mappers/project_mapper.py
+      - shape_shifter:docs/CONFIGURATION_GUIDE.md
+    rule: Keep directives in saved YAML and resolve them through the project mapper when producing Core configuration.
+    caveats:
+      - Authorized path and environment restrictions still apply.
+      - The identity of each referenced input must be recorded at the actual read.
+    applies_to: [configuration, directives]
+    last_reviewed: 2026-12-31
+
+  - id: shapeshifter.identity.core-foreign-key
+    title: Core foreign keys use local identities
+    status: stable
+    confidence: high
+    source:
+      - shape_shifter:docs/CONFIGURATION_GUIDE.md
+    rule: For a Core link, the parent public_id names the child FK column and the parent system_id supplies its value; keys identify business rows.
+    caveats:
+      - This describes Core links, not every target-package foreign-key projection.
+      - A project-specific change-request declaration may select an existing target public ID.
+    applies_to: [foreign_keys, system_id, public_id]
+    last_reviewed: 2026-12-31
+
+  - id: shapeshifter.target-model.conformance
+    title: Use the resolved active target model
+    status: stable
+    confidence: high
+    source:
+      - shape_shifter:backend/app/services/validation_service.py
+      - shape_shifter:docs/TARGET_MODEL_GUIDE.md
+      - shape_shifter:resources/target_models/sead_standard_model.yml
+    rule: Apply the active resolved target model's requirements; do not report conformance as passed when no model was configured.
+    caveats:
+      - A configured missing or invalid model is an error, not an absent optional model.
+      - The checked-in standard model does not establish which model a deployment or project uses.
+    applies_to: [target_model, conformance]
+    last_reviewed: 2026-12-31
+
+  - id: shapeshifter.provider.binding
+    title: Provider pair and business keys have different rules
+    status: stable
+    confidence: high
+    source:
+      - shape_shifter:backend/app/services/project_provider_binding_service.py
+      - shape_shifter:backend/app/services/ingester_runtime.py
+      - shape_shifter:backend/tests/services/test_project_service_boundary.py
+      - shape_shifter:docs/CONFIGURATION_GUIDE.md
+    rule: An assigned provider-schema pair cannot be changed through normal project saves; declared business keys remain editable.
+    caveats:
+      - Before identity resolution, SIMS checks ordered provider-scope contracts for requested entity types that declare keys.
+      - Registry membership does not establish access to a project or a shared source.
+    applies_to: [provider_binding, business_keys]
+    last_reviewed: 2026-12-31
+
+  - id: shapeshifter.materialized.sidecar
+    title: Materialized source state and mappings are separate inputs
+    status: stable
+    confidence: high
+    source:
+      - shape_shifter:backend/app/services/materialization_service.py
+      - shape_shifter:src/reconciliation/mapping_manager.py
+      - shape_shifter:docs/CONFIGURATION_GUIDE.md
+    rule: Inspect authorized materialized source_state and mapping-sidecar state before drawing conclusions about saved materialized identities.
+    caveats:
+      - An unavailable or withheld sidecar is not evidence that no mapping exists.
+      - A parsed empty catalog alone does not establish that the sidecar was present.
+    applies_to: [materialized, sidecar, identity]
+    last_reviewed: 2026-12-31
+
+  - id: sims.identity.responsibilities
+    title: SIMS identity design and reconciliation responsibilities
+    status: provisional
+    confidence: medium
+    source:
+      - sead_authority_service:docs/SIMS/CONCEPTUAL_MODEL.md
+      - sead_authority_service:docs/SIMS/DESIGN.md
+    rule: SIMS owns tracked aggregate identity in the target design; consumer-side data preparation and reconciliation approval are outside SIMS.
+    caveats:
+      - Generic configurable aggregate allocation is a target design, not an implemented deployment capability.
+      - Do not infer contested ownership or association rules from the general SIMS design.
+      - Verify deployed service capabilities before making a runtime claim.
+    applies_to: [sims, reconciliation, identity]
+    last_reviewed: 2026-12-31
+
+  - id: reconciliation.types.live-manifest
+    title: Check reconciliation types against the running service
+    status: stable
+    confidence: high
+    source:
+      - shape_shifter:backend/app/clients/reconciliation_client.py
+    rule: Use an authorized current service manifest for deployment-specific reconciliation capabilities instead of assuming a copied type list is current.
+    caveats:
+      - An unavailable or unauthorized manifest means the current types are unknown.
+      - The existing client caches manifests by default; a fresh read must bypass that cache.
+      - The existing client logs the response body at debug level; apply the disclosure policy before reuse.
+      - No live service was queried during Phase 1.
+    applies_to: [reconciliation, deployment]
+    last_reviewed: 2026-12-31

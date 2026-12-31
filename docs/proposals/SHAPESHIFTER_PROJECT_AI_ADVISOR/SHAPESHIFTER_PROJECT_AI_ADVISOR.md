@@ -206,7 +206,7 @@ Project context comes from the active project and current editor or runtime stat
 
 Deployment state can change what a project configuration means. The skill workflow checks:
 
-1. The `data_provider_code`/`provider_schema` pair and its binding in the deployment's curated provider registry. A normal save cannot change the pair or established business keys for an already-bound project. Advice must account for that rule.
+1. The `data_provider_code`/`provider_schema` pair and its binding in the deployment's curated provider registry. A normal save cannot change the pair for an already-bound project. Business keys remain editable; before identity resolution, SIMS checks ordered key contracts for requested entity types that declare keys.
 2. Materialized entity state: `materialized.source_state` shows whether the entity's current behavior comes from a saved snapshot rather than the visible YAML.
 3. Public-ID links in the mapping sidecar. Core structural validation does not check these links, so its results alone may give an incomplete picture of identity in a materialized project.
 4. Prior validation snapshots for the project, when the session store retains them (see [Open Questions](#open-questions)).
@@ -289,7 +289,7 @@ Each rule is a structured document:
 
 **Sources:** the configuration guide; the AI validation guide; architecture and developer guides; generated `projectSchema.json` and `entitySchema.json`; `docs/rules/semantic_rules.yml` (machine-readable validation rules with IDs, severities, and fix suggestions — primary source for validation-error explanation and citation IDs); `.agents/skills/review-shapeshifter-configuration/SKILL.md` and `.github/instructions/shapeshifter-configuration.instructions.md` (a single curated rule source for YAML authoring and antipatterns); `docs/TARGET_MODEL_GUIDE.md`, `docs/TARGET_MODEL_SCHEMA_REFERENCE.md`, `resources/target_models/sead_standard_model.yml`, and the active target model; SEAD identity design documents; reconciliation workflow documentation and the reconciliation client implementation.
 
-**Source tracking:** the SEAD identity documents are in `sead_identity_system`, a repository outside this workspace. The knowledge pack must record where and when it fetched each external source. Before release, decide how often to refresh these sources (see [Open Questions](#open-questions)). If a fact has a live runtime source—for example, which entity types the SEAD Authoritative Service reconciles—prefer a read-only call to that source over a copied rule.
+**Source tracking:** SIMS is part of the SEAD Authority Service; its identity documents are in `docs/SIMS/` in the `sead_authority_service` repository. The knowledge pack must record where and when it fetched each external source. Before release, decide how often to refresh these sources (see [Open Questions](#open-questions)). If a fact has a live runtime source—for example, which entity types the SEAD Authoritative Service reconciles—prefer a read-only call to that source over a copied rule.
 
 **Curation rule:** some parts of the SEAD identity design remain unresolved, including aggregate assumptions, association versus ownership, and official versus provider identity. Record uncertainty in each rule's `confidence` and `caveats` fields. Version the pack so responses can identify which version they used and flag outdated rules.
 
@@ -407,7 +407,7 @@ The application services remain authoritative if the harness or MCP transport ch
 
 | Candidate | What it provides | Fit |
 |-----------|------------------|-----|
-| **Pydantic AI — preferred** | Python agent loop, typed dependencies and function tools, structured output, provider integrations, and MCP toolset/client support ([official documentation](https://ai.pydantic.dev/)) | Fits the Python/Pydantic v2 backend. The initial spike checks structured responses and the selected providers for the explanation MVP. |
+| **Pydantic AI — preferred** | Python agent loop, typed dependencies and function tools, structured output, provider integrations, and MCP toolset/client support ([official documentation](https://ai.pydantic.dev/)) | Fits the Python/Pydantic v2 backend. The initial spike checks structured responses and the selected provider for the explanation MVP. |
 | **Direct provider SDK** | Provider calls without an agent framework | Compare the MVP's typed responses, provider support, citation rejection, and integration cost with Pydantic AI. It may be sufficient for preassembled context. |
 | **LangGraph — later alternative** | Graph-based stateful orchestration, durable execution, persistence, streaming, and human-in-the-loop controls ([official overview](https://langchain-ai.github.io/langgraph/)) | Consider if investigations need explicit workflow graphs, durable state, or more control over branches. Do not require it for the explanation MVP. |
 
@@ -415,7 +415,7 @@ MCP is the external tool protocol, not the authoritative tool implementation. Th
 
 ### Framework spike
 
-Run a time-boxed framework spike before the MVP backend. Using preassembled context, test the selected local and hosted providers with Pydantic AI and compare a direct provider SDK call for:
+Run a time-boxed framework spike before the MVP backend. Using preassembled synthetic context, test the approved university-network provider with Pydantic AI and compare a direct provider SDK call for:
 
 1. typed responses for an answer and a bounded clarification;
 2. application rejection of a response containing a citation ID outside the supplied allow-list; and
@@ -523,7 +523,7 @@ flowchart TD
     API["Advisor service · assemble project context"]
     CTX["Project configuration, validation results, SEAD rules"]
     AI["Pydantic AI · call model and parse typed response"]
-    LLM["Configured local or hosted model"]
+    LLM["Approved university-network model"]
     ANSWER["MVP · recommend a mapping or ask which keys to join"]
     DRAFT["Later · Shape Shifter validates draft and shows YAML diff"]
     APPROVAL{"User approves the diff?"}
@@ -604,13 +604,15 @@ Add the project-level UI to the project detail page (tab or right-side drawer �
 
 ### Provider Configuration
 
-Do not hardwire one LLM vendor. Configure a local model option (such as Ollama) and a hosted provider through backend settings. Keep an application-facing configuration layer that selects the Pydantic AI model/provider and supplies credentials and model options. Use the framework's provider adapters rather than maintaining duplicate provider implementations. The framework spike verifies the providers selected for the first release.
+Do not hardwire one LLM vendor. For the MVP, configure the approved university-network provider through backend settings; no model needs to run on the Shape Shifter host. University-only mode permits calls to the approved provider endpoint and never falls back to another provider. If that endpoint is unavailable, report the failure without sending the request elsewhere. Keep an application-facing configuration layer that selects the Pydantic AI model/provider and supplies credentials and model options. Use the framework's provider adapters rather than maintaining duplicate provider implementations. The framework spike verifies the selected provider.
+
+The approved endpoint uses plain HTTP on the university network. HTTP does not protect request or response content from network observers. The spike may use approved synthetic input only; using real project content requires separate disclosure approval and a transport-risk decision.
 
 ### Context Redaction and Privacy
 
 Provider disclosure rules cover more than credentials. Project names, entity and column names, metadata, validation messages, distinct values, user questions, and tool output may contain sensitive research or operational data. Before implementation, define which data each provider may receive and how conversations, tool calls, logs, and exports are retained.
 
-The context assembler applies an explicit, provider-specific allow-list to the question, conversation history, project context, tool output, and artifacts. It excludes environment-resolved credentials, connection strings, passwords, and tokens; preserves directives as raw strings unless their resolved values are explicitly approved; and supports a local-only mode with no outbound provider calls. Every request and tool call, including in-process calls, checks the caller's authorization for the project.
+The context assembler applies an explicit, provider-specific allow-list to the question, conversation history, project context, tool output, and artifacts. It excludes environment-resolved credentials, connection strings, passwords, and tokens; preserves directives as raw strings unless their resolved values are explicitly approved; and restricts university-only provider calls to the approved university-network endpoint, with no external fallback. This mode does make a network call; it is not an offline mode. Every request and tool call, including in-process calls, checks the caller's authorization for the project.
 
 Logs contain only the minimum metadata needed for operations by default. If outbound request content must be retained for audit, store it in the designated audit store with the same project access controls and retention policy. Routine logs must not create another copy of project context without those controls. The user can review what context and tool outputs were sent and exported.
 
@@ -812,7 +814,7 @@ MVP scenarios can omit investigation evidence, but must require the preserved va
 
 ### Risk: Stale or contested SEAD knowledge
 
-The SEAD identity design has unresolved areas, and its source documents live outside this workspace.
+The SEAD identity design has unresolved areas, and its source documents are maintained in the Authority Service repository.
 
 **Mitigation:** version the pack; carry `confidence` and `status` on every rule; record source provenance and sync cadence; prefer live read-only calls where a runtime source exists; require review when SEAD identity documents change; promote rules from real investigations through the evaluation gate.
 
@@ -822,7 +824,7 @@ The SEAD identity design has unresolved areas, and its source documents live out
 
 ### Risk: Project data leaks to providers or logs
 
-**Mitigation:** use provider-specific disclosure rules for user questions, history, tool output, project context, logs, and exports; exclude credentials; require local-only mode where needed; authorize every project/tool access; and govern audit records with access and retention controls.
+**Mitigation:** use provider-specific disclosure rules for user questions, history, tool output, project context, logs, and exports; exclude credentials; restrict university-only calls to the approved endpoint without fallback; authorize every project/tool access; and govern audit records with access and retention controls. The approved HTTP transport remains an exposure risk and permits only approved synthetic spike input until real-data disclosure and transport risks are separately approved.
 
 ### Risk: Citations exist but do not support claims
 
@@ -871,7 +873,7 @@ Matching the skill on every scenario immediately is impossible at MVP. The grid 
 - `P-AC-1` The MVP answers entity-level and project-level explain and recommend questions (`S1`/`S2` × `G1`/`G4`) using grounded, redacted context, without changing project configuration.
 - `P-AC-2` Each claim has a kind, support status, scope, citation IDs, and limitations. The application binds direct observations to recorded fields and assigns `supported` or `disputed` only to findings established by a deterministic evidence predicate and rendered from its structured result. Model-written interpretations are advisory; invalid kind/status/source or coverage combinations are rejected or replaced with the known limit. Reviewed scenarios test free text for overbroad claims. Unknown citations are rejected; validation citations preserve stable issue codes and distinguish duplicate occurrences.
 - `P-AC-3` When required input is missing or ambiguous, the Advisor returns a bounded clarification naming the missing input instead of guessing.
-- `P-AC-4` Provider-specific disclosure rules cover questions, history, project context, tool output, logs, and exports; local-only mode makes no outbound provider calls.
+- `P-AC-4` Provider-specific disclosure rules cover questions, history, project context, tool output, logs, and exports. University-only mode sends provider calls only to the approved university-network endpoint and has no external fallback; an unavailable endpoint produces an explicit failure.
 - `P-AC-5` Context assembly includes authorized provider-binding state, materialized `source_state`, and mapping-sidecar links when present, and records their snapshot identifiers in the context manifest.
 - `P-AC-6` The original validation result remains available separately from the Advisor's interpretation. The four named saved-project validation paths record actual inputs, requested checks, per-check/entity execution outcomes, and attributable findings as they run. Results with mismatched or unknown inputs or coverage cannot establish current verification; older results may be explained as unverified. Unsaved editor changes are not presented as validated by saved-project results. Claims preserve validation mode, completed checks, and failed/skipped coverage; an omitted check is never reported as passed.
 - `P-AC-7` Post-MVP: source retrieval, pipeline probes, differential runs, and scans return artifacts bound to a context manifest, with inputs, scope, limitations, and reproduction status.
@@ -883,7 +885,7 @@ Matching the skill on every scenario immediately is impossible at MVP. The grid 
 - `P-AC-13` A session export includes its context manifest, question, claims, citations, artifacts, conclusions, and disclosure/retention handling.
 - `P-AC-14` The MVP has a context-size policy that selects relevant entity/project metadata and validation/dependency summaries, omits unnecessary raw rows, identifies truncation, and narrows claims when context is incomplete.
 - `P-AC-15` Later proposal/apply support stores the exact diff and digest, base configuration digest, candidate configuration digest, validation results/version, and approval state in the application. A deterministic endpoint rechecks authentication, project authorization, approval binding, and candidate validation. It compares the saved base and commits the exact approved change as one conditional write, using concurrency control shared with ordinary project writers. An intervening editor save survives and makes the proposal stale.
-- `P-AC-16` Before the MVP backend, a time-boxed spike compares Pydantic AI with direct provider SDK calls for typed answers and clarifications, selected local and hosted providers, and application rejection of unknown citations. It records results, failure handling, and the harness choice. MCP compatibility and the generated-code sandbox are evaluated later.
+- `P-AC-16` Before the MVP backend, a time-boxed spike compares Pydantic AI with direct provider SDK calls for typed answers and clarifications, the approved university-network provider, and application rejection of unknown citations. It records results, failure handling, and the harness choice. MCP compatibility and the generated-code sandbox are evaluated later.
 
 ## Planning Handoff
 
@@ -899,6 +901,7 @@ Matching the skill on every scenario immediately is impossible at MVP. The grid 
 8. Pydantic AI is preferred, subject to an MVP spike comparing it with direct provider calls for typed outputs, citation rejection, and selected provider support. Test external MCP compatibility when the adapter is exposed; consider LangGraph for later orchestration needs.
 9. Generated-code sandbox compatibility is a separate later spike. OSS Monty's third-party-library limitation means it is not assumed to run Shape Shifter validators.
 10. G6 apply remains a separate later path requiring an application-managed proposal, exact diff, base digest, current validation, explicit approval, deterministic authorization, and recovery. Base comparison and commit are one conditional write shared with ordinary project writers.
+11. The MVP uses the approved university-network provider without external fallback; it does not require a model on the Shape Shifter host. Provider unavailability is an explicit failure. The HTTP spike uses approved synthetic inputs only; real-data disclosure and transport risks require separate approval.
 
 **Behavior and contracts to preserve:** API↔Core mapper and directive-resolution rules; existing validation workflows and stable issue codes; provider-binding enforcement; access controls on deployment state; provider-specific disclosure and retention rules.
 
@@ -910,7 +913,7 @@ Matching the skill on every scenario immediately is impossible at MVP. The grid 
 
 1. **Grounding foundation and fixtures:** confirm deployment availability against the staging inventory and identify reusable diagnostics; curate the knowledge pack and source provenance; define per-result provenance, input compatibility, support-label checks, context manifests, provider disclosure policy, and frozen maintainer-reviewed scenarios.
 2. **Minimal evaluation runner:** run the fixtures with deterministic expected findings, acceptable alternatives, claim-level evidence requirements, and recorded skill provenance. Set repeat-run and pass thresholds before rollout.
-3. **Framework spike:** compare Pydantic AI with direct provider calls for typed answers and clarifications, citation rejection, and the selected providers. A single in-process service call is optional if it informs the choice. Record the choice before the MVP backend; defer MCP and sandbox compatibility.
+3. **Framework spike:** compare Pydantic AI with direct provider calls for typed answers and clarifications, citation rejection, and the selected provider. A single in-process service call is optional if it informs the choice. Record the choice before the MVP backend; defer MCP and sandbox compatibility.
 4. **Explanation MVP backend:** implement `E1` and authorized `E2`, per-result provenance and compatibility checks, claim-support controls, response and citation shapes, context-size policy, redaction, clarification, and preservation of validator results and coverage. Require the MVP scenarios to pass.
 5. **Minimal frontend and user evaluation:** deliver answer, clarification, scope/support labels, citations, and context completeness indicators; evaluate with users before adding tool loops.
 6. **Bounded investigation tools and MCP adapter:** reuse compatible integrity/link services and add source retrieval and approved host probes with per-call authorization, provenance, artifacts, and isolated caches. Select and demonstrate the full-operation execution mechanism and limits before enabling each Tier 2 probe. Verify that the external MCP adapter calls the same services, and confirm client and authentication support. Gate reused and new operations by their scenarios.
@@ -924,12 +927,12 @@ Matching the skill on every scenario immediately is impossible at MVP. The grid 
 2. **Provider disclosure and retention:** which data categories may each provider receive, what audit content is retained, and for how long? Resolve before any provider rollout.
 3. **Input provenance and retention:** how will the four saved-project paths capture actual input identifiers and check outcomes, including repeated loads, resolved references, and data? Resolve before MVP backend implementation. Which snapshots can be retained for exact reproduction, and which can only be referenced? Resolve before investigation tools.
 4. **Evaluation standard:** who approves expected findings, acceptable alternatives, repeated-run count, and pass thresholds for each capability? Resolve before implementation.
-5. **Harness selection:** do Pydantic AI and the selected providers satisfy the MVP spike, and do they offer enough benefit over direct provider calls? Resolve before MVP backend implementation. Consider LangGraph separately if later investigations need graph orchestration.
+5. **Harness selection:** do Pydantic AI and the selected provider satisfy the MVP spike, and does Pydantic AI offer enough benefit over direct provider calls? Resolve before MVP backend implementation. Consider LangGraph separately if later investigations need graph orchestration.
 6. **Generated-code sandbox:** can the selected isolated runtime reproduce a representative validator with actual dependencies, or are approved host tools sufficient? Resolve separately before enabling Tier 3.
 7. **Probe execution and limits:** which execution mechanism enforces time and memory limits through loading, normalization, trials, and serialization, and how are blocking work, database cancellation, cleanup, and concurrent requests controlled? Which numerical limits apply? Resolve and demonstrate the mechanism before enabling each Tier 2 probe; record any differences for reused services.
 8. **MCP exposure and authorization:** which deployments expose MCP, which clients are supported, and how is project access checked on each call? Resolve before investigation rollout.
 9. **Validation history:** does project session storage retain earlier validation results with enough version and snapshot context, or is a governed snapshot store needed? Resolve before history comparisons.
-10. **SEAD source sync:** where does the pack fetch `sead_identity_system` and sibling-repository sources, and on what cadence? Which facts need live read-only calls? Resolve during knowledge foundation.
+10. **SEAD source sync:** how does the pack fetch Authority Service and other sibling-repository sources, and on what cadence? Which facts need live read-only calls? Resolve during knowledge foundation.
 11. **Frontend form:** tab vs. drawer, streaming vs. request-response, citation navigation, artifact display, and stale-context presentation. Resolve before frontend implementation.
 12. **Apply concurrency and recovery:** what shared conditional-write mechanism covers every supported project writer and deployed worker, how are out-of-process writers handled, what rollback or restore mechanism supports an approved change, and how long does approval remain valid? Resolve before G6.
 
@@ -952,7 +955,7 @@ General Shape Shifter and SEAD terms are defined in [docs/GLOSSARY.md](../../GLO
 | **MCP** | Model Context Protocol: an open, vendor-neutral protocol for exposing tools and resources to models. Used here as an external adapter to the same application services used by in-process function tools. |
 | **Skill comparison workflow** | The `review-shapeshifter-configuration` skill workflow, used to identify capabilities and provide supporting comparison data; maintainer-reviewed fixtures determine correctness. |
 | **Pipeline probe** | A read-only execution of the real pipeline, or one stage, used to observe columns, dtypes, row counts, and key values (tier 2). |
-| **Provider configuration** | Application settings that select a local or hosted model provider without hardwiring one vendor. The framework supplies the provider adapters. |
+| **Provider configuration** | Application settings that select an approved model provider without hardwiring one vendor. The MVP uses the approved university-network endpoint; the framework supplies the provider adapter. |
 | **Sandbox** | The isolated environment for generated Tier 3 code; it has no direct filesystem, environment, database, or network access and runs under enforced resource limits. |
 | **Support status** | The per-claim label describing whether a statement is a direct observation, rule-supported, supported, disputed, inconclusive, or unverified. |
 

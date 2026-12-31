@@ -43,7 +43,7 @@ Define the contracts and evaluation standard needed to implement the MVP without
 - Confirm deployment inputs and reusable diagnostics against the recorded baseline.
 - Define execution-time provenance for the four saved-project validation paths, including inputs actually loaded and requested checks, outcomes, and findings per check and entity. Define saved/editor input compatibility, citation identity, claim-support rules, and context-size behavior.
 - Curate the initial versioned knowledge pack and define external-source provenance and refresh handling.
-- Define provider-specific disclosure and record retention; select the local/hosted providers to test and the governed Advisor store.
+- Define provider-specific disclosure and record retention; select the approved university-network provider to test and the governed Advisor store.
 - Freeze maintainer-reviewed MVP scenarios, accepted alternatives, evidence requirements, repeated-run counts, and pass thresholds before implementation.
 
 **Depends On**
@@ -58,9 +58,9 @@ Reviewed contracts, initial knowledge-pack content, frozen MVP fixtures, evaluat
 **Acceptance Criteria**
 
 - `PH1-AC-1` (from `P-AC-2`, `P-AC-5`, `P-AC-6`, `P-AC-14`) Contracts distinguish saved/editor inputs, changed references, unknown provenance, and partial/sample coverage. They define how to record check outcomes and attributable findings, when deterministic checks can assign stronger support labels, and how truncation limits claims.
-- `PH1-AC-2` (from `P-AC-4`, `P-AC-12`, `P-AC-13`) Disclosure, governed storage, retention, and export handling are defined for the selected providers; unresolved categories are withheld.
+- `PH1-AC-2` (from `P-AC-4`, `P-AC-12`, `P-AC-13`) Disclosure, governed storage, retention, and export handling are defined for the selected provider; unresolved categories are withheld.
 - `PH1-AC-3` (from `P-AC-1`, `P-AC-2`, `P-AC-3`, `P-AC-6`, `P-AC-11`) Reviewed fixtures cover the four MVP scope/goal cells, clarification, omitted checks, partial runs, incompatible inputs, and overbroad claims citing real results. Fixtures define acceptable alternatives, claim-level evidence, repeat-run counts, and pass thresholds. Skill runs provide comparison data; maintainer-reviewed findings determine correctness.
-- `PH1-AC-4` (from `P-AC-9`, `P-AC-16`) The inventory identifies compatible existing diagnostics, missing controls, selected spike providers, and assumptions needing deployment verification.
+- `PH1-AC-4` (from `P-AC-9`, `P-AC-16`) The inventory identifies compatible existing diagnostics, missing controls, the selected spike provider, and assumptions needing deployment verification.
 
 **Validation Milestones**
 
@@ -83,7 +83,7 @@ Establish reproducible evaluation and select the harness before production integ
 **Focus**
 
 - Build and exercise the minimal runner against the frozen scenarios before evaluating the candidate harness.
-- In a time-boxed comparison, use preassembled context to test Pydantic AI and direct provider SDK calls with the selected local and hosted providers.
+- In a time-boxed comparison, use preassembled synthetic context to test Pydantic AI and direct provider SDK calls with the approved university-network provider.
 - Compare typed answers and clarifications, application rejection of unknown citations, failure handling, and integration cost. Include one in-process service call only if it can inform the choice.
 - Defer production tool integration, MCP compatibility, LangGraph evaluation, and generated-code isolation until after the MVP.
 
@@ -98,8 +98,8 @@ A versioned evaluation runner, recorded comparison runs, and a documented MVP ha
 **Acceptance Criteria**
 
 - `PH2-AC-1` (from `P-AC-11`) The runner uses pinned fixture versions, scores accepted alternatives consistently, records repeated results and skill-run provenance, and detects deliberate contract violations.
-- `PH2-AC-2` (from `P-AC-16`) The time-boxed comparison records whether each candidate produces typed answers and clarifications and rejects out-of-allow-list citations at the application layer with the selected local and hosted providers. The report records provider support, failure handling, integration cost, and the MVP harness choice or blocker.
-- `PH2-AC-3` (from `P-AC-4`, `P-AC-12`) Spike runs obey disclosure policy and local-only behavior and do not mutate project state.
+- `PH2-AC-2` (from `P-AC-16`) The time-boxed comparison records whether each candidate produces typed answers and clarifications and rejects out-of-allow-list citations at the application layer with the selected university-network provider. The report records provider support, failure handling, integration cost, and the MVP harness choice or blocker.
+- `PH2-AC-3` (from `P-AC-4`, `P-AC-12`) Spike runs use approved synthetic input, obey disclosure policy, make provider calls only to the approved university-network endpoint without external fallback, and do not mutate project state.
 
 **Validation Milestones**
 
@@ -111,7 +111,7 @@ Use reviewed fixtures and resolve source question 5 through the spike. Retain fr
 
 **Readiness**
 
-Requires Phase 1 outputs, including the selected providers and approved evaluation/disclosure policies. No harness choice is treated as settled before `VM-2`.
+Requires Phase 1 outputs, including the selected provider and approved evaluation/disclosure policies. No harness choice is treated as settled before `VM-2`.
 
 ### Phase 3: Explanation MVP and user evaluation
 
@@ -141,7 +141,7 @@ The explanation MVP, passing backend evaluation, and recorded user-evaluation re
 - `PH3-AC-1` (from `P-AC-1`, `P-AC-3`, `P-AC-11`) All four MVP scope/goal cells and bounded clarification satisfy the predeclared quality thresholds without project configuration changes.
 - `PH3-AC-2` (from `P-AC-5`, `P-AC-6`, `P-AC-14`) The four saved-project validation paths record actual inputs, including repeated loads and cached inputs, and requested checks, actual outcomes, and attributable findings per entity and check. Only a completed check with a recorded passing outcome counts as passed; conformance without a configured model is skipped. Unknown or mismatched inputs and unsaved editor changes cannot be verified from saved results. Context records authorized deployment snapshots when present and reports validation coverage, truncation, and other limits.
 - `PH3-AC-3` (from `P-AC-2`, `P-AC-6`) Direct observations bind to recorded fields and rule-supported claims bind to applicable versioned rules. Only application-checked and rendered findings can be `supported` or `disputed`; model-written interpretations remain advisory. Unknown citations are rejected. Invalid claim combinations and assertions beyond recorded coverage are rejected or replaced with what is known, not merely relabeled. Preserve original validation results, stable issue codes, and distinct citations for duplicate occurrences.
-- `PH3-AC-4` (from `P-AC-4`, `P-AC-12`) Questions, history, records, and logs obey disclosure/retention rules and project access controls. Local-only mode makes no outbound provider calls; project state remains unchanged.
+- `PH3-AC-4` (from `P-AC-4`, `P-AC-12`) Questions, history, records, and logs obey disclosure/retention rules and project access controls. University-only mode calls only the approved university-network provider, with no external fallback; project state remains unchanged.
 - `PH3-AC-5` (from `P-AC-1`, `P-AC-2`, `P-AC-3`, `P-AC-6`, `P-AC-14`) The UI exposes clarification, citations, support and scope, original reports, and historical or incomplete context. Explain and recommend work end to end using the supported deployment's provider, disclosure policy, and governed store, with investigation and project changes unavailable.
 
 **Validation Milestones**
