@@ -12,7 +12,7 @@ import yaml
 
 from backend.app.clients.reconciliation_client import ReconciliationClient
 from backend.app.core.config import settings
-from backend.app.models.reconciliation import ReconciliationCandidate
+from backend.app.models.reconciliation import ReconciliationCandidate, ReconciliationQueryResult
 from backend.app.services import project_service, validation_service, yaml_service
 from backend.app.services.reconciliation.candidate_cache import CandidateCache
 from backend.app.services.reconciliation.mapping_manager import EntityMappingManager
@@ -800,7 +800,7 @@ class TestDecisionBatchGroups:
 
         async def reconcile(queries):
             searched.extend(query.query for query in queries.values())
-            return {query_id: [candidate] for query_id in queries}
+            return {query_id: ReconciliationQueryResult(candidates=[candidate]) for query_id in queries}
 
         with patch.object(ReconciliationClient, "reconcile_batch", new=AsyncMock(side_effect=reconcile)):
             with patch.object(ReconciliationService, "ensure_reconciliation_eligibility", new=AsyncMock()):

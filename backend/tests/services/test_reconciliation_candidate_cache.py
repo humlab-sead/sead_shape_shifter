@@ -12,7 +12,7 @@ import pytest
 from loguru import logger
 from pyarrow import feather
 
-from backend.app.services.reconciliation.candidate_cache import CandidateCache
+from backend.app.services.reconciliation.candidate_cache import CachedSearchResult, CandidateCache
 from backend.app.services.reconciliation.mapping_manager import EntityMappingManager
 from src.reconciliation import model as core
 
@@ -58,6 +58,55 @@ def test_replace_changes_only_the_searched_keys(cache: CandidateCache):
     cache.replace("site", "site_name", {"A": []})
 
     assert cache.read("site", "site_name") == {"B": [_candidate("old-b")]}
+
+
+def test_search_details_survive_reopening_and_partial_replacement(cache: CandidateCache):
+    translation = core.ResolutionTranslation("sv", "en", ["hearth", "fireplace"])
+    candidate = _candidate("1", matched_term="hearth", match=False)
+    cache.replace_results(
+        "site",
+        "site_name",
+        {
+            "A": CachedSearchResult(candidates=[candidate], translation=translation),
+            "B": CachedSearchResult(translation=translation),
+            "C": CachedSearchResult(candidates=[_candidate("stale")]),
+        },
+    )
+    reopened = CandidateCache(cache.folder)
+    reopened.replace_results("site", "site_name", {"C": CachedSearchResult(error="Matching service omitted query result")})
+
+    results = reopened.read_results("site", "site_name")
+    assert results["A"] == CachedSearchResult(candidates=[candidate], translation=translation)
+    assert results["B"] == CachedSearchResult(translation=translation)
+    assert results["C"] == CachedSearchResult(error="Matching service omitted query result")
+    assert reopened.read("site", "site_name") == {"A": [candidate]}
+
+    reopened.replace_results("site", "site_name", {"A": CachedSearchResult(candidates=[_candidate("new")])})
+    assert reopened.read_results("site", "site_name")["A"] == CachedSearchResult(candidates=[_candidate("new")])
+    assert reopened.read_results("site", "site_name")["B"].translation == translation
+
+
+def test_legacy_candidate_only_file_remains_readable(cache: CandidateCache):
+    path = cache.path("site", "site_name")
+    path.parent.mkdir(parents=True)
+    feather.write_feather(
+        pa.table(
+            {
+                "local_key_value": ["A"],
+                "id": ["old"],
+                "name": ["Old"],
+                "score": [90.0],
+                "match": [False],
+                "description": [None],
+                "distance_km": [None],
+            }
+        ),
+        path,
+    )
+    assert cache.read("site", "site_name") == {"A": [core.ResolutionCandidate(id="old", name="Old", score=90.0, match=False)]}
+    cache.replace_results("site", "site_name", {"B": CachedSearchResult(translation=core.ResolutionTranslation("sv", "en", ["pit"]))})
+    assert cache.read_results("site", "site_name")["A"].translation is None
+    assert cache.read("site", "site_name")["A"][0].id == "old"
 
 
 def test_a_file_with_random_bytes_reads_as_empty_and_is_logged(cache: CandidateCache, warnings: list[str]):

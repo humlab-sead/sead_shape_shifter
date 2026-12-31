@@ -47,8 +47,8 @@
 | `sead_staging`, table `sqitch.changes` | Built on 2026-12-19 with 165 changes, including `@2026.12`. All 165 script hashes equal the deploy files on `dev`. The phase plan still says that staging was not rebuilt from v1.26.0. | It serves as a baseline for a v1.26.0 build. The final checks still use a new build. `T4.2` corrects the phase plan. |
 | `sead_model/deploy/20261219_DML_ADD_UUID_COLUMNS.sql` | Adds the missing UUID columns, renames two, and restores ID sequences on the four child tables in the phase focus, plus `tbl_value_type_items`. | No schema work remains. |
 | `V-3` run on `sead_staging` | The database conditions of `PH2-AC-1`, `-2`, `-5`, `-6` and `-7` hold. | Repeat on the build in `T3.2`. |
-| `tbl_tracked_entity_types` compared with the [target model](../../../resources/target_models/sead_standard_model.yml) 2.11.5 | 71 entities in both, with the same tables. | `PH2-AC-7` needs no change. |
-| [Provider registry](../../../deployment/container/resources/data-providers/) compared with `tbl_data_providers` | Every registry code has a row. #484 and #485 are closed. | `PH2-AC-3` needs no change. |
+| `tbl_tracked_entity_types` compared with the [target model](../../../../resources/target_models/sead_standard_model.yml) 2.11.5 | 71 entities in both, with the same tables. | `PH2-AC-7` needs no change. |
+| [Provider registry](../../../../deployment/container/resources/data-providers/) compared with `tbl_data_providers` | Every registry code has a row. #484 and #485 are closed. | `PH2-AC-3` needs no change. |
 | `isotope/sqitch.plan`, `archaeobotany/sqitch.plan`, `dendrochronology/sqitch.plan` | Seven pending changes after `@2026.12` had empty templates as deploy files: the three Glykou changes and the Strucke pilot, the Arbodat pilot, and the Lund archaeological data and the Gothenburg and Stockholm living trees. None is deployed on `sead_staging`. | Comment them out (`T1.1`), as `utility/sqitch.plan` already does for a pending change. |
 | `isotope/{deploy,revert,verify}/` | The radiocarbon files are named `…RADIOCARBON_COMMIT..sql`, with two dots. The plan name ends without a dot. | Sqitch would not find them if the line were restored. Each export is added later as a new change, so the files are left as they are. |
 | `bin/deploy-staging::create_snapshot` | Runs `pg_dump -C -c --if-exists`. The same options on `sead_staging` (schema only, to a file) gave `DROP DATABASE IF EXISTS sead_staging`, `CREATE DATABASE` and `\connect sead_staging`. The script exits with 64 even when the snapshot succeeds. | Fault 1: a restore replaces the source database and leaves the target empty. Fixed in `T2.1`. |
@@ -74,7 +74,7 @@
 - creating S, dropping UUID defaults, resetting sequences, and changing staging or production (phase 5)
 - deploying the site realignment on an existing database: S is built from empty (`D5`)
 - deleting the SQL files of the placeholder changes, or closing their issues
-- `public_uuid` in the target model and a refresh of [columns.csv](../../sead/columns.csv) (phase 3, `D10`)
+- `public_uuid` in the target model and a refresh of [columns.csv](../../../sead/columns.csv) (phase 3, `D10`)
 - unique constraints on the four older UUID columns that lack one; `PH2-AC-1` is about values, and the backfill checks them again
 - other cleanup of `bin/deploy-staging`
 
@@ -287,7 +287,7 @@ Run from the `sead_change_control` root unless stated otherwise. "Staging" in th
 | `V-5` | Provider rows (`VM-2`) | The comparison below; `gh issue view 484 --json state` and the same for 485 | `PH2-AC-3` | No output from the comparison; both `CLOSED` | Pass on 2026-12-19, commit `75b064e`; both closed |
 | `V-6` | Snapshot and restore (`VM-18`) | The comparison below, before the snapshot and after step 5 of `T3.3` | `PH2-AC-8` | The source has the same `oid` and hash before and after; the data of the copy equals the source | Pass on 2026-12-19, commit `75b064e`: source unchanged, row hashes equal |
 | `V-7` | Later deploy (`VM-18`) | The query below on `sead_staging_phase2_later`, then `V-3` on the same database | `PH2-AC-8` | One row: `sead_model`, `20261219_DML_ADD_UUID_COLUMNS`. 165 changes in `sqitch.changes`. `V-3` passes. `tmp/phase2_later.log` has no "Cannot deploy" | Pass on 2026-12-19, commit `75b064e`: one change added, 165 in total, `V-3` passes |
-| `V-8` | Changed documents | From the `sead_shape_shifter` root: `lychee --offline --no-progress --root-dir . docs/proposals/CUTOVER_AND_DEPLOYMENT/*.md`; review that each result is recorded with date and commit | `PH2-AC-8` (`D14` recorded) | 0 errors; results recorded | Links pass on 2026-12-19: 105 OK, 0 errors, 56 excluded. Results not recorded yet |
+| `V-8` | Changed documents | From the `sead_shape_shifter` root: `lychee --offline --no-progress --root-dir . docs/proposals/done/CUTOVER_AND_DEPLOYMENT/*.md`; review that each result is recorded with date and commit | `PH2-AC-8` (`D14` recorded) | 0 errors; results recorded | Links pass on 2026-12-19: 105 OK, 0 errors, 56 excluded. Results not recorded yet |
 | `V-9` | The release equals the rehearsed commit | `git diff --stat 75b064e <release tag> -- '*/deploy' '*/sqitch.plan' projects.txt starting_point bin/deploy-staging bin/utility.sh` | All criteria | No output | Pass on 2026-12-19: no output against `v1.26.1` |
 
 **Regression:** `V-3` on a build from `empty` covers the normal route. Test case 5 of `T2.4` covers a dump like the default starting point. `--source-type db` shares only the tag detection, covered by case 6. The Sqitch verify scripts are not used: the one for `20261219_DML_ADD_UUID_COLUMNS` is an empty template.

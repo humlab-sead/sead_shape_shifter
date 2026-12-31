@@ -1,3 +1,45 @@
+# [2.19.0](https://github.com/humlab-sead/sead_shape_shifter/compare/v2.18.0...v2.19.0) (2026-12-29)
+
+
+### Bug Fixes
+
+* **workflow:** address promotion review findings ([26a58d8](https://github.com/humlab-sead/sead_shape_shifter/commit/26a58d851af8b9403a358def4ebe48efa4ab951d))
+* **hooks:** allow Copilot when rtk is unavailable ([acf33e1](https://github.com/humlab-sead/sead_shape_shifter/commit/acf33e15ac3c1687f893df916e505d34676e2d72)), closes [#854](https://github.com/humlab-sead/sead_shape_shifter/issues/854)
+* **reconciliation:** compact workspace notes field ([505bfea](https://github.com/humlab-sead/sead_shape_shifter/commit/505bfea318f4f26efea671a2a3f2a27bbc6681f5)), closes [#882](https://github.com/humlab-sead/sead_shape_shifter/issues/882)
+* **validation:** disable unreliable classifier source-type check ([36ca08f](https://github.com/humlab-sead/sead_shape_shifter/commit/36ca08fa6f3c67b11264fdf8810cc9afc8cb5549))
+* **transforms:** drop whitespace-only rows ([e0d6cfe](https://github.com/humlab-sead/sead_shape_shifter/commit/e0d6cfeca14715e519236680acff05660cc83327)), closes [#955](https://github.com/humlab-sead/sead_shape_shifter/issues/955)
+* **entity-editor:** hide empty direct target IDs control ([bcc3b51](https://github.com/humlab-sead/sead_shape_shifter/commit/bcc3b519155121f1cdda7deb555319ae37867ceb))
+* **clients:** ignore environment proxies for the Authority Service ([1e52aea](https://github.com/humlab-sead/sead_shape_shifter/commit/1e52aeaee22714813b866c45bf4ac090d41dcb77))
+* **validation:** ignore source columns discarded by unnest ([f7f0fc8](https://github.com/humlab-sead/sead_shape_shifter/commit/f7f0fc8834d18ff030ba2c55826082d08f9f97a8))
+* **validation:** initialize dry-run transport for any configured SIMS client ([175a3cb](https://github.com/humlab-sead/sead_shape_shifter/commit/175a3cbbc8ba74ea89c56bcd3c7b748d44f5e9f4))
+* **ingester:** isolate SIMS identity work during Validate ([43bd323](https://github.com/humlab-sead/sead_shape_shifter/commit/43bd3239f9b65231b27180528d98a50d1bd7cfed)), closes [#1029](https://github.com/humlab-sead/sead_shape_shifter/issues/1029)
+* **tasks:** preserve project directives on initialization ([56bbfa6](https://github.com/humlab-sead/sead_shape_shifter/commit/56bbfa63b00b877d9022bd830a52258e0e1b334b)), closes [#815](https://github.com/humlab-sead/sead_shape_shifter/issues/815)
+* **projects:** preserve task sidecar notes on save ([5fbc0bd](https://github.com/humlab-sead/sead_shape_shifter/commit/5fbc0bdf6801acaf2380c1fe8f47dc07c1b36848)), closes [#816](https://github.com/humlab-sead/sead_shape_shifter/issues/816)
+* **validation:** propagate CLI exit codes ([a9fe4e5](https://github.com/humlab-sead/sead_shape_shifter/commit/a9fe4e5d54e76c3076c1131c0422c7abbc476d2a)), closes [#812](https://github.com/humlab-sead/sead_shape_shifter/issues/812)
+* **workflow:** recover included PRs from promotion descriptions ([ae917ac](https://github.com/humlab-sead/sead_shape_shifter/commit/ae917ac06967d80a225368e722c0e4989aa7c602)), closes [#793](https://github.com/humlab-sead/sead_shape_shifter/issues/793)
+* **unnest:** reject conflicting output names ([01f5b45](https://github.com/humlab-sead/sead_shape_shifter/commit/01f5b4580c541c7abf6cabe481cea298744553dc)), closes [#813](https://github.com/humlab-sead/sead_shape_shifter/issues/813)
+* **entity-editor:** show validation errors and tidy the basic form ([f190168](https://github.com/humlab-sead/sead_shape_shifter/commit/f19016814737434e79eb4de98c45d2fd9250e6cf))
+* **validation:** stop warning when append columns are omitted ([a1e93a0](https://github.com/humlab-sead/sead_shape_shifter/commit/a1e93a07162e408b0191d97ac9ca69f0e1593f23))
+* **loaders:** surface SQL column mismatch errors ([6274322](https://github.com/humlab-sead/sead_shape_shifter/commit/6274322c67879d8ece270762a7877a338d469672)), closes [#969](https://github.com/humlab-sead/sead_shape_shifter/issues/969)
+* **frontend:** type textarea lookup in pane test ([7300492](https://github.com/humlab-sead/sead_shape_shifter/commit/7300492e48bd017181d6ab85a0b3c2704d1f28b3))
+* **yaml:** YAML editors register completion providers that are never disposed ([b23d70f](https://github.com/humlab-sead/sead_shape_shifter/commit/b23d70fc583da6b6c0c383fb1372004c9300df87))
+
+
+### Features
+
+* **container:** add detailed status and health diagnostics ([686cf22](https://github.com/humlab-sead/sead_shape_shifter/commit/686cf22fcdd0967c488c40ad08ff1e849ec08dc8))
+* **target-model:** add sampling context bridge entities ([ba0c07b](https://github.com/humlab-sead/sead_shape_shifter/commit/ba0c07b50f46b320fb6a446b9104d507a1db8de1))
+* **fixed-values:** add undo and redo to grid ([902d0be](https://github.com/humlab-sead/sead_shape_shifter/commit/902d0beb901d5b419240523a517fec80c5b172bb)), closes [#1068](https://github.com/humlab-sead/sead_shape_shifter/issues/1068)
+* **excel-bootstrap:** allow ignoring workbook columns ([c941518](https://github.com/humlab-sead/sead_shape_shifter/commit/c9415183d1d0bd3b20b9880b8f1593b431639439)), closes [#833](https://github.com/humlab-sead/sead_shape_shifter/issues/833)
+* **target-model:** close remaining SEAD coverage gaps ([0acac6c](https://github.com/humlab-sead/sead_shape_shifter/commit/0acac6c88afc3db46ecbe1a748e3890c04b7f0a9))
+* **frontend:** compact the connect data source dialog ([1a4a180](https://github.com/humlab-sead/sead_shape_shifter/commit/1a4a180d01c96ed356d9bf73daa0b152fe7787f4))
+* **frontend:** compact the project data sources list ([58ea697](https://github.com/humlab-sead/sead_shape_shifter/commit/58ea69719853feb6816670630b52e81b14fb254c))
+* **ingester:** improve project validation feedback ([2786521](https://github.com/humlab-sead/sead_shape_shifter/commit/2786521ef207b8b0fc1325d7b38583e9bd65cba5))
+* **frontend:** make the metadata form more compact ([6d75198](https://github.com/humlab-sead/sead_shape_shifter/commit/6d751980f64f605b42ad97c074d5fd9b6a44307c))
+* **workflow:** promote staging to main and merge releases back ([d9b86cc](https://github.com/humlab-sead/sead_shape_shifter/commit/d9b86cca5bdb9825a999a446ec94e3a6919afab3)), closes [#793](https://github.com/humlab-sead/sead_shape_shifter/issues/793)
+* **clients:** send a token to the Authority Service ([1085ade](https://github.com/humlab-sead/sead_shape_shifter/commit/1085adec740744d139874d00cc23c786012258b4))
+* **frontend:** tidy the reconciliation specifications view ([66c3224](https://github.com/humlab-sead/sead_shape_shifter/commit/66c3224f1a974deb670167fd1831079fe8a8be8d))
+
 # [2.18.0](https://github.com/humlab-sead/sead_shape_shifter/compare/v2.17.0...v2.18.0) (2026-12-23)
 
 

@@ -29,6 +29,7 @@ This directory contains the active guides, references, deployment runbooks, and 
 | [AUTHORIZATION.md](AUTHORIZATION.md) | Authorization principals, resources, roles, actions, denial behavior, and enforcement coverage. |
 | [AUTHORIZATION_ROUTE_INVENTORY.md](AUTHORIZATION_ROUTE_INVENTORY.md) | API route inventory and authorization classification status. |
 | [DATA_PROVIDER_SUBMISSION_LIFECYCLE.md](DATA_PROVIDER_SUBMISSION_LIFECYCLE.md) | Lifecycle policy for provider-submitted data changes and version history. |
+| [PROJECT_DELIVERY_CHECKLIST.md](PROJECT_DELIVERY_CHECKLIST.md) | Steps for enabling a project to deliver to SEAD, and the list of projects. |
 | [TARGET_MODEL_GUIDE.md](TARGET_MODEL_GUIDE.md) | Target model concepts, authoring guidance, and validation workflow. |
 | [TARGET_MODEL_SCHEMA_REFERENCE.md](TARGET_MODEL_SCHEMA_REFERENCE.md) | Generated target-model schema reference. |
 

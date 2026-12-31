@@ -153,7 +153,7 @@ class TestReconciliationClientIntegration:
             print(f"  Queries processed: {len(result)}")
 
             if "q0" in result:
-                candidates = result["q0"]
+                candidates = result["q0"].candidates
                 print(f"  Candidates found: {len(candidates)}")
 
                 for i, candidate in enumerate(candidates[:3], 1):  # Show first 3

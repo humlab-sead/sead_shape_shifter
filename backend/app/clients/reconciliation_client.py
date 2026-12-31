@@ -14,7 +14,9 @@ from backend.app.models.reconciliation import (
     CandidateVerificationResponse,
     CandidateVerificationResult,
     ReconciliationCandidate,
+    ReconciliationQueryResult,
     ReconciliationRecord,
+    ReconciliationTranslation,
     RecordSelectionTypeCapabilities,
 )
 
@@ -225,7 +227,7 @@ class ReconciliationClient:
 
         return verified
 
-    async def reconcile_batch(self, queries: dict[str, ReconciliationQuery]) -> dict[str, list[ReconciliationCandidate]]:
+    async def reconcile_batch(self, queries: dict[str, ReconciliationQuery]) -> dict[str, ReconciliationQueryResult]:
         """
         Batch reconcile multiple queries.
 
@@ -233,7 +235,7 @@ class ReconciliationClient:
             queries: dict of query_id -> ReconciliationQuery
 
         Returns:
-            dict of query_id -> list of candidates
+            dict of query_id -> candidates and optional translation
 
         Raises:
             httpx.HTTPError: If reconciliation service request fails
@@ -285,7 +287,7 @@ class ReconciliationClient:
 
         # Parse response
         logger.debug("[RECON] Parsing response data...")
-        results: dict[str, list[ReconciliationCandidate]] = {}
+        results: dict[str, ReconciliationQueryResult] = {}
 
         try:
             response_data: dict[str, Any] = response.json()
@@ -299,10 +301,12 @@ class ReconciliationClient:
             candidates = []
             for candidate_data in result.get("result", []):
                 candidates.append(ReconciliationCandidate(**candidate_data))
-            results[qid] = candidates
+            translation = ReconciliationTranslation.model_validate(result["translation"]) if "translation" in result else None
+            results[qid] = ReconciliationQueryResult(candidates=candidates, translation=translation)
 
         logger.info(
-            f"[RECON] Batch reconciliation completed: {len(results)} queries, " f"{sum(len(c) for c in results.values())} total candidates"
+            f"[RECON] Batch reconciliation completed: {len(results)} queries, "
+            f"{sum(len(result.candidates) for result in results.values())} total candidates"
         )
 
         return results

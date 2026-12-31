@@ -200,7 +200,7 @@ All targets exist. Paths are relative to the Shape Shifter root unless named oth
 
 ## Definition of Done
 
-- [ ] The Phase 1 implementation and disposable-service checks have validation evidence. The staging cutover check `V-5` is carried by Phase 8 (`PH8-AC-5`/`VM-19`) in the [SEAD identity cutover phase plan](../../CUTOVER_AND_DEPLOYMENT/SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md) and remains pending there.
+- [ ] The Phase 1 implementation and disposable-service checks have validation evidence. The staging cutover check `V-5` is carried by the [Arbodat proposal](../../ENABLE_ARBODAT_PROJECTS/ENABLE_ARBODAT_PROJECTS.md) (`P-AC-1`, `P-AC-3`) and remains pending there.
 - [ ] Dispatch returns only the final path on success; failed runs preserve the original diagnostic and report any SIMS or filesystem cleanup failure.
 - [ ] Validate and dry run preserve their distinct contracts; already-confirmed sets, explicit API replay and the existing SEAD reference path still work.
 - [ ] The docs, UI help and progress tracker match the delivered behavior. Record the deployed Shape Shifter version, effective five-type policy and staging Validate/Dispatch result under Phase 8 `VM-19`, not in this task plan.

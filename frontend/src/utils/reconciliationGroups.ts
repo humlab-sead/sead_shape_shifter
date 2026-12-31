@@ -4,7 +4,7 @@
  * A group is one parent row with child rows. A child takes its parent's decision and has none of its own.
  */
 
-import { rowErrors, rowKey } from '@/utils/reconciliationReview'
+import { rowErrors, rowKey, sourceValue } from '@/utils/reconciliationReview'
 import type { ReconciliationDecisionStatus, ReconciliationPreviewRow, StagedDecision } from '@/types/reconciliation'
 
 export interface GroupIndex {
@@ -108,7 +108,7 @@ export function buildGroupIndex(
 
 /** The text that names a row: its search label, else its business key. */
 export function rowLabel(row: ReconciliationPreviewRow | undefined, targetField: string, key = ''): string {
-  const label = row?.[targetField]
+  const label = row ? sourceValue(row, targetField) : undefined
   if (typeof label === 'string' && label.trim()) return label
   if (typeof label === 'number') return String(label)
   return (row ? rowKey(row) : null) ?? key
@@ -116,7 +116,9 @@ export function rowLabel(row: ReconciliationPreviewRow | undefined, targetField:
 
 /** The columns in which the rows do not all hold the same value. A missing value equals an empty (null) one. */
 export function differingColumns(rows: ReconciliationPreviewRow[], columns: string[]): string[] {
-  return columns.filter((column) => new Set(rows.map((row) => JSON.stringify(row[column] ?? null))).size > 1)
+  return columns.filter(
+    (column) => new Set(rows.map((row) => JSON.stringify(sourceValue(row, column) ?? null))).size > 1
+  )
 }
 
 /**

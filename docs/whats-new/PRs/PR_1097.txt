@@ -1,0 +1,18 @@
+title: docs(arbodat): update proposal follow-up statuses
+description:
+## Summary
+
+Updates the Arbodat proposal follow-up statuses to record that issue #830 was closed and follow-up 
+G2 for issue #977 is complete.
+
+## User-facing release note
+
+None - no user-visible change.
+
+## Upgrade notes
+
+None - no user action required.
+
+## Validation
+
+Not verified: validation results unavailable.

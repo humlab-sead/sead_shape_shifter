@@ -18,6 +18,7 @@ import pytest
 from click.testing import CliRunner
 from loguru import logger
 from pydantic import SecretStr
+from pydantic import ValidationError as PydanticValidationError
 
 from backend.app.clients import reconciliation_client as reconciliation_client_module
 from backend.app.clients.reconciliation_client import (
@@ -418,6 +419,45 @@ class TestReconciliationClientBatchReconcile:
     """Tests for ReconciliationClient.reconcile_batch method."""
 
     @pytest.mark.asyncio
+    async def test_translated_and_omitted_results(self):
+        response = {
+            "q0": {
+                "result": [{"id": "feature/1", "name": "Hearth", "score": 85, "match": False, "matched_term": "hearth"}],
+                "translation": {"source_language": "sv", "target_language": "en", "terms": ["hearth", "fireplace"]},
+            },
+            "q1": {"result": [], "translation": {"source_language": "sv", "target_language": "en", "terms": ["pit"]}},
+            "q2": {"result": []},
+        }
+        client = ReconciliationClient(base_url=RECONCILIATION_SERVICE_URL)
+        http_client = await client._get_client()
+        http_client._transport = httpx.MockTransport(lambda _: httpx.Response(200, json=response))
+        queries = {f"q{index}": ReconciliationQuery(query="label", entity_type="feature_type") for index in range(4)}
+
+        try:
+            results = await client.reconcile_batch(queries)
+        finally:
+            await client.close()
+
+        assert results["q0"].candidates[0].matched_term == "hearth"
+        assert results["q0"].candidates[0].match is False
+        assert results["q0"].translation.terms == ["hearth", "fireplace"]
+        assert results["q1"].candidates == [] and results["q1"].translation.terms == ["pit"]
+        assert results["q2"].translation is None
+        assert "q3" not in results
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("translation", [None, {}, {"source_language": "sv", "target_language": "en", "terms": "hearth"}])
+    async def test_malformed_present_translation_is_rejected(self, translation):
+        client = ReconciliationClient(base_url=RECONCILIATION_SERVICE_URL)
+        http_client = await client._get_client()
+        http_client._transport = httpx.MockTransport(lambda _: httpx.Response(200, json={"q0": {"result": [], "translation": translation}}))
+        try:
+            with pytest.raises(PydanticValidationError):
+                await client.reconcile_batch({"q0": ReconciliationQuery(query="label", entity_type="feature_type")})
+        finally:
+            await client.close()
+
+    @pytest.mark.asyncio
     async def test_reconcile_batch_basic(self):
         """Test basic batch reconciliation."""
         client = ReconciliationClient(base_url=RECONCILIATION_SERVICE_URL)
@@ -451,16 +491,17 @@ class TestReconciliationClientBatchReconcile:
             assert "q1" in result
 
             # Check q0 results
-            assert len(result["q0"]) == 2
-            assert isinstance(result["q0"][0], ReconciliationCandidate)
-            assert result["q0"][0].id == "site_1"
-            assert result["q0"][0].name == "Site 001"
-            assert result["q0"][0].score == 95.5
-            assert result["q0"][0].match is True
+            assert len(result["q0"].candidates) == 2
+            assert isinstance(result["q0"].candidates[0], ReconciliationCandidate)
+            assert result["q0"].candidates[0].id == "site_1"
+            assert result["q0"].candidates[0].name == "Site 001"
+            assert result["q0"].candidates[0].score == 95.5
+            assert result["q0"].candidates[0].match is True
+            assert result["q0"].translation is None
 
             # Check q1 results
-            assert len(result["q1"]) == 1
-            assert result["q1"][0].id == "site_3"
+            assert len(result["q1"].candidates) == 1
+            assert result["q1"].candidates[0].id == "site_3"
 
         await client.close()
 
@@ -483,7 +524,7 @@ class TestReconciliationClientBatchReconcile:
             result = await client.reconcile_batch(queries)
 
             assert len(result) == 1
-            assert result["q0"] == []
+            assert result["q0"].candidates == []
 
         await client.close()
 
@@ -549,8 +590,8 @@ class TestReconciliationClientBatchReconcile:
         with patch.object(client, "_get_client", return_value=mock_http_client):
             result = await client.reconcile_batch(queries)
 
-            assert len(result["q0"]) == 1
-            assert result["q0"][0].score == 100.0
+            assert len(result["q0"].candidates) == 1
+            assert result["q0"].candidates[0].score == 100.0
 
         await client.close()
 
@@ -765,7 +806,7 @@ class TestReconciliationClientPortConfiguration:
             assert call_args[0][0] == "http://mute:8000/reconcile/reconcile"
 
             assert "q0" in result
-            assert len(result["q0"]) == 1
+            assert len(result["q0"].candidates) == 1
 
         await client.close()
 

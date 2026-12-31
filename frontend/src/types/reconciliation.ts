@@ -113,6 +113,18 @@ export interface ReconciliationCandidate {
   score?: number | null
   match?: boolean
   description?: string
+  matched_term?: string | null
+}
+
+export interface ReconciliationTranslation {
+  source_language: string
+  target_language: string
+  terms: string[]
+}
+
+export interface ReconciliationPreviewMetadata {
+  translation?: ReconciliationTranslation | null
+  source_value?: unknown
 }
 
 export interface AutoReconcileResult {
@@ -170,6 +182,7 @@ export interface ReconciliationPreviewRow {
   /** The saved children of a parent row, including keys that are no longer in the source rows. */
   group_child_keys?: string[]
   candidates?: ReconciliationCandidate[]
+  reconciliation_metadata?: ReconciliationPreviewMetadata
   errors?: string[]
 }
 

@@ -1,12 +1,12 @@
 # SEAD Identity Cutover: Summary
 
-This page summarizes the [cutover proposal](SEAD_IDENTITY_CUTOVER.md), the [backfill proposal](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), the [identity snapshot proposal](IDENTITY_SNAPSHOT_CHANGE_REQUEST.md) and the [phase plan](SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md). Where they differ from this page, they apply. Status is as of 2026-12-27.
+This page summarizes the [cutover proposal](SEAD_IDENTITY_CUTOVER.md), the [backfill proposal](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), the [identity snapshot proposal](IDENTITY_SNAPSHOT_CHANGE_REQUEST.md) and the [phase plan](SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md). Where they differ from this page, they apply. Status is as of 2026-12-29.
 
 ## Purpose
 
 After the cutover, SIMS issues all tracked IDs and UUIDs in SEAD. Before SIMS can issue new ones, it must know the ones already in use. Copying them into SIMS is called the backfill.
 
-## The eight gates
+## The seven gates
 
 Gates 1 to 3 could overlap. From gate 4 on, each gate must pass before the next one starts.
 
@@ -18,10 +18,11 @@ Gates 1 to 3 could overlap. From gate 4 on, each gate must pass before the next 
 | 4. Freeze | Stop all inserts into tracked tables until gate 6 passes | Passed 2026-12-21 |
 | 5. State S | Release the change request `CR_s` and deploy it to staging | Passed 2026-12-27 |
 | 6. Backfill | Register the IDs and UUIDs of S in SIMS | Passed 2026-12-27 |
-| 7. Enable allocation | Turn on operations in the Authority Service identity policy | Not started |
-| 8. Projects | Enable one project at a time | Not started |
+| 7. Enable allocation | Turn on operations in the Authority Service identity policy | Passed 2026-12-29 |
 
 Gates 2 to 7 are rehearsed on disposable copies before they are run on the real databases.
+
+The cutover is complete. Enabling projects was gate 8 until 2026-12-29. It continues in the [Arbodat proposal](../../ENABLE_ARBODAT_PROJECTS/ENABLE_ARBODAT_PROJECTS.md).
 
 ## State S
 
@@ -96,7 +97,7 @@ These are change requests in `sead_change_control`, with the version that releas
    - The writes are one transaction: any conflict rolls back everything. Nothing is written to SEAD.
 4. Repeat the trial run, which should add nothing. Run the coverage check and end the freeze.
 
-Once the allocators exist, the running Authority Service can issue real IDs for the types that its identity policy already allows, such as `site`, `sample` and `dataset`. This is before gate 7. Until gate 7 passes, use a copy of the identity database for trials and deliver nothing.
+Once the allocators exist, the running Authority Service can issue real IDs for the types that its identity policy already allows, such as `site`, `sample` and `dataset`. This was already so before gate 7. Since gate 7 passed on 2026-12-29, it can issue IDs for every tracked type. Use a copy of the identity database for trials, and deliver from a project only as its [checklist](../../../PROJECT_DELIVERY_CHECKLIST.md) describes.
 
 ## Where S stands
 

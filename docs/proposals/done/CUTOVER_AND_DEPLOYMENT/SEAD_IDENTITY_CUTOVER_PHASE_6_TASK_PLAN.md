@@ -201,7 +201,7 @@ The build took 3.4 minutes.
 
 **Objective:** SEAD and SIMS agree, the freeze has ended, and gate 6 is recorded.
 
-**Affected files:** `freeze/end_staging.csv` `NEW`, [SEAD_IDENTITY_CUTOVER.md](SEAD_IDENTITY_CUTOVER.md), [SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md](SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md), [BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), the [proposals index](../README.md) and this plan.
+**Affected files:** `freeze/end_staging.csv` `NEW`, [SEAD_IDENTITY_CUTOVER.md](SEAD_IDENTITY_CUTOVER.md), [SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md](SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md), [BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), the [proposals index](../../README.md) and this plan.
 
 **Dependencies:** Area 2.
 
@@ -268,7 +268,7 @@ No code changes, so there are no new automated tests. The backfill's own tests b
 | `V-5` | The real run | `uv run python -m src.scripts.backfill_identities`, first without and then with `--execute`; `echo $?` after each | `PH6-AC-1`, `PH6-AC-2` | Exit status 0 and `No findings`. The trial ends with `rolled back`, the real run with `Committed.` The total equals the sum from `V-4` | Pass on 2026-12-27: 269,524 rows, `Committed.` |
 | `V-6` | States, allocators and sequences (`VM-11`) | The queries below | `PH6-AC-1`, `PH6-AC-2` | One row `materialized,sead-backfill` with the number of rows in S; 71 allocators, 0 not above; 0 sequences | Pass on 2026-12-27 on the real databases |
 | `V-7` | Coverage check (`VM-11`) | `uv run python -m src.scripts.check_identity_coverage`; `echo $?`. With SEAD set to S, and the read-only role | `PH6-AC-1`, `PH6-AC-2`, `PH6-AC-3` | `No findings`, exit status 0 and no `info sims_only` line | Pass on 2026-12-27 on the real databases |
-| `V-8` | Records | From the repository root: `lychee --offline --no-progress --root-dir . docs/proposals/README.md docs/proposals/CUTOVER_AND_DEPLOYMENT/*.md`. Review that the results have dates and an owner, and no address, port or user name of a real server | Phase output | 0 errors; the record is complete | Pass on 2026-12-27 |
+| `V-8` | Records | From the repository root: `lychee --offline --no-progress --root-dir . docs/proposals/README.md docs/proposals/done/CUTOVER_AND_DEPLOYMENT/*.md`. Review that the results have dates and an owner, and no address, port or user name of a real server | Phase output | 0 errors; the record is complete | Pass on 2026-12-27 |
 
 ### Setup
 
@@ -396,7 +396,7 @@ where s.relkind = 'S' and d.refobjid in (select to_regclass('public.' || table_n
 | Recorded inputs and results | This plan | `T1.1`, `T1.2`, `T1.3`, `T3.3` | `V-8` |
 | Announcement that the freeze has ended | Outside the repositories, and `sead_change_control` #429 | `T3.2` | `V-8` |
 | Gate 6 result | [SEAD_IDENTITY_CUTOVER.md](SEAD_IDENTITY_CUTOVER.md) | `T3.3` | Dated result with owner |
-| Updated plan and proposal | [SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md](SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md), [BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), [proposals index](../README.md) | `T3.3` | `V-8` |
+| Updated plan and proposal | [SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md](SEAD_IDENTITY_CUTOVER_PHASE_PLAN.md), [BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md](BACKFILL_SEAD_IDENTITIES_INTO_SIMS.md), [proposals index](../../README.md) | `T3.3` | `V-8` |
 
 ## Progress Tracker
 

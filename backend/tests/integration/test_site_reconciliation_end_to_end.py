@@ -186,7 +186,7 @@ async def _adopted_site(monkeypatch, tmp_path: Path) -> AsyncIterator[tuple[int,
         matched_site: tuple[int, str, str] | None = None
         for site_id, label in sites:
             matches = await reconciliation.reconcile_batch({"q0": ReconciliationQuery(query=label, entity_type="site", limit=20)})
-            for candidate in matches["q0"]:
+            for candidate in matches["q0"].candidates:
                 checked = await reconciliation.verify_candidates([CandidateVerificationRequestItem(type="site", id=candidate.id)])
                 if checked[0].outcome == "exists" and checked[0].aggregate_id == site_id:
                     matched_site = int(site_id), str(label), candidate.id
