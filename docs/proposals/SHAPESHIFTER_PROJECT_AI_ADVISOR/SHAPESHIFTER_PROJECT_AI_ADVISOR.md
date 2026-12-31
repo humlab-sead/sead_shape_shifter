@@ -2,10 +2,11 @@
 
 ## Status
 
-- Proposed feature
+- Approved December 31, 2026; not implemented
 - Scope: a project chat in Shape Shifter that explains problems, gives modelling advice for SEAD, and suggests entity changes
 - Goal: help project authors fix and improve a project without needing expert knowledge of every part of the system
 - Revised: December 31, 2026. This version replaces the earlier proposal and its phase and task plans, which have been removed. The acceptance criteria are renumbered.
+- Task plan for step 1: [Working chat](./SHAPESHIFTER_PROJECT_AI_ADVISOR_PHASE_1_TASK_PLAN.md)
 
 ## Summary
 
@@ -123,7 +124,7 @@ The answer is ordinary Markdown text. The application adds a **Sources** list bu
 
 The Advisor runs checks when a question needs them. It does not reuse older results, so there is no need to track which version of the project an earlier result belongs to.
 
-The project is fixed by the application for each conversation. The model cannot choose another project, and no tool can save anything.
+The project is fixed by the application for each conversation. The model cannot choose another project, and no tool can save anything. A conversation is removed two hours after its last question.
 
 ### Suggested changes
 
@@ -220,8 +221,7 @@ Stop after any step if the result is good enough. Let user feedback from steps 1
 ## Open Questions
 
 1. How many preview rows may be sent to the model? Suggested start: 20. Decide before step 2.
-2. How long should an unused conversation be kept? Suggested start: two hours. Decide in step 1.
-3. Should everyone with project read access have the Advisor from the start, or a small test group first? Decide before production use.
+2. Should everyone with project read access have the Advisor from the start, or a small test group first? Decide before production use.
 
 ## Final Recommendation
 
