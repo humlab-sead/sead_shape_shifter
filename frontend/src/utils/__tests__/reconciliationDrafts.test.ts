@@ -48,6 +48,25 @@ describe('buildDecisionDrafts', () => {
 })
 
 describe('displayedValuesFor', () => {
+  it('sends source values rather than generated translation metadata', () => {
+    const displayed = displayedValuesFor({
+      site_name: 'härd',
+      translation: 'source translation',
+      reconciliation_metadata: {
+        source_value: 'source metadata',
+        translation: { source_language: 'sv', target_language: 'en', terms: ['hearth'] },
+      },
+    })
+    expect(displayed).toEqual({
+      site_name: 'härd',
+      translation: 'source translation',
+      reconciliation_metadata: 'source metadata',
+    })
+    expect(
+      buildDecisionDrafts({ A: { ...draft({ status: 'rejected' }), displayedValues: displayed } })[0]?.displayed_values
+    ).toEqual(displayed)
+  })
+
   it('keeps scalar source columns and drops reconciliation columns', () => {
     const row: ReconciliationPreviewRow = {
       local_key_value: 'A',

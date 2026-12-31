@@ -37,6 +37,16 @@ class ResolutionCandidate:
     match: bool | None = None
     distance_km: float | None = None
     description: str | None = None
+    matched_term: str | None = None
+
+
+@dataclass
+class ResolutionTranslation:
+    """Search terms returned for a translated query."""
+
+    source_language: str
+    target_language: str
+    terms: list[str]
 
 
 class DecisionStatus(str, Enum):
