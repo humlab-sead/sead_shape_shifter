@@ -6,7 +6,6 @@ This index covers proposals and initiative records that need attention or provid
 
 | Proposal | Status | Decision or scope |
 |---|---|---|
-| [Linked Art Export from Shape Shifter](LINKED_ART_EXPORT/LINKED_ART_EXPORT.md) | Proposed change request — draft for review | Evaluate SEAD-to-Linked Art output through relational transformations and a registered output dispatcher before deciding on production support. |
 | [Report Target Model Coverage Against SEAD](SEAD_TARGET_MODEL_COVERAGE_BOUNDARY/SEAD_TARGET_MODEL_COVERAGE_BOUNDARY.md) | Proposed change request | Add a CLI that reports model-to-SEAD coverage against `docs/sead/columns.csv` and replace hand-written coverage counts in the guide and target-model README with the command. |
 | [Publish Container Images From CI To GHCR And Deploy By Pull](GHCR_IMAGE_RELEASE.md) | Proposed change request | Build images in GitHub Actions, publish to GHCR, and deploy by digest-pinned pull instead of host-side builds and release archives. |
 | [Enable The Two Arbodat Projects](ENABLE_ARBODAT_PROJECTS/ENABLE_ARBODAT_PROJECTS.md) | Approved 2026-12-29; not implemented | Deliver `arbodat-taxa` and then `rebecka-arbodat-2` to SEAD staging with SIMS-issued identities, after a specialist has settled the open taxa questions. |
@@ -43,6 +42,7 @@ These proposals are deferred or not yet approved. See each document for its deta
 | [Target Model Ecosystem Enhancements](future/TARGET_MODEL_ECOSYSTEM_ENHANCEMENTS.md) | Consider future target-model tooling and distribution improvements. |
 | [Unified File-Backed Entity Type](future/UNIFIED_FILE_BACKED_ENTITY_TYPE.md) | Replace separate file entity types with a unified type and format option. |
 | [Allow The Change Request To Insert New Classifier Rows](future/ALLOW_NEW_CLASSIFIER_ROWS.md) | Allow a committed New approval on a classifier row to allocate while other rows stay lookup-only; one Shape Shifter planner rule blocks it, and SIMS already allows it. Compare the alternatives before starting. |
+| [Linked Art Export from Shape Shifter](future/LINKED_ART_EXPORT/LINKED_ART_EXPORT.md) | Evaluate SEAD-to-Linked Art output through relational transformations and a registered output dispatcher before deciding on production support. |
 
 ## On Hold
 
