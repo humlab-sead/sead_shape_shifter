@@ -1,15 +1,16 @@
 # AI Project Advisor — Phase Plan
 
-**Date:** November 8, 2026  
-**Status:** Delivery plan; implementation has not started  
-**Source:** [AI Project Advisor proposal](./SHAPESHIFTER_PROJECT_AI_ADVISOR.md), revised November 8, 2026  
+**Date:** November 8, 2026\
+**Revised:** December 31, 2026\
+**Status:** Delivery plan; implementation has not started\
+**Source:** [AI Project Advisor proposal](./SHAPESHIFTER_PROJECT_AI_ADVISOR.md), revised December 31, 2026\
 **Repository baseline:** `staging` commit `6be3d1090f0fbf2ed972dcd20fa05a6b88b971e1`
 
 ## Summary
 
-Deliver the explanation MVP before adding investigation tools. Establish input provenance, claim-support rules, provider disclosure, and reviewed evaluation scenarios first; then validate the harness and build the product. Later phases add bounded investigations, resolve whether generated experiments are needed, and introduce proposal and apply as separate capabilities.
+Phases 1–3 deliver a deployable MVP for explaining and recommending changes. Establish input provenance, claim-support rules, provider disclosure, and reviewed evaluation scenarios first; then select the harness and build the MVP. It can ship once the Phase 3 backend and user-evaluation gates pass for the supported deployment. Phases 4–7 are post-MVP: investigation, the generated-experiment decision, proposal generation, and approved apply do not block MVP release.
 
-This plan groups the proposal's nine delivery steps into seven phases: evaluation and framework spikes share Phase 2, and MVP backend and frontend share Phase 3 with an internal validation gate. These are sequencing choices, not changes to the proposal. Later capabilities remain disabled until their own acceptance criteria pass.
+This plan groups the proposal's nine delivery steps into seven phases. The evaluation runner and framework spike share Phase 2. The MVP backend and frontend share Phase 3, with backend acceptance required before user evaluation.
 
 ## Problem
 
@@ -19,12 +20,12 @@ Project authors need explanations grounded in the configuration and data actuall
 
 Cover the proposal's full delivery sequence, starting with `S1`/`S2` × `G1`/`G4` using `E1` and authorized `E2`. Extend to evidence-backed verify/review, development-environment handoff through MCP, controlled experiments where justified, validated proposals, and approved apply.
 
-Exclude general shell or IDE-agent access, silent project changes, identity allocation, undocumented SEAD policy, staffing, and release dates. Exact commands, implementation files, test cases, and task tracking belong in phase task plans. This document does not replace the archived phase plan or change the source proposal.
+Exclude general shell or IDE-agent access, silent project changes, identity allocation, undocumented SEAD policy, staffing, and release dates. Exact commands, implementation files, test cases, and task tracking belong in phase task plans.
 
 ## Current Position
 
 - The revised proposal records the staging review and defines `P-AC-1` through `P-AC-16`. No Advisor implementation is claimed by this plan.
-- Preview and validation already execute the pipeline. Results expose validation mode and completion coverage, but lack the configuration digest and run identity needed for Advisor input compatibility.
+- Preview and data validation already execute the pipeline. Data-validation results expose mode and per-entity status, but not input provenance or individual check outcomes. On `dev`, the four MVP validation paths read the saved project. A target-model request can return a valid result even when conformance was skipped because no model was configured.
 - Integrity inspection, link baseline reproduction, retained link snapshots, and alternative-key trials are reuse candidates. Their existing output caps and projected merge budgets do not establish full-operation time, memory, or concurrency guarantees.
 - General project normalization writes shared caches. Investigation must use an isolated path or disable those writes.
 - Pydantic AI is preferred pending its spike. Generated-code compatibility and isolation are a separate later decision. Deployment availability and source freshness must be reconfirmed during foundation work.
@@ -40,7 +41,7 @@ Define the contracts and evaluation standard needed to implement the MVP without
 **Focus**
 
 - Confirm deployment inputs and reusable diagnostics against the recorded baseline.
-- Define per-result provenance, saved/editor input compatibility, referenced-input identity, validation coverage, citation identity, claim-support combinations, and context-size behavior.
+- Define execution-time provenance for the four saved-project validation paths, including inputs actually loaded and requested checks, outcomes, and findings per check and entity. Define saved/editor input compatibility, citation identity, claim-support rules, and context-size behavior.
 - Curate the initial versioned knowledge pack and define external-source provenance and refresh handling.
 - Define provider-specific disclosure and record retention; select the local/hosted providers to test and the governed Advisor store.
 - Freeze maintainer-reviewed MVP scenarios, accepted alternatives, evidence requirements, repeated-run counts, and pass thresholds before implementation.
@@ -56,9 +57,9 @@ Reviewed contracts, initial knowledge-pack content, frozen MVP fixtures, evaluat
 
 **Acceptance Criteria**
 
-- `PH1-AC-1` (from `P-AC-2`, `P-AC-5`, `P-AC-6`, `P-AC-14`) Contracts distinguish saved/editor inputs, changed references, unavailable provenance, partial/sample coverage, valid support labels, and truncated context.
+- `PH1-AC-1` (from `P-AC-2`, `P-AC-5`, `P-AC-6`, `P-AC-14`) Contracts distinguish saved/editor inputs, changed references, unknown provenance, and partial/sample coverage. They define how to record check outcomes and attributable findings, when deterministic checks can assign stronger support labels, and how truncation limits claims.
 - `PH1-AC-2` (from `P-AC-4`, `P-AC-12`, `P-AC-13`) Disclosure, governed storage, retention, and export handling are defined for the selected providers; unresolved categories are withheld.
-- `PH1-AC-3` (from `P-AC-1`, `P-AC-3`, `P-AC-11`) Reviewed fixtures cover the four MVP scope/goal cells, clarification, acceptable alternatives, support requirements, and predeclared repeat-run/pass thresholds. Skill comparison provenance is specified without making skill agreement the oracle.
+- `PH1-AC-3` (from `P-AC-1`, `P-AC-2`, `P-AC-3`, `P-AC-6`, `P-AC-11`) Reviewed fixtures cover the four MVP scope/goal cells, clarification, omitted checks, partial runs, incompatible inputs, and overbroad claims citing real results. Fixtures define acceptable alternatives, claim-level evidence, repeat-run counts, and pass thresholds. Skill runs provide comparison data; maintainer-reviewed findings determine correctness.
 - `PH1-AC-4` (from `P-AC-9`, `P-AC-16`) The inventory identifies compatible existing diagnostics, missing controls, selected spike providers, and assumptions needing deployment verification.
 
 **Validation Milestones**
@@ -82,9 +83,9 @@ Establish reproducible evaluation and select the harness before production integ
 **Focus**
 
 - Build and exercise the minimal runner against the frozen scenarios before evaluating the candidate harness.
-- Test structured responses, typed dependencies, bounded service-backed function tools, and the selected local/hosted providers.
-- Demonstrate MCP compatibility through a limited adapter prototype; keep the embedded call path in-process.
-- Compare LangGraph only where a required behavior could change the harness choice. Keep generated-code isolation outside this spike.
+- In a time-boxed comparison, use preassembled context to test Pydantic AI and direct provider SDK calls with the selected local and hosted providers.
+- Compare typed answers and clarifications, application rejection of unknown citations, failure handling, and integration cost. Include one in-process service call only if it can inform the choice.
+- Defer production tool integration, MCP compatibility, LangGraph evaluation, and generated-code isolation until after the MVP.
 
 **Depends On**
 
@@ -92,21 +93,21 @@ Establish reproducible evaluation and select the harness before production integ
 
 **Outputs**
 
-A versioned evaluation runner, recorded comparison runs, and a documented harness decision. The MCP prototype is not a deployed investigation interface.
+A versioned evaluation runner, recorded comparison runs, and a documented MVP harness decision.
 
 **Acceptance Criteria**
 
 - `PH2-AC-1` (from `P-AC-11`) The runner uses pinned fixture versions, scores accepted alternatives consistently, records repeated results and skill-run provenance, and detects deliberate contract violations.
-- `PH2-AC-2` (from `P-AC-16`, `P-AC-9`) The spike demonstrates structured project responses, injected dependencies, bounded authorized service operations, selected providers, and the MCP adapter/client compatibility required by the proposal. It records Pydantic AI as selected or explains why LangGraph is necessary.
-- `PH2-AC-3` (from `P-AC-4`, `P-AC-12`, `P-AC-16`) Spike runs obey disclosure policy and local-only behavior, do not mutate project state, and make no generated-code sandbox decision.
+- `PH2-AC-2` (from `P-AC-16`) The time-boxed comparison records whether each candidate produces typed answers and clarifications and rejects out-of-allow-list citations at the application layer with the selected local and hosted providers. The report records provider support, failure handling, integration cost, and the MVP harness choice or blocker.
+- `PH2-AC-3` (from `P-AC-4`, `P-AC-12`) Spike runs obey disclosure policy and local-only behavior and do not mutate project state.
 
 **Validation Milestones**
 
-- `VM-2` Runner verification and the framework comparison report cover `PH2-AC-1`, `PH2-AC-2`, and `PH2-AC-3`; the harness decision is recorded before production model/tool integration.
+- `VM-2` Runner verification and the framework comparison report cover `PH2-AC-1`, `PH2-AC-2`, and `PH2-AC-3`. A passing result and a recorded harness choice are required before MVP backend implementation.
 
 **Task-Plan Handoff**
 
-Use reviewed fixtures and ordinary backend services. Do not build a second agent loop or production MCP exposure. Resolve source question 5 through the spike; retain framework/provider versions and observed limitations.
+Use reviewed fixtures and resolve source question 5 through the spike. Retain framework and provider versions and observed limitations. MCP is not a harness-selection gate for the MVP.
 
 **Readiness**
 
@@ -120,40 +121,41 @@ Deliver usable, grounded explain/recommend chat without investigation tools or p
 
 **Focus**
 
-- Assemble `E1` and authorized `E2`; implement input compatibility, coverage limits, claim-support checks, citations, redaction, and bounded clarification.
+- Record provenance and check outcomes as the four saved-project validation paths run, without changing their original results. Assemble `E1` and authorized `E2` and use the recorded inputs and coverage to limit claims.
+- Implement deterministic claim-support checks, citations, redaction, and bounded clarification. Show free-text interpretations separately as advisory.
 - Integrate the selected harness and governed conversation/audit records.
 - Pass backend scenarios before frontend user evaluation. Then provide navigation to cited inputs, original validation results, historical/stale labels, and context completeness.
-- Record user-evaluation findings before extending the product to tool-driven investigations.
+- Record user-evaluation findings and the MVP release decision. Keep investigation tools and configuration changes unavailable.
 
 **Depends On**
 
 - Phases 1 and 2 contracts, knowledge pack, runner, policies, governed store, and harness decision.
-- A frontend form and interaction decision: tab/drawer, response/streaming behavior, and citation navigation.
+- Before frontend implementation: decide the MVP UI placement, response/streaming behavior, citation navigation, and stale-context presentation.
 
 **Outputs**
 
-The explanation MVP, passing backend evaluation, and recorded user-evaluation results with the decision on readiness to extend.
+The explanation MVP, passing backend evaluation, and recorded user-evaluation results with a release decision. No post-MVP capability is required.
 
 **Acceptance Criteria**
 
 - `PH3-AC-1` (from `P-AC-1`, `P-AC-3`, `P-AC-11`) All four MVP scope/goal cells and bounded clarification satisfy the predeclared quality thresholds without project configuration changes.
-- `PH3-AC-2` (from `P-AC-5`, `P-AC-6`, `P-AC-14`) Context includes authorized deployment state when available, checks per-result inputs, handles changed references and incompatible saved/editor results, preserves validation mode/completion coverage, and exposes context truncation and limitations.
-- `PH3-AC-3` (from `P-AC-2`, `P-AC-6`) Direct observations bind to recorded fields; invalid support combinations and unknown citations are rejected or handled as specified. Original validation results and duplicate message identities remain distinguishable.
+- `PH3-AC-2` (from `P-AC-5`, `P-AC-6`, `P-AC-14`) The four saved-project validation paths record actual inputs, including repeated loads and cached inputs, and requested checks, actual outcomes, and attributable findings per entity and check. Only a completed check with a recorded passing outcome counts as passed; conformance without a configured model is skipped. Unknown or mismatched inputs and unsaved editor changes cannot be verified from saved results. Context records authorized deployment snapshots when present and reports validation coverage, truncation, and other limits.
+- `PH3-AC-3` (from `P-AC-2`, `P-AC-6`) Direct observations bind to recorded fields and rule-supported claims bind to applicable versioned rules. Only application-checked and rendered findings can be `supported` or `disputed`; model-written interpretations remain advisory. Unknown citations are rejected. Invalid claim combinations and assertions beyond recorded coverage are rejected or replaced with what is known, not merely relabeled. Preserve original validation results, stable issue codes, and distinct citations for duplicate occurrences.
 - `PH3-AC-4` (from `P-AC-4`, `P-AC-12`) Questions, history, records, and logs obey disclosure/retention rules and project access controls. Local-only mode makes no outbound provider calls; project state remains unchanged.
-- `PH3-AC-5` (from `P-AC-1`, `P-AC-2`, `P-AC-3`, `P-AC-6`, `P-AC-14`) The UI exposes clarification, citations, support/scope, original reports, and historical/incomplete context. User-evaluation findings have recorded dispositions before Phase 4 begins.
+- `PH3-AC-5` (from `P-AC-1`, `P-AC-2`, `P-AC-3`, `P-AC-6`, `P-AC-14`) The UI exposes clarification, citations, support and scope, original reports, and historical or incomplete context. Explain and recommend work end to end using the supported deployment's provider, disclosure policy, and governed store, with investigation and project changes unavailable.
 
 **Validation Milestones**
 
 - `VM-3` Backend contract and model evaluations pass `PH3-AC-1`, `PH3-AC-2`, `PH3-AC-3`, and `PH3-AC-4` before frontend user evaluation.
-- `VM-4` End-to-end user evaluation covers `PH3-AC-5` and confirms the backend guarantees remain visible in the product. Unresolved findings that prevent safe or useful advice block expansion.
+- `VM-4` End-to-end user evaluation passes `PH3-AC-5` and confirms the backend guarantees remain visible. Record the disposition of user findings; unresolved findings that prevent safe or useful advice block MVP release and Phase 4.
 
 **Task-Plan Handoff**
 
-Preserve mapper/directive rules and existing validator payloads. Missing or stale results never trigger an unavailable probe. Resolve the MVP portion of source question 3 and the frontend decisions in question 11 before implementation of the affected behavior.
+Use Phase 1's provenance decisions for the project structural, entity structural, data, and target-model conformance paths. Preserve mapper/directive rules and existing validator payloads. The MVP does not validate unsaved YAML or silently rerun stale checks. Resolve the MVP portion of source question 11 before frontend work; investigation artifact display belongs in Phase 4.
 
 **Readiness**
 
-Requires Phases 1–2 outputs and the frontend interaction decision. The combined phase retains a mandatory backend-to-user-evaluation gate.
+Backend planning requires Phases 1–2 outputs. The frontend decision blocks frontend implementation, not backend work; `VM-3` must pass before frontend user evaluation.
 
 ### Phase 4: Bounded investigations, MCP, and handoff
 
@@ -166,12 +168,13 @@ Enable evidence-backed verify/review through authorized source reads and approve
 - Reuse compatible integrity/link diagnostics, retained snapshots, and key trials; add source retrieval, bounded differential operations, and cross-entity scans as supported operations.
 - Select and prove enforceable limits across loading, upstream normalization, trials, serialization, and simultaneous requests before enabling each Tier 2 probe.
 - Expose the same authoritative services through in-process functions and an authenticated external MCP adapter.
+- Verify that the chosen model integration supports the investigation calls. If the MVP used direct SDK calls, decide how to add tool support without duplicating an agent loop. Consider LangGraph only if investigations need graph orchestration or durable workflow state.
 - Persist artifacts and export investigation packets. Enable history comparisons only when authorized snapshots have sufficient provenance; otherwise state the limitation.
 
 **Depends On**
 
 - Phase 3 user-evaluation gate and passing regression suite.
-- Recorded execution mechanism and numerical budgets, MCP clients/exposure/authentication decisions, and input-retention/exact-replay policy.
+- Before exposing the affected tools: decide the execution mechanism and numerical budgets, input retention and exact-replay policy, and supported MCP deployments, clients, and authentication.
 
 **Outputs**
 
@@ -181,8 +184,8 @@ Individually gated Tier 1/2 tools, external MCP access for supported deployments
 
 - `PH4-AC-1` (from `P-AC-7`, `P-AC-8`, `P-AC-11`) Supported source reads, probes, differential runs, and scans return scoped artifacts with actual inputs, limitations, and replay status. Evaluations cover false positives, wider defects, and causes ruled out; entity-only results never become unscanned project-wide conclusions.
 - `PH4-AC-2` (from `P-AC-4`, `P-AC-9`, `P-AC-12`) Both adapters use the same services with per-call caller/project checks, disclosure filtering, artifacts, and mutation protection. Reused diagnostics pass these controls; replacements have a recorded rationale. Shared pipeline caches are disabled or isolated.
-- `PH4-AC-3` (from `P-AC-10`, `P-AC-12`) Each enabled Tier 2 probe demonstrates full-operation time/memory and query limits, termination, applicable query cancellation, cleanup, and concurrent-request bounds. Exhaustion reports remaining questions and offers explicit continuation.
-- `PH4-AC-4` (from `P-AC-6`, `P-AC-7`, `P-AC-13`) Export contains the question, manifest, claims, citations, artifacts, conclusions, disclosure handling, and reproduction limits. Expired/unretained snapshots and unavailable history are explicit and cannot support claims of exact replay or pre-existing failure.
+- `PH4-AC-3` (from `P-AC-10`, `P-AC-12`) Each enabled Tier 2 probe demonstrates full-operation time, memory, query, row, output, concurrency, and per-question limits, including termination, applicable query cancellation, and cleanup. Exhaustion reports remaining questions and offers explicit continuation.
+- `PH4-AC-4` (from `P-AC-6`, `P-AC-7`, `P-AC-13`) Export contains the question, manifest, claims, citations, artifacts, conclusions, disclosure and retention handling, and reproduction limits. Expired or unretained snapshots and unavailable history are explicit and cannot support claims of exact replay or pre-existing failure.
 
 **Validation Milestones**
 
@@ -191,11 +194,11 @@ Individually gated Tier 1/2 tools, external MCP access for supported deployments
 
 **Task-Plan Handoff**
 
-Keep MCP transport separate from tool ownership. Existing merge estimates are admission checks, not proof of hard limits. Resolve source questions 3, 7, and 8 before exposure. Resolve question 9 before history comparisons; its absence must not block unrelated tools.
+Keep MCP transport separate from tool ownership; the embedded Advisor calls services in-process. Existing merge estimates are admission checks, not proof of hard limits. Resolve the applicable parts of source questions 3, 7, 8, and 11 before exposing the affected capabilities. Resolve question 9 before history comparisons; its absence must not block unrelated tools.
 
 **Readiness**
 
-Requires Phase 3 outputs and named execution, retention, and MCP decisions. Tool-specific task plans must not assume the existing troubleshooters already meet every Advisor guarantee.
+Requires Phase 3 outputs. Tool-specific implementation plans require the decisions that affect their implementation or validation. Existing troubleshooters do not establish that the Advisor's limits and controls pass.
 
 ### Phase 5: Controlled-experiment decision and validation
 
@@ -244,7 +247,7 @@ Produce reviewable, validator-checked configuration changes without applying the
 **Focus**
 
 - Add `G5` using current compatible inputs and the application-managed proposal lifecycle.
-- Store the exact diff, base/candidate digests, candidate validation version/results, provenance, and approval state.
+- Store the exact diff and its digest, base/candidate digests, candidate validation version/results, provenance, and approval state.
 - Show the stored diff and validation limits. Separate proposal drafting, review, and approval from the later apply operation.
 
 **Depends On**
@@ -258,7 +261,7 @@ Stored, inspectable proposals with validated candidates and approval records. Ap
 
 **Acceptance Criteria**
 
-- `PH6-AC-1` (from `P-AC-11`, `P-AC-15`) Proposed candidates are checked before display, with exact diff, base/candidate digests, validation results/version, and state recorded. Invalid candidates are not presented as validated proposals.
+- `PH6-AC-1` (from `P-AC-11`, `P-AC-15`) Proposed candidates are checked before display, with the exact diff and its digest, base/candidate digests, validation results/version, and state recorded. Invalid candidates are not presented as validated proposals.
 - `PH6-AC-2` (from `P-AC-2`, `P-AC-6`, `P-AC-12`, `P-AC-15`) The displayed proposal binds to its recorded inputs and candidate. Changed proposals or validation cannot retain approval for the old change; generating, inspecting, or approving a proposal does not apply it.
 
 **Validation Milestones**
@@ -283,12 +286,13 @@ Apply only the exact current, authorized, approved proposal and provide the agre
 
 - Add `G6` as a deterministic application operation through the normal project update path.
 - Recheck caller/project access, approval binding, stored diff, base and candidate digests, and validation freshness.
+- Compare the expected base and commit the exact approved candidate in one conditional write, using concurrency control shared with ordinary project writers across deployed workers.
 - Record the apply outcome and recovery details; block stale or changed proposals and require renewed review.
 
 **Depends On**
 
 - Phase 6 passing proposal/lifecycle evaluation.
-- A recovery mechanism and approval-validity policy, resolved before apply implementation.
+- Decisions on shared write coordination, handling out-of-process writers, recovery, and approval validity, resolved before apply implementation.
 
 **Outputs**
 
@@ -296,20 +300,20 @@ Explicitly approved apply with recorded results, stale-state rejection, and demo
 
 **Acceptance Criteria**
 
-- `PH7-AC-1` (from `P-AC-12`, `P-AC-15`) The apply operation checks authorization, approved state, exact-change binding, and configuration/validation freshness, then applies only that stored change. Investigation permission or a framework signal cannot authorize apply.
-- `PH7-AC-2` (from `P-AC-11`, `P-AC-15`) Stale, changed, unauthorized, or approval-expired requests cannot apply. The defined failure and recovery scenarios preserve or restore the expected project state, with recorded outcomes.
+- `PH7-AC-1` (from `P-AC-12`, `P-AC-15`) Apply rechecks authorization, approved state, exact-change binding, and validation freshness. It commits only the stored candidate and only if the expected base still matches at commit, under shared concurrency control used by all supported project writers. Investigation permission or a framework signal cannot authorize apply.
+- `PH7-AC-2` (from `P-AC-11`, `P-AC-15`) An editor save that commits after approval and before apply survives and makes the proposal stale, including when it races apply across workers. Changed, unauthorized, or approval-expired requests cannot apply. Failure and recovery cases preserve or restore the expected project state, with recorded outcomes.
 
 **Validation Milestones**
 
-- `VM-9` End-to-end approved-apply, rejection, failure, and recovery evaluations cover `PH7-AC-1` and `PH7-AC-2`; earlier explanation/investigation guarantees pass regression checks.
+- `VM-9` End-to-end approved-apply, stale rejection, concurrent ordinary writes, failure, and recovery evaluations cover `PH7-AC-1` and `PH7-AC-2`; earlier explanation/investigation guarantees pass regression checks.
 
 **Task-Plan Handoff**
 
-Resolve source question 12 before implementing apply. Keep recovery and approval records in application control; approval remains bound to the exact change and its validation.
+Resolve source question 12 before implementing apply. Cover ordinary editor and raw-YAML writes across workers; a process-local lock alone is insufficient. Keep recovery and approval records in application control.
 
 **Readiness**
 
-Requires Phase 6 outputs and the named recovery and approval-validity decisions.
+Requires Phase 6 outputs and the shared-write, out-of-process writer, recovery, and approval-validity decisions.
 
 ## Cross-Phase Rules
 
@@ -323,7 +327,7 @@ Requires Phase 6 outputs and the named recovery and approval-validity decisions.
 
 ## Validation Strategy
 
-Use deterministic contract checks for provenance, coverage, support labels, citations, disclosure, and mutation protection. Use frozen maintainer-reviewed scenarios and repeated model runs for explanation quality and claim support. Record skill comparison inputs and versions as supporting data. Require backend acceptance before user evaluation and full-operation control checks before probe exposure.
+Use deterministic contract checks for provenance, coverage, support labels, citations, disclosure, and mutation protection. Freeze maintainer-reviewed scenarios and define repeat-run counts and pass thresholds before implementing each capability. Use repeated model runs to check explanation quality and claim support. Record skill comparison inputs and versions as supporting data. Require backend acceptance before user evaluation and full-operation control checks before probe exposure.
 
 The source-criterion coverage below identifies the delivery gates; Phase 1 and Phase 2 define and verify supporting contracts and evaluation machinery, rather than claiming product completion.
 
@@ -332,7 +336,7 @@ The source-criterion coverage below identifies the delivery gates; Phase 1 and P
 | `P-AC-1`, `P-AC-3` | `PH3-AC-1`, `PH3-AC-5`; `VM-3`, `VM-4` |
 | `P-AC-2` | `PH3-AC-3`, `PH3-AC-5`; `VM-3`, `VM-4`; maintained by `PH6-AC-2` |
 | `P-AC-4`, `P-AC-5`, `P-AC-6`, `P-AC-14` | `PH3-AC-2`, `PH3-AC-3`, `PH3-AC-4`, `PH3-AC-5`; `VM-3`, `VM-4`; extended by `PH4-AC-2`, `PH4-AC-4` |
-| `P-AC-7`, `P-AC-8`, `P-AC-9`, `P-AC-10` | `PH4-AC-1`, `PH4-AC-2`, `PH4-AC-3`, `PH4-AC-4`; `VM-5`, `VM-6`; controlled experiments add `VM-7` where selected |
+| `P-AC-7`, `P-AC-8`, `P-AC-9`, `P-AC-10` | `PH4-AC-1`, `PH4-AC-2`, `PH4-AC-3`, `PH4-AC-4`; `VM-5`, `VM-6`; `PH5-AC-1`, `PH5-AC-2`; `VM-7` records the experiment decision and any required isolation checks |
 | `P-AC-11` | `PH1-AC-3`, `PH2-AC-1`, and phase-specific evaluations throughout `VM-1`–`VM-9` |
 | `P-AC-12` | `PH3-AC-4`, `PH4-AC-2`, `PH4-AC-3`, `PH5-AC-2`, `PH6-AC-2`, `PH7-AC-1` |
 | `P-AC-13` | `PH4-AC-4`; `VM-5` |
