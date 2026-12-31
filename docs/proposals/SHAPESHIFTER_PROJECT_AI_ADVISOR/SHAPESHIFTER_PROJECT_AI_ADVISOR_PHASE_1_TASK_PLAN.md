@@ -101,12 +101,12 @@
 **Affected code:** `backend/app/services/advisor/tools.py`.\
 **Dependencies:** Area 1, including a successful `T1.5`.
 
-* [ ] `T2.1` **Change:** Add the tool `project_overview`.
+* [x] `T2.1` **Change:** Add the tool `project_overview`.
   * **Target:** `tools.py::project_overview`.
   * **Implementation:** Return the entity names and types, dependencies, cycles, target model name, and provider pair from `ProjectService.load_project` and `DependencyService.analyze_dependencies`. If the dependency analysis raises `DataIntegrityError`, return the rest and say that dependencies are unavailable.
   * **Constraints:** Do not return `options`.
   * **Validation:** `V-2`: a normal project, a cycle, a failed dependency analysis, and a connection setting in `options` that must not appear.
-* [ ] `T2.2` **Change:** Add the tool `run_checks`.
+* [x] `T2.2` **Change:** Add the tool `run_checks`.
   * **Target:** `tools.py::run_checks`.
   * **Implementation:** Arguments: `check` (`structural`, `target_model`, or `data`), optional `entity_name`, and `full_data: bool = False`.
     1. `structural`: `validate_entity` for one entity, otherwise `validate_project(project.model_dump(mode="python"), source_path=project.filename)` plus the project's `load_errors`.
@@ -271,7 +271,7 @@ PY
 | Area | Status | Dependencies | Notes |
 |---|---|---|---|
 | 1. Connect to the model with one tool | Done | None | The model calls the tool reliably, so Area 2 can start |
-| 2. Add the other two tools | Not started | Area 1 | |
+| 2. Add the other two tools | Done | Area 1 | The model chooses between the three tools correctly, so Area 3 can start |
 | 3. Conversations and routes | Not started | Area 2 | |
 | 4. Chat drawer | Not started | Area 3 | |
 | 5. Documentation and staging | Not started | Areas 1–4 | The operator sets the model address |
@@ -289,18 +289,34 @@ Area 1, 2026-12-31:
 | `V-7` | `make lint-changed`, `pyright`, `make check-layer-imports`, and `make check-doc-links` pass. The full `tests` and `backend/tests` suites pass: 7,083 passed, 73 skipped |
 | `V-8` | Pass with `--context <repository root>` added to the build command: Pydantic AI 2.85.0 and the Advisor package import in the image, and the Advisor is off without settings. Without `--context`, `build.sh --local` uses `deployment/` as build context and fails; this is an older error in the script. Run again before deploying (`T5.2`) |
 
+Area 2, 2027-01-01:
+
+| ID | Result |
+|---|---|
+| `V-2` | Pass: 70 tests in the same four files. They include a comparison of the structural result with `POST /projects/{name}/validate` |
+| `V-4` | Pass: 521 tests |
+| `V-5` | Pass again with all three tools: five of five runs described `abundance` correctly. In 23 extra runs with eight other questions, the model used the expected tools, said when a check did not run, and said when a result came from a sample. Answers took 0.4–3.9 seconds |
+| `V-7` | `make lint-changed`, `pyright` for the Advisor package, `make check-layer-imports`, and `make check-doc-links` pass. The full `tests` and `backend/tests` suites pass: 7,110 passed, 73 skipped |
+
 ### Differences From The Plan
 
 - `prepare_for_model` also removes the whole value of a credential field in structured data. The text patterns stop at a space or comma and would leave the rest of such a password.
 - The two Pydantic AI variables are set in `backend/app/services/advisor/__init__.py`, so that they apply before any module in the package imports it.
 - The client always gets a key: the configured one or a placeholder. Without one, the OpenAI client sends `OPENAI_API_KEY` from the environment to the model server.
 - `read_entity` finds dependent entities with `TableConfig.referenced_entities`. `DependencyService` fails on some invalid entities, which are the ones users ask about, and leaves out deferred foreign keys.
+- `project_overview` also reports dependencies as unavailable when the analysis raises `AttributeError` or `TypeError`, for example when `foreign_keys` is a directive. It shows a target model that is loaded from a file as the reference in the project, because the tool does not resolve directives.
+- `run_checks` asks for another name when the entity does not exist. The validation services report such an entity as valid.
+- The target-model check always covers the whole project, also when an entity is named. That entity's issues come first. An error that stops the check can belong to another entity, so leaving out other entities could hide it.
+- A data check leaves out the structural warnings of other entities, which the service adds to every result.
+- The source of a check that did not run starts with "Could not check" instead of "Checked".
 
 ### Notes For Later Tasks
 
 - Settings: the model server lists only `low`, `high`, and `max` as reasoning efforts, so `none` and `medium` may be rejected.
-- Instructions: in `V-5` the model repeated `@value: entities.analysis_entity.keys` instead of naming the columns, but found them when asked. Consider telling it to look up such references on its own.
-- `T2.1`: `DependencyService.analyze_dependencies` can raise `AttributeError` as well as `DataIntegrityError`, for example when `foreign_keys` is a directive.
+- Instructions: in Area 1 the model sometimes repeated `@value: entities.analysis_entity.keys` instead of naming the columns. In the Area 2 runs it looked the columns up every time, so the instructions are unchanged.
+- `T3.2`: two wrong entity names in a row raise `ToolRetriesExceeded`, which is not a `ModelAPIError`. It belongs to "The Advisor could not answer this question."
+- `T3.2`: an unavailable provider registry raises `ProjectProviderRegistryUnavailable` from a check and ends the question in the same way.
+- `run_checks`: when an error such as an unreadable target-model file stops a structural or target-model check early, the result says that the check ran and lists that error. There may be more problems than the ones listed.
 - `T3.2`: a redirect raises `ModelAPIError`, a failed connection `ModelConnectionError`, and a slow response `ModelTimeoutError`. All are, or derive from, `ModelAPIError`, so catch that one; `ModelHTTPError` alone misses them.
 
 ## Definition Of Done
