@@ -100,7 +100,6 @@ worked examples.
 | Script | Purpose |
 | --- | --- |
 | `validate_project.py` | Run structural, data, and target-model conformance validation for one project file. |
-| `evaluate_advisor.py` | Score reviewed Advisor responses against the frozen synthetic scenarios. |
 | `bootstrap_project_from_excel.py` | Create a new project from a curated workbook with one sheet per table. |
 | `sort_project_yaml.py` | Re-order entity keys the way a full project save does, to remove key-order noise from diffs. |
 | `generate_schemas.py` | Generate the frontend Monaco JSON schemas from the backend Pydantic models. |
@@ -125,7 +124,6 @@ worked examples.
 
 | Script | Purpose |
 | --- | --- |
-| `spike_advisor_harness.py` | Compare Advisor candidates using the approved synthetic fixtures and provider. |
 | `profile_normalization.py` | Profile normalization: per-entity wall time plus `cProfile` summaries. |
 | `profile_validation.py` | Profile full data validation for the Arbodat test project. |
 | `profile_workflow.py` | Profile the access-database CSV workflow end to end. |
@@ -143,66 +141,6 @@ worked examples.
 | `create-readonly-role.sh` | Create a least-privilege read-only role for a schema. |
 | `test-readonly-role.sh` | Verify that a read-only role can read one table and cannot write, change schema, grant, or copy. |
 | `configure_readonly_role.sql` | SQL template used by `create-readonly-role.sh`. |
-
-## Advisor Evaluation
-
-Run the offline self-check from the repository root:
-
-```bash
-uv run python scripts/project/evaluate_advisor.py --self-check \
-  --suite docs/proposals/SHAPESHIFTER_PROJECT_AI_ADVISOR/foundation/mvp_scenarios.yml \
-  --pack docs/proposals/SHAPESHIFTER_PROJECT_AI_ADVISOR/foundation/mvp_knowledge_pack.yml
-```
-
-The self-check uses approved alternatives as synthetic input; it does not
-measure model quality. Its negative-claim checks cover the frozen fixture
-wording, not every possible paraphrase. For reviewed responses, use `--responses <file.json>
---output <new-file.json>` instead of `--self-check`. The JSON input contains
-`suite_sha256`, `pack_sha256`, and a `responses` array. Each response has a
-`scenario_id`, `run_id` from 1 to 3, `response_kind`, and `claims`. An answer's
-claims have `id`, `text`, `kind`, `support`, `scope`, `citations`, and
-`limitations`; a clarification instead has an empty `claims` array and one
-`clarification` question. Text that is not an approved alternative also needs a
-`review` (or `clarification_review`) with a non-blank `reviewer`, `accepted`,
-and non-blank `notes`. Invalid kind/support combinations are rejected. Only
-screened, synthetic content belongs in these records; pattern screening alone
-cannot guarantee that text contains no secrets.
-
-Claim IDs in reviewed input identify the fixture's required claims. If a model
-uses different IDs, retain its original output and record the reviewer's
-explicit mapping to fixture IDs before scoring. Do not change the claim's text,
-scope, citations, or limitations to make it pass.
-
-All three runs for every scenario are required for a full-suite result. Use
-`--scenario <id>` to score a subset; the result identifies that limited scope.
-The output file must not already exist or be inside a project directory. Within
-the repository, output is restricted to `tmp/` and the Advisor foundation folder.
-For reviewed responses, the output records the SHA-256 digest of the exact input
-file. Retain the screened input file if the score must be audited or repeated.
-
-The `advisor-spike` extra provides the Pydantic AI and OpenAI SDKs. The
-comparison accepts only the two approved synthetic scenarios. Set
-`ADVISOR_SPIKE_BASE_URL` and `ADVISOR_SPIKE_APPROVED_BASE_URL` to the same
-operator-approved university endpoint through private environment settings.
-Do not pass a credential or endpoint on the command line. Pydantic AI also
-requires `PYDANTIC_AI_NO_VERSION_CHECK=1`.
-
-Run the comparison with `--candidate`, `--scenario`, `--repeats 3`, `--suite`,
-`--pack`, and `--output`. The output must be a new file in an owner-only
-scratch directory, outside project directories. The CLI writes screened
-synthetic attempts and unreviewed scores; those scores are not a substitute for
-review.
-
-The guard checks the exact serialized request, destination, loaded model,
-server-reported slot limits, and token count before each generation request.
-It uses the provider's rendered template and two token-count endpoints for the
-specific text-only requests, and checks the reported input count afterward.
-The pack identity and tokenizer are maintainer attestations; the server does
-not expose an immutable pack digest. Requests use no proxy, redirect, retry, or
-external fallback. The adapters refuse HTTP request or debug logging and
-disable Pydantic AI instrumentation. The
-[decision report](../docs/proposals/SHAPESHIFTER_PROJECT_AI_ADVISOR/foundation/PHASE_2_HARNESS_DECISION.md)
-records the tested provider and the remaining evaluation limits.
 
 ## Documentation Link Checking
 
