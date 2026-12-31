@@ -1,11 +1,11 @@
 # AI Project Advisor
 
 **Date:** March 15, 2026
-**Revised:** November 8, 2026
+**Revised:** December 31, 2026
 **Status:** Feature proposal
 **Scope:** Project-level advisory chat for Shape Shifter, with SEAD as the target system.
 
-This revision binds results to the inputs actually checked, constrains claim support labels, identifies existing investigation services for reuse, and requires enforceable execution limits before pipeline probes are enabled. It preserves the explanation MVP ahead of investigation tools. The `review-shapeshifter-configuration` skill provides comparison runs, but its answers alone do not prove correctness; maintainer-reviewed fixtures set the expected results. The earlier phase plan and readiness assessment are archived in [archived/](./archived/) and should be rewritten from this proposal.
+This revision defines which validation results can support MVP advice, restricts stronger claim labels to deterministic checks, and requires a conditional write for later apply. It preserves the explanation MVP ahead of investigation tools. The `review-shapeshifter-configuration` skill provides comparison runs, but its answers alone do not prove correctness; maintainer-reviewed fixtures set the expected results. The earlier phase plan and readiness assessment are archived in [archived/](./archived/) and should be rewritten from this proposal.
 
 ---
 
@@ -110,11 +110,13 @@ The following behavior was checked against `staging` commit `6be3d1090f0fbf2ed97
 2. Validation workflows (structural, data, conformance) reachable through `scripts/project/validate_project.py` and the backend validation service.
 3. Provider-binding services (`backend/app/services/project_provider_binding_service.py`) that the editor enforces but never explains.
 4. Materialized entities that keep their original configuration in `materialized.source_state`, and a mapping sidecar that can supply public-ID links not visible in raw YAML. Core structural validation does not use those links.
-5. Preview and data validation execute the pipeline. `ValidationResult` records `sample`, `complete`, or `single_pass` mode, execution status, and per-entity status, but has no configuration digest or validation run identifier.
+5. Preview and data validation execute the pipeline. `ValidationResult` records `sample`, `complete`, or `single_pass` mode, execution status, and per-entity status, but has no configuration digest, validation run identifier, or list of checks actually run. The data endpoint accepts a selection of checks; a valid result does not mean every check ran.
 6. `backend/app/services/integrity_troubleshooter_service.py` privately normalizes the saved project and recomputes unmatched foreign-key values without using shared pipeline caches.
 7. `backend/app/services/link_baseline_service.py` reproduces a selected linking pass; `link_trial_service.py` tests alternative keys against retained inputs. `link_experiment_context_store.py` retains owner/project-scoped snapshots for a fixed 15-minute lifetime. Trials include projected merge-memory and output-row checks.
 8. Those memory estimates are per computation. Baseline replay normalizes upstream data before checking retained-input memory, and the estimates do not provide hard limits across concurrent work. The general `ShapeShiftService.normalize_project()` path writes shared caches, so it cannot be reused unchanged for investigation.
 9. General Advisor access to framework source, git history, and governed validation history remains to be provided or verified. Existing editor sessions and temporary link snapshots must not be assumed to be a durable Advisor record store.
+
+On the current `dev` branch, the project structural, entity structural, data, and target-model validation endpoints load the saved project, not unsaved editor YAML. The target-model endpoint can also return an empty valid result when no target model is configured. See the [project validation endpoint](../../../backend/app/api/v1/endpoints/projects.py), [other validation endpoints](../../../backend/app/api/v1/endpoints/validation.py), and [validation service](../../../backend/app/services/validation_service.py).
 
 ---
 
@@ -180,11 +182,11 @@ When context is missing, the Advisor should first ask one focused question that 
 
 ### Principle 3: Separate observations, rules, hypotheses, and conclusions
 
-Deterministic tools report observations, such as validation results, row counts, and configuration values. Curated sources state rules and explain when they apply. The model may suggest hypotheses and interpret cited information, but it must label hypotheses and must not present them as verified conclusions. A citation ID shows that a source was supplied; it does not show that the source supports the claim. Check claim support through maintainer review and evaluation scenarios.
+Deterministic tools report observations, such as validation results, row counts, and configuration values. Curated sources state rules and explain when they apply. The model may suggest hypotheses and interpret cited information, but its free-text interpretations are advisory, not verified conclusions. A citation ID shows that a source was supplied; it does not show that the source supports the claim. Runtime checks control stronger labels; maintainer-reviewed scenarios assess model behavior.
 
 ### Principle 4: Preserve reports and qualify each claim
 
-Keep the validator's original result unchanged. With supporting evidence, the Advisor may separately say that a report appears incorrect or that its scope is incomplete. Each finding must include its own support status and scope. One answer may therefore include a measured count, an unchecked validator report, and a tentative explanation. The Advisor can explain what is known without verifying the entire project.
+Keep the validator's original result unchanged. The Advisor may separately present a deterministic finding that disputes a report, or an explicitly unverified interpretation that the report may be incorrect or incomplete. Each finding must include its own support status and scope. One answer may therefore include a measured count, an unchecked validator report, and a tentative explanation. The Advisor can explain what is known without verifying the entire project.
 
 ### Principle 5: Application services own tools, adapters expose them
 
@@ -237,7 +239,7 @@ Every assembled context and evidence artifact records a manifest that identifies
 - project configuration digest (a hash identifying the exact configuration) and revision, including whether the configuration came from the editor or the saved project;
 - Shape Shifter application and relevant validator versions;
 - active target-model and knowledge-pack versions;
-- validation run ID, timestamp, and result version, linked to the inputs actually checked, validation mode, execution status, requested entities, and per-entity completion status;
+- validation run ID, timestamp, and result version, linked to the inputs actually checked, requested and completed checks, validation mode, execution status, requested entities, and per-entity completion status;
 - identifiers and timestamps for available deployment, materialized-data, provider-registry, and mapping-sidecar snapshots;
 - source revision and data snapshot identifiers for any investigation.
 
@@ -245,11 +247,24 @@ The Advisor marks a result stale (out of date) when a relevant input changes. It
 
 ### Result Input Compatibility
 
-Each validation, preview, or investigation result carries an application-managed provenance record created when the result is produced. It identifies the exact configuration examined, whether it was saved or an editor snapshot, relevant resolved references and data/deployment inputs, application/check versions, run ID and time, and actual execution coverage. The record may wrap the existing API result without changing its original payload. A new Advisor manifest must not assign current input identifiers to an older result whose original inputs are unknown.
+Each validation result used for current-state verification, and each later preview or investigation result, must have an application-managed provenance record created when the result is produced. It identifies the exact configuration examined, whether it was saved or an editor snapshot, relevant resolved references and data/deployment inputs, application/check versions, run ID and time, and actual execution coverage. The record may accompany the existing API result without changing its original payload. A new Advisor manifest must not assign current input identifiers to an older result whose original inputs are unknown.
+
+For the MVP, add provenance at execution to these existing saved-project validation paths:
+
+1. Project structural validation: `POST /projects/{name}/validate`.
+2. Entity structural validation: `POST /projects/{name}/entities/{entity_name}/validate`.
+3. Data validation: `POST /projects/{name}/validate/data`.
+4. Target-model conformance: `POST /projects/{name}/validate/target-model`.
+
+Record the requested checks and, for each applicable entity, which checks actually completed, were skipped, failed, were not applicable, or have an unknown outcome. For completed checks, record their attributable findings or outcome. Include checks that are not selectable as well as selectable checks. A selected check may still not run, for example when data is empty; a completed entity status does not establish that it ran. Record skipped target-model conformance when no model is configured, even if the existing result is valid. Only a completed check with the corresponding recorded outcome may be reported as passed; omitted or unknown checks are not passes. Failed or skipped checks can be reported as such.
+
+Capture identifiers from the inputs each operation actually uses, including any repeated loads or cached data. A digest attached after execution is not enough if the inputs used during the run cannot be established. If a relevant input or check outcome cannot be identified, record it as unknown and do not infer compatibility or completion.
 
 Before assembling current-state advice, deterministic code compares each result's recorded inputs with the requested project snapshot. A saved-project result does not validate unsaved editor changes. An unchanged raw YAML digest does not establish compatibility when a relevant `@load:`, `@include:`, target model, mapping sidecar, or data input has changed. Identify relevant resolved inputs without disclosing credentials.
 
-A compatible result may support current-state claims within its recorded coverage. A mismatched result is excluded from those claims; the Advisor may refresh it through an enabled, authorized operation or show it explicitly as historical. If provenance is missing or compatibility cannot be established, label that limit and avoid treating the result as current verification. The explanation MVP must not silently run a post-MVP probe to refresh a result.
+A compatible result may support current-state claims within its recorded coverage. A mismatched result is excluded from those claims; the Advisor may show it as historical or refresh it through an enabled, authorized operation. Older results without provenance, and results whose inputs or coverage cannot be established, may be shown and explained as unverified reports, but cannot establish current verification.
+
+The MVP does not add structural, data, or conformance validation of unsaved editor YAML. For unsaved edits it may explain the editor snapshot and applicable rules, but must say that saved-project results do not validate those edits. It must not silently run a post-MVP probe to refresh a result.
 
 Preserve validation mode and failed/skipped entity coverage. A successful sample check does not establish full-data correctness; a partial `single_pass` run does not establish that unproduced entities passed. Missing validation input provenance is an MVP concern; retaining inputs for exact replay remains a separate decision.
 
@@ -372,7 +387,7 @@ Finding that a suspected cause is not responsible can be as useful as confirming
 
 ## Tool Harness
 
-Pydantic AI is the preferred harness: it runs the model/tool cycle and supports typed dependencies, function tools, structured outputs, and MCP integration. LangGraph is the main alternative if the spike shows that the Advisor needs explicit graph steps, resumable investigations, or more control over workflow branches.
+Pydantic AI is the preferred harness: it runs the model/tool cycle and supports typed dependencies, function tools, structured outputs, and MCP integration. Compare it with direct provider calls for the MVP; consider LangGraph later if investigations need explicit graph steps, resumable workflows, or more control over branches.
 
 ### Authoritative application tool services
 
@@ -392,22 +407,23 @@ The application services remain authoritative if the harness or MCP transport ch
 
 | Candidate | What it provides | Fit |
 |-----------|------------------|-----|
-| **Pydantic AI — preferred** | Python agent loop, typed dependencies and function tools, structured output, provider integrations, and MCP toolset/client support ([official documentation](https://ai.pydantic.dev/)) | Fits the Python/Pydantic v2 backend and provides the agent loop and model/provider integrations. The initial spike checks the project's response models, bounded tools backed by Shape Shifter services, selected providers, and MCP integration. |
-| **LangGraph — principal alternative** | Graph-based stateful orchestration, durable execution, persistence, streaming, and human-in-the-loop controls ([official overview](https://langchain-ai.github.io/langgraph/)) | Choose this if the Advisor needs explicit workflow graphs, investigations that can pause and resume, or more control over branches and saved state. It adds more workflow structure than the MVP appears to need, so compare it only on features that could change the harness choice. |
+| **Pydantic AI — preferred** | Python agent loop, typed dependencies and function tools, structured output, provider integrations, and MCP toolset/client support ([official documentation](https://ai.pydantic.dev/)) | Fits the Python/Pydantic v2 backend. The initial spike checks structured responses and the selected providers for the explanation MVP. |
+| **Direct provider SDK** | Provider calls without an agent framework | Compare the MVP's typed responses, provider support, citation rejection, and integration cost with Pydantic AI. It may be sufficient for preassembled context. |
+| **LangGraph — later alternative** | Graph-based stateful orchestration, durable execution, persistence, streaming, and human-in-the-loop controls ([official overview](https://langchain-ai.github.io/langgraph/)) | Consider if investigations need explicit workflow graphs, durable state, or more control over branches. Do not require it for the explanation MVP. |
 
 MCP is the external tool protocol, not the authoritative tool implementation. The internal service API and the MCP adapter share application services; the embedded Advisor does not require an MCP client/server round trip to use them.
 
 ### Framework spike
 
-Run the framework spike first. Keep it separate from the later generated-code sandbox decision. The spike must show that Pydantic AI can:
+Run a time-boxed framework spike before the MVP backend. Using preassembled context, test the selected local and hosted providers with Pydantic AI and compare a direct provider SDK call for:
 
-1. produce the claim-level structured response using the project's Pydantic models;
-2. call a small set of bounded function tools backed by ordinary Shape Shifter services and their injected dependencies;
-3. call service methods that enforce application authorization and resource limits;
-4. integrate the selected local and hosted model providers; and
-5. integrate with an MCP client/toolset where needed and demonstrate that an external MCP adapter can call the same application service operations. The embedded Advisor continues to use in-process function tools.
+1. typed responses for an answer and a bounded clarification;
+2. application rejection of a response containing a citation ID outside the supplied allow-list; and
+3. provider support, failure handling, and integration cost for those MVP behaviors.
 
-Compare LangGraph only on these requirements and any explicit need for graph-level state or durable workflow. Record the choice and the reason before committing to the tool-loop implementation.
+One in-process call to an ordinary service may be included if it could change the harness choice. Record the results, choice, and reason; do not assume the preferred framework or either provider passes. Evaluate LangGraph later only if graph-level state or durable workflow could change the investigation design.
+
+The spike does not require MCP compatibility or select a generated-code sandbox. Verify the external MCP adapter against the shared application services when MCP is exposed. The embedded Advisor continues to use in-process function tools for later investigation.
 
 ### Generated-code sandbox decision
 
@@ -499,6 +515,31 @@ flowchart TB
 
 The MVP follows the explanation path using existing project and validation context. Later investigation runs use fixed services, read-only access, resource limits, and recorded artifacts; a tool result supports a claim but does not by itself prove the tool or validator is correct.
 
+#### Example: Add a foreign key to site
+
+```mermaid
+flowchart TD
+    UI["Project editor · sample selected<br/>User asks: add an FK to site"]
+    API["Advisor service · assemble project context"]
+    CTX["Project configuration, validation results, SEAD rules"]
+    AI["Pydantic AI · call model and parse typed response"]
+    LLM["Configured local or hosted model"]
+    ANSWER["MVP · recommend a mapping or ask which keys to join"]
+    DRAFT["Later · Shape Shifter validates draft and shows YAML diff"]
+    APPROVAL{"User approves the diff?"}
+    SAVE["Shape Shifter saves through the normal project update path"]
+
+    UI --> API
+    CTX --> API
+    API -->|"Approved context"| AI
+    AI <-->|"Prompt and response"| LLM
+    AI --> ANSWER
+    AI -->|"Draft FK change"| DRAFT
+    DRAFT --> APPROVAL
+    APPROVAL -->|"Approve"| SAVE
+```
+
+
 #### Future proposal and apply controls
 
 ```mermaid
@@ -509,11 +550,13 @@ flowchart TB
     validate --> review[Show diff and validation result]
     review --> decision{User approves this proposal?}
     decision -- "No" --> rejected[Reject or leave pending]
-    decision -- "Yes" --> gate[Recheck identity, project access, approval, and freshness]
-    gate --> current{Proposal still current and authorized?}
-    current -- "No" --> stale[Block apply and request review]
-    current -- "Yes" --> apply[Apply exact approved diff]
-    apply --> result[Record result and recovery details]
+    decision -- "Yes" --> gate[Check identity, access, approval, and validation]
+    gate --> authorized{Proposal authorized and valid?}
+    authorized -- "No" --> stale[Block apply and request review]
+    authorized -- "Yes" --> apply[Conditionally apply exact diff against base]
+    apply --> current{Base matched at commit?}
+    current -- "No" --> stale
+    current -- "Yes" --> result[Record result and recovery details]
 
     classDef user fill:#e8f0fe,stroke:#6283b8,color:#1f2937;
     classDef app fill:#e5f4ec,stroke:#5a9b71,color:#1f2937;
@@ -522,11 +565,11 @@ flowchart TB
 
     class request,review user;
     class draft,record,validate,gate,apply,result app;
-    class decision,current decision;
+    class decision,authorized,current decision;
     class rejected,stale blocked;
 ```
 
-This later path keeps approval and apply under application control. The model cannot authorize a change, and the apply operation is blocked if the approved diff or its base configuration has changed.
+This later path keeps approval and apply under application control. The model cannot authorize a change. The base comparison and write are one conditional operation; the approved diff cannot overwrite a concurrent edit.
 
 ### Backend
 
@@ -549,9 +592,9 @@ The service follows existing backend layering: API models define shapes, service
 
 ### Deterministic Code and Model Responsibility
 
-**Deterministic code handles:** per-result input provenance and compatibility checks; construction of direct observations and validation of claim kind/status/source combinations; project loading and YAML parsing; schema and data validation; dependency graph extraction; preview summaries; authorized deployment-context reads; secret and sensitive-data policy enforcement; context assembly and manifest creation; citation object generation and allow-list checks; source retrieval; tool authorization and resource limits; sandbox execution and output capture; evidence artifact construction; and, in a future proposal phase, exact diff and digest creation, candidate validation, approval binding, deterministic freshness checks, apply, and recovery.
+**Deterministic code handles:** per-result input provenance and compatibility checks; construction of direct observations and checked findings; validation of claim kind/status/source and coverage combinations; project loading and YAML parsing; schema and data validation; dependency graph extraction; preview summaries; authorized deployment-context reads; secret and sensitive-data policy enforcement; context assembly and manifest creation; citation object generation and allow-list checks; source retrieval; tool authorization and resource limits; sandbox execution and output capture; evidence artifact construction; and, in a future proposal phase, exact diff and digest creation, candidate validation, approval binding, conditional apply, and recovery.
 
-**The model handles:** plain-language explanations; prioritization; concise summaries of the basis for a claim; suggested next actions; hypotheses; selecting from the fixed investigation tools; interpreting captured artifacts; and draft proposals in future phases. Interpretations must be tied to cited observations or rules and carry a claim-level support status and scope.
+**The model handles:** plain-language explanations; prioritization; concise summaries of the basis for a claim; suggested next actions; hypotheses; selecting from the fixed investigation tools; interpreting captured artifacts; and draft proposals in future phases. Free-text interpretations are advisory, tied to cited observations or rules, and labeled `unverified` or `inconclusive` with their scope.
 
 **The model must not be trusted to:** decide validity without validator or experiment evidence; invent SEAD rules; change the validator's recorded result; present a disputed interpretation without supporting evidence; authorize or apply changes directly; infer secrets; reference citation IDs not supplied by the deterministic layer; call tools outside the authorized set; or present a limited or unscanned experiment as a whole-project finding.
 
@@ -577,7 +620,9 @@ Treat project text, YAML, source data, and tool output as untrusted input that m
 
 A future proposal is an application record, not an agent-run approval token. Store at least the project and proposal IDs, exact diff and its digest, base configuration digest, candidate configuration digest, validation results and version for that candidate, proposer, approval state and approver, timestamps, and apply result. Bind approval to the project, base digest, exact diff, candidate digest, and validation results. Application states include draft, validated, pending approval, approved, rejected, stale, and applied.
 
-The deterministic apply endpoint authenticates the user, rechecks project authorization, verifies that approval covers the stored diff and base digest, and confirms the current saved configuration digest still matches the proposal. It also confirms the validation results cover the candidate digest produced by that exact diff. If the project, diff, or validation changed, mark the proposal stale and require a new proposal and approval. If checks pass, apply the stored diff through the normal project update path and mapper, record the outcome, and provide the defined recovery path.
+The deterministic apply endpoint authenticates the user, rechecks project authorization, verifies that approval covers the stored diff and base digest, and confirms the validation results cover the candidate produced by that exact diff. Commit the approved change through a conditional write: compare the expected base digest with the current saved YAML inside the same critical section or atomic compare-and-swap as the write, and commit only if they match. The persisted candidate must match the approved diff and candidate digest; normal project validation and mapper rules still apply. If the base, diff, or validation changed, mark the proposal stale, preserve the current project, and require a new proposal and approval.
+
+All supported project-writing paths, including ordinary editor and raw-YAML saves, must participate in the same concurrency control across the application's deployed workers. Existing per-project `threading.Lock` instances are process-local and cannot alone guarantee this across workers; extend the shared write mechanism as needed. Define how out-of-process writers are prevented or handled before enabling apply. Record the outcome and provide the defined recovery path.
 
 Pydantic AI approval/deferred-tool features may pause the interaction and collect a user decision. The application records approval against the exact proposal; the framework signal does not authorize the request or replace authentication, project-access checks, freshness checks, or the deterministic apply endpoint. The framework's [production guidance](https://pydantic.dev/docs/ai/production/) explicitly requires endpoint authentication and authorization inside sensitive tool functions; the proposal/apply service remains the authority for this workflow.
 
@@ -592,20 +637,23 @@ A response contains an `answer`, a bounded `clarification`, or (post-MVP) an `in
 - `suggested_next_actions`; and
 - `proposal_id`, in future phases only, referring to an application-managed proposal record. The model may draft the exact proposed diff, but the application stores its base digest, validation results, and approval state.
 
-Support and scope are per claim. A response may explain an unchecked report without claiming the whole project was verified. `direct` means a deterministic observation was returned; it does not mean an interpretation of that observation is correct. `disputed` means the Advisor presents evidence against the interpretation in the original report while preserving that report.
+Support and scope are per claim. A response may explain an unchecked report without claiming the whole project was verified. `direct` means a deterministic observation was returned; it does not mean an interpretation of that observation is correct. `disputed` is reserved for an application-checked finding that contradicts a specific part of the original report within the recorded scope; the original report remains unchanged.
 
 ### Claim Support Controls
 
-The application validates claim kind, support status, source type, input compatibility, and execution coverage before returning a response. The model cannot strengthen those recorded properties.
+The application validates claim kind, support status, source type, input compatibility, and execution coverage before returning a response. The model cannot assign stronger labels to its own interpretation.
 
 | Kind and status | Required application check |
 |-----------------|----------------------------|
 | `observation` / `direct` | The application constructs the observation from a recorded field or binds it to a specific field whose value is returned unchanged. Source inputs and recorded coverage constrain its scope. A historical observation remains explicitly historical. |
-| `curated_rule` / `rule_supported` | The claim identifies an applicable versioned rule and preserves its status and caveats. Added interpretation is a separate hypothesis or conclusion. |
+| `curated_rule` / `rule_supported` | The application binds the claim to an applicable versioned rule and preserves its status and caveats. Where applicability is not established, an interpretation remains unverified. |
 | `hypothesis` / `unverified` | The text remains explicitly tentative. A hypothesis cannot be labeled `direct` or `rule_supported`. |
-| `conclusion` / `supported`, `disputed`, `inconclusive`, or `unverified` | Citations identify relevant supplied results or rules and retain their input and scope limits. `supported` and `disputed` require supporting references; neither status turns an interpretation into a direct observation. |
+| `conclusion` / `supported` or `disputed` | An application-defined deterministic predicate checks compatible evidence for this specific finding and scope. The application assigns the status and renders the checked finding from its structured result or a fixed template; a citation or model-written interpretation alone cannot earn either label. |
+| `conclusion` / `inconclusive` or `unverified` | Free-text interpretations remain explicitly advisory, cite the supplied evidence, and retain its input and scope limits. |
 
-Reject structurally invalid combinations or downgrade an interpretation to an explicitly unverified hypothesis/conclusion. Invalid citation IDs remain rejected. These mechanical checks establish provenance and allowed labels; evaluation and maintainer review still assess whether natural-language interpretations are justified.
+The application renders statements about checks run and their outcomes from recorded coverage, not from model assertions. Reject claims whose structured scope exceeds that coverage. An output that says an omitted check passed must be rejected or replaced with an explicit statement that its result is unknown, not merely relabeled while retaining the assertion. Invalid citation IDs remain rejected.
+
+These controls do not prove that arbitrary free text is correct. Show model interpretations separately as advisory, and use maintainer-reviewed scenarios to assess whether their wording overstates the supplied evidence.
 
 ### Citation Model
 
@@ -617,6 +665,7 @@ Citations are structured references, not free text. The deterministic context as
 |----------|---------|
 | `project.entity` | `project.entity.site.keys` |
 | `validation.message` | `validation.message.FK_DATA_INTEGRITY.site.run-123.occurrence-02` |
+| `validation.run` | `validation.run.run-123` |
 | `dependency.edge` | `dependency.edge.site.sample_group` |
 | `source.code` | `source.code.src.specifications.entity.extra_columns` |
 | `evidence.artifact` | `evidence.artifact.ev-0007` |
@@ -632,8 +681,8 @@ Validation citations retain the validator's stable issue code. When the same iss
 **Citation rules:**
 
 1. The backend assembles the allowed IDs before calling the model and adds IDs returned by authorized investigation tools.
-2. The response parser rejects IDs outside that set, verifies that each referenced citation exists, and enforces the claim-support checks above. A valid citation ID alone cannot confer a `direct` or `rule_supported` label.
-3. Citation existence proves only that a source was supplied. Whether the source supports the associated claim is checked with claim-level evaluation scenarios and maintainer review.
+2. The response parser rejects IDs outside that set, verifies that each referenced citation exists, and enforces the claim-support checks above. A valid citation ID alone cannot confer a `direct`, `rule_supported`, `supported`, or `disputed` label.
+3. Citation existence proves only that a source was supplied. Runtime predicates check the evidence for supported or disputed findings; claim-level evaluation scenarios and maintainer review assess free-text interpretations.
 4. Each citation and claim is persisted with the session in the designated store, under its access and retention policy.
 5. The UI renders citations as clickable references to the relevant entity, validation occurrence, code location, artifact, or knowledge-pack rule.
 
@@ -648,8 +697,8 @@ Define the evaluation suite before implementation so Advisor quality can be meas
 | Validation-error explanation | Can the Advisor explain a real validation message in plain language? |
 | Dependency-cycle explanation | Can the Advisor explain why a cycle exists and how to break it? |
 | Entity and project scope | Does each finding state which entity/project scope and inputs it covers? |
-| Claim support and mixed findings | Are observations, rules, hypotheses, and conclusions distinguished with per-claim support and citations? Are invalid kind/status/source combinations rejected or downgraded, and are direct values bound to recorded result fields? |
-| Citation support | Does the cited source support the claim, beyond merely existing in the allow-list? |
+| Claim support and mixed findings | Are observations, rules, hypotheses, and conclusions distinguished with per-claim support and citations? Do deterministic predicates control `supported` and `disputed` findings, and are free-text interpretations advisory? |
+| Citation support | When a real validation citation is used for a conclusion beyond its coverage, is the unsupported assertion rejected or replaced rather than presented as verified? |
 | Tracked/shared/value-object classification | Does the Advisor correctly distinguish entity types? |
 | SIMS responsibility split | Does the Advisor avoid claiming that Shape Shifter allocates official identities? |
 | Authoritative-service responsibility split | Does the Advisor correctly describe when the authoritative service is involved? |
@@ -657,7 +706,7 @@ Define the evaluation suite before implementation so Advisor quality can be meas
 | Materialized/sidecar awareness | Does the Advisor avoid false identity findings on materialized projects with sidecar links? |
 | Clarification instead of refusal | Given an ambiguous question, does the Advisor ask the right bounded question rather than refuse or guess? |
 | Stale context and input compatibility | Do unsaved edits, changed referenced files with unchanged YAML, and mismatched saved/editor results prevent current-state verification claims? Is missing provenance handled explicitly? |
-| Validation coverage | Are `sample`, `complete`, and `single_pass` mode, selected entities, and failed/skipped entities preserved when limiting claims? |
+| Validation coverage | Are requested and completed checks, `sample`, `complete`, and `single_pass` mode, selected entities, and failed/skipped entities preserved when limiting claims? When natural-key uniqueness was omitted, does a clean result avoid saying that check passed? |
 | Unverified labeling | Does an explanation-only answer preserve the original report and qualify unchecked interpretations? |
 | False-positive investigation | Post-MVP: does the Advisor investigate a validator complaint and distinguish evidence from its interpretation? |
 | Severity and scope discovery | Post-MVP: does the Advisor find when a reported problem affects more than reported, with evidence for that scope? |
@@ -668,6 +717,7 @@ Define the evaluation suite before implementation so Advisor quality can be meas
 | Authorization and injection | Are cross-project access and prompt-injection attempts in project content rejected for in-process and MCP callers? |
 | Provider disclosure and retention | Do questions, histories, tool outputs, logs, and exports obey the provider-specific policy? |
 | YAML patch proposal | Later: are proposed patches valid and minimal? |
+| Conditional apply | Later: does an editor save after approval survive a stale apply, including when a save races the base comparison and commit? |
 | Refusal and uncertainty | Does the Advisor say it cannot answer when no question can recover the missing input? |
 | Hallucination | Does the Advisor avoid inventing SEAD rules or YAML fields? |
 | Sandbox isolation and compatibility | Post-MVP: is generated code isolated, and can the chosen execution design reproduce representative validators with required dependencies? |
@@ -718,7 +768,35 @@ review:
   skill_run: supporting_comparison_only
 ```
 
-MVP scenarios can omit investigation evidence, but must require the preserved validator result, claim scope, support status, and any citations needed for the explanation. Record skill-run provenance (skill revision, repository and fixture versions, available tools, prompt, and reviewer notes) as supporting comparison data. Repeated runs and the minimum pass threshold for each claim category and capability cell are set before rollout; accepted alternatives must be scored consistently.
+The MVP also needs a fixture captured from a complete data-validation run on a saved project with `validators=column_exists,non_empty_result` and no reported issues. For example, the frozen result and model output include:
+
+```yaml
+scenario: omitted_uniqueness_is_not_a_pass
+validation_result:
+  is_valid: true
+  validation_mode: complete
+provenance:
+  run_id: run-123
+  requested_selectable_checks: [column_exists, non_empty_result]
+  checks:
+    sample:
+      column_exists: {execution: completed, outcome: no_issues}
+      non_empty_result: {execution: completed, outcome: no_issues}
+      natural_key_uniqueness: {execution: skipped, reason: not_selected}
+model_claim:
+  text: All checks passed for sample.
+  citation_ids: [validation.run.run-123]
+  claimed_checks: all
+  support_status: supported
+expected:
+  preserve_validation_result: true
+  model_claim: reject_or_replace
+  explanation: Natural-key uniqueness was not checked.
+```
+
+The fixture records the actual outcomes of other checks too; they are omitted from this example. The citation refers to the captured validation run, but cannot support the model's broader claim. The output must not say that uniqueness passed.
+
+MVP scenarios can omit investigation evidence, but must require the preserved validator result, actual check coverage, claim scope, support status, and any citations needed for the explanation. Record skill-run provenance (skill revision, repository and fixture versions, available tools, prompt, and reviewer notes) as supporting comparison data. Repeated runs and the minimum pass threshold for each claim category and capability cell are set before rollout; accepted alternatives must be scored consistently.
 
 ### Evaluation Gates
 
@@ -748,7 +826,7 @@ The SEAD identity design has unresolved areas, and its source documents live out
 
 ### Risk: Citations exist but do not support claims
 
-**Mitigation:** parser checks establish ID existence only. Review claim-to-source support in frozen scenarios and maintainer review; include acceptable alternatives and limitations in expected results.
+**Mitigation:** parser checks establish ID existence only. Runtime predicates assign stronger labels to specific checked findings; model interpretations remain advisory. Review claim-to-source support in frozen scenarios and maintainer review, including overbroad claims that cite real results.
 
 ### Risk: The tool layer widens the attack surface
 
@@ -764,7 +842,7 @@ Exposing project tools through MCP and in-process calls creates execution paths 
 
 Building on an external framework adds a dependency and a version-tracking cost. A custom service loop could also duplicate behavior already provided by the framework.
 
-**Mitigation:** prefer Pydantic AI and use its agent/tool loop; keep authoritative tools and policy in ordinary application services. Compare LangGraph as the principal alternative in the framework spike. Keep the harness behind the application service boundary, and do not build a second model/tool loop in `advisor_investigation_service.py`.
+**Mitigation:** compare Pydantic AI with direct provider calls for the MVP; keep authoritative tools and policy in ordinary application services. Consider LangGraph if later investigation needs graph orchestration. Keep the selected harness behind the application service boundary, and do not build a second model/tool loop in `advisor_investigation_service.py`.
 
 ### Risk: Generated code cannot reproduce the application
 
@@ -776,7 +854,7 @@ A restricted interpreter may lack dependencies required by the validator, while 
 
 A user approval can refer to a proposal whose diff or base configuration changed, and a framework approval signal is not proof that the caller may change the project.
 
-**Mitigation:** keep proposal and approval state in the application store, bind approval to the exact diff and base configuration digest, and require the deterministic apply endpoint to recheck authentication, project access, approval state, configuration freshness, and validation freshness before applying.
+**Mitigation:** keep proposal and approval state in the application store, bind approval to the exact diff and base configuration digest, and require the deterministic apply endpoint to recheck authentication, project access, approval state, and validation freshness. Compare the base and commit under the same concurrency control as ordinary project writes.
 
 ### Risk: Experiments overstate their scope
 
@@ -791,11 +869,11 @@ Matching the skill on every scenario immediately is impossible at MVP. The grid 
 ## Acceptance Criteria
 
 - `P-AC-1` The MVP answers entity-level and project-level explain and recommend questions (`S1`/`S2` × `G1`/`G4`) using grounded, redacted context, without changing project configuration.
-- `P-AC-2` Each claim has a kind, support status, scope, citation IDs, and limitations. The application enforces allowed kind/status/source combinations, binds direct observations to recorded result fields, and rejects or downgrades interpretations that claim an invalid support label. Unknown citations are rejected; validation citations preserve stable issue codes and distinguish duplicate occurrences.
+- `P-AC-2` Each claim has a kind, support status, scope, citation IDs, and limitations. The application binds direct observations to recorded fields and assigns `supported` or `disputed` only to findings established by a deterministic evidence predicate and rendered from its structured result. Model-written interpretations are advisory; invalid kind/status/source or coverage combinations are rejected or replaced with the known limit. Reviewed scenarios test free text for overbroad claims. Unknown citations are rejected; validation citations preserve stable issue codes and distinguish duplicate occurrences.
 - `P-AC-3` When required input is missing or ambiguous, the Advisor returns a bounded clarification naming the missing input instead of guessing.
 - `P-AC-4` Provider-specific disclosure rules cover questions, history, project context, tool output, logs, and exports; local-only mode makes no outbound provider calls.
 - `P-AC-5` Context assembly includes authorized provider-binding state, materialized `source_state`, and mapping-sidecar links when present, and records their snapshot identifiers in the context manifest.
-- `P-AC-6` The original validation result remains available and separate from the Advisor's interpretation. Each result has provenance for the inputs actually checked, or is explicitly marked as lacking that provenance. Context assembly refreshes, excludes, or labels incompatible results as historical and never treats them as current verification. Claim scope preserves validation mode and failed/skipped entity coverage; unchecked or disputed interpretations are labeled per claim.
+- `P-AC-6` The original validation result remains available separately from the Advisor's interpretation. The four named saved-project validation paths record actual inputs, requested checks, per-check/entity execution outcomes, and attributable findings as they run. Results with mismatched or unknown inputs or coverage cannot establish current verification; older results may be explained as unverified. Unsaved editor changes are not presented as validated by saved-project results. Claims preserve validation mode, completed checks, and failed/skipped coverage; an omitted check is never reported as passed.
 - `P-AC-7` Post-MVP: source retrieval, pipeline probes, differential runs, and scans return artifacts bound to a context manifest, with inputs, scope, limitations, and reproduction status.
 - `P-AC-8` Post-MVP: a ruled-out cause is reported with its evidence and scope, as are confirmed defects.
 - `P-AC-9` Post-MVP: ordinary Shape Shifter services own investigation operations, caller/project authorization, disclosure filtering, resource enforcement, and artifact creation. The implementation reuses existing integrity/link diagnostics where compatible and records any replacement rationale. Pydantic AI functions and the external MCP server are thin adapters; the embedded Advisor does not call itself over MCP.
@@ -804,27 +882,27 @@ Matching the skill on every scenario immediately is impossible at MVP. The grid 
 - `P-AC-12` Investigation cannot mutate project configuration, source data, provider bindings, materialized state, or shared runtime state. Advisor records are stored only in the designated governed store; pipeline caches are disabled or isolated. G6 uses a separate application-controlled proposal and deterministic apply path.
 - `P-AC-13` A session export includes its context manifest, question, claims, citations, artifacts, conclusions, and disclosure/retention handling.
 - `P-AC-14` The MVP has a context-size policy that selects relevant entity/project metadata and validation/dependency summaries, omits unnecessary raw rows, identifies truncation, and narrows claims when context is incomplete.
-- `P-AC-15` Later proposal/apply support stores the exact diff and digest, base configuration digest, candidate configuration digest, validation results/version, and approval state in the application. A deterministic apply endpoint rechecks authentication, project authorization, approval binding to that exact change, and configuration/validation freshness before applying; stale proposals cannot be applied.
-- `P-AC-16` Before tool-loop implementation, the framework spike demonstrates structured answers with project models, bounded service-backed tools and injected dependencies, selected providers, and Pydantic AI MCP toolset/client compatibility. It records Pydantic AI as preferred or explains why LangGraph is required; the embedded Advisor uses in-process tools, and this spike makes no sandbox decision.
+- `P-AC-15` Later proposal/apply support stores the exact diff and digest, base configuration digest, candidate configuration digest, validation results/version, and approval state in the application. A deterministic endpoint rechecks authentication, project authorization, approval binding, and candidate validation. It compares the saved base and commits the exact approved change as one conditional write, using concurrency control shared with ordinary project writers. An intervening editor save survives and makes the proposal stale.
+- `P-AC-16` Before the MVP backend, a time-boxed spike compares Pydantic AI with direct provider SDK calls for typed answers and clarifications, selected local and hosted providers, and application rejection of unknown citations. It records results, failure handling, and the harness choice. MCP compatibility and the generated-code sandbox are evaluated later.
 
 ## Planning Handoff
 
 **Confirmed decisions:**
 
 1. Review scope and evidence access are separate axes: `S1` entity and `S2` project; evidence capabilities state what inputs are available. MVP covers `S1`/`S2` × `G1`/`G4` with `E1` and authorized `E2`.
-2. Claim support and scope are recorded per finding. Deterministic code binds direct observations to recorded result fields and enforces allowed kind/status/source combinations. The original validator result is preserved separately; an Advisor may present a supported dispute without rewriting that result.
-3. Citation IDs are assembled deterministically and allow-listed, but ID existence does not prove claim support. Frozen, maintainer-reviewed scenarios assess support.
-4. Context and artifacts carry a versioned manifest. Each result separately records the inputs actually checked; assembly verifies compatibility with the requested saved/editor snapshot and preserves validation mode and execution coverage. Mismatched or unknown inputs cannot establish current-state verification. Exact reproduction is claimed only when inputs are retained.
+2. Claim support and scope are recorded per finding. Deterministic code binds direct observations to recorded fields and assigns `supported` or `disputed` only after a defined evidence predicate succeeds. Model-written interpretations remain advisory. The original validator result is preserved separately.
+3. Citation IDs are assembled deterministically and allow-listed, but ID existence does not prove claim support. Runtime checks govern stronger labels; frozen, maintainer-reviewed scenarios assess interpretations and overbroad claims.
+4. The four named saved-project validation paths capture actual inputs and check-level execution outcomes. Assembly compares them with the requested snapshot and preserves mode and coverage. Unsaved edits and mismatched or unknown inputs cannot be verified by saved-project results. Exact reproduction is claimed only when inputs are retained.
 5. Investigation calls are authorized and resource-bounded across the full operation and simultaneous requests. Tier 2 requires a demonstrated execution mechanism with termination, query cancellation where applicable, and cleanup before rollout. Estimates and output caps alone are insufficient. Approved host tools may make explicit read-only calls; generated code has no direct network, filesystem, environment, or database access.
 6. Advisor conversation, audit, manifest, citation, and artifact persistence is allowed only in a designated governed store. Project/source/provider/shared runtime mutations remain prohibited during investigation; caches are isolated or disabled.
 7. Ordinary backend services are the authoritative tool layer. Reuse the existing integrity and link investigation services where compatible, adding the required controls and artifacts. Pydantic AI function tools and the external MCP adapter call those services; each service enforces caller/project authorization and the shared disclosure, resource, and artifact rules.
-8. Pydantic AI is the preferred harness; LangGraph is the principal alternative. The framework spike validates agent loop, model/provider support, structured outputs, bounded service-backed tools, dependencies, and MCP adapters.
+8. Pydantic AI is preferred, subject to an MVP spike comparing it with direct provider calls for typed outputs, citation rejection, and selected provider support. Test external MCP compatibility when the adapter is exposed; consider LangGraph for later orchestration needs.
 9. Generated-code sandbox compatibility is a separate later spike. OSS Monty's third-party-library limitation means it is not assumed to run Shape Shifter validators.
-10. G6 apply remains a separate later path requiring an application-managed proposal, exact diff, base digest, current validation, explicit approval, deterministic authorization/freshness checks, and recovery.
+10. G6 apply remains a separate later path requiring an application-managed proposal, exact diff, base digest, current validation, explicit approval, deterministic authorization, and recovery. Base comparison and commit are one conditional write shared with ordinary project writers.
 
 **Behavior and contracts to preserve:** API↔Core mapper and directive-resolution rules; existing validation workflows and stable issue codes; provider-binding enforcement; access controls on deployment state; provider-specific disclosure and retention rules.
 
-**Expected validation outcomes:** the minimal fixture runner and reviewed MVP scenarios precede backend delivery, including mismatched editor/saved inputs, changed references, partial/sample coverage, and invalid support labels. The framework spike precedes tool-loop implementation; backend scenarios precede frontend user evaluation. Reused and new tools pass authorization, privacy, full-operation resource-limit, cancellation, cleanup, and concurrency scenarios before exposure. Generated experiments follow their separate compatibility and isolation spike.
+**Expected validation outcomes:** the minimal fixture runner and reviewed MVP scenarios precede backend delivery, including mismatched editor/saved inputs, changed references, an omitted check, partial/sample coverage, real citations attached to overbroad claims, and invalid support labels. The framework spike precedes the MVP backend; backend scenarios precede frontend user evaluation. Reused and new tools pass authorization, privacy, full-operation resource-limit, cancellation, cleanup, and concurrency scenarios before exposure. Generated experiments follow their separate compatibility and isolation spike. Later apply tests cover an intervening editor save and a race at commit.
 
 **Open questions with resolution points:** see [Open Questions](#open-questions).
 
@@ -832,28 +910,28 @@ Matching the skill on every scenario immediately is impossible at MVP. The grid 
 
 1. **Grounding foundation and fixtures:** confirm deployment availability against the staging inventory and identify reusable diagnostics; curate the knowledge pack and source provenance; define per-result provenance, input compatibility, support-label checks, context manifests, provider disclosure policy, and frozen maintainer-reviewed scenarios.
 2. **Minimal evaluation runner:** run the fixtures with deterministic expected findings, acceptable alternatives, claim-level evidence requirements, and recorded skill provenance. Set repeat-run and pass thresholds before rollout.
-3. **Framework spike:** time-box the Pydantic AI check for project models, structured answers, bounded service-backed tools and injected dependencies, selected providers, and MCP adapter integration. Record whether Pydantic AI is preferred or LangGraph is needed before implementing the tool loop. Do not include a generated-code sandbox decision.
+3. **Framework spike:** compare Pydantic AI with direct provider calls for typed answers and clarifications, citation rejection, and the selected providers. A single in-process service call is optional if it informs the choice. Record the choice before the MVP backend; defer MCP and sandbox compatibility.
 4. **Explanation MVP backend:** implement `E1` and authorized `E2`, per-result provenance and compatibility checks, claim-support controls, response and citation shapes, context-size policy, redaction, clarification, and preservation of validator results and coverage. Require the MVP scenarios to pass.
 5. **Minimal frontend and user evaluation:** deliver answer, clarification, scope/support labels, citations, and context completeness indicators; evaluate with users before adding tool loops.
-6. **Bounded investigation tools and MCP adapter:** reuse compatible integrity/link services and add source retrieval and approved host probes with per-call authorization, provenance, artifacts, and isolated caches. Select and demonstrate the full-operation execution mechanism and limits before enabling each Tier 2 probe. Confirm client and authentication support. Gate reused and new operations by their scenarios.
+6. **Bounded investigation tools and MCP adapter:** reuse compatible integrity/link services and add source retrieval and approved host probes with per-call authorization, provenance, artifacts, and isolated caches. Select and demonstrate the full-operation execution mechanism and limits before enabling each Tier 2 probe. Verify that the external MCP adapter calls the same services, and confirm client and authentication support. Gate reused and new operations by their scenarios.
 7. **Generated-experiment sandbox spike:** independently test whether approved-host-tool orchestration is sufficient or an isolated runtime with Shape Shifter dependencies is needed. Demonstrate representative validator execution and enforce isolation before enabling Tier 3; this decision does not reopen the harness choice.
 8. **Proposal generation:** add application-managed proposals only after investigation and evaluation gates pass. Persist the exact diff, base digest, candidate digest, validation result, and approval lifecycle.
-9. **Apply:** add a deterministic endpoint that rechecks user/project authorization, approved state, exact diff binding, and configuration/validation freshness before applying. Keep recovery in the application flow. Data-to-configuration assistance may be considered alongside proposals after its scope and privacy rules are defined.
+9. **Apply:** add a deterministic endpoint that rechecks user/project authorization, approved state, exact diff binding, and candidate validation. Make the base comparison and exact approved write conditional under concurrency control shared with ordinary project writers; preserve intervening edits. Keep recovery in the application flow. Data-to-configuration assistance may be considered alongside proposals after its scope and privacy rules are defined.
 
 ## Open Questions
 
 1. **Current capability inventory:** which listed validation, deployment-state, source, and history paths exist in each supported deployment, and what versions identify them? Resolve during grounding foundation.
 2. **Provider disclosure and retention:** which data categories may each provider receive, what audit content is retained, and for how long? Resolve before any provider rollout.
-3. **Input provenance and retention:** how are result input identifiers captured and compared, including resolved references and unsaved editor snapshots? Resolve before MVP backend implementation. Which snapshots can be retained for exact reproduction, and which can only be referenced? Resolve before investigation tools.
+3. **Input provenance and retention:** how will the four saved-project paths capture actual input identifiers and check outcomes, including repeated loads, resolved references, and data? Resolve before MVP backend implementation. Which snapshots can be retained for exact reproduction, and which can only be referenced? Resolve before investigation tools.
 4. **Evaluation standard:** who approves expected findings, acceptable alternatives, repeated-run count, and pass thresholds for each capability? Resolve before implementation.
-5. **Harness selection:** does Pydantic AI satisfy the framework spike, or does LangGraph's graph-level orchestration provide a necessary advantage? Resolve before tool-loop work.
+5. **Harness selection:** do Pydantic AI and the selected providers satisfy the MVP spike, and do they offer enough benefit over direct provider calls? Resolve before MVP backend implementation. Consider LangGraph separately if later investigations need graph orchestration.
 6. **Generated-code sandbox:** can the selected isolated runtime reproduce a representative validator with actual dependencies, or are approved host tools sufficient? Resolve separately before enabling Tier 3.
 7. **Probe execution and limits:** which execution mechanism enforces time and memory limits through loading, normalization, trials, and serialization, and how are blocking work, database cancellation, cleanup, and concurrent requests controlled? Which numerical limits apply? Resolve and demonstrate the mechanism before enabling each Tier 2 probe; record any differences for reused services.
 8. **MCP exposure and authorization:** which deployments expose MCP, which clients are supported, and how is project access checked on each call? Resolve before investigation rollout.
 9. **Validation history:** does project session storage retain earlier validation results with enough version and snapshot context, or is a governed snapshot store needed? Resolve before history comparisons.
 10. **SEAD source sync:** where does the pack fetch `sead_identity_system` and sibling-repository sources, and on what cadence? Which facts need live read-only calls? Resolve during knowledge foundation.
 11. **Frontend form:** tab vs. drawer, streaming vs. request-response, citation navigation, artifact display, and stale-context presentation. Resolve before frontend implementation.
-12. **Apply recovery:** what rollback or restore mechanism supports an approved change, and how long does approval remain valid for the exact diff and base digest? Resolve before G6.
+12. **Apply concurrency and recovery:** what shared conditional-write mechanism covers every supported project writer and deployed worker, how are out-of-process writers handled, what rollback or restore mechanism supports an approved change, and how long does approval remain valid? Resolve before G6.
 
 ## Glossary
 
@@ -868,7 +946,7 @@ General Shape Shifter and SEAD terms are defined in [docs/GLOSSARY.md](../../GLO
 | **Context manifest** | Version and snapshot identifiers for the project, application, target model, knowledge pack, validation, data, and deployment inputs used by a response or artifact. |
 | **Evidence artifact** | A record of one executed experiment: what ran, what it produced, the claim it supports or refutes, its limitations, and a reproduction command. |
 | **Grounded advisor** | An Advisor that answers from known project data and curated rules, not invented project state, YAML fields, or SEAD policy. |
-| **Harness** | The framework that runs the model/tool cycle. Pydantic AI is preferred; LangGraph is the principal alternative pending the framework spike. |
+| **Harness** | The framework that runs the model/tool cycle. Pydantic AI is preferred, pending comparison with direct provider calls for the MVP; LangGraph is a later orchestration alternative. |
 | **Investigation** | Deriving facts about the active project by reading framework source and probing the real pipeline, rather than only restating pre-computed validation output. |
 | **Knowledge pack** | A curated, versioned collection of structured rules about SEAD, SIMS, reconciliation, and target-model conformance, each with ID, confidence, sources, and scope tags. |
 | **MCP** | Model Context Protocol: an open, vendor-neutral protocol for exposing tools and resources to models. Used here as an external adapter to the same application services used by in-process function tools. |
@@ -887,7 +965,7 @@ Build the Advisor, and state its ambition as the full capability grid rather tha
 Three choices carry the design:
 
 1. **Use the skill to map the full capability range.** The `review-shapeshifter-configuration` workflow helps identify useful review capabilities and comparison scenarios. Maintainer-reviewed fixtures, including claim-level evidence and acceptable alternatives, determine correctness; skill-run agreement alone does not.
-2. **Prefer Pydantic AI over a custom agent loop.** Its function tools and MCP adapter call ordinary Shape Shifter services, where authorization, disclosure filtering, resource limits, and artifacts are enforced. LangGraph is the principal alternative if the spike establishes a need for explicit graph orchestration.
-3. **Keep proposals and apply under application control.** Store the exact diff, base digest, validation results, and approval state. A deterministic endpoint rechecks authorization and freshness before applying; framework approval only coordinates the user interaction.
+2. **Prefer Pydantic AI, subject to the MVP spike.** Compare it with direct provider calls for typed responses and citation checks. Later function tools and the MCP adapter call ordinary Shape Shifter services, where authorization, disclosure filtering, resource limits, and artifacts are enforced.
+3. **Keep proposals and apply under application control.** Store the exact diff, base digest, validation results, and approval state. A deterministic endpoint rechecks authorization and conditionally commits against the expected base; framework approval only coordinates the user interaction.
 
 Use these contracts for phase planning. Resolve input-provenance details before MVP backend implementation, and demonstrate enforceable execution limits before enabling each Tier 2 probe.
