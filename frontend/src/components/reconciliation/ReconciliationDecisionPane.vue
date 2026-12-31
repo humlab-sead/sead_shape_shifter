@@ -71,9 +71,18 @@
           </div>
         </div>
 
-        <div v-if="row.translation" class="mb-3 text-caption" data-testid="pane-translation">
-          Search terms ({{ row.translation.source_language }} to {{ row.translation.target_language }}):
-          {{ row.translation.terms.join(', ') }}
+        <v-alert
+          v-if="invalidTranslation"
+          type="warning"
+          variant="tonal"
+          class="mb-3"
+          data-testid="pane-invalid-translation"
+        >
+          The search translation details are invalid.
+        </v-alert>
+        <div v-else-if="translation" class="mb-3 text-caption" data-testid="pane-translation">
+          Search terms ({{ translation.source_language }} to {{ translation.target_language }}):
+          {{ translation.terms.join(', ') }}
         </div>
 
         <div class="d-flex align-center">
@@ -369,7 +378,7 @@ import {
 import type { CurrentIdSource } from '@/utils/reconciliationCurrentId'
 import { buildGroupIndex, rowLabel } from '@/utils/reconciliationGroups'
 import type { RecordOrigin } from '@/utils/reconciliationInfo'
-import { rowErrors, rowKey, targetIdFromCandidateId } from '@/utils/reconciliationReview'
+import { rowErrors, rowKey, sourceValue, targetIdFromCandidateId } from '@/utils/reconciliationReview'
 import type {
   CuratedValues,
   CurationOptionsResponse,
@@ -378,6 +387,7 @@ import type {
   ReconciliationCompatibility,
   ReconciliationPreviewRow,
   ReconciliationSelectionDescriptor,
+  ReconciliationTranslation,
   SelectionDisplayField,
   SelectionMode,
   SelectionRecord,
@@ -450,7 +460,7 @@ const reconciliationStore = useReconciliationStore()
 
 const key = computed(() => (props.row ? rowKey(props.row) : null))
 const label = computed(() => {
-  const value = props.row?.[props.targetField]
+  const value = props.row ? sourceValue(props.row, props.targetField) : undefined
   return value === null || value === undefined ? '' : String(value)
 })
 const errors = computed(() => (props.row ? rowErrors(props.row) : []))
@@ -461,8 +471,21 @@ const savedText = computed(() => {
   return status === 'local-only' ? 'New' : status === 'rejected' ? 'Rejected' : 'Proposed'
 })
 const candidates = computed(() => props.row?.candidates ?? [])
+const translation = computed<ReconciliationTranslation | null>(() => {
+  const value = props.row?.reconciliation_metadata?.translation
+  if (
+    !value ||
+    typeof value.source_language !== 'string' ||
+    typeof value.target_language !== 'string' ||
+    !Array.isArray(value.terms) ||
+    !value.terms.every((term) => typeof term === 'string')
+  )
+    return null
+  return value
+})
+const invalidTranslation = computed(() => props.row?.reconciliation_metadata?.translation != null && !translation.value)
 const candidateColumns = computed<SelectionDisplayField[]>(() =>
-  props.row?.translation
+  translation.value
     ? [
         ...CANDIDATE_COLUMNS,
         { name: 'score_from', source: 'fields', label: 'Score from', value_type: 'string', display: true },
@@ -749,7 +772,7 @@ onBeforeUnmount(stopSuggestTimer)
 const candidateRecords = computed(() =>
   candidates.value.map((candidate) => ({
     ...suggestionRecord(candidate),
-    fields: props.row?.translation ? { score_from: candidate.matched_term ?? 'Original label' } : {},
+    fields: translation.value ? { score_from: candidate.matched_term ?? 'Original label' } : {},
   }))
 )
 

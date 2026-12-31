@@ -1063,7 +1063,16 @@ describe('ReconciliationView', () => {
       reconciliationStore.loadPreviewData = vi.fn(async () => {
         reconciliationStore.previewData = {
           test_project: {
-            site: { site_code: [{ local_key_value: 'A', site_code: 'Same', translation, candidates: [candidate] }] },
+            site: {
+              site_code: [
+                {
+                  local_key_value: 'A',
+                  site_code: 'Same',
+                  reconciliation_metadata: { translation },
+                  candidates: [candidate],
+                },
+              ],
+            },
           },
         }
       })
@@ -1073,7 +1082,7 @@ describe('ReconciliationView', () => {
 
       expect(reconciliationStore.loadPreviewData).toHaveBeenCalledWith('test_project', 'site', 'site_code')
       expect(wrapper.findComponent({ name: 'ReconciliationReview' }).props('previewRows')[0]).toMatchObject({
-        translation,
+        reconciliation_metadata: { translation },
         candidates: [candidate],
       })
     })

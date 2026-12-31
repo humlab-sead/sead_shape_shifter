@@ -453,9 +453,14 @@ class ReconciliationService:
             row_errors = list(errors.get(index, []))
             search_result = cached.get(key) if key else None
             candidates = search_result.candidates if search_result else []
-            if search_result is not None and search_result.error:
-                row_errors.append(search_result.error)
             parent_key = entity_mapping.parent_of(key) if key else None
+            if (
+                search_result is not None
+                and search_result.error
+                and parent_key is None
+                and (mapping is None or mapping.status == core.DecisionStatus.PROPOSED)
+            ):
+                row_errors.append(search_result.error)
             # A row with cached candidates and no catalog entry is waiting for review, unless it follows a parent.
             status = mapping.status if mapping else (core.DecisionStatus.PROPOSED if candidates and parent_key is None else None)
             if mapping is not None and mapping.status == core.DecisionStatus.ACCEPTED:
@@ -479,8 +484,13 @@ class ReconciliationService:
                 "candidates": [ReconciliationMapper.candidate_to_dto(candidate).model_dump() for candidate in candidates],
                 "errors": row_errors,
             }
+            metadata: dict[str, Any] = {}
+            if "reconciliation_metadata" in row:
+                metadata["source_value"] = row["reconciliation_metadata"]
             if search_result is not None and search_result.translation is not None:
-                enriched_row["translation"] = ReconciliationMapper.translation_to_dto(search_result.translation).model_dump()
+                metadata["translation"] = ReconciliationMapper.translation_to_dto(search_result.translation).model_dump()
+            if metadata:
+                enriched_row["reconciliation_metadata"] = metadata
             enriched_data.append(enriched_row)
 
         logger.info(f"Retrieved {len(enriched_data)} preview rows for entity '{entity_name}'")

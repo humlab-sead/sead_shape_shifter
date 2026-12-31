@@ -973,6 +973,7 @@ For a translated search, the pane shows the source and target languages and the 
 were found. The **Score from** column identifies the English term that supplied a candidate's score, or says **Original label**
 when the score came from the original label. A term explains the score, not every way the candidate was found, and does not
 accept the candidate. If the service omits a query, the pane shows an error for that row instead of old candidates.
+After you save a decision for the row, the old search error is no longer shown.
 
 | Control | What it does |
 |---|---|

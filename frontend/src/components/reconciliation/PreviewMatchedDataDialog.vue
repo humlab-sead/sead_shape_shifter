@@ -71,7 +71,7 @@
           <tbody>
             <tr v-for="(row, idx) in filteredPreviewData" :key="row.local_key_value ?? idx" :class="getRowClass(row)">
               <td v-for="column in displayColumns" :key="column">
-                {{ row[column] ?? '—' }}
+                {{ sourceValue(row, column) ?? '—' }}
               </td>
               <td>
                 <v-chip v-if="row.target_id != null" size="small" color="primary" variant="tonal">
@@ -183,6 +183,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import type { ReconciliationPreviewRow, EntityResolutionSet } from '@/types'
+import { sourceValue } from '@/utils/reconciliationReview'
 import { getReconciliationStatusPresentation, RECONCILIATION_STATUS_PRESENTATION } from './reconciliationHelp'
 
 interface Props {
@@ -293,7 +294,7 @@ function exportPreview() {
   // Build CSV rows
   const csvRows = filteredPreviewData.value.map((row) => {
     const values = displayColumns.value.map((col) => {
-      const value = row[col]
+      const value = sourceValue(row, col)
       // Escape quotes and wrap in quotes if contains comma or quote
       if (value == null) return ''
       const str = String(value)

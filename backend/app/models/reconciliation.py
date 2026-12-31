@@ -198,6 +198,13 @@ class ReconciliationQueryResult(BaseModel):
     translation: ReconciliationTranslation | None = None
 
 
+class ReconciliationPreviewMetadata(BaseModel):
+    """Search details and any source value hidden by the metadata field."""
+
+    translation: ReconciliationTranslation | None = None
+    source_value: Any = None
+
+
 class ReconciliationPreviewRow(BaseModel):
     """Preview row combining local data with reconciliation status."""
 
@@ -207,7 +214,7 @@ class ReconciliationPreviewRow(BaseModel):
     confidence: float | None = None
     notes: str | None = None
     candidates: list[ReconciliationCandidate] | None = None
-    translation: ReconciliationTranslation | None = None
+    reconciliation_metadata: ReconciliationPreviewMetadata | None = None
     match_status: str | None = None
 
 

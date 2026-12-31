@@ -172,7 +172,7 @@ import {
 } from '@/utils/reconciliationColumnWidths'
 import { currentIdOf } from '@/utils/reconciliationCurrentId'
 import { buildGroupIndex, orderByGroup, rowLabel } from '@/utils/reconciliationGroups'
-import { isHiddenWhenReviewed, rowKey, topCandidateScore } from '@/utils/reconciliationReview'
+import { isHiddenWhenReviewed, rowKey, sourceValue, topCandidateScore } from '@/utils/reconciliationReview'
 import { getReconciliationStatusPresentation, RECONCILIATION_STATUS_PRESENTATION } from './reconciliationHelp'
 
 import 'ag-grid-community/styles/ag-grid.css'
@@ -463,6 +463,7 @@ const columnDefs = computed<(ColDef | ColGroupDef)[]>(() => {
     },
     {
       field: props.targetField,
+      valueGetter: (params) => (params.data ? sourceValue(params.data, props.targetField) : null),
       headerName: props.targetField.replace(/_/g, ' '),
       headerTooltip: `${props.targetField.replace(/_/g, ' ')} (Search label): the value used to find candidates.`,
       // Shows the Find Candidates icon before the title.
@@ -487,6 +488,7 @@ const columnDefs = computed<(ColDef | ColGroupDef)[]>(() => {
       children: mappedColumns.map(
         (column, index): ColDef => ({
           field: column,
+          valueGetter: (params) => (params.data ? sourceValue(params.data, column) : null),
           headerName: column.replace(/_/g, ' '),
           headerTooltip: `${column.replace(/_/g, ' ')}: a mapped value that the reconciliation specification uses.`,
           initialWidth: 120,

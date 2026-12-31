@@ -76,6 +76,27 @@ describe('distanceKm', () => {
 })
 
 describe('sourceColumns', () => {
+  it('keeps real translation and metadata-named source columns without showing generated search details', () => {
+    const metadata = { source_language: 'sv', target_language: 'en', terms: ['hearth'] }
+    const translated: ReconciliationPreviewRow = {
+      local_key_value: 'A',
+      site_name: 'härd',
+      translation: 'source translation',
+      reconciliation_metadata: { source_value: 'source metadata', translation: metadata },
+      candidates: [],
+      errors: [],
+    }
+
+    expect(sourceColumns(translated)).toEqual([
+      ['site_name', 'härd'],
+      ['translation', 'source translation'],
+      ['reconciliation_metadata', 'source metadata'],
+    ])
+    expect(sourceColumns({ site_name: 'härd', reconciliation_metadata: { translation: metadata } })).toEqual([
+      ['site_name', 'härd'],
+    ])
+  })
+
   it('lists the source columns in order, without the reconciliation fields', () => {
     const preview: ReconciliationPreviewRow = {
       site_name: 'Birka',

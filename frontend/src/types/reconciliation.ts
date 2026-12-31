@@ -122,6 +122,11 @@ export interface ReconciliationTranslation {
   terms: string[]
 }
 
+export interface ReconciliationPreviewMetadata {
+  translation?: ReconciliationTranslation | null
+  source_value?: unknown
+}
+
 export interface AutoReconcileResult {
   proposed: number
   unmatched: number
@@ -177,7 +182,7 @@ export interface ReconciliationPreviewRow {
   /** The saved children of a parent row, including keys that are no longer in the source rows. */
   group_child_keys?: string[]
   candidates?: ReconciliationCandidate[]
-  translation?: ReconciliationTranslation | null
+  reconciliation_metadata?: ReconciliationPreviewMetadata
   errors?: string[]
 }
 

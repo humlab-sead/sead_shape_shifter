@@ -69,6 +69,14 @@ describe('buildGroupIndex', () => {
 })
 
 describe('group helpers', () => {
+  it('uses the original metadata-named source column for labels and grouping comparisons', () => {
+    const a = row('A', { reconciliation_metadata: { source_value: 'First' } })
+    const b = row('B', { reconciliation_metadata: { source_value: 'Second' } })
+
+    expect(rowLabel(a, 'reconciliation_metadata')).toBe('First')
+    expect(differingColumns([a, b], ['reconciliation_metadata'])).toEqual(['reconciliation_metadata'])
+  })
+
   it('names a row by its label, else its key', () => {
     expect(rowLabel(row('A'), 'site_name')).toBe('Site A')
     expect(rowLabel(row('A', { site_name: '' }), 'site_name')).toBe('A')

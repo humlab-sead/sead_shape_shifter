@@ -14,6 +14,19 @@ export function rowKey(row: ReconciliationPreviewRow): string | null {
   return typeof row.local_key_value === 'string' && row.local_key_value ? row.local_key_value : null
 }
 
+/** Returns the source value even when its column name is used for preview metadata. */
+export function sourceValue(row: ReconciliationPreviewRow, column: string): unknown {
+  if (
+    column === 'reconciliation_metadata' &&
+    row.reconciliation_metadata &&
+    typeof row.reconciliation_metadata === 'object' &&
+    !Array.isArray(row.reconciliation_metadata)
+  ) {
+    return row.reconciliation_metadata.source_value
+  }
+  return row[column]
+}
+
 /** True when the row has no business key or the preview reports errors for it. */
 export function isUnreviewable(row: ReconciliationPreviewRow): boolean {
   return rowKey(row) === null || rowErrors(row).length > 0

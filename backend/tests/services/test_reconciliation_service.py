@@ -2363,6 +2363,103 @@ class TestReviewWithoutCatalogEntry:
         service.catalog_manager.candidate_cache("bare").replace("site", "site_name", {key: [candidate]})
 
     @pytest.mark.asyncio
+    async def test_preview_keeps_source_columns_separate_from_translation(
+        self, reconciliation_service, sample_entity_spec, mock_recon_client
+    ):
+        self._save_spec(reconciliation_service, sample_entity_spec)
+        source = ResolvedSourceRows(
+            local_key="site_code",
+            rows=[
+                {"site_code": "A", "site_name": "härd", "translation": "source translation", "reconciliation_metadata": "source metadata"}
+            ],
+        )
+        translation = ReconciliationTranslation(source_language="sv", target_language="en", terms=["hearth"])
+        mock_recon_client.reconcile_batch.return_value = {"q0": ReconciliationQueryResult(candidates=[], translation=translation)}
+
+        with (
+            patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock(return_value=source)),
+            patch.object(reconciliation_service, "_resolve_curation_target_model", return_value=None),
+        ):
+            before = (await reconciliation_service.get_reconciliation_preview("bare", "site", "site_name"))[0]
+            assert before["translation"] == "source translation"
+            assert before["reconciliation_metadata"]["source_value"] == "source metadata"
+            await reconciliation_service.auto_reconcile_entity("bare", "site", "site_name", sample_entity_spec)
+            after = (await reconciliation_service.get_reconciliation_preview("bare", "site", "site_name"))[0]
+
+        assert after["translation"] == "source translation"
+        assert after["reconciliation_metadata"] == {"source_value": "source metadata", "translation": translation.model_dump()}
+
+    @pytest.mark.asyncio
+    async def test_manual_decision_hides_cached_omission_after_reload_and_rerun(
+        self, reconciliation_service, sample_entity_spec, mock_recon_client
+    ):
+        self._save_spec(reconciliation_service, sample_entity_spec)
+        mock_recon_client.reconcile_batch.return_value = {}
+        source = self._source("A")
+        with (
+            patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock(return_value=source)),
+            patch.object(reconciliation_service, "_resolve_curation_target_model", return_value=None),
+        ):
+            await reconciliation_service.auto_reconcile_entity("bare", "site", "site_name", sample_entity_spec)
+            before = (await reconciliation_service.get_reconciliation_preview("bare", "site", "site_name"))[0]
+            assert before["errors"] == ["Matching service omitted query result"]
+            await reconciliation_service.save_decision_batch(
+                "bare", "site", "site_name", [DecisionDraft(local_key_value="A", status="rejected")]
+            )
+            after = (await reconciliation_service.get_reconciliation_preview("bare", "site", "site_name"))[0]
+            await reconciliation_service.auto_reconcile_entity("bare", "site", "site_name", sample_entity_spec)
+            rerun = (await reconciliation_service.get_reconciliation_preview("bare", "site", "site_name"))[0]
+
+        assert (after["status"], after["errors"]) == ("rejected", [])
+        assert (rerun["status"], rerun["errors"]) == ("rejected", [])
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("status", [core.DecisionStatus.ACCEPTED, core.DecisionStatus.REJECTED, core.DecisionStatus.LOCAL_ONLY])
+    async def test_decided_row_still_reports_source_errors(self, status, reconciliation_service, sample_entity_spec, mock_recon_client):
+        self._save_spec(reconciliation_service, sample_entity_spec)
+        source = self._source("A")
+        with (
+            patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock(return_value=source)),
+            patch.object(reconciliation_service, "_resolve_curation_target_model", return_value=None),
+        ):
+            mock_recon_client.reconcile_batch.return_value = {}
+            await reconciliation_service.auto_reconcile_entity("bare", "site", "site_name", sample_entity_spec)
+            await reconciliation_service.update_mapping(
+                "bare",
+                "site",
+                "site_name",
+                "A",
+                status,
+                101 if status == core.DecisionStatus.ACCEPTED else None,
+                candidate_id=self.CANDIDATE_URI if status == core.DecisionStatus.ACCEPTED else None,
+            )
+            source.errors.append(ReconciliationRowError(row_index=0, message="Source error"))
+            preview = (await reconciliation_service.get_reconciliation_preview("bare", "site", "site_name"))[0]
+
+        assert preview["status"] == status.value
+        assert preview["errors"] == ["Source error"]
+
+    @pytest.mark.asyncio
+    async def test_grouped_child_hides_cached_omission(self, reconciliation_service, sample_entity_spec, mock_recon_client):
+        self._save_spec(reconciliation_service, sample_entity_spec)
+        source = self._source("A", "B")
+        mock_recon_client.reconcile_batch.return_value = {}
+        with (
+            patch.object(reconciliation_service, "get_resolved_source_data", new=AsyncMock(return_value=source)),
+            patch.object(reconciliation_service, "_resolve_curation_target_model", return_value=None),
+        ):
+            await reconciliation_service.auto_reconcile_entity("bare", "site", "site_name", sample_entity_spec)
+            sample_entity_spec.group("A", "B")
+            self._save_spec(reconciliation_service, sample_entity_spec)
+            rows = {
+                row["local_key_value"]: row for row in await reconciliation_service.get_reconciliation_preview("bare", "site", "site_name")
+            }
+
+        assert rows["A"]["errors"] == ["Matching service omitted query result"]
+        assert rows["B"]["parent_key"] == "A"
+        assert rows["B"]["errors"] == []
+
+    @pytest.mark.asyncio
     async def test_translations_and_omissions_survive_reload_and_successful_rerun(
         self, reconciliation_service, sample_entity_spec, mock_recon_client
     ):
@@ -2391,17 +2488,17 @@ class TestReviewWithoutCatalogEntry:
             assert (result.proposed, result.unmatched, result.total) == (2, 1, 4)
             assert [(error.local_key_value, error.message) for error in result.errors] == [("C", "Matching service omitted query result")]
             assert rows["A"]["candidates"][0]["matched_term"] == "hearth"
-            assert rows["A"]["translation"] == translation.model_dump()
-            assert rows["B"]["candidates"] == [] and rows["B"]["translation"] == translation.model_dump()
+            assert rows["A"]["reconciliation_metadata"]["translation"] == translation.model_dump()
+            assert rows["B"]["candidates"] == [] and rows["B"]["reconciliation_metadata"]["translation"] == translation.model_dump()
             assert rows["C"]["candidates"] == [] and rows["C"]["errors"] == ["Matching service omitted query result"]
-            assert "translation" not in rows["C"]
+            assert "reconciliation_metadata" not in rows["C"]
             assert rows["D"]["status"] == "rejected" and rows["D"]["notes"] == "keep"
             assert rows["D"]["candidates"][0]["name"] == "Original"
 
             mock_recon_client.reconcile_batch.return_value = {f"q{index}": ReconciliationQueryResult(candidates=[]) for index in range(3)}
             await reconciliation_service.auto_reconcile_entity("bare", "site", "site_name", sample_entity_spec)
             rerun = {row["local_key_value"]: row for row in await reopened.get_reconciliation_preview("bare", "site", "site_name")}
-            assert all("translation" not in rerun[key] for key in ("A", "B", "C"))
+            assert all("reconciliation_metadata" not in rerun[key] for key in ("A", "B", "C"))
             assert rerun["C"]["errors"] == []
 
     @pytest.mark.asyncio
