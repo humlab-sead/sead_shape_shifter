@@ -96,7 +96,7 @@ This row declares `system_id = 1`, `method_id = 53`, and `name = Sampling`. A da
 
 ## Foreign keys and dependencies
 
-- A normal FK has `entity`, non-empty `local_keys`, and non-empty `remote_keys` of equal length. The target entity must exist. `how: cross` uses empty key lists.
+- A normal FK has `entity`, non-empty `local_keys`, and non-empty `remote_keys` of equal length. The target entity must exist. `how: cross` pairs every row with every parent row and must have no keys: leave both lists out or empty. Do not combine it with `cardinality: many_to_one` or `one_to_one`, because it adds rows.
 - Check key availability at the linking stage, not only in raw `columns`. A local key can come from `extra_columns` or an earlier FK; the remote key must be produced by its entity.
 - If a child contains an external parent ID, retain it as a separate business/lookup field and join on that field. Let linking add the local FK column with the parent's `system_id`.
 - `how` selects merge behavior. An omitted `how` means an inner join and may remove unmatched child rows. A left join preserves child rows; assess unmatched rows against the source's real rules.

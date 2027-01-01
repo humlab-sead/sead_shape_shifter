@@ -51,12 +51,13 @@
 
               <v-col cols="12" md="2">
                 <v-select
-                  v-model="fk.how"
+                  :model-value="fk.how"
                   :items="joinTypes"
                   label="Join Type"
                   variant="outlined"
                   density="compact"
                   hide-details
+                  @update:model-value="handleJoinTypeUpdate(index, $event)"
                 />
               </v-col>
 
@@ -384,9 +385,15 @@ function normalizeKeysArray(keys: any): string[] {
   return normalizeForeignKeyKeys(keys)
 }
 
-function createDefaultConstraints(overrides?: ForeignKeyConstraints | null): ForeignKeyConstraints {
+const DEFAULT_CARDINALITY = 'many_to_one'
+
+function createDefaultConstraints(
+  overrides?: ForeignKeyConstraints | null,
+  how?: ForeignKeyConfig['how']
+): ForeignKeyConstraints {
   return {
-    cardinality: 'many_to_one',
+    // A cross join pairs every row with every parent row, so it cannot be many-to-one.
+    cardinality: how === 'cross' ? undefined : DEFAULT_CARDINALITY,
     allow_unmatched_right: true,
     require_unique_left: false,
     require_unique_right: false,
@@ -400,7 +407,7 @@ function cloneForeignKey(fk: ForeignKeyConfig): ForeignKeyConfig {
     ...fk,
     local_keys: normalizeKeysArray(fk.local_keys),
     remote_keys: normalizeKeysArray(fk.remote_keys),
-    constraints: createDefaultConstraints(fk.constraints),
+    constraints: createDefaultConstraints(fk.constraints, fk.how),
     extra_columns: fk.extra_columns
       ? Array.isArray(fk.extra_columns)
         ? [...fk.extra_columns]
@@ -611,6 +618,19 @@ function handleAddForeignKey() {
     how: 'inner',
     constraints: createDefaultConstraints(),
   })
+}
+
+function handleJoinTypeUpdate(index: number, how: ForeignKeyConfig['how']) {
+  const fk = foreignKeys.value[index]
+  if (!fk) return
+
+  fk.how = how
+  if (!fk.constraints) return
+  if (how === 'cross') {
+    fk.constraints.cardinality = undefined
+  } else if (!fk.constraints.cardinality) {
+    fk.constraints.cardinality = DEFAULT_CARDINALITY
+  }
 }
 
 function handleRemoveForeignKey(index: number) {

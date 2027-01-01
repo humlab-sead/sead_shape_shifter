@@ -882,8 +882,8 @@ sample:
 | Setting | Default | Use |
 |---|---|---|
 | `entity` | Required | The parent. It needs a `public_id` |
-| `local_keys` | Required | Columns in this entity: from `columns`, `extra_columns`, an earlier link or `unnest` |
-| `remote_keys` | Required | Columns in the parent. The same number as `local_keys`, compared in order |
+| `local_keys` | Required, except for `how: cross` | Columns in this entity: from `columns`, `extra_columns`, an earlier link or `unnest` |
+| `remote_keys` | Required, except for `how: cross` | Columns in the parent. The same number as `local_keys`, compared in order |
 | `how` | `inner` | What happens to rows without a match. See [Join Type](#join-type-how) |
 | `extra_columns` | None | Columns to copy from the parent, written as `new_name: parent_column` |
 | `drop_remote_id` | `false` | `true` leaves out the link column. Works only together with `extra_columns` |
@@ -908,10 +908,11 @@ Both key lists can be [`@value`](#reference-another-setting-value) references, s
 | `left` | Kept, with an empty link | Not included |
 | `right` | Removed | Added as new rows |
 | `outer` | Kept, with an empty link | Added as new rows |
+| `cross` | Every row is paired with every parent row | Every row is paired with every parent row |
 
 Use `left` unless you want to remove rows. Write `how` in every link, so that the choice is visible.
 
-`cross`, which pairs every row with every parent row, is accepted as a value, but validation currently reports an error because the link has no keys.
+A `cross` link has no keys. Leave out `local_keys` and `remote_keys`; validation reports an error when they have values. The result has more rows than the entity had, so `cardinality: many_to_one` stops the run.
 
 ## Foreign Key Constraints
 

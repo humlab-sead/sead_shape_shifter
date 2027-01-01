@@ -205,6 +205,32 @@ describe('ForeignKeyEditor', () => {
     ])
   })
 
+  it('leaves out the default cardinality for a cross join, which always adds rows', async () => {
+    const wrapper = shallowMount(ForeignKeyEditor, {
+      props: {
+        modelValue: [
+          { entity: 'site', local_keys: ['site'], remote_keys: ['site'], how: 'inner' },
+          { entity: 'method', local_keys: [], remote_keys: [], how: 'cross' },
+        ],
+        projectName: 'demo',
+        entityName: 'sample',
+      },
+      global: { stubs: controlStubs },
+    })
+    const vm = wrapper.vm as any
+    expect(vm.foreignKeys.map((fk: any) => fk.constraints.cardinality)).toEqual(['many_to_one', undefined])
+
+    vm.handleJoinTypeUpdate(0, 'cross')
+    vm.handleJoinTypeUpdate(1, 'inner')
+    await flushPromises()
+
+    const emitted = wrapper.emitted('update:modelValue')?.at(-1)?.[0] as any[]
+    expect(emitted.map((fk) => [fk.how, fk.constraints.cardinality])).toEqual([
+      ['cross', undefined],
+      ['inner', 'many_to_one'],
+    ])
+  })
+
   it('shows a warning and an empty pair slot when key counts differ', () => {
     const wrapper = shallowMount(ForeignKeyEditor, {
       props: {
