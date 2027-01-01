@@ -904,7 +904,7 @@ Use **Schema Explorer** to find table and column names before you create an SQL 
 
 ## Query Tester
 
-Use **Query Tester** to try an SQL query before you put it in an entity. Select a data source, write the query and press `Ctrl+Enter`. Only `SELECT` queries are allowed. The result shows at most 100 rows, and a query that takes more than 30 seconds is stopped.
+Use **Query Tester** to try an SQL query before you put it in an entity. Select a data source, write the query and press `Ctrl+Enter`. Only `SELECT` queries are allowed. The result has at most 10,000 rows, and a query that takes more than 30 seconds is stopped.
 
 ## Backups
 

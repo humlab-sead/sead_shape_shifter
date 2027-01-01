@@ -148,6 +148,9 @@ const { error, errorProps, handleError, clearError } = useErrorHandler({
   showContext: true,
 })
 
+/** Largest number of rows that the server returns for one query. QueryTesterView tells the user this number. */
+const MAX_ROWS = 10000
+
 // State
 const query = ref(props.initialQuery || '')
 const selectedDataSource = ref(props.initialDataSource || '')
@@ -211,7 +214,7 @@ async function executeQuery() {
   try {
     const result = await queryApi.executeQuery(selectedDataSource.value, {
       query: query.value,
-      limit: 100,
+      limit: MAX_ROWS,
       timeout: 30,
     })
 
