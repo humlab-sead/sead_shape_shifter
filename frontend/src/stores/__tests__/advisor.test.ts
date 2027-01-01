@@ -36,6 +36,7 @@ describe('advisor store', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
   })
 
   /** Opens a project and sends a question, up to the point where the browser follows its progress. */
@@ -105,11 +106,40 @@ describe('advisor store', () => {
         metadata: { answer: 'A column is missing.', sources: [SOURCE] },
       })
 
-      expect(store.messages[1]).toEqual({ role: 'advisor', text: 'A column is missing.', sources: [SOURCE] })
+      expect(store.messages[1]).toMatchObject({ role: 'advisor', text: 'A column is missing.', sources: [SOURCE] })
       expect(store.loading).toBe(false)
       expect(store.progress).toBeNull()
       expect(store.error).toBeNull()
       expect(FakeEventSource.latest.closed).toBe(true)
+    })
+
+    it('measures each answer from sending its question until the answer arrives', async () => {
+      const clock = vi.spyOn(performance, 'now').mockReturnValue(10_000)
+      const store = await askQuestion()
+      clock.mockReturnValue(11_000)
+      FakeEventSource.latest.send({ status: 'running', message: 'Thinking' })
+      clock.mockReturnValue(11_400)
+      FakeEventSource.latest.send({ status: 'completed', message: '', metadata: { answer: 'First.', sources: [] } })
+
+      clock.mockReturnValue(60_000)
+      await askQuestion('And site?')
+      clock.mockReturnValue(60_700)
+      FakeEventSource.latest.send({ status: 'completed', message: '', metadata: { answer: 'Second.', sources: [] } })
+
+      expect(store.messages.map((message) => message.responseMs)).toEqual([undefined, 1_400, undefined, 700])
+    })
+
+    it('does not count the time of a question that failed before it was sent again', async () => {
+      const clock = vi.spyOn(performance, 'now').mockReturnValue(10_000)
+      const store = await askQuestion()
+      clock.mockReturnValue(30_000)
+      FakeEventSource.latest.send({ status: 'failed', message: '', error: 'The Advisor took too long.' })
+
+      await store.ask()
+      clock.mockReturnValue(32_000)
+      FakeEventSource.latest.send({ status: 'completed', message: '', metadata: { answer: 'Ready.', sources: [] } })
+
+      expect(store.messages[1]?.responseMs).toBe(2_000)
     })
 
     it('continues the same conversation with a follow-up question', async () => {

@@ -340,7 +340,7 @@ project. The button is shown only when your administrator has turned the Advisor
 
 1. Select **Advisor** in the project header. The chat opens on the right and stays open when you change tabs.
 2. Type a question and press **Enter**, or select **Send**. Press **Shift+Enter** for a new line.
-3. Read the answer and its **Sources**.
+3. Read the answer and its **Sources**. The line below them shows how long you waited for the answer.
 4. Ask a follow-up question, or select **New chat** to start again.
 
 Name the entity, or quote the message that you are asking about. For example:
