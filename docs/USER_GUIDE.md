@@ -316,11 +316,13 @@ that the Advisor did not look at the project or the documentation again for that
 
 Several people can work in the same project. The line below the header warns you when others have it open.
 
-If someone else has saved a change before you, your save is refused with a message that the project was modified by another user. To continue:
+If someone else has changed the same entity before you, your save is refused. The same happens in the **YAML** tab when the file has changed since you opened it, also when you saved an entity yourself in the meantime. To continue:
 
 1. Copy or note the changes you have not saved.
-2. Click **Refresh** to load the current version.
+2. Load the current version: click **Refresh** in the project header, or **Reload** in the **YAML** tab.
 3. Make your changes again and save.
+
+Metadata and data sources are saved without this check. If two people change them at the same time, the last save wins.
 
 # 5. Working with Entities
 

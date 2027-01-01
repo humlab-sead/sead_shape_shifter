@@ -2464,10 +2464,11 @@ async function handleSaveYaml() {
 
   yamlSaving.value = true
   yamlError.value = null
+  const savedContent = rawYamlContent.value
   try {
-    await api.projects.updateRawYaml(projectName.value, rawYamlContent.value)
-    originalYamlContent.value = rawYamlContent.value
-    yamlHasChanges.value = false
+    await api.projects.updateRawYaml(projectName.value, savedContent, originalYamlContent.value)
+    originalYamlContent.value = savedContent
+    yamlHasChanges.value = rawYamlContent.value !== savedContent
 
     // Refresh project to update selected project
     await handleRefresh()
@@ -2478,7 +2479,7 @@ async function handleSaveYaml() {
     // Optionally re-validate
     await handleValidate()
   } catch (err) {
-    yamlError.value = err instanceof Error ? err.message : 'Failed to save YAML'
+    yamlError.value = getErrorMessage(err)
     console.error('Failed to save raw YAML:', err)
   } finally {
     yamlSaving.value = false
@@ -2513,17 +2514,18 @@ async function handleSaveTargetModelYaml() {
 
   targetModelYamlSaving.value = true
   targetModelYamlError.value = null
+  const savedContent = targetModelYamlContent.value
   try {
-    await api.projects.updateTargetModelYaml(projectName.value, targetModelYamlContent.value)
-    originalTargetModelYamlContent.value = targetModelYamlContent.value
-    targetModelYamlHasChanges.value = false
+    await api.projects.updateTargetModelYaml(projectName.value, savedContent, originalTargetModelYamlContent.value)
+    originalTargetModelYamlContent.value = savedContent
+    targetModelYamlHasChanges.value = targetModelYamlContent.value !== savedContent
 
     successMessage.value = 'Target model YAML saved successfully'
     showSuccessSnackbar.value = true
 
     await handleValidate()
   } catch (err) {
-    targetModelYamlError.value = err instanceof Error ? err.message : 'Failed to save target model YAML'
+    targetModelYamlError.value = getErrorMessage(err)
     console.error('Failed to save target model YAML:', err)
   } finally {
     targetModelYamlSaving.value = false
