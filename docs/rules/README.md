@@ -18,6 +18,8 @@ The generated JSON Schema (`frontend/src/schemas/entitySchema.json`) supports ed
 
 The rule files in this directory capture those constraints in a stable, AI-readable format. AI coding agents load these rules via the `shapeshifter-configuration` skill to validate, explain, and repair project YAML.
 
+The AI Project Advisor in Shape Shifter also searches `semantic_rules.yml` when it answers questions. It uses the `title`, `message`, and `fix` of each rule, so every rule needs all three. Write them so that a project author can understand them. A change to the file affects the Advisor's answers after the next deployment.
+
 ## Rule format
 
 Rules follow the format defined in `docs/ai/semantic-rules-agent.md`. Each rule has:
