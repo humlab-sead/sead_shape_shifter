@@ -2438,36 +2438,41 @@ rules:
         note: "Checks remote keys against remote_table_cfg.get_columns()."
 
   - id: entity.foreign_keys.remote_public_id_should_not_be_join_key
-    title: foreign key should not join on an unpopulated remote public_id
+    title: foreign key should not use the remote public_id as its remote key
     severity: warning
     category: consistency
     applies_to: entities.*.foreign_keys[]
     check:
-      kind: remote_public_id_has_values
+      kind: remote_key_is_not_public_id
       field: remote_keys[]
     message: >-
-      remote_keys uses the remote entity's public_id, which holds no values, so the
-      join matches nothing.
+      remote_keys uses the remote entity's public_id, which the join never compares
+      with the remote entity's public IDs.
     fix: >-
-      Join on the remote entity's system_id instead. The parent's public_id only
-      names the child FK column.
+      If the local values are system_id values, join on the remote entity's system_id.
+      If they are public IDs, copy the public_id to a column with another name in the
+      remote entity and join on that column.
     confidence: high
     agent_guidance:
       explanation: >
-        Warns only when a remote key equals the remote public_id and that public_id
-        has no value source. Fixed entities with populated public_id values, entities
-        with a declared columns/extra_columns public_id, appended entities, and
-        entities with a committed mapping sidecar link are left alone. Cross joins
-        and unresolved directives are skipped.
+        Linking renames the remote system_id to the public_id name before the join.
+        FK_REMOTE_PUBLIC_ID_EMPTY means that the remote public_id has no values.
+        FK_REMOTE_PUBLIC_ID_JOIN means that the public_id has values, but the local
+        values are compared with the remote system_id. FK_PUBLIC_ID_LINK_SKIPPED means
+        that the local key has the same name as the remote public_id, so the link is
+        skipped and the local column keeps its own values. Cross joins and unresolved
+        directives are not checked.
       repair_strategy:
-        - Confirm the remote public_id actually carries values before keeping the join.
-        - Otherwise switch remote_keys to the remote system_id.
+        - Find out whether the local values are system_id values or public IDs.
+        - For system_id values, change remote_keys to the remote system_id.
+        - For public IDs, use a copy of the public_id with another name in both entities.
+        - To pass existing target IDs on without a link, use foreign_key_value_sources instead of the foreign key.
       safe_autofix: false
     source:
       - kind: specification
         path: src/specifications/foreign_key.py
         symbol: ForeignKeyRemotePublicIdSpecification
-        note: "Adds warning code FK_REMOTE_PUBLIC_ID_EMPTY."
+        note: "Adds warning codes FK_REMOTE_PUBLIC_ID_EMPTY, FK_REMOTE_PUBLIC_ID_JOIN, and FK_PUBLIC_ID_LINK_SKIPPED."
 
   - id: entity.depends_on_should_be_string_list
     title: depends_on should be a list of strings
