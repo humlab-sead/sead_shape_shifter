@@ -15,10 +15,17 @@ class ValidationCategory(str, Enum):
     CONFORMANCE = "conformance"  # Target-model conformance issues
 
 
+DEFAULT_SAMPLE_SIZE = 1000
+"""Rows read for each entity in a sample data check when the caller gives no number."""
+
+MAX_SAMPLE_SIZE = 10_000
+"""Largest number of rows that a caller can ask a sample data check to read for each entity."""
+
+
 class DataValidationMode(str, Enum):
     """Mode for data validation."""
 
-    SAMPLE = "sample"  # Fast validation using preview samples (limit 1000 rows)
+    SAMPLE = "sample"  # Fast validation using preview samples (a limited number of rows)
     COMPLETE = "complete"  # Full validation using complete normalized dataset
     SINGLE_PASS = "single_pass"  # Full validation from one project-wide normalization pass
 

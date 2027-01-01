@@ -604,7 +604,7 @@ Processes the project and checks the resulting rows. Select **Options** to limit
 
 Links between entities are always checked.
 
-**Complete** is the default. **Sample** reads at most 1,000 rows per entity and is useful for a quick check of large data. It can report links as broken only because the related row is not in the sample, so run a complete check before you act on its link errors and before you export.
+**Complete** is the default. **Sample** reads a limited number of rows per entity and is useful for a quick check of large data. **Sample Size** sets the number, from 10 to 10,000; the default is 1,000. It can report links as broken only because the related row is not in the sample, so run a complete check before you act on its link errors and before you export.
 
 ### Conformance Validation
 

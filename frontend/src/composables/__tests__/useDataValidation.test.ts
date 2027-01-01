@@ -27,6 +27,16 @@ describe('useDataValidation', () => {
     })
   })
 
+  it('sends the sample size', async () => {
+    const validation = useDataValidation()
+
+    await validation.validateData('project-a', [], 'sample', undefined, 250)
+
+    expect(post()).toHaveBeenCalledWith('/projects/project-a/validate/data', null, {
+      params: { validation_mode: 'sample', sample_size: '250' },
+    })
+  })
+
   it('omits the parameter when the caller does not choose checks', async () => {
     const validation = useDataValidation()
 
