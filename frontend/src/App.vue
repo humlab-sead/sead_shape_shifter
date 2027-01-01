@@ -171,44 +171,6 @@
       </v-card>
     </v-dialog>
 
-    <v-dialog v-model="showHelpDialog" max-width="600">
-      <v-card>
-        <v-card-title>Keyboard Shortcuts</v-card-title>
-        <v-card-text>
-          <v-list>
-            <v-list-item>
-              <template #prepend>
-                <v-chip size="small">Ctrl+K</v-chip>
-              </template>
-              <v-list-item-title>Open Command Palette</v-list-item-title>
-            </v-list-item>
-            <v-list-item>
-              <template #prepend>
-                <v-chip size="small">Ctrl+H</v-chip>
-              </template>
-              <v-list-item-title>Go to Home</v-list-item-title>
-            </v-list-item>
-            <v-list-item v-if="permissionsStore.canReadLogs">
-              <template #prepend>
-                <v-chip size="small">Ctrl+Shift+L</v-chip>
-              </template>
-              <v-list-item-title>Toggle Log Viewer</v-list-item-title>
-            </v-list-item>
-            <v-list-item>
-              <template #prepend>
-                <v-chip size="small">Esc</v-chip>
-              </template>
-              <v-list-item-title>Close Dialog</v-list-item-title>
-            </v-list-item>
-          </v-list>
-        </v-card-text>
-        <v-card-actions>
-          <v-spacer />
-          <v-btn variant="text" @click="showHelpDialog = false">Close</v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
-
     <v-dialog v-model="showWhatsNewDialog" max-width="720">
       <v-card v-if="latestWhatsNewNote">
         <v-card-title class="d-flex align-center justify-space-between flex-wrap ga-2">
@@ -301,7 +263,6 @@ const rail = ref(false)
 const sidebarWidth = ref(280) // Default width
 const isResizing = ref(false)
 const showCommandPalette = ref(false)
-const showHelpDialog = ref(false)
 const showWhatsNewDialog = ref(false)
 const commandSearch = ref('')
 const showLogViewer = ref(false)
@@ -491,7 +452,6 @@ function handleKeydown(event: KeyboardEvent) {
 
   if (event.key === 'Escape') {
     showCommandPalette.value = false
-    showHelpDialog.value = false
   }
 }
 

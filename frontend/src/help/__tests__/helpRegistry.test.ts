@@ -50,6 +50,23 @@ describe('resolveHelpTopic', () => {
 })
 
 describe('HELP_TOPICS', () => {
+  it('lists only shortcuts that the app handles', () => {
+    const keys = (topic: string) => HELP_TOPICS[topic]?.shortcuts?.map((shortcut) => shortcut.keys)
+
+    // Nothing handles Ctrl+N or Ctrl+S on the projects page.
+    expect(keys('projects')).toBeUndefined()
+    // The entity editor is a persistent dialog, so Esc does not close it.
+    expect(keys('project-detail-entities')).toEqual(['Ctrl+Shift+P'])
+    expect(keys('project-detail-reconciliation')).toEqual([
+      'Alt+Right',
+      'Alt+Left',
+      'Alt+Down',
+      'Alt+Enter',
+      'Alt+Backspace',
+    ])
+    expect(keys('query-tester')).toEqual(['Ctrl/Cmd+Enter'])
+  })
+
   it('gives every topic a title', () => {
     for (const [key, topic] of Object.entries(HELP_TOPICS)) {
       expect(topic.title, `topic ${key} needs a title`).toBeTruthy()
