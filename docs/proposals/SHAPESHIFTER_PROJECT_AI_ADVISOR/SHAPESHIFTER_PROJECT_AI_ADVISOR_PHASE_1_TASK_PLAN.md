@@ -18,10 +18,10 @@
 
 **Acceptance criteria**
 
-1. [ ] `PH1-AC-1` (from `P-AC-1`) A user with `project:read` can ask about a project, an entity, or a validation message and get an answer based on the current saved project.
-2. [ ] `PH1-AC-2` (from `P-AC-2`) Each answer has a sources list that the application builds from the tool calls that ran.
-3. [ ] `PH1-AC-3` (from `P-AC-7`) Credentials and resolved environment values are not sent to the model or logged. Requests go only to the configured provider.
-4. [ ] `PH1-AC-4` (from `P-AC-8`) A conversation cannot reach another project or another user's conversation, and no tool changes project files, source data, or mappings.
+1. [x] `PH1-AC-1` (from `P-AC-1`) A user with `project:read` can ask about a project, an entity, or a validation message and get an answer based on the current saved project.
+2. [x] `PH1-AC-2` (from `P-AC-2`) Each answer has a sources list that the application builds from the tool calls that ran.
+3. [x] `PH1-AC-3` (from `P-AC-7`) Credentials and resolved environment values are not sent to the model or logged. Requests go only to the configured provider.
+4. [x] `PH1-AC-4` (from `P-AC-8`) A conversation cannot reach another project or another user's conversation, and no tool changes project files, source data, or mappings.
 5. [ ] `PH1-AC-5` (from `P-AC-9`) The user sees progress and can cancel with read access only. A reached limit or an unavailable provider gives a clear message.
 6. [ ] `PH1-AC-6` (from `P-AC-1`, `P-AC-9`) The chat works in staging against the real model, and is hidden where no model is configured.
 
@@ -188,7 +188,7 @@
 **Affected code:** Documentation only.\
 **Dependencies:** Areas 1–4.
 
-* [ ] `T5.1` **Change:** Update the documentation.
+* [x] `T5.1` **Change:** Update the documentation.
   * **Target:** `docs/OPERATIONS.md` (Runtime Configuration), `docs/USER_GUIDE.md` (Project Workspace), `docs/AUTHORIZATION.md` (Resource Lifecycle And Background Operations).
   * **Implementation:** Describe the settings, how to turn the Advisor on and off, that project content is sent to the configured provider, and that conversations are lost on restart. Tell users what they can ask and what the sources list means. Add the Advisor background task, and correct the statement that `auto_reconcile_entity` is the only caller of `create_operation`.
   * **Constraints:** Do not include the model's address. These documents are public.
@@ -274,7 +274,7 @@ PY
 | 2. Add the other two tools | Done | Area 1 | The model chooses between the three tools correctly, so Area 3 can start |
 | 3. Conversations and routes | Done | Area 2 | A viewer can ask, follow progress, and cancel through the API, so Area 4 can start |
 | 4. Chat drawer | Done | Area 3 | A user with read or edit access can ask, follow up, and cancel in the drawer with the real model, so Area 5 can start |
-| 5. Documentation and staging | Not started | Areas 1–4 | The operator sets the model address |
+| 5. Documentation and staging | In progress | Areas 1–4 | `T5.1` is done and the image is checked. `V-9` remains: the branch has to be deployed to staging, and the operator sets the model address |
 
 ### Results
 
@@ -318,6 +318,18 @@ Area 4, 2027-01-01:
 | Extra | In Chromium, with a local backend, the real model, and a copy of `arbodat`: a project owner asked, followed up, cancelled, and asked again at once. Answers took 0.5–1.4 seconds, and the project copy was unchanged. The chat stays open when the tab changes, also in a narrow window, and a click on a graph node replaces it with the entity details |
 | Extra | The same with a user who has only the viewer role: ask, follow up, read the sources, and cancel. The backend refused all edits by this user. At first, the project page did not open for viewers; see below. Nginx is not covered; see `V-9` |
 
+Area 5, 2027-01-01. `V-9` has not been run, because the Advisor is not in staging yet:
+
+| ID | Result |
+|---|---|
+| `V-1` | Pass |
+| `V-2`, `V-3` | Pass after a correction of `test_cancel_stops_the_question`; see below |
+| `V-4`, `V-6` | Pass |
+| `V-7` | `make lint-changed`, `pyright`, `make check-layer-imports`, and `make check-doc-links` pass. The full `tests` and `backend/tests` suites pass: 7,170 passed, 73 skipped |
+| `V-8` | Pass with `--context <repository root>`, built from commit `a50b40fc`: Pydantic AI 2.85.0 imports in the image, and the Advisor is off without settings |
+| Extra | The connection check in `docs/OPERATIONS.md` was run in this image. It gets a reply from the real model, and names the error when the address is wrong or not set |
+| Extra | The address of the model server is not in the repository or in the history of this branch. No key is in use |
+
 ### Differences From The Plan
 
 - `prepare_for_model` also removes the whole value of a credential field in structured data. The text patterns stop at a space or comma and would leave the rest of such a password.
@@ -344,9 +356,13 @@ Area 4, 2027-01-01:
 - The header of the project page now wraps. Otherwise, the open drawer covered **Refresh** and **Save Changes** in a window 1,500 pixels wide.
 - The project page now opens for users who can only read the project. Before, it started an edit session, which requires `project:edit`, and returned to the project list when the backend refused it. This was older than the Advisor, but it kept viewers from the chat (`PH1-AC-1`, `PH1-AC-5`). The page still shows viewers the edit buttons. `frontend/src/stores/session.ts` also drops the session of another project, so that the page does not show it as active.
 
+- `docs/OPERATIONS.md` also has a check that sends a test request from inside the container, and a table of what to check for each message in the chat. They cover the risk that the staging container cannot reach the model.
+- `docs/AUTHORIZATION.md` also lists the cleanup tasks for temporary data. Its statement about background tasks left out two of them that are older than the Advisor.
+- `test_cancel_stops_the_question` cancelled the question before the model was called when the computer was busy, and then failed: 10 of 12 runs under load. It now waits for the model request, and 12 of 12 runs under load pass. Only the test was wrong.
+
 ### Notes For Later Tasks
 
-- Settings: the model server lists only `low`, `high`, and `max` as reasoning efforts, so `none` and `medium` may be rejected.
+- Settings: the model server lists only `low`, `high`, and `max` as reasoning efforts, so `none` and `medium` may be rejected. In Area 5 it accepted both in a short request, and it also accepted a wrong model name and a wrong key. A reply therefore does not show that these values are right.
 - Instructions: in Area 1 the model sometimes repeated `@value: entities.analysis_entity.keys` instead of naming the columns. In the Area 2 runs it looked the columns up every time, so the instructions are unchanged.
 - `run_checks`: when an error such as an unreadable target-model file stops a structural or target-model check early, the result says that the check ran and lists that error. There may be more problems than the ones listed.
 - `T4.1`: the last event of the stream has `status` `completed`, with `metadata.answer` and `metadata.sources`, or `failed`, with the message for the user in `error`, or `cancelled`. Close the `EventSource` then. Otherwise the browser connects again and gets `404`, because the operation is deleted.
@@ -358,9 +374,9 @@ Area 4, 2027-01-01:
 
 * [ ] All six acceptance criteria have passing validation results.
 * [ ] All deliverables are complete, and `V-1` to `V-9` pass.
-* [ ] The existing operation, validation, logging, and project page tests still pass.
-* [ ] The route inventory, settings, and documentation match the code.
-* [ ] The model address and any credentials are absent from the repository.
+* [x] The existing operation, validation, logging, and project page tests still pass.
+* [x] The route inventory, settings, and documentation match the code.
+* [x] The model address and any credentials are absent from the repository.
 * [ ] Differences from this plan and ideas for step 2 are recorded here.
 
 ## Risks And Open Questions

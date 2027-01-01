@@ -77,6 +77,12 @@ Backend settings use the `SHAPE_SHIFTER_` prefix and are loaded from
 | `SHAPE_SHIFTER_LINK_TRIAL_MAX_OUTPUT_ROWS` | `1,000,000` | Maximum estimated output rows for a foreign-key trial merge. Estimates above this limit return an incomplete result without totals or row details. |
 | `SHAPE_SHIFTER_LINK_EXPERIMENT_MAX_MEMORY_MB` | `100` | Memory limit in MiB for one link experiment computation. Retained link inputs and the projected peak for input copies and materialized join output are compared against it before merging. Excess work fails with `ProjectedBudgetExceeded` and no totals or row details. The estimate is per computation, so it does not bound the memory of simultaneous requests. |
 | `SHAPE_SHIFTER_LINK_TROUBLESHOOT_BROWSE_ROW_CAP` | `25,000` | Maximum affected source rows browsable in one Link Troubleshooter result set. Affected rows are loaded in pages, and a result whose count exceeds the cap reports that only the first rows are browsable. The integrity troubleshooter does not use this cap; it returns every unmatched value and every local row of a selected value. |
+| `SHAPE_SHIFTER_ADVISOR_BASE_URL` | `null` | Address of the Advisor's model server, including the version path such as `/v1`. The server must have an OpenAI-compatible API. The Advisor is off until this and the model name are set; see [Set up the AI Project Advisor](#set-up-the-ai-project-advisor). |
+| `SHAPE_SHIFTER_ADVISOR_MODEL` | `null` | Name of the model, as the model server knows it. |
+| `SHAPE_SHIFTER_ADVISOR_API_KEY` | `null` | Key for the model server. Leave it empty when the server does not need one. |
+| `SHAPE_SHIFTER_ADVISOR_REASONING_EFFORT` | `low` | How much the model reasons before it answers: `none`, `low`, `medium`, `high`, or `max`. The model server may support only some of these. |
+| `SHAPE_SHIFTER_ADVISOR_MAX_CONCURRENT_QUESTIONS` | `2` | Number of questions answered at the same time. Other questions wait. |
+| `SHAPE_SHIFTER_ADVISOR_TIMEOUT_SECONDS` | `180` | Time limit for one question, not counting the time it waits for others. |
 
 Set `SEAD_HOST`, `SEAD_PORT`, `SEAD_DBNAME`, and `SEAD_USER` through the project
 data-source configuration when required. Keep PostgreSQL passwords in
@@ -230,6 +236,67 @@ by default, and Shape Shifter does not need it; ask the Authority Service operat
 SIMS exposes no update or retire call for a registered contract, so a key change
 on a shared provider scope always uses one of these two paths. Publishing or
 rolling back a project file does not change the contract.
+
+### Set Up the AI Project Advisor
+
+The Advisor is a chat on the project page that answers questions about the project. It sends project content to
+one language model server. When it is on, everyone who can read a project can ask about it. There is no separate
+permission.
+
+Use only a trusted, self-hosted model server. Sending project content to an external provider needs a separate
+decision; see [Data Protection](./proposals/SHAPESHIFTER_PROJECT_AI_ADVISOR/SHAPESHIFTER_PROJECT_AI_ADVISOR.md#data-protection)
+in the proposal. Use HTTPS if the server offers it. With plain HTTP, anyone who can watch the network traffic can
+read the content.
+
+To turn the Advisor on:
+
+1. Set the address and the model name in `~/config/backend.env`, and the key if the server needs one:
+
+   ```bash
+   SHAPE_SHIFTER_ADVISOR_BASE_URL=<model server URL, including the version path>
+   SHAPE_SHIFTER_ADVISOR_MODEL=<model name>
+   SHAPE_SHIFTER_ADVISOR_API_KEY=<key, or empty>
+   ```
+
+2. Run `make restart` in `~/container`.
+
+3. Send a test request from inside the container. It uses the same settings as the chat and sends no project
+   content:
+
+   ```bash
+   podman exec -i shape-shifter python - <<'PY'
+   from backend.app.services.advisor.agent import build_agent
+   print(build_agent().run_sync("Reply with the word OK.").output)
+   PY
+   ```
+
+   A reply means that the container reaches the server and that the server accepts the settings. Some servers
+   accept any model name or key, so check those two values yourself. Without a reply, the last line of the output
+   names the problem.
+
+4. Open a project and check that the **Advisor** button is shown in the header.
+
+To turn it off, empty the address or the model name and run `make restart`. The button is then hidden, and the
+API refuses questions with HTTP 503.
+
+**What is sent.** Each question sends its own text, the names, types, and dependencies of the project's entities,
+the saved YAML of the entities that the Advisor reads, and the results of the checks that it runs. The YAML
+includes at most 20 rows of fixed values for each list, and check messages can contain values from the source
+data. Credentials that Shape Shifter recognizes, such as `password` fields and passwords in connection URLs, are
+removed. Values of environment variables that projects may use are replaced by their names, except values that are
+shorter than four characters or contain only digits, such as a port number. Requests go directly to the configured
+address: Shape Shifter ignores proxy variables and does not follow redirects.
+
+**What is kept.** Conversations are held in memory only. They are removed two hours after the last question, and a
+restart removes all of them and stops running questions. The log gets one `Advisor question` entry for each
+question, with its duration, tool names, token counts, and the type of an error. It does not contain the question
+or the answer.
+
+| Message in the chat | What to check |
+|---|---|
+| `The model service is not available. Try again later.` | Repeat step 3. The address, model name, or key is wrong, or the container cannot reach the server. |
+| `The Advisor took too long. Ask a narrower question.` | If this happens often, check the load on the model server or raise `SHAPE_SHIFTER_ADVISOR_TIMEOUT_SECONDS`. |
+| `The Advisor could not answer this question.` | Find the error type in the `Advisor question` log entry. The server can reject a request because it does not support the configured reasoning effort, or because the conversation has become too long. In the second case, a new chat helps. |
 
 ### NGINX Group Header
 

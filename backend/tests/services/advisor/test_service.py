@@ -275,11 +275,12 @@ async def test_failed_question_keeps_the_earlier_history(make_service: Callable[
 
 async def test_cancel_stops_the_question(make_service: Callable[..., AdvisorService]) -> None:
     """The model request is stopped and the conversation can be used at once."""
-    stopped = asyncio.Event()
+    requested, stopped = asyncio.Event(), asyncio.Event()
 
     async def respond(messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
         if "Second" in last_prompt(messages):
             return answer()
+        requested.set()
         try:
             await asyncio.Event().wait()
         finally:
@@ -288,7 +289,8 @@ async def test_cancel_stops_the_question(make_service: Callable[..., AdvisorServ
 
     service = make_service(respond, unread_answer_seconds=60)
     first = ask(service, "First question")
-    await wait_until(lambda: progress_of(first).status == OperationStatus.RUNNING)
+    # The question is already running before the model is called.
+    await wait_until(requested.is_set)
 
     await service.cancel(first.operation_id)
 
