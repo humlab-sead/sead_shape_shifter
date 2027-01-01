@@ -19,10 +19,9 @@ describe('useDataValidation', () => {
 
     await validation.validateData('project-a', ['orders'], 'complete', ['column_exists', 'natural_key_uniqueness'])
 
-    expect(post()).toHaveBeenCalledWith('/projects/project-a/validate/data', null, {
+    expect(post()).toHaveBeenCalledWith('/projects/project-a/validate/data', ['orders'], {
       params: {
         validation_mode: 'complete',
-        entity_names: 'orders',
         validators: 'column_exists,natural_key_uniqueness',
       },
     })
