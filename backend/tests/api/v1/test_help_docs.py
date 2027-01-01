@@ -22,10 +22,10 @@ def test_help_doc_returns_user_guide_markdown(client) -> None:
 
 def test_help_doc_returns_nested_markdown_file(client) -> None:
     """The Help view endpoint should allow safe nested docs paths."""
-    response = client.get("/api/v1/help-docs/other/USER_GUIDE_APPENDIX")
+    response = client.get("/api/v1/help-docs/other/RECONCILIATION_GUIDE")
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/markdown")
-    assert response.text.startswith("# Shape Shifter Project Editor - Appendix")
+    assert response.text.startswith("# Reconciliation Guide")
 
 
 def test_help_doc_rejects_invalid_name(client) -> None:

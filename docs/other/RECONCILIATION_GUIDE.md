@@ -675,6 +675,24 @@ All routes are under the `/api/v1` prefix. `{field}` is the search field name, s
 
 Neither candidate-search route accepts a candidate.
 
+### Mapping File Routes
+
+These routes read and change the links in `shapeshifter.mapping.yml` directly:
+
+| Method | Route | Purpose |
+|--------|-------|---------|
+| `GET` | `/projects/{project}/mapping/{entity}` | List links for entity |
+| `GET` | `/projects/{project}/mapping/{entity}/{key}` | Get single link |
+| `PUT` | `/projects/{project}/mapping/{entity}/{key}` | Create/update link |
+| `PATCH` | `/projects/{project}/mapping/from-materialized/{entity}` | Sync from materialized entity |
+| `PATCH` | `/projects/{project}/mapping/retry-fixed-entity/{entity}` | Retry pending fixed-entity mapping |
+| `POST` | `/projects/{project}/mapping/commit` | Commit draft links |
+| `DELETE` | `/projects/{project}/mapping/{entity}/{key}` | Delete link |
+| `GET` | `/projects/{project}/mapping/export?format=csv` | Export to CSV |
+| `POST` | `/projects/{project}/mapping/import` | Import from CSV |
+
+The `from-materialized` route adds links from all saved rows of a materialized entity. Without options it adds a link only where none exists and keeps every existing link. Set `replace_manual_links` to `true` to rebuild manual links and remove stale manual entries. A rebuilt link can replace a link from another source at the same key, because the file stores one link per key.
+
 ### Command-Line Matching
 
 `scripts/project/auto_reconcile.py` and the `make reconcile` target run the same

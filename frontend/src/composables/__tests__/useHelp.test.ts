@@ -16,7 +16,9 @@ describe('useHelp markdown rendering', () => {
   })
 
   it('rewrites nested docs links to internal help routes', () => {
-    expect(resolveHelpHref('other/USER_GUIDE_APPENDIX.md', 'USER_GUIDE')).toBe('/help?doc=other%2FUSER_GUIDE_APPENDIX')
+    expect(resolveHelpHref('other/RECONCILIATION_GUIDE.md', 'USER_GUIDE')).toBe(
+      '/help?doc=other%2FRECONCILIATION_GUIDE'
+    )
   })
 
   it('rewrites parent-relative root doc links correctly', () => {

@@ -34,6 +34,7 @@ Read [`writing-style.instructions.md`](../.github/instructions/writing-style.ins
 | `TESTING.md` | `testing.instructions.md` |
 | `OPERATIONS.md` | `operations.instructions.md` |
 | `USER_GUIDE.md` | `user-guide.instructions.md` |
+| `CONFIGURATION_GUIDE.md` | `configuration-guide.instructions.md` |
 | `GLOSSARY.md` | `glossary.instructions.md` |
 | `README.md` (repo root) | `readme.instructions.md` |
 

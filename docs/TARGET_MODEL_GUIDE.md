@@ -445,36 +445,70 @@ Results appear in the **Conformance** panel on the **Validate** tab, separately 
 
 ### Issue Codes
 
-| Code                                  | Severity | What It Means                                                                          |
-|---------------------------------------|----------|----------------------------------------------------------------------------------------|
-| `MISSING_REQUIRED_ENTITY`             | error    | An entity marked `required: true` in the target model is absent from the project       |
-| `MISSING_PUBLIC_ID`                   | error    | The target model declares a `public_id` for an entity, but the project entity has none |
-| `UNEXPECTED_PUBLIC_ID`                | warning  | The project entity has a `public_id` that the target model does not expect             |
-| `MISSING_REQUIRED_FOREIGN_KEY_TARGET` | error    | A required FK target is not declared on the project entity                             |
-| `MISSING_REQUIRED_COLUMN`             | error    | A required column is not present in the project entity's target-facing columns         |
-| `PUBLIC_ID_NAMING_VIOLATION`          | warning  | A `public_id` value does not end with the `naming.public_id_suffix`                    |
+The severity is the default. A project can change it for most [validators](#validators).
+
+| Code | Severity | Validator key | What it means |
+|---|---|---|---|
+| `MISSING_REQUIRED_ENTITY` | error | `required_entity` | The project lacks an entity marked `required: true` in the target model |
+| `MISSING_INDUCED_REQUIRED_ENTITY` | error | `induced_requirements` | The project lacks an entity that a required link from another entity leads to |
+| `MISSING_PUBLIC_ID` | error | `public_id` | The entity has no `public_id`, but the target model declares one |
+| `UNEXPECTED_PUBLIC_ID` | error | `public_id` | The entity's `public_id` is not the one in the target model |
+| `PUBLIC_ID_NAMING_VIOLATION` | error | `naming_convention` | The `public_id` does not end with `naming.public_id_suffix` |
+| `MISSING_REQUIRED_COLUMN` | error | `required_columns` | The entity does not provide a required column |
+| `APPEND_MISSING_REQUIRED_COLUMN` | error | `schema_aware_append` | An `append` item does not provide a required column |
+| `MISSING_REQUIRED_FOREIGN_KEY_TARGET` | error | `foreign_key` | The entity has no link to a required entity |
+| `MISSING_BRIDGE_ENTITY` | error | `foreign_key` | The project lacks the bridge entity named in `via` |
+| `BRIDGE_MISSING_TARGET_FK` | error | `foreign_key` | The bridge entity has no link to the final target |
+| `ORPHAN_FACT_ENTITY` | warning | `no_orphan_facts` | A fact entity is not linked to any lookup or classifier. An error if the constraint has `required: true` |
+| `DIRECT_FK_...` | error | `foreign_key_value_source` | A `foreign_key_value_sources` entry cannot be used. See below |
+| `DIRECT_FK_TARGET_CHECK_PENDING` | info | `direct_fk_pending_check` | The IDs will be looked up in the target database when a change request is made |
+| `UNKNOWN_DISABLED_CONFORMANCE_RULE` | warning | | `disabled_rules` has an unknown validator key |
+| `UNKNOWN_CONFORMANCE_SEVERITY_OVERRIDE` | warning | | `severity_overrides` has an unknown validator key |
+| `INVALID_CONFORMANCE_SEVERITY_OVERRIDE` | warning | | `severity_overrides` has a severity other than `error`, `warning` or `info` |
+| `INVALID_TARGET_MODEL` | error | | The target model does not have the right format |
+
+| Code | What is wrong with the `foreign_key_value_sources` entry |
+|---|---|
+| `DIRECT_FK_VALUE_SOURCE_INVALID` | The value is not `public_id` or `system_id` |
+| `DIRECT_FK_RELATIONSHIP_UNKNOWN` | The target model has no link from the entity to the target |
+| `DIRECT_FK_VIA_UNSUPPORTED` | The link in the target model uses `via` |
+| `DIRECT_FK_TARGET_PUBLIC_ID_MISSING`, `DIRECT_FK_TARGET_TABLE_MISSING` | The target lacks `public_id` or `target_table` in the target model |
+| `DIRECT_FK_CORE_LINK_CONFLICT` | The entity also has a `foreign_keys` link to the target |
+| `DIRECT_FK_OUTPUT_COLUMN_MISSING` | The entity does not have the ID column |
+
+If the target model itself has mistakes, only those are reported, with codes of their own. The project is checked when they are corrected. Codes for a target model that cannot be read are in the [Configuration Guide](CONFIGURATION_GUIDE.md#structural-and-target-model-codes).
 
 ### Validators
 
-Five validators run in order. All run by default; version 1 does not let a project turn them off individually.
+All of these run by default. A project can turn off single validators with `options.validation.disabled_rules`, or change how serious their issues are with `options.validation.severity_overrides`. Both use the validator keys below. See [Conformance Rules](CONFIGURATION_GUIDE.md#conformance-rules-validation) in the Configuration Guide.
 
-| Validator key       | What it checks                                                                                    |
-|---------------------|---------------------------------------------------------------------------------------------------|
-| `required_entity`   | Checks that the project includes every entity marked `required: true` in the target model.         |
-| `public_id`         | Checks whether project entities have the expected `public_id` values and flags unexpected ones.   |
-| `foreign_key`       | Checks that the project declares every required link to another entity.                            |
-| `required_columns`  | Checks that the project entity provides every required column.                                     |
-| `naming_convention` | Checks that each `public_id` ends with the configured `naming.public_id_suffix`.                   |
+| Validator key              | What it checks                                                                                                    |
+|----------------------------|-------------------------------------------------------------------------------------------------------------------|
+| `required_entity`          | The project has every entity marked `required: true` in the target model.                                         |
+| `public_id`                | Each entity has the `public_id` that the target model expects.                                                    |
+| `foreign_key`              | The project declares every required link to another entity. With `via`, both parts of the path are checked.       |
+| `required_columns`         | Each entity provides every required column, except generated columns.                                             |
+| `naming_convention`        | Each `public_id` ends with the configured `naming.public_id_suffix`.                                              |
+| `induced_requirements`     | When an entity is in the project, the entities that its required links lead to are there too.                     |
+| `schema_aware_append`      | Each `append` item provides the required columns that the entity itself has.                                      |
+| `no_orphan_facts`          | Each fact entity is linked to a lookup or classifier. Runs only when the target model declares `no_orphan_facts`. |
+| `foreign_key_value_source` | Each `foreign_key_value_sources` entry fits a direct link in the target model.                                    |
+| `direct_fk_pending_check`  | Lists the target IDs that will be looked up when a change request is made. Always information, never an error.    |
 
 ### Checking Conformance Without the UI
 
-You can also check conformance from a terminal, without opening the editor:
+You can also check conformance from a terminal, without opening the editor. Run this from the repository root:
 
 ```bash
-python -m src.target_model.conformance \
-  --spec resources/target_models/sead_standard_model.yml \
-  --project data/projects/my_project/shapeshifter.yml
+uv run python scripts/project/validate_project.py data/projects/my_project/shapeshifter.yml \
+  --workflow conformance --output-format report
 ```
+
+The script uses the target model set in the project's `metadata.target_model`. If that setting contains `${GLOBAL_TARGET_MODEL_DIR}`, the file is read from the target model folder configured for the backend on your computer, which can hold an older copy than the server. Without `--output-format report`, the script prints the issues as semicolon-separated rows.
+
+The script checks the project structure first. If that gives errors, the conformance check is skipped, and you have to correct the errors before you can see any conformance issues. **Check Conformance** in the editor does not run the structural check first, so it can show conformance issues for such a project, as long as the project can be loaded.
+
+Read the status under **Conformance** in the report, not only the exit code. The exit code is `1` if either check gives errors, but it is `0` when the conformance check is skipped because the project has no target model.
 
 ## Change Request Ingester MVP Field Usage
 

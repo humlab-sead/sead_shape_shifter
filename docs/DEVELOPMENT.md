@@ -279,8 +279,17 @@ See [AUTHORIZATION.md](AUTHORIZATION.md) for policy and response behavior.
 
 - **New data loader**: subclass `DataLoader` in `src/loaders/`, register with `@DataLoaders.register(key="...")`, define `schema: ClassVar[DriverSchema]`.
 - **New validator**: for a foreign-key constraint check, subclass `ConstraintValidator` in `src/specifications/constraints.py` and register it with `@Validators.register(key="...", stage="...")`. Data checks are classes in `src/validators/data_validators.py`.
+- **New specification** (structural check of the project file): subclass `ProjectSpecification` in `src/specifications/`, implement `is_satisfied_by()`, and add the class to `CompositeProjectSpecification.get_default_specifications()`.
+- **New filter**: add a class in `src/transforms/filter.py` with a `schema: ClassVar[FilterSchema]` and `apply(df, filter_cfg, data_store)`, and register it with `@Filters.register(key="...")`.
+- **New formula function** for `extra_columns`: see [DSL_EXTENSIBILITY_GUIDE.md](other/DSL_EXTENSIBILITY_GUIDE.md).
 - **New ingester**: create `ingesters/<name>/ingester.py`, implement the `Ingester` protocol, register with `@get_ingester_registry().register(key="...")`. See `.github/instructions/features/ingesters.instructions.md`.
 - **New API endpoint**: add router in `backend/app/api/v1/endpoints/`, register in `backend/app/api/v1/api.py`, define Pydantic models in `backend/app/models/`, implement service in `backend/app/services/`.
+
+A new or changed project setting also needs its description in [CONFIGURATION_GUIDE.md](CONFIGURATION_GUIDE.md). The AI Advisor searches that file by heading: put the exact setting name in the heading, describe each setting in one place, and keep each `##` section under 6,000 characters. Longer sections are split at their subheadings.
+
+### Where Directives Are Resolved
+
+Project files and API models keep `@include:`, `@load:`, `@value:` and `${ENV_VAR}` as written. `ProjectMapper.to_core()` resolves them when it converts a project for processing, and `DataSourceMapper` does the same for data sources. Never save a resolved configuration.
 
 ### Configure a Reconciliation Specification
 

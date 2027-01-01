@@ -114,8 +114,8 @@ def test_comment_in_a_code_block_is_not_a_heading(block: str) -> None:
     [
         pytest.param("How do I reconcile an entity?", "user guide", "3. Typical Workflow > Step 4 — Reconcile Values", id="question"),
         pytest.param("export the result", "user guide", "2. Quick Start > Export the Result", id="heading"),
-        pytest.param("allow_null_keys", "configuration guide", "Property Reference > Foreign Key Constraints", id="setting"),
-        pytest.param("unnest id_vars", "configuration guide", "Property Reference > Unnest Project", id="two settings"),
+        pytest.param("allow_null_keys", "configuration guide", "Foreign Key Constraints", id="setting"),
+        pytest.param("unnest id_vars", "configuration guide", "Unnest", id="two settings"),
         pytest.param(
             "identity_tracking reconciled",
             "target model guide",

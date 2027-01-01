@@ -70,6 +70,8 @@ Backend settings use the `SHAPE_SHIFTER_` prefix and are loaded from
 | `SHAPE_SHIFTER_INGEST_TARGET_USER` | `null` | Backend-selected PostgreSQL user; required when that helper is used. |
 | `SHAPE_SHIFTER_INGEST_STAGING_TARGET_SCHEMA` | `null` | Schema that the `inline_staging` deploy strategy writes to; required for that strategy. Use `public` for SEAD, because target checks during generation read `public`. |
 | `SHAPE_SHIFTER_INGEST_OUTPUT_DIR` | `null` | Writable root for generated Change Request bundles; required when that helper is used. Relative paths resolve under `SHAPE_SHIFTER_APPLICATION_ROOT`. |
+| `SHAPE_SHIFTER_RESOLVER_ALLOWED_ENV_VARS` | `APPLICATION_ROOT`, `GLOBAL_DATA_DIR`, `GLOBAL_DATA_SOURCE_DIR`, `GLOBAL_TARGET_MODEL_DIR`, `SEAD_HOST`, `SEAD_PORT`, `SEAD_DBNAME`, `SEAD_USER`, `BUGS_CEP_MDB_FILE` | Comma-separated names of the environment variables that project and data source files may use; see [Variables in Project Files](#variables-in-project-files). |
+| `SHAPE_SHIFTER_DATA_SOURCE_ALLOWED_ENV_VAR_PREFIXES` | `SEAD_,SHAPE_SHIFTER_` | Comma-separated prefixes. A data source that names a variable without one of these prefixes, and not in the list above, is refused. |
 | `SHAPE_SHIFTER_ENABLE_FK_SUGGESTIONS` | `false` | Foreign-key candidate suggestions. |
 | `SHAPE_SHIFTER_INGESTER_PATHS` | `['ingesters']` | Ingester module directories. |
 | `SHAPE_SHIFTER_ENABLED_INGESTERS` | `null` | Enabled ingester keys; null means all discovered ingesters. |
@@ -85,8 +87,8 @@ Backend settings use the `SHAPE_SHIFTER_` prefix and are loaded from
 | `SHAPE_SHIFTER_ADVISOR_TIMEOUT_SECONDS` | `180` | Time limit for one question, not counting the time it waits for others. |
 
 Set `SEAD_HOST`, `SEAD_PORT`, `SEAD_DBNAME`, and `SEAD_USER` through the project
-data-source configuration when required. Keep PostgreSQL passwords in
-`~/config/.pgpass/.pgpass` with mode `600`, not in project YAML or `backend.env`.
+data-source configuration when required. Keep PostgreSQL passwords in the password file, not in project YAML or
+`backend.env`; see [PostgreSQL Passwords](#postgresql-passwords).
 Project-based Change Request generation uses the separate `SHAPE_SHIFTER_INGEST_TARGET_*`
 values above; add a matching host, port, database, and user entry to the deployment
 user's PostgreSQL password file. The helper does not take its target connection or
@@ -94,6 +96,34 @@ output directory from project YAML or request data. Configure `SHAPE_SHIFTER_ING
 to a writable location for the generated deploy bundles before enabling that workflow.
 `VITE_*` values are build-time settings in `~/config/deployment.env` and require
 a new image build.
+
+### PostgreSQL Passwords
+
+Shape Shifter reads PostgreSQL passwords only from the password file. In the container deployment this is
+`~/config/.pgpass/.pgpass`; the command-line tool uses `~/.pgpass` of the user who runs it. A `password` in a project
+or data source file is not used. The file needs mode `600`, and has one line for each connection:
+
+```text
+hostname:port:database:username:password
+```
+
+Host, port, database and user must be the same as in the data source. `*` matches any value.
+
+Shape Shifter checks the connection values of every PostgreSQL connection, and refuses others with
+`Invalid database connection value`:
+
+| Value | Allowed |
+|---|---|
+| Host | Letters, digits, `.`, `_` and `-`. IPv6 addresses and socket paths are not supported |
+| User and database | Letters, digits, `.`, `_`, `$` and `-` |
+| Port | 1–65535 |
+
+### Variables in Project Files
+
+Project files can contain `${NAME}`. The server replaces only the names in `SHAPE_SHIFTER_RESOLVER_ALLOWED_ENV_VARS`;
+all others become empty text, so that a project cannot read a secret from the server's environment. To approve one more
+variable, set the option to the complete list, because it replaces the default. Never add a variable that holds a
+password or token.
 
 ### Set Up the SIMS Integration
 
