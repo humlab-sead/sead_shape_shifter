@@ -1599,7 +1599,7 @@ async function handleDataValidate(config?: any) {
     const entityNames = config?.entities
     const validationMode = config?.validationMode || 'complete'
     const validators = Array.isArray(config?.validators) ? config.validators : undefined
-    const result = await validateData(projectName.value, entityNames, validationMode, validators)
+    const result = await validateData(projectName.value, entityNames, validationMode, validators, config?.sampleSize)
     // Refresh task status after validation
     await taskStatusStore.refresh()
     showValidationOutcome(result, 'Data validation passed')

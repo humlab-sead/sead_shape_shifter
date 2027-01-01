@@ -1,6 +1,6 @@
 """Tests for validation service."""
 
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import psycopg
 import pytest
@@ -8,6 +8,7 @@ import pytest
 from backend.app.mappers.project_mapper import ProjectMapper
 from backend.app.models.project import Project, ProjectMetadata
 from backend.app.models.validation import (
+    DataValidationMode,
     DataValidationStatus,
     EntityDataValidationResult,
     EntityDataValidationStatus,
@@ -690,6 +691,31 @@ class TestDataValidation:
         assert captured["args"][2] == ["entity1"]  # entity_names # type: ignore
         assert captured["validators"] is None
         assert isinstance(captured["orchestrator"], DummyDataValidationOrchestrator)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("options", "expected_limit"), [({}, 1000), ({"sample_size": 25}, 25)])
+    async def test_sample_mode_reads_the_requested_number_of_rows(self, options, expected_limit):
+        """The sample size sets how many rows are read for each entity."""
+        cfg = {
+            "metadata": {"name": "p", "type": "shapeshifter-project"},
+            "entities": {"site": {"type": "sql", "public_id": "site_id", "keys": ["name"], "columns": ["name"]}},
+        }
+        project_service = Mock()
+        project_service.load_project.return_value = Project(
+            metadata=ProjectMetadata(name="p", type="shapeshifter-project", entity_count=1), entities=cfg["entities"]
+        )
+        shapeshift_service = Mock()
+        shapeshift_service.preview_entity = AsyncMock(return_value=Mock(rows=[{"name": "A"}], validation_issues=[]))
+
+        with (
+            patch("backend.app.services.validation_service.get_project_service", return_value=project_service),
+            patch("backend.app.services.validation_service.ProjectMapper.to_core", return_value=ShapeShiftProject(cfg=cfg)),
+            patch.object(ValidationService, "validate_project", return_value=ValidationResult(is_valid=True)),
+            patch("backend.app.services.shapeshift_service.get_shapeshift_service", return_value=shapeshift_service),
+        ):
+            await ValidationService().validate_project_data("p", validation_mode=DataValidationMode.SAMPLE, **options)
+
+        shapeshift_service.preview_entity.assert_awaited_once_with(project_name="p", entity_name="site", limit=expected_limit)
 
     @staticmethod
     async def _run_with_orchestrator_outcome(status, status_reason, entity_statuses):

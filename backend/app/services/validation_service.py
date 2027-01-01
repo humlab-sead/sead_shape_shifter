@@ -11,6 +11,7 @@ from backend.app.mappers.project_mapper import ProjectMapper
 from backend.app.mappers.validation_mapper import ValidationMapper
 from backend.app.models.project import Project
 from backend.app.models.validation import (
+    DEFAULT_SAMPLE_SIZE,
     DataValidationMode,
     DataValidationStatus,
     DataValidatorKey,
@@ -273,6 +274,7 @@ class ValidationService:
         entity_names: list[str] | None = None,
         validation_mode: DataValidationMode = DataValidationMode.COMPLETE,
         validators: Sequence[DataValidatorKey] | None = None,
+        sample_size: int = DEFAULT_SAMPLE_SIZE,
     ) -> ValidationResult:
         """
         Run data-aware validation on project.
@@ -287,6 +289,8 @@ class ValidationService:
                 - SINGLE_PASS: full normalization from one project-wide pass, reporting each
                   entity that cannot be produced and skipping only its dependents
             validators: Selectable data checks to run; None runs every selectable check.
+            sample_size: Largest number of rows read for each entity in SAMPLE mode. The other
+                modes always read all rows.
 
         Returns:
             ValidationResult with data validation errors and warnings
@@ -365,7 +369,7 @@ class ValidationService:
             elif use_single_pass:
                 fetch_strategy = SinglePassDataFetchStrategy(shapeshift_service)
             else:
-                fetch_strategy = PreviewDataFetchStrategy(shapeshift_service)
+                fetch_strategy = PreviewDataFetchStrategy(shapeshift_service, limit=sample_size)
 
             # Inject strategy into orchestrator
             orchestrator = DataValidationOrchestrator(fetch_strategy=fetch_strategy)
