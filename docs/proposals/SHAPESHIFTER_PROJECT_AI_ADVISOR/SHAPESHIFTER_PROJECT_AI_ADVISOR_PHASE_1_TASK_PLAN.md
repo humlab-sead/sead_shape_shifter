@@ -22,8 +22,8 @@
 2. [x] `PH1-AC-2` (from `P-AC-2`) Each answer has a sources list that the application builds from the tool calls that ran.
 3. [x] `PH1-AC-3` (from `P-AC-7`) Credentials and resolved environment values are not sent to the model or logged. Requests go only to the configured provider.
 4. [x] `PH1-AC-4` (from `P-AC-8`) A conversation cannot reach another project or another user's conversation, and no tool changes project files, source data, or mappings.
-5. [ ] `PH1-AC-5` (from `P-AC-9`) The user sees progress and can cancel with read access only. A reached limit or an unavailable provider gives a clear message.
-6. [ ] `PH1-AC-6` (from `P-AC-1`, `P-AC-9`) The chat works in staging against the real model, and is hidden where no model is configured.
+5. [x] `PH1-AC-5` (from `P-AC-9`) The user sees progress and can cancel with read access only. A reached limit or an unavailable provider gives a clear message.
+6. [x] `PH1-AC-6` (from `P-AC-1`, `P-AC-9`) The chat works in staging against the real model, and is hidden where no model is configured.
 
 ## Repository Findings
 
@@ -193,7 +193,7 @@
   * **Implementation:** Describe the settings, how to turn the Advisor on and off, that project content is sent to the configured provider, and that conversations are lost on restart. Tell users what they can ask and what the sources list means. Add the Advisor background task, and correct the statement that `auto_reconcile_entity` is the only caller of `create_operation`.
   * **Constraints:** Do not include the model's address. These documents are public.
   * **Validation:** `V-7`.
-* [ ] `T5.2` **Change:** Check the chat in staging.
+* [x] `T5.2` **Change:** Check the chat in staging.
   * **Target:** The staging deployment. The operator sets the values in `~/config/backend.env`.
   * **Implementation:** Run `V-8` before deploying and `V-9` afterwards.
   * **Validation:** `V-8`, `V-9`.
@@ -274,7 +274,7 @@ PY
 | 2. Add the other two tools | Done | Area 1 | The model chooses between the three tools correctly, so Area 3 can start |
 | 3. Conversations and routes | Done | Area 2 | A viewer can ask, follow progress, and cancel through the API, so Area 4 can start |
 | 4. Chat drawer | Done | Area 3 | A user with read or edit access can ask, follow up, and cancel in the drawer with the real model, so Area 5 can start |
-| 5. Documentation and staging | In progress | Areas 1–4 | `T5.1` is done and the image is checked. `V-9` remains: the branch has to be deployed to staging, and the operator sets the model address |
+| 5. Documentation and staging | Done | Areas 1–4 | The documentation is updated, the image is checked, and `V-9` passed in staging |
 
 ### Results
 
@@ -318,7 +318,7 @@ Area 4, 2027-01-01:
 | Extra | In Chromium, with a local backend, the real model, and a copy of `arbodat`: a project owner asked, followed up, cancelled, and asked again at once. Answers took 0.5–1.4 seconds, and the project copy was unchanged. The chat stays open when the tab changes, also in a narrow window, and a click on a graph node replaces it with the entity details |
 | Extra | The same with a user who has only the viewer role: ask, follow up, read the sources, and cancel. The backend refused all edits by this user. At first, the project page did not open for viewers; see below. Nginx is not covered; see `V-9` |
 
-Area 5, 2027-01-01. `V-9` has not been run, because the Advisor is not in staging yet:
+Area 5, 2027-01-01, before the deployment to staging:
 
 | ID | Result |
 |---|---|
@@ -337,6 +337,15 @@ Corrections after the review of pull request #1108, 2027-01-01:
 | `V-2`, `V-3`, `V-4` | Pass, as part of the full `tests` and `backend/tests` suites: 7,174 passed, 73 skipped. New cases cover a target-model check that could not start and a conversation that is too long |
 | `V-2`, `V-3`, `V-4`, second correction | Pass, as part of the full `tests`, `scripts/tests` and `backend/tests` suites: 7,505 passed, 73 skipped. New cases cover a structural check that could not start and the text that the real model server uses for a request that is too long. That server's own response now gives the right message |
 | `V-7` | `make lint-changed`, `pyright` for the Advisor package and the changed validation files, `make check-layer-imports`, and `make check-doc-links` pass. No frontend code changed |
+
+Staging test, 2027-01-01:
+
+| ID | Result |
+|---|---|
+| `V-9` | Pass, as reported by the person who ran the test |
+| `V-9`, step 1 | The question was why `dataset_contacts` gives "Natural keys are not unique". The answer named the correct error, said that it was based on a sample, and listed the data check as a source |
+| `V-9`, step 2 | The follow-up question used the first answer, and the Advisor ran the check again. The content of the second answer was wrong; see "Notes For Later Tasks" |
+| `V-9`, step 4 | The tester's impression is that it feels responsive. No times were measured |
 
 ### Differences From The Plan
 
@@ -369,6 +378,7 @@ Corrections after the review of pull request #1108, 2027-01-01:
 - `docs/OPERATIONS.md` also has a check that sends a test request from inside the container, and a table of what to check for each message in the chat. They cover the risk that the staging container cannot reach the model.
 - `docs/AUTHORIZATION.md` also lists the cleanup tasks for temporary data. Its statement about background tasks left out two of them that are older than the Advisor.
 - `test_cancel_stops_the_question` cancelled the question before the model was called when the computer was busy, and then failed: 10 of 12 runs under load. It now waits for the model request, and 12 of 12 runs under load pass. Only the test was wrong.
+- After `V-9`, a line below each answer was added that shows the response time. The browser measures it from sending the question until the answer arrives, so it includes the wait for a free slot and the network. A question that fails or is cancelled shows no time. This line has not been tested in staging.
 
 ### Notes For Later Tasks
 
@@ -378,15 +388,16 @@ Corrections after the review of pull request #1108, 2027-01-01:
 - `T4.1`: a lost connection stops the question within about half a second, so the browser cannot continue the same stream. The question has to be sent again.
 - `T4.1`: a `404` or `409` response has its message in `detail.message`. For `503`, `detail` is the message itself.
 - `T5.2`: the history contains all earlier tool results, so a long conversation could become too large for the model. The user is then told to start a new chat. The model in use has room for about one million tokens, so this is unlikely. Pydantic AI does not recognize how this server words the error, so `service.py` also looks for that text. The text was found with a short question that asked for too much output. A question with too much text was not sent, to spare the shared server.
+- Idea for step 2: tell the Advisor to compare an objection with the check result before it agrees. In `V-9` step 2, the user said that the two listed keys were not duplicates, because they differed from each other. Each key occurred in several rows, so the first answer was right, but the Advisor withdrew it. The text of `NON_UNIQUE_KEYS` invited this mistake. It was changed after `V-9` and now gives the number of rows for each key. The new text has not been tested with the model.
 
 ## Definition Of Done
 
-* [ ] All six acceptance criteria have passing validation results.
-* [ ] All deliverables are complete, and `V-1` to `V-9` pass.
+* [x] All six acceptance criteria have passing validation results.
+* [x] All deliverables are complete, and `V-1` to `V-9` pass.
 * [x] The existing operation, validation, logging, and project page tests still pass.
 * [x] The route inventory, settings, and documentation match the code.
 * [x] The model address and any credentials are absent from the repository.
-* [ ] Differences from this plan and ideas for step 2 are recorded here.
+* [x] Differences from this plan and ideas for step 2 are recorded here.
 
 ## Risks And Open Questions
 
