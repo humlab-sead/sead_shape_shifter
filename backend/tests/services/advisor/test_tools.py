@@ -24,9 +24,8 @@ from backend.app.models.validation import (
     ValidationResult,
 )
 from backend.app.services import project_service, validation_service
-from backend.app.services.advisor import tools
 from backend.app.services.advisor.agent import build_agent
-from backend.app.services.advisor.tools import AdvisorDeps, AdvisorSource
+from backend.app.services.advisor.tools import AdvisorDeps, AdvisorSource, base, project_overview, read_entity, run_checks
 from backend.app.services.validation_service import ValidationService
 
 ENTITIES: dict[str, dict[str, Any]] = {
@@ -67,7 +66,7 @@ def fixture_project(monkeypatch: pytest.MonkeyPatch) -> Project:
     )
     service = MagicMock()
     service.load_project.side_effect = lambda name: project.model_copy(deep=True)
-    monkeypatch.setattr(tools, "get_project_service", lambda: service)
+    monkeypatch.setattr(base, "get_project_service", lambda: service)
     monkeypatch.setattr(validation_service, "get_project_service", lambda: service)
     return project
 
@@ -76,7 +75,7 @@ def fixture_project(monkeypatch: pytest.MonkeyPatch) -> Project:
 def fixture_checks(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     """Replace the validation service with one that returns the results a test sets."""
     checks = create_autospec(ValidationService, instance=True)
-    monkeypatch.setattr(tools, "get_validation_service", lambda: checks)
+    monkeypatch.setattr(run_checks, "get_validation_service", lambda: checks)
     return checks
 
 
@@ -211,7 +210,8 @@ async def test_tool_results_are_filtered(monkeypatch: pytest.MonkeyPatch) -> Non
         prepared.append(value)
         return "prepared text"
 
-    monkeypatch.setattr(tools, "prepare_for_model", record)
+    monkeypatch.setattr(read_entity, "prepare_for_model", record)
+    monkeypatch.setattr(base, "prepare_for_model", record)
 
     found, _, _ = await call_tool("read_entity", {"entity_name": "site"})
     unknown, _, _ = await call_tool("read_entity", {"entity_name": "nothing"})
@@ -309,7 +309,7 @@ async def test_project_overview_when_the_project_cannot_be_analyzed(monkeypatch:
     """The error that the dependency service raises on purpose is handled the same way."""
     service = MagicMock()
     service.analyze_dependencies.side_effect = DataIntegrityError(message="Failed to initialize project")
-    monkeypatch.setattr(tools, "get_dependency_service", lambda: service)
+    monkeypatch.setattr(project_overview, "get_dependency_service", lambda: service)
 
     result, _, _ = await call_tool("project_overview", {})
 
