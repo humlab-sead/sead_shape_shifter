@@ -489,7 +489,7 @@ describe('ProjectDetailView', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('Load-Time Normalizations Detected')
-    expect(wrapper.text()).toContain('They are replaced the next time you change and save the entity named below.')
+    expect(wrapper.text()).toContain('They are replaced the next time you open and save the entity named below.')
     expect(wrapper.text()).not.toContain('Save the project')
     expect(wrapper.text()).toContain("Entity 'method', row 1, column 'method_id': normalized '53' to 53 (int)")
   })
