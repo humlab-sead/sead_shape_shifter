@@ -19,6 +19,7 @@ export * from './logs'
 export * from './permissions'
 export * from './health'
 export * from './whats-new'
+export * from './advisor'
 
 // Convenience re-export of all API services
 import { projectsApi } from './projects'
@@ -37,6 +38,7 @@ import { logsApi } from './logs'
 import { permissionsApi } from './permissions'
 import { healthApi } from './health'
 import { whatsNewApi } from './whats-new'
+import { advisorApi } from './advisor'
 
 export const api = {
   projects: projectsApi,
@@ -55,4 +57,5 @@ export const api = {
   permissions: permissionsApi,
   health: healthApi,
   whatsNew: whatsNewApi,
+  advisor: advisorApi,
 }

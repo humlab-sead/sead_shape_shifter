@@ -3,7 +3,8 @@
     <!-- Header -->
     <v-row>
       <v-col>
-        <div class="d-flex align-center justify-space-between mb-3">
+        <!-- The header wraps, so that all buttons can be reached when the Advisor makes the page narrower. -->
+        <div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-3">
           <div class="d-flex align-center">
             <v-btn icon="mdi-arrow-left" variant="text" @click="$router.push({ name: 'projects' })" />
             <div class="ml-2">
@@ -27,7 +28,18 @@
             </div>
           </div>
 
-          <div class="d-flex gap-2">
+          <div class="d-flex flex-wrap gap-2">
+            <v-btn
+              v-if="advisorEnabled"
+              variant="outlined"
+              prepend-icon="mdi-chat-question-outline"
+              data-testid="advisor-button"
+              :aria-expanded="showAdvisor"
+              @click="showAdvisor = !showAdvisor"
+            >
+              Advisor
+              <v-tooltip activator="parent">Ask questions about this project</v-tooltip>
+            </v-btn>
             <v-btn variant="outlined" prepend-icon="mdi-play-circle" color="success" @click="showExecuteDialog = true">
               Execute
               <v-tooltip activator="parent">Execute the full workflow and export data</v-tooltip>
@@ -939,6 +951,13 @@
       :message="troubleshootMessage"
     />
 
+    <!-- AI Project Advisor -->
+    <advisor-drawer
+      v-if="advisorEnabled"
+      v-model="showAdvisor"
+      :has-unsaved-changes="hasUnsavedChanges || yamlHasChanges"
+    />
+
     <!-- Execute Dialog -->
     <execute-dialog v-model="showExecuteDialog" :project-name="projectName" @executed="handleExecuted" />
 
@@ -978,6 +997,7 @@
 import { ref, computed, onMounted, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useTheme } from 'vuetify'
+import { storeToRefs } from 'pinia'
 import { api } from '@/api'
 import { useProjects, useEntities, useValidation, useDependencies, useCytoscape } from '@/composables'
 import { useDataValidation } from '@/composables/useDataValidation'
@@ -985,13 +1005,15 @@ import { useConformanceValidation } from '@/composables/useConformanceValidation
 import { useEntityPreview } from '@/composables/useEntityPreview'
 import { useSession } from '@/composables/useSession'
 import { getTaskStatusNodeClasses, shouldShowNodeForTaskFilter } from '@/utils/taskGraph'
+import { useAdvisorStore } from '@/stores/advisor'
 import { useEntityStore } from '@/stores/entity'
 import { useTaskStatusStore } from '@/stores/taskStatus'
-import { getErrorMessage } from '@/utils/errors'
+import { getErrorMessage, isHttpError } from '@/utils/errors'
 import { mergeValidationResults } from '@/utils/mergeValidationResults'
 import type { CustomGraphLayout, ValidationEntityFocus, ValidationError, ValidationResult } from '@/types'
 import type { GraphColorByMode } from '@/utils/taskGraph'
 import type { TaskFilter } from '@/components/dependencies/TaskFilterDropdown.vue'
+import AdvisorDrawer from '@/components/advisor/AdvisorDrawer.vue'
 import EntityListCard from '@/components/entities/EntityListCard.vue'
 import EntityFormDialog from '@/components/entities/EntityFormDialog.vue'
 import ValidationPanel from '@/components/validation/ValidationPanel.vue'
@@ -1154,6 +1176,27 @@ const highlightCycles = ref(true)
 const showDetailsDrawer = ref(false)
 const selectedNode = ref<string | null>(null)
 const detailsDrawerTab = ref<'note' | 'yaml'>('note')
+
+// AI Project Advisor. The store clears the chat when another project is opened.
+const advisorStore = useAdvisorStore()
+const { enabled: advisorEnabled } = storeToRefs(advisorStore)
+const showAdvisor = ref(false)
+
+watch(
+  projectName,
+  (name) => {
+    if (name) void advisorStore.openProject(name)
+  },
+  { immediate: true }
+)
+
+// Both drawers open on the right, so only one of them is open at a time.
+watch(showAdvisor, (isOpen) => {
+  if (isOpen) showDetailsDrawer.value = false
+})
+watch(showDetailsDrawer, (isOpen) => {
+  if (isOpen) showAdvisor.value = false
+})
 
 // Quick YAML editor state (drawer)
 const drawerYamlContent = ref<string | null>(null)
@@ -2582,6 +2625,20 @@ async function openBackupsDialog() {
   }
 }
 
+/**
+ * Starts an edit session, which needs edit access. Without it, the page stays open for reading.
+ *
+ * The backend answers 404 to a user who can only read the project. Call this after the project has been loaded, so that
+ * 404 cannot mean that the project does not exist.
+ */
+async function startSessionIfAllowed(): Promise<void> {
+  try {
+    await startSession(projectName.value)
+  } catch (err) {
+    if (!isHttpError(err, 403) && !isHttpError(err, 404)) throw err
+  }
+}
+
 // Lifecycle
 onMounted(async () => {
   // Ensure we have a project name from route params
@@ -2602,8 +2659,7 @@ onMounted(async () => {
     await select(projectName.value)
 
     await fetchBackups(projectName.value)
-    // Start editing session
-    await startSession(projectName.value)
+    await startSessionIfAllowed()
 
     // Initialize task status
     await taskStatusStore.initialize(projectName.value)

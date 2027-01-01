@@ -43,6 +43,11 @@ export const useSessionStore = defineStore('session', () => {
     loading.value = true
     error.value = null
 
+    // The session of another project must not be shown or used for this one, also when no new session can be created.
+    if (currentSession.value?.project_name !== request.project_name) {
+      currentSession.value = null
+    }
+
     try {
       const session = await sessionsApi.create(request)
       currentSession.value = session

@@ -164,17 +164,17 @@
 **Affected code:** `frontend/src/api/`, `frontend/src/stores/`, `frontend/src/utils/`, `frontend/src/components/advisor/` (`NEW`), `frontend/src/views/ProjectDetailView.vue`.\
 **Dependencies:** The routes in Area 3.
 
-* [ ] `T4.1` **Change:** Add the API module and the store.
+* [x] `T4.1` **Change:** Add the API module and the store.
   * **Target:** `frontend/src/api/advisor.ts` (`NEW`), `frontend/src/api/index.ts`, `frontend/src/stores/advisor.ts` (`NEW`).
   * **Implementation:** The API module has `getStatus`, `ask`, `cancel`, and `streamUrl`. The store holds the visible messages, conversation ID, progress text, and error. It opens an `EventSource` after `ask` returns and closes it at the end. If the stream fails, show "The connection was lost" and keep the question so that it can be sent again. Clear everything when the project changes or the user starts a new chat.
   * **Constraints:** Paths are relative to `/api/v1`. Follow `.github/instructions/frontend-stores.instructions.md`.
   * **Validation:** `V-6` with a stubbed `EventSource`: success, failure, lost connection, cancel, and project change.
-* [ ] `T4.2` **Change:** Render answers safely.
+* [x] `T4.2` **Change:** Render answers safely.
   * **Target:** `frontend/src/utils/advisorMarkdown.ts` (`NEW`).
   * **Implementation:** Use `markdown-it` with `html: false` and `linkify: false`, and disable the `image`, `link`, and `autolink` rules.
   * **Constraints:** This matters for security. An image address in an answer could send project data to another server as soon as it is displayed.
   * **Validation:** `V-6`: raw HTML, a script tag, an image, and a link produce no `<script>`, `<img>`, or `<a>` element. Lists, tables, and code blocks work.
-* [ ] `T4.3` **Change:** Add the drawer to the project page.
+* [x] `T4.3` **Change:** Add the drawer to the project page.
   * **Target:** `frontend/src/components/advisor/AdvisorDrawer.vue` (`NEW`), `frontend/src/views/ProjectDetailView.vue`.
   * **Implementation:** Add an **Advisor** button beside the other header buttons, shown only when the Advisor is enabled. The drawer opens on the right without covering the page with a scrim. It shows messages, sources, progress, **Cancel**, **New chat**, and the text "The Advisor gives advice and can be wrong. Check important answers." When `hasUnsavedChanges` or `yamlHasChanges` is true, show "The Advisor sees only the saved version of this project."
   * **Constraints:** The existing entity details drawer keeps working. Close one when the other opens.
@@ -273,7 +273,7 @@ PY
 | 1. Connect to the model with one tool | Done | None | The model calls the tool reliably, so Area 2 can start |
 | 2. Add the other two tools | Done | Area 1 | The model chooses between the three tools correctly, so Area 3 can start |
 | 3. Conversations and routes | Done | Area 2 | A viewer can ask, follow progress, and cancel through the API, so Area 4 can start |
-| 4. Chat drawer | Not started | Area 3 | |
+| 4. Chat drawer | Done | Area 3 | A user with read or edit access can ask, follow up, and cancel in the drawer with the real model, so Area 5 can start |
 | 5. Documentation and staging | Not started | Areas 1–4 | The operator sets the model address |
 
 ### Results
@@ -309,6 +309,15 @@ Area 3, 2027-01-01:
 | `V-7` | `make lint-changed`, `pyright` for the Advisor package, model, routes, and tests, `make check-layer-imports`, and `make check-doc-links` pass. The full `tests` and `backend/tests` suites pass: 7,170 passed, 73 skipped |
 | Extra | With a real `uvicorn` server and a scripted model, a question stopped 0.5 seconds after the client disconnected, and the conversation could be used again. Nginx is not covered; see `V-9` |
 
+Area 4, 2027-01-01:
+
+| ID | Result |
+|---|---|
+| `V-6` | Pass: 74 tests in the five files, of which 61 are new, and the type check |
+| `V-7` | ESLint and Prettier pass for the changed files, and `make check-doc-links` passes. The full frontend suite passes when run in two halves: 1,665 tests. In one run of the whole suite together with other checks, a search test in `ReconciliationDecisionPane.test.ts` failed. It passed in all later runs, and this work does not change that component. No Python code changed |
+| Extra | In Chromium, with a local backend, the real model, and a copy of `arbodat`: a project owner asked, followed up, cancelled, and asked again at once. Answers took 0.5–1.4 seconds, and the project copy was unchanged. The chat stays open when the tab changes, also in a narrow window, and a click on a graph node replaces it with the entity details |
+| Extra | The same with a user who has only the viewer role: ask, follow up, read the sources, and cancel. The backend refused all edits by this user. At first, the project page did not open for viewers; see below. Nginx is not covered; see `V-9` |
+
 ### Differences From The Plan
 
 - `prepare_for_model` also removes the whole value of a credential field in structured data. The text patterns stop at a space or comma and would leave the rest of such a password.
@@ -328,6 +337,12 @@ Area 3, 2027-01-01:
 - The cancel route returns `204` after the question has stopped, or after five seconds. It leaves a finished answer as it is.
 - Progress messages are not written to the debug log, because they can contain text from the model.
 - `AdvisorService` owns the conversation store, so `lifespan` starts and stops the service. Stopping it also cancels running questions.
+- A question that fails, is cancelled, or loses its connection moves from the chat back to the input field. The chat then shows the same questions as the history on the server, and the user can change the question before sending it again.
+- **New chat** keeps unsent text in the input field. A full or expired conversation asks the user to start a new chat, and the refused question should not be lost.
+- The chat is kept when the user leaves the project page and returns to the same project. Opening another project clears everything.
+- The renderer also turns off the `reference` rule. Without links, it would only hide lines such as `[sample]: site_id`. Source labels and progress messages use the same rules, because they can contain text from the model.
+- The header of the project page now wraps. Otherwise, the open drawer covered **Refresh** and **Save Changes** in a window 1,500 pixels wide.
+- The project page now opens for users who can only read the project. Before, it started an edit session, which requires `project:edit`, and returned to the project list when the backend refused it. This was older than the Advisor, but it kept viewers from the chat (`PH1-AC-1`, `PH1-AC-5`). The page still shows viewers the edit buttons. `frontend/src/stores/session.ts` also drops the session of another project, so that the page does not show it as active.
 
 ### Notes For Later Tasks
 
