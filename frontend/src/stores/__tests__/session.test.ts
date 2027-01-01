@@ -121,6 +121,25 @@ describe('useSessionStore', () => {
       expect(store.loading).toBe(false)
     })
 
+    it('should not keep the session of another project when creation is refused', async () => {
+      const store = useSessionStore()
+      store.currentSession = {
+        session_id: 'session-123',
+        project_name: 'editable-project',
+        version: 1,
+        modified: false,
+        concurrent_sessions: 1,
+        user_id: null,
+        loaded_at: new Date().toISOString(),
+        last_accessed: new Date().toISOString(),
+      }
+      mockSessionsApi.create.mockRejectedValue(new Error('Resource not found'))
+
+      await expect(store.createSession({ project_name: 'readable-project' })).rejects.toThrow('Resource not found')
+
+      expect(store.hasActiveSession).toBe(false)
+    })
+
     it('should handle non-Error creation failures', async () => {
       const store = useSessionStore()
 

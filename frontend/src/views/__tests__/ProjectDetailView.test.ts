@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { nextTick, ref } from 'vue'
+import { createPinia } from 'pinia'
 import { createVuetify } from 'vuetify'
 import * as components from 'vuetify/components'
 import * as directives from 'vuetify/directives'
@@ -64,11 +65,26 @@ const mockProjectState = vi.hoisted(() => ({
 
 const mockTaskStatusState = vi.hoisted(() => ({
   error: null as string | null,
+  initialize: vi.fn(async () => undefined),
+}))
+
+const mockAdvisorState = vi.hoisted(() => ({
+  getStatus: vi.fn(async () => ({ enabled: false })),
+}))
+
+const mockHasUnsavedChanges = vi.hoisted(() => ({ value: false }))
+
+vi.mock('@/api/advisor', () => ({ advisorApi: mockAdvisorState }))
+
+const mockRouter = vi.hoisted(() => ({
+  push: vi.fn(),
+  replace: vi.fn(),
+  currentRoute: { value: { name: 'project-detail' } },
 }))
 
 vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { name: 'arbodat' }, query: {} }),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => mockRouter,
 }))
 
 vi.mock('@/composables', async () => {
@@ -82,7 +98,7 @@ vi.mock('@/composables', async () => {
       selectedProject,
       loading: vue.ref(false),
       error: vue.ref(null),
-      hasUnsavedChanges: vue.ref(false),
+      hasUnsavedChanges: vue.ref(mockHasUnsavedChanges.value),
       backups: vue.ref([]),
       select: mockGraphState.selectProject,
       refresh: mockProjectState.refreshProject,
@@ -257,7 +273,7 @@ vi.mock('@/stores/taskStatus', () => ({
     },
     getEntityStatus: vi.fn(() => null),
     refresh: vi.fn(async () => undefined),
-    initialize: vi.fn(async () => undefined),
+    initialize: mockTaskStatusState.initialize,
     setEntityHasNote: vi.fn(),
     markComplete: vi.fn(async () => true),
     markIgnored: vi.fn(async () => true),
@@ -294,7 +310,7 @@ const vuetify = createVuetify({ components, directives })
 function mountProjectDetailView() {
   return mount(ProjectDetailView, {
     global: {
-      plugins: [vuetify],
+      plugins: [vuetify, createPinia()],
       stubs: {
         VTabs: { template: '<div><slot /></div>' },
         VTab: { template: '<button type="button"><slot /></button>' },
@@ -302,6 +318,11 @@ function mountProjectDetailView() {
         VWindowItem: { template: '<div><slot /></div>' },
         VNavigationDrawer: { template: '<aside data-testid="navigation-drawer"><slot /></aside>' },
         VProgressCircular: { template: '<div data-testid="progress-circular" />' },
+        AdvisorDrawer: {
+          name: 'AdvisorDrawer',
+          props: ['modelValue', 'hasUnsavedChanges'],
+          template: '<div data-testid="advisor-drawer" />',
+        },
         EntityListCard: {
           name: 'EntityListCard',
           props: ['projectName', 'entityToEdit', 'entityEditFocus'],
@@ -359,6 +380,12 @@ describe('ProjectDetailView', () => {
     window.localStorage.setItem('shapeshifter.graph.colorBy.arbodat', 'type')
     mockProjectState.selectedProjectRef.value = { metadata: {}, options: {} }
     mockTaskStatusState.error = null
+    mockTaskStatusState.initialize.mockClear()
+    mockRouter.push.mockClear()
+    mockGraphState.startSession.mockReset()
+    mockAdvisorState.getStatus.mockReset()
+    mockAdvisorState.getStatus.mockResolvedValue({ enabled: false })
+    mockHasUnsavedChanges.value = false
     mockGraphState.validate.mockReset()
     mockProjectState.refreshProject.mockReset()
     mockProjectState.getRawYaml.mockReset()
@@ -595,5 +622,74 @@ describe('ProjectDetailView', () => {
     expect(vm.drawerNoteContent).toBe('')
     expect(vm.drawerOriginalNoteContent).toBe('')
     expect(vm.drawerNoteHasChanges).toBe(false)
+  })
+
+  it('hides the Advisor when it is not enabled', async () => {
+    const wrapper = mountProjectDetailView()
+    await flushPromises()
+
+    expect(mockAdvisorState.getStatus).toHaveBeenCalledWith('arbodat')
+    expect(wrapper.find('[data-testid="advisor-button"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="advisor-drawer"]').exists()).toBe(false)
+  })
+
+  it('opens either the Advisor or the entity details, not both', async () => {
+    mockAdvisorState.getStatus.mockResolvedValue({ enabled: true })
+    const wrapper = mountProjectDetailView()
+    await flushPromises()
+    const advisor = wrapper.getComponent({ name: 'AdvisorDrawer' })
+    expect(advisor.props('modelValue')).toBe(false)
+
+    await wrapper.get('[data-testid="advisor-button"]').trigger('click')
+    expect(advisor.props('modelValue')).toBe(true)
+
+    await mockGraphState.capturedOptions.onNodeClick('analysis_entity')
+    await flushPromises()
+    expect((wrapper.vm as any).showDetailsDrawer).toBe(true)
+    expect(advisor.props('modelValue')).toBe(false)
+
+    await wrapper.get('[data-testid="advisor-button"]').trigger('click')
+    expect((wrapper.vm as any).showDetailsDrawer).toBe(false)
+    expect(advisor.props('modelValue')).toBe(true)
+  })
+
+  it.each([
+    ['nothing', false, false, false],
+    ['the project', true, false, true],
+    ['the YAML tab', false, true, true],
+  ])('tells the Advisor about unsaved changes in %s', async (_name, inProject, inYaml, expected) => {
+    mockAdvisorState.getStatus.mockResolvedValue({ enabled: true })
+    mockHasUnsavedChanges.value = inProject
+    const wrapper = mountProjectDetailView()
+    await flushPromises()
+    ;(wrapper.vm as any).yamlHasChanges = inYaml
+    await nextTick()
+
+    expect(wrapper.getComponent({ name: 'AdvisorDrawer' }).props('hasUnsavedChanges')).toBe(expected)
+  })
+
+  it.each([403, 404])('stays open for a user who cannot edit the project (%s)', async (status) => {
+    mockGraphState.startSession.mockRejectedValue(
+      Object.assign(new Error('Refused'), { isAxiosError: true, response: { status } })
+    )
+
+    const wrapper = mountProjectDetailView()
+    await flushPromises()
+
+    expect(mockGraphState.startSession).toHaveBeenCalledWith('arbodat')
+    expect(mockRouter.push).not.toHaveBeenCalled()
+    expect(mockTaskStatusState.initialize).toHaveBeenCalledWith('arbodat')
+    expect(wrapper.get('h1').text()).toBe('arbodat')
+  })
+
+  it('returns to the project list when the edit session fails for another reason', async () => {
+    mockGraphState.startSession.mockRejectedValue(
+      Object.assign(new Error('Server error'), { isAxiosError: true, response: { status: 500 } })
+    )
+
+    mountProjectDetailView()
+    await flushPromises()
+
+    expect(mockRouter.push).toHaveBeenCalledWith({ name: 'projects' })
   })
 })

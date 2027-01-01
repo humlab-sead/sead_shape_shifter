@@ -99,6 +99,14 @@ class Settings(BaseSettings):
     # Maximum affected source rows browsable in one Link Troubleshooter result set.
     LINK_TROUBLESHOOT_BROWSE_ROW_CAP: int = Field(default=25_000, ge=1, le=25_000)
 
+    # AI Project Advisor. The Advisor is off until both the URL and the model are set.
+    ADVISOR_BASE_URL: str | None = None  # OpenAI-compatible endpoint, including the version path, such as http://host:port/v1
+    ADVISOR_MODEL: str | None = None
+    ADVISOR_API_KEY: SecretStr | None = None
+    ADVISOR_REASONING_EFFORT: Literal["none", "low", "medium", "high", "max"] = "low"
+    ADVISOR_MAX_CONCURRENT_QUESTIONS: int = Field(default=2, ge=1)
+    ADVISOR_TIMEOUT_SECONDS: int = Field(default=180, ge=1)
+
     # Data source policy
     DATA_SOURCE_ALLOWED_ENV_VAR_PREFIXES: str = Field(default="SEAD_,SHAPE_SHIFTER_")
 
@@ -283,6 +291,17 @@ class Settings(BaseSettings):
         """Return the Authority Service token, or None when it is unset or blank."""
         token: str = self.AUTHORITY_SERVICE_TOKEN.get_secret_value().strip() if self.AUTHORITY_SERVICE_TOKEN else ""
         return token or None
+
+    @property
+    def advisor_enabled(self) -> bool:
+        """Return whether both the Advisor's model URL and model name are set and not blank."""
+        return all(value and value.strip() for value in (self.ADVISOR_BASE_URL, self.ADVISOR_MODEL))
+
+    @property
+    def advisor_api_key(self) -> str | None:
+        """Return the key for the Advisor's model server, or None when it is unset or blank."""
+        key: str = self.ADVISOR_API_KEY.get_secret_value().strip() if self.ADVISOR_API_KEY else ""
+        return key or None
 
     @property
     def reconciliation_service_url(self) -> str:

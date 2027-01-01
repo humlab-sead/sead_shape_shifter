@@ -2,7 +2,7 @@
 
 ## Status
 
-- **Proposed change request — draft for review.**
+- Proposed future change
 - **Scope:** A small, narrowly scoped prototype that exports SEAD data as Linked Art, using Shape Shifter transformations and a registered output dispatcher (the pluggable component that writes results to a destination).
 - **Goal:** Decide whether valid Linked Art output can be produced without changing Shape Shifter's relational transformation model — the rule that data is transformed table by table, with links expressed as foreign keys.
 - **Decision requested:** Approve the prototype and its architectural constraints. Whether to support it in production is a separate decision, taken after the results are known.
@@ -44,12 +44,12 @@ The decision is whether the chosen Linked Art target can be described as relatio
 
 Verified by read-only inspection of the repository's `main` branch on 2026-10-28:
 
-- [ShapeShifter.store()](../../../src/normalizer.py) selects a registered dispatcher and passes it the project and the normalized `TableStore`.
-- [Dispatchers](../../../src/dispatch.py) already supports CSV folders, zipped CSV, Excel and database output. Its `dispatch(target, data)` contract is a good candidate for Linked Art file output. The inspected registrations contain no Linked Art exporter.
-- [TableStore](../../../src/table_store.py) holds named pandas DataFrames, one table per name. The proposed intermediate representation therefore fits the current result container.
-- [TargetModel and EntitySpec](../../../src/target_model/models.py) describe entities, columns, uniqueness and foreign keys. They forbid undeclared fields, and they provide no way to declare Linked Art classes, properties or embedded structures.
-- The [ingester protocol](../../../backend/app/ingesters/protocol.py) accepts normalized table input, but its base configuration requires database connection fields. The existing dispatcher is the closer fit for a file-only export.
-- The [agent guide](../../../AGENTS.md) fixes the Core stage order and keeps three things separate: local `system_id` links, business keys and target ID columns. These contracts must be preserved.
+- [ShapeShifter.store()](../../../../src/normalizer.py) selects a registered dispatcher and passes it the project and the normalized `TableStore`.
+- [Dispatchers](../../../../src/dispatch.py) already supports CSV folders, zipped CSV, Excel and database output. Its `dispatch(target, data)` contract is a good candidate for Linked Art file output. The inspected registrations contain no Linked Art exporter.
+- [TableStore](../../../../src/table_store.py) holds named pandas DataFrames, one table per name. The proposed intermediate representation therefore fits the current result container.
+- [TargetModel and EntitySpec](../../../../src/target_model/models.py) describe entities, columns, uniqueness and foreign keys. They forbid undeclared fields, and they provide no way to declare Linked Art classes, properties or embedded structures.
+- The [ingester protocol](../../../../backend/app/ingesters/protocol.py) accepts normalized table input, but its base configuration requires database connection fields. The existing dispatcher is the closer fit for a file-only export.
+- The [agent guide](../../../../AGENTS.md) fixes the Core stage order and keeps three things separate: local `system_id` links, business keys and target ID columns. These contracts must be preserved.
 
 **Not yet demonstrated:** Three things remain unproven. First, that the selected SEAD scientific mapping can be expressed with existing transformations. Second, that existing callers can expose a new dispatcher without extra integration changes. Third, that the prototype can handle production data volumes. These are feasibility questions, not claims about shipped behavior. The inspection did not run the pipeline or the tests.
 
@@ -173,4 +173,4 @@ Approve a small, narrowly scoped feasibility prototype for a Linked Art target e
 3. [Reference Structure](https://linked.art/api/1.0/shared/reference/): references between published resources.
 4. [Objects: Physical Characteristics](https://linked.art/model/object/physical/): dimensions and measurement context.
 
-Repository placement: `docs/proposals/LINKED_ART_EXPORT/LINKED_ART_EXPORT.md`. Its row in the proposals index at `docs/proposals/README.md` lists this change request under Open Proposals. This drafting work did not modify the remote branch.
+Repository placement: `docs/proposals/future/LINKED_ART_EXPORT/LINKED_ART_EXPORT.md`. Its row in the proposals index at `docs/proposals/README.md` lists this change request under Open Proposals. This drafting work did not modify the remote branch.

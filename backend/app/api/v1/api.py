@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 
 from backend.app.api.v1.endpoints import (
+    advisor,
     columns,
     data_providers,
     data_sources,
@@ -44,6 +45,7 @@ api_router.include_router(directives.router, tags=["directives"])
 api_router.include_router(validation.router, tags=["validation"])
 api_router.include_router(link_troubleshooter.router, tags=["link-troubleshooter"])
 api_router.include_router(integrity_troubleshooter.router, tags=["integrity-troubleshooter"])
+api_router.include_router(advisor.router, tags=["advisor"])
 api_router.include_router(tasks.router, tags=["tasks"])
 api_router.include_router(data_sources.router, tags=["data-sources"])
 api_router.include_router(data_providers.router, tags=["data-providers"])

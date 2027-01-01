@@ -322,12 +322,65 @@ The sidebar provides access to top-level pages:
 
 ## Header Actions
 
-| Button       | Purpose                                           |
-|--------------|---------------------------------------------------|
-| Execute      | Run the normalization workflow and produce output |
-| Backups      | View and restore earlier project versions         |
-| Refresh      | Reload project state from disk                    |
-| Save Changes | Save current edits                                |
+| Button       | Purpose                                                           |
+|--------------|-------------------------------------------------------------------|
+| Advisor      | Ask questions about the project; shown only when it is turned on  |
+| Execute      | Run the normalization workflow and produce output                 |
+| Backups      | View and restore earlier project versions                         |
+| Refresh      | Reload project state from disk                                    |
+| Save Changes | Save current edits                                                |
+
+---
+
+## Ask the Advisor
+
+The **Advisor** is a chat that answers questions about the open project. Use it when a validation message is
+unclear, or when you want to know how an entity is set up and what it links to. You need only read access to the
+project. The button is shown only when your administrator has turned the Advisor on.
+
+1. Select **Advisor** in the project header. The chat opens on the right and stays open when you change tabs.
+2. Type a question and press **Enter**, or select **Send**. Press **Shift+Enter** for a new line.
+3. Read the answer and its **Sources**.
+4. Ask a follow-up question, or select **New chat** to start again.
+
+Name the entity, or quote the message that you are asking about. For example:
+
+- "What does `sample` link to, and through which columns?"
+- "Why does the entity `sample` fail validation?"
+- "Does this project match its target model?"
+- "Run a full data check of `sample`." Without the word "full", the Advisor checks only a sample of the rows.
+
+The Advisor can be wrong. Check important answers, for example by running validation yourself.
+
+### What the Sources Mean
+
+**Sources** lists what the Advisor looked at to answer that question. Shape Shifter writes the list, not the
+language model. It shows what was read, not that the answer is correct.
+
+| Source                                           | Meaning                                                                                      |
+|--------------------------------------------------|----------------------------------------------------------------------------------------------|
+| Read project overview                            | The Advisor read the names, types, and dependencies of the entities                          |
+| Read `sample`: saved configuration               | The Advisor read the saved settings of this entity                                           |
+| Checked `sample`: data checks, sample mode       | The check ran while the Advisor was answering, on a sample of the rows                       |
+| Checked `sample`: data checks, complete mode     | The check ran on all rows                                                                    |
+| Could not check the project: target model checks | The check did not run, so the project has not passed it. For example, no target model is set |
+
+An answer without sources means that the Advisor did not look at the project again for that question.
+
+### What to Know Before You Ask
+
+- The Advisor sees only the saved version of the project. Save your changes first if you want to ask about them.
+- It cannot change the project. You make the changes yourself.
+- It reads settings and check results. It does not see your source files or the preview of an entity.
+- It checks data for one entity at a time. Use the **Validate** tab to check the data of the whole project.
+- Your question, and the parts of the project needed to answer it, are sent to the language model server that your
+  administrator has chosen.
+- Other users cannot see your conversation. It is cleared when you open another project or reload the page, and
+  removed from the server two hours after your last question or when the server restarts.
+- Select **Cancel** to stop a question. A question that is cancelled or fails returns to the input field, so that
+  you can change it and send it again.
+- If the Advisor needs too many steps or too much time, ask about one entity at a time.
+- If the conversation is too long for the language model, select **New chat**. Your question stays in the input field.
 
 ---
 

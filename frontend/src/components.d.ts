@@ -7,6 +7,7 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    AdvisorDrawer: typeof import('./components/advisor/AdvisorDrawer.vue')['default']
     AppendEditor: typeof import('./components/entities/AppendEditor.vue')['default']
     BranchEditor: typeof import('./components/entities/BranchEditor.vue')['default']
     CircularDependencyAlert: typeof import('./components/dependencies/CircularDependencyAlert.vue')['default']

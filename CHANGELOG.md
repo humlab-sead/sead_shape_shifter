@@ -1,3 +1,17 @@
+# [2.20.0](https://github.com/humlab-sead/sead_shape_shifter/compare/v2.19.0...v2.20.0) (2026-12-31)
+
+
+### Bug Fixes
+
+* **target-model:** align nullability with SEAD ([d88c9dd](https://github.com/humlab-sead/sead_shape_shifter/commit/d88c9dd2091b91ba240c9800124d75878a08da67))
+* **target-model:** apply SEAD backlog decisions ([04b2c47](https://github.com/humlab-sead/sead_shape_shifter/commit/04b2c47e9880f44cfd1f8af4cb5c747d5fbfbce0))
+* **reconciliation:** separate preview metadata from source columns ([aa7e5d4](https://github.com/humlab-sead/sead_shape_shifter/commit/aa7e5d4e93c25f9d81c73b7e80dbb17c366c368a))
+
+
+### Features
+
+* **reconciliation:** show translated candidate provenance ([c9051ce](https://github.com/humlab-sead/sead_shape_shifter/commit/c9051cedbbc6c22d8e990a179efae28ea42f6c82))
+
 # [2.19.0](https://github.com/humlab-sead/sead_shape_shifter/compare/v2.18.0...v2.19.0) (2026-12-29)
 
 
