@@ -23,6 +23,32 @@ class TestCsvLoader:
         assert result.to_dict(orient="records") == [{"id": 1, "name": "Alice"}]
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("options", "expected_columns"),
+        [({}, ["sample_name"]), ({"sanitize_header": True}, ["sample_name"]), ({"sanitize_header": False}, ["Sample Name"])],
+    )
+    async def test_sanitize_header_controls_column_names(self, tmp_path, options, expected_columns):
+        """Column names are cleaned unless sanitize_header is false."""
+        path = tmp_path / "samples.csv"
+        path.write_text("Sample Name\nA1\n", encoding="utf-8")
+
+        result = await CsvLoader().load_file({"filename": str(path), **options})
+
+        assert list(result.columns) == expected_columns
+
+    @pytest.mark.asyncio
+    async def test_connection_ignores_shape_shifter_options(self, tmp_path):
+        """Options that only Shape Shifter uses are not passed on to pandas."""
+        path = tmp_path / "samples.csv"
+        path.write_text("id;name\n1;Alice\n", encoding="utf-8")
+        options = {"filename": str(path), "location": "local", "sanitize_header": False, "sep": ";"}
+
+        result = await CsvLoader(data_source=DataSourceConfig(name="samples", cfg={"driver": "csv", "options": options})).test_connection()
+
+        assert result.success, result.message
+        assert result.metadata["columns"] == ["id", "name"]
+
+    @pytest.mark.asyncio
     async def test_connection_success(self):
         """Should successfully test connection to existing CSV file."""
         # Create a temporary CSV file

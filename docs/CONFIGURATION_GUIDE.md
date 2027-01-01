@@ -283,12 +283,11 @@ site:
 | `location` | See below | `local` for the project folder, `global` for the shared data folder |
 | `delimiter` or `sep` | `,` | The character between columns. For a tab, also in `type: tsv`, write `"\t"` |
 | `encoding` | `utf-8` | For example `latin-1` |
+| `sanitize_header` | `true` | `false` keeps the column names as they are in the file |
 
 Other options are passed on to the pandas function `read_csv`.
 
 **Use the cleaned column names.** Headers in CSV and Excel files are changed to lowercase with underscores, and special characters are replaced or removed: `Site Code` becomes `site_code`, `2nd` becomes `col_2nd`, and an empty header becomes `unnamed_` and its position. Use these names in `columns`. A name that is not in the file is left out with a warning in the log, and data validation reports `COLUMN_NOT_FOUND`.
-
-Do not set `sanitize_header` for a CSV file. It is not supported for this type and stops the run.
 
 **File location.** In the editor, a file without `location` is looked for in the shared data folder. The command-line tool looks for `local` files in the project folder and reads all other names relative to the current directory. See [Where Files May Be Read From](#where-files-may-be-read-from).
 
