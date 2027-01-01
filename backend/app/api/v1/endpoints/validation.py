@@ -2,7 +2,7 @@
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from loguru import logger
 
 from backend.app.authorization.dependencies import require_project
@@ -11,6 +11,8 @@ from backend.app.models.fix import FixResult, FixSuggestion
 from backend.app.models.project import Project
 from backend.app.models.validation import (
     DATA_VALIDATOR_KEYS,
+    DEFAULT_SAMPLE_SIZE,
+    MAX_SAMPLE_SIZE,
     DataValidationMode,
     DataValidatorKey,
     ValidationError,
@@ -60,6 +62,9 @@ async def validate_project_data(
     entity_names: list[str] | None = None,
     validation_mode: DataValidationMode = DataValidationMode.COMPLETE,
     validators: str | None = None,
+    sample_size: int = Query(
+        default=DEFAULT_SAMPLE_SIZE, ge=1, le=MAX_SAMPLE_SIZE, description="Largest number of rows read for each entity in SAMPLE mode"
+    ),
 ) -> ValidationResult:
     """
     Run data-aware validation on project.
@@ -72,15 +77,16 @@ async def validate_project_data(
 
     Args:
         name: Project name
-        entity_names: Optional list of entity names to validate (None = all entities)
+        entity_names: Optional list of entity names to validate, sent as the JSON request body (None = all entities)
         validation_mode: Validation mode (default: COMPLETE):
             - COMPLETE: Full validation using complete normalized dataset (slower but comprehensive)
-            - SAMPLE: Fast validation using preview samples (up to 1000 rows per entity); foreign-key
+            - SAMPLE: Fast validation using preview samples (up to ``sample_size`` rows per entity); foreign-key
               warnings from sample data can name values that exist outside the sample
             - SINGLE_PASS: Full validation from one project-wide normalization pass; entities that
               cannot be produced are reported individually and only their dependents are skipped
         validators: Optional comma-separated selectable checks to run. Omit to run every
             selectable check. An empty string runs none of them. Foreign-key checks always run.
+        sample_size: Largest number of rows read for each entity in SAMPLE mode. Ignored in the other modes.
 
     Returns:
         Validation result with data-specific errors and warnings
@@ -94,6 +100,7 @@ async def validate_project_data(
         entity_names,
         validation_mode=validation_mode,
         validators=_parse_validator_keys(validators),
+        sample_size=sample_size,
     )
 
     logger.info(

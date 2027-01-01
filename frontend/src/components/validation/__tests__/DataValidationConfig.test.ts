@@ -65,6 +65,36 @@ describe('DataValidationConfig', () => {
     expect(wrapper.emitted('run')?.[0]?.[0]).toMatchObject({ validators: [] })
   })
 
+  it('offers a sample size only for sample data and sends it with the run request', async () => {
+    const wrapper = mountConfig()
+    expect(wrapper.text()).not.toContain('Sample Size')
+
+    await wrapper.find('input[type="radio"][value="sample"]').setValue()
+    expect(wrapper.text()).toContain('Sample Size')
+    await wrapper.find('form').trigger('submit')
+    await wrapper.find('input[type="number"]').setValue('250')
+    await wrapper.find('form').trigger('submit')
+
+    expect(wrapper.emitted('run')?.map(([config]) => config)).toEqual([
+      expect.objectContaining({ validationMode: 'sample', sampleSize: 1000 }),
+      expect.objectContaining({ validationMode: 'sample', sampleSize: 250 }),
+    ])
+  })
+
+  it.each([
+    ['', 1000],
+    ['3', 10],
+    ['99999', 10000],
+  ])('sends a sample size within the limits when the field holds "%s"', async (entered, expected) => {
+    const wrapper = mountConfig()
+    await wrapper.find('input[type="radio"][value="sample"]').setValue()
+
+    await wrapper.find('input[type="number"]').setValue(entered)
+    await wrapper.find('form').trigger('submit')
+
+    expect(wrapper.emitted('run')?.[0]?.[0]).toMatchObject({ sampleSize: expected })
+  })
+
   it('restores every check on reset', async () => {
     const wrapper = mountConfig()
 

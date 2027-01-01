@@ -7,25 +7,27 @@
             <v-icon class="mr-3" size="large" color="primary">mdi-book-open-variant</v-icon>
             <span class="text-h5">User Guide</span>
             <v-spacer />
-            <!-- Quick navigation -->
-            <v-chip-group v-if="showQuickSections" v-model="selectedSection" mandatory class="mr-2">
-              <v-chip
-                v-for="section in sections"
-                :key="section.id"
-                :value="section.id"
-                variant="outlined"
-                size="small"
-                @click="scrollToSection(section.id)"
-              >
-                {{ section.title }}
-              </v-chip>
-            </v-chip-group>
             <!-- External link -->
             <v-btn :href="githubDocHref" target="_blank" rel="noopener noreferrer" variant="outlined" size="small">
               <v-icon start size="small">mdi-open-in-new</v-icon>
               View on GitHub
             </v-btn>
           </v-card-title>
+
+          <!-- Chapter shortcuts wrap onto more rows, so they never make the page wider than the window. -->
+          <v-chip-group v-if="showQuickSections" v-model="selectedSection" column mandatory class="px-4 pb-3">
+            <v-chip
+              v-for="section in sections"
+              :key="section.id"
+              :value="section.id"
+              variant="outlined"
+              size="small"
+              data-testid="chapter-shortcut"
+              @click="scrollToSection(section.id)"
+            >
+              {{ section.title }}
+            </v-chip>
+          </v-chip-group>
 
           <v-divider />
 
@@ -63,34 +65,24 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useHelp } from '@/composables'
+import { getHelpChapters } from '@/composables/useHelp'
 
-// Quick navigation sections
-const sections = [
-  { id: '1-introduction', title: 'Introduction' },
-  { id: '2-getting-started', title: 'Getting Started' },
-  { id: '3-project-workspace', title: 'Workspace' },
-  { id: '4-managing-entities', title: 'Entities' },
-  { id: '5-validation', title: 'Validation' },
-  { id: '6-reconciliation-and-dispatch', title: 'Reconcile / Dispatch' },
-  { id: '7-execute-workflow', title: 'Execute' },
-  { id: '8-tips--best-practices', title: 'Best Practices' },
-  { id: '9-troubleshooting', title: 'Troubleshooting' },
-  { id: '10-faq', title: 'FAQ' },
-]
-
-const selectedSection = ref('1-introduction')
 const contentRef = ref<HTMLElement | null>(null)
 const route = useRoute()
 const router = useRouter()
 
 const { renderedContent, loading, error, loadHelp } = useHelp()
 
+// Read from the guide itself, so the shortcuts follow its chapter numbers and titles.
+const sections = computed(() => getHelpChapters(renderedContent.value))
+const selectedSection = ref('')
+
 const currentDoc = computed(() => {
   const doc = route.query.doc
   return typeof doc === 'string' && doc ? doc : 'USER_GUIDE'
 })
 
-const showQuickSections = computed(() => currentDoc.value === 'USER_GUIDE')
+const showQuickSections = computed(() => currentDoc.value === 'USER_GUIDE' && !loading.value && !error.value)
 
 const githubDocHref = computed(
   () => `https://github.com/humlab-sead/sead_shape_shifter/blob/main/docs/${currentDoc.value}.md`
@@ -116,7 +108,7 @@ watch(
     }
 
     if (!hash && docPath === 'USER_GUIDE') {
-      selectedSection.value = '1-introduction'
+      selectedSection.value = sections.value[0]?.id ?? ''
     }
   },
   { immediate: true }
@@ -178,6 +170,11 @@ function handleContentClick(event: MouseEvent) {
   margin: 0 auto;
   line-height: 1.7;
   font-size: 15px;
+}
+
+/* Stop below the fixed app bar when a shortcut or link scrolls to a heading. */
+.markdown-content :deep(:is(h1, h2, h3, h4)) {
+  scroll-margin-top: calc(var(--v-layout-top, 0px) + 8px);
 }
 
 .markdown-content :deep(h1) {

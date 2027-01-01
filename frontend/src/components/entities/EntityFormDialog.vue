@@ -714,6 +714,17 @@
                         <span class="text-caption text-medium-emphasis ml-2"> Values loaded from file (editable) </span>
                       </div>
 
+                      <v-alert
+                        v-if="mode === 'edit' && fixedValuesConverted"
+                        type="info"
+                        variant="tonal"
+                        density="compact"
+                        class="mb-2"
+                      >
+                        Some stored values have been converted to the types of their columns. Save to store the
+                        converted values.
+                      </v-alert>
+
                       <!-- Loading Indicator for External Values -->
                       <v-alert v-if="loadingExternalValues" type="info" variant="tonal" density="compact" class="mb-2">
                         <div class="d-flex align-center">
@@ -753,6 +764,7 @@
                         :columns="fixedValuesColumns"
                         :public-id="formData.public_id"
                         height="400px"
+                        @values-converted="fixedValuesConverted = true"
                       />
                       <v-alert v-else type="info" variant="tonal" density="compact" class="mb-2">
                         <v-alert-title>No Columns Defined</v-alert-title>
@@ -893,7 +905,7 @@
                   :reference-entities="completedCacheEntities"
                   :reference-suggestions="referenceSuggestions"
                   :is-entity-saved="mode === 'edit'"
-                  :has-unsaved-changes="hasPendingChanges"
+                  :has-unsaved-changes="hasUnsavedValues"
                   @update:model-value="handleForeignKeysUpdate"
                 />
               </v-window-item>
@@ -1446,6 +1458,10 @@ const externalValuesDirective = ref<string | null>(null)
 const materializedConfig = ref<Record<string, any> | null>(null)
 const initialFormSnapshot = ref<string | null>(null)
 const hasPendingChanges = ref(false)
+// The grid converts stored values to the column types. It can do so before the form records its unchanged
+// state, and then hasPendingChanges does not show that the stored values differ.
+const fixedValuesConverted = ref(false)
+const hasUnsavedValues = computed(() => hasPendingChanges.value || fixedValuesConverted.value)
 const suppressFixedSchemaRemap = ref(false)
 // Backend `fixed_schema` metadata loaded for the current fixed entity, if any.
 // It is retained for identity/key roles and order provenance, but never used as
@@ -3751,7 +3767,7 @@ const isSaveDisabled = computed(() => {
   if (props.mode === 'edit') {
     // Never submit a positional save while external values cannot be mapped.
     if (fixedValuesLayoutError.value) return true
-    return !hasPendingChanges.value && !sqlColumnSyncPending.value
+    return !hasUnsavedValues.value && !sqlColumnSyncPending.value
   }
   return false
 })
@@ -3846,6 +3862,7 @@ async function handleSubmit() {
 
       // Keep dialog open after saving in edit mode
       syncDetectedSqlColumnsToFormData()
+      fixedValuesConverted.value = false
       captureInitialSnapshot()
 
       // Rows are saved but mapping changes remain pending: report a partial save
@@ -3943,6 +3960,7 @@ async function handleSubmitAndClose() {
     syncDetectedSqlColumnsToFormData()
 
     if (props.mode === 'edit') {
+      fixedValuesConverted.value = false
       captureInitialSnapshot()
     }
 
@@ -3970,7 +3988,7 @@ function handleCancel() {
 }
 
 function handleClose() {
-  if (props.mode === 'edit' && (hasPendingChanges.value || sqlColumnSyncPending.value)) {
+  if (props.mode === 'edit' && (hasUnsavedValues.value || sqlColumnSyncPending.value)) {
     const shouldDiscard = window.confirm('You have unsaved changes. Close without saving?')
     if (!shouldDiscard) return
   }
@@ -4000,7 +4018,7 @@ function handleMaterialized() {
       .then(async (freshEntity) => {
         entityStore.syncCachedEntity(freshEntity, props.projectName)
         currentEntity.value = freshEntity
-        formData.value = buildFormDataFromEntity(freshEntity)
+        loadFormData(freshEntity)
         await loadExternalValuesIfNeeded(freshEntity)
         yamlContent.value = formDataToYaml()
         await refreshFormValidity()
@@ -4032,7 +4050,7 @@ function handleUnmaterialized(unmaterializedEntities: string[]) {
       .then(async (freshEntity) => {
         entityStore.syncCachedEntity(freshEntity, props.projectName)
         currentEntity.value = freshEntity
-        formData.value = buildFormDataFromEntity(freshEntity)
+        loadFormData(freshEntity)
         await loadExternalValuesIfNeeded(freshEntity)
         yamlContent.value = formDataToYaml()
         await refreshFormValidity()
@@ -4055,6 +4073,12 @@ function handleUnmaterialized(unmaterializedEntities: string[]) {
   if (unmaterializedEntities.length > 1) {
     debugEntityForm(`Unmaterialized ${unmaterializedEntities.length} entities:`, unmaterializedEntities)
   }
+}
+
+/** Fills the form from a stored entity. The grid reports again if it has to convert the new values. */
+function loadFormData(entity: EntityResponse) {
+  fixedValuesConverted.value = false
+  formData.value = buildFormDataFromEntity(entity)
 }
 
 function buildFormDataFromEntity(entity: EntityResponse): FormData {
@@ -4474,7 +4498,7 @@ watch(
           debugEntityForm('[EntityFormDialog] Using entity from props (reactive store):', entityName)
           currentEntity.value = props.entity
           suppressFixedSchemaRemap.value = true
-          formData.value = buildFormDataFromEntity(props.entity)
+          loadFormData(props.entity)
           yamlContent.value = formDataToYaml()
 
           // Load external values if entity has @load: directive
@@ -4497,7 +4521,7 @@ watch(
             debugEntityForm('[EntityFormDialog] API response received for:', freshEntity.name)
             currentEntity.value = freshEntity
             suppressFixedSchemaRemap.value = true
-            formData.value = buildFormDataFromEntity(freshEntity)
+            loadFormData(freshEntity)
             yamlContent.value = formDataToYaml()
 
             // Load external values if entity has @load: directive

@@ -52,16 +52,6 @@
               Refresh
               <v-tooltip activator="parent">Reload project from disk (force refresh cache)</v-tooltip>
             </v-btn>
-            <v-btn
-              variant="outlined"
-              color="success"
-              prepend-icon="mdi-content-save"
-              :disabled="!hasUnsavedChanges"
-              @click="handleSave"
-            >
-              Save Changes
-              <v-tooltip activator="parent">Save changes to the project configuration</v-tooltip>
-            </v-btn>
           </div>
         </div>
       </v-col>
@@ -93,8 +83,8 @@
         <v-alert v-if="loadWarnings.length > 0" type="warning" variant="tonal" class="mb-4">
           <v-alert-title>Load-Time Normalizations Detected</v-alert-title>
           <div class="text-body-2 mb-2">
-            Coercible fixed-entity values were normalized in memory while loading. Save the project to persist these
-            changes.
+            These fixed values were converted while the project was loaded. The project file still has the old values.
+            They are replaced the next time you open and save the entity named below.
           </div>
           <ul class="pl-4 mb-0">
             <li v-for="warning in loadWarnings" :key="warning">{{ warning }}</li>
@@ -968,11 +958,7 @@
     />
 
     <!-- AI Project Advisor -->
-    <advisor-drawer
-      v-if="advisorEnabled"
-      v-model="showAdvisor"
-      :has-unsaved-changes="hasUnsavedChanges || yamlHasChanges"
-    />
+    <advisor-drawer v-if="advisorEnabled" v-model="showAdvisor" :has-unsaved-changes="yamlHasChanges" />
 
     <!-- Execute Dialog -->
     <execute-dialog v-model="showExecuteDialog" :project-name="projectName" @executed="handleExecuted" />
@@ -1061,14 +1047,12 @@ const {
   selectedProject,
   loading: projectLoading,
   error: projectError,
-  hasUnsavedChanges,
   backups,
   select,
   refresh,
   clearError,
   fetchBackups,
   restore,
-  markAsChanged,
 } = useProjects({ autoFetch: false })
 
 const {
@@ -1101,7 +1085,7 @@ const {
 })
 
 // Session management
-const { startSession, saveWithVersionCheck, hasActiveSession } = useSession()
+const { startSession } = useSession()
 
 // Entity preview
 const { previewEntity } = useEntityPreview()
@@ -1599,7 +1583,7 @@ async function handleDataValidate(config?: any) {
     const entityNames = config?.entities
     const validationMode = config?.validationMode || 'complete'
     const validators = Array.isArray(config?.validators) ? config.validators : undefined
-    const result = await validateData(projectName.value, entityNames, validationMode, validators)
+    const result = await validateData(projectName.value, entityNames, validationMode, validators, config?.sampleSize)
     // Refresh task status after validation
     await taskStatusStore.refresh()
     showValidationOutcome(result, 'Data validation passed')
@@ -1681,33 +1665,6 @@ function handleCancelPreview() {
 function handleExecuted(result: any) {
   successMessage.value = `Workflow executed successfully: ${result.message}`
   showSuccessSnackbar.value = true
-}
-
-async function handleSave() {
-  if (!selectedProject.value) return
-
-  try {
-    // Start session if not already active
-    if (!hasActiveSession.value) {
-      await startSession(projectName.value)
-    }
-
-    // Save with version check
-    const saved = await saveWithVersionCheck()
-
-    if (saved) {
-      successMessage.value = 'Project saved successfully'
-      showSuccessSnackbar.value = true
-    } else {
-      // Version conflict - show error
-      successMessage.value = 'Save failed: Version conflict detected. Another user modified this project.'
-      showSuccessSnackbar.value = true
-    }
-  } catch (err) {
-    console.error('Failed to save project:', err)
-    successMessage.value = err instanceof Error ? err.message : 'Failed to save project'
-    showSuccessSnackbar.value = true
-  }
 }
 
 async function handleRefresh() {
@@ -1886,7 +1843,6 @@ async function handleContextMenuDuplicate(entityName: string) {
     console.log('[10] Setting success message first...')
     successMessage.value = `Entity "${newName}" created from "${entityName}"`
     showSuccessSnackbar.value = true
-    markAsChanged()
 
     console.log('[11] Waiting for Vue updates to settle...')
     await nextTick()
@@ -2444,9 +2400,6 @@ async function handleSaveQuickEdit() {
     drawerOriginalYamlContent.value = drawerYamlContent.value
     drawerYamlHasChanges.value = false
 
-    // Mark project as changed
-    markAsChanged()
-
     // Refresh dependencies and graph
     await fetchDependencies(projectName.value)
     await nextTick()
@@ -2511,10 +2464,11 @@ async function handleSaveYaml() {
 
   yamlSaving.value = true
   yamlError.value = null
+  const savedContent = rawYamlContent.value
   try {
-    await api.projects.updateRawYaml(projectName.value, rawYamlContent.value)
-    originalYamlContent.value = rawYamlContent.value
-    yamlHasChanges.value = false
+    await api.projects.updateRawYaml(projectName.value, savedContent, originalYamlContent.value)
+    originalYamlContent.value = savedContent
+    yamlHasChanges.value = rawYamlContent.value !== savedContent
 
     // Refresh project to update selected project
     await handleRefresh()
@@ -2525,7 +2479,7 @@ async function handleSaveYaml() {
     // Optionally re-validate
     await handleValidate()
   } catch (err) {
-    yamlError.value = err instanceof Error ? err.message : 'Failed to save YAML'
+    yamlError.value = getErrorMessage(err)
     console.error('Failed to save raw YAML:', err)
   } finally {
     yamlSaving.value = false
@@ -2560,17 +2514,18 @@ async function handleSaveTargetModelYaml() {
 
   targetModelYamlSaving.value = true
   targetModelYamlError.value = null
+  const savedContent = targetModelYamlContent.value
   try {
-    await api.projects.updateTargetModelYaml(projectName.value, targetModelYamlContent.value)
-    originalTargetModelYamlContent.value = targetModelYamlContent.value
-    targetModelYamlHasChanges.value = false
+    await api.projects.updateTargetModelYaml(projectName.value, savedContent, originalTargetModelYamlContent.value)
+    originalTargetModelYamlContent.value = savedContent
+    targetModelYamlHasChanges.value = targetModelYamlContent.value !== savedContent
 
     successMessage.value = 'Target model YAML saved successfully'
     showSuccessSnackbar.value = true
 
     await handleValidate()
   } catch (err) {
-    targetModelYamlError.value = err instanceof Error ? err.message : 'Failed to save target model YAML'
+    targetModelYamlError.value = getErrorMessage(err)
     console.error('Failed to save target model YAML:', err)
   } finally {
     targetModelYamlSaving.value = false

@@ -7,16 +7,14 @@
 2. **`frontend/src/api/sessions.ts`** - Session API client
 3. **`frontend/src/stores/session.ts`** - Pinia session store
 4. **`frontend/src/composables/useSession.ts`** - Session composable
-5. **`frontend/src/components/SessionManager.vue`** - Demo component
-6. **`docs/FRONTEND_SESSION_MANAGEMENT.md`** - Full documentation
+5. **`docs/FRONTEND_SESSION_MANAGEMENT.md`** - Full documentation
 
 ### Files Updated
-1. **`frontend/src/stores/project.ts`** - Added session-aware saving
-2. **`frontend/src/api/client.ts`** - Enabled cookie support
-3. **`frontend/src/api/index.ts`** - Exported sessions API
-4. **`frontend/src/types/index.ts`** - Exported session types
-5. **`frontend/src/stores/index.ts`** - Exported session store
-6. **`frontend/src/composables/index.ts`** - Exported useSession
+1. **`frontend/src/api/client.ts`** - Enabled cookie support
+2. **`frontend/src/api/index.ts`** - Exported sessions API
+3. **`frontend/src/types/index.ts`** - Exported session types
+4. **`frontend/src/stores/index.ts`** - Exported session store
+5. **`frontend/src/composables/index.ts`** - Exported useSession
 
 ## Quick Start
 
@@ -30,8 +28,6 @@ const projectStore = useProjectStore()
 const { 
   startSession, 
   endSession, 
-  saveWithVersionCheck,
-  isModified,
   concurrentEditWarning 
 } = useSession()
 
@@ -46,19 +42,7 @@ onUnmounted(async () => {
 </script>
 ```
 
-### 2. Save with Conflict Detection
-```typescript
-try {
-  await saveWithVersionCheck()
-  console.log('Saved successfully')
-} catch (err: any) {
-  if (err.message.includes('modified by another user')) {
-    alert('Conflict! Please reload and merge.')
-  }
-}
-```
-
-### 3. Detect Concurrent Editors
+### 2. Detect Concurrent Editors
 ```vue
 <v-alert v-if="concurrentEditWarning" type="warning">
   {{ concurrentEditWarning }}
@@ -76,7 +60,6 @@ GET    /api/v1/sessions/{name}/active # List active sessions
 
 ## Key Features
 
-✅ **Optimistic Concurrency** - Version-based conflict detection  
 ✅ **Multi-User Support** - Multiple users editing same config  
 ✅ **Auto-Refresh** - 30-second polling for concurrent editors  
 ✅ **Session Timeout** - 30-minute server-side timeout  
@@ -92,12 +75,9 @@ Ready for integration testing ✅
 ## Next Steps
 
 1. **Integrate into existing views** - Add `useSession()` to config editors
-2. **Add conflict resolution UI** - Show merge dialog on 409 errors
-3. **Add session warnings** - Warn before closing unsaved sessions
-4. **Add WebSocket support** - Real-time notifications (future)
+2. **Add WebSocket support** - Real-time notifications (future)
 
 ## Documentation
 
 📖 **Full Guide**: docs/FRONTEND_SESSION_MANAGEMENT.md  
-📖 **Backend Guide**: docs/STATE_MANAGEMENT_IMPLEMENTATION.md  
-🎯 **Demo Component**: [frontend/src/components/SessionManager.vue](../src/components/SessionManager.vue)
+📖 **Backend Guide**: docs/STATE_MANAGEMENT_IMPLEMENTATION.md

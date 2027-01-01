@@ -19,11 +19,6 @@ export interface ProjectCreateRequest {
   entities?: Record<string, unknown>
 }
 
-export interface ProjectUpdateRequest {
-  entities: Record<string, unknown>
-  options: Record<string, unknown>
-}
-
 export interface BackupInfo {
   file_name: string
   created_at: number
@@ -131,17 +126,6 @@ export const projectsApi = {
     return apiRequest<Project>({
       method: 'POST',
       url: '/projects',
-      data,
-    })
-  },
-
-  /**
-   * Update project
-   */
-  update: async (name: string, data: ProjectUpdateRequest): Promise<Project> => {
-    return apiRequest<Project>({
-      method: 'PUT',
-      url: `/projects/${name}`,
       data,
     })
   },
@@ -379,13 +363,15 @@ export const projectsApi = {
   },
 
   /**
-   * Update project with raw YAML content
+   * Update project with raw YAML content.
+   *
+   * The save is refused with status 409 when the file no longer has the text in originalContent.
    */
-  updateRawYaml: async (name: string, yamlContent: string): Promise<Project> => {
+  updateRawYaml: async (name: string, yamlContent: string, originalContent: string | null): Promise<Project> => {
     return apiRequest<Project>({
       method: 'PUT',
       url: `/projects/${name}/raw-yaml`,
-      data: { yaml_content: yamlContent },
+      data: { yaml_content: yamlContent, original_content: originalContent },
     })
   },
 
@@ -400,13 +386,19 @@ export const projectsApi = {
   },
 
   /**
-   * Update the project-local target model file with raw YAML content
+   * Update the project-local target model file with raw YAML content.
+   *
+   * The save is refused with status 409 when the file no longer has the text in originalContent.
    */
-  updateTargetModelYaml: async (name: string, yamlContent: string): Promise<Project> => {
+  updateTargetModelYaml: async (
+    name: string,
+    yamlContent: string,
+    originalContent: string | null
+  ): Promise<Project> => {
     return apiRequest<Project>({
       method: 'PUT',
       url: `/projects/${name}/target-model-yaml`,
-      data: { yaml_content: yamlContent },
+      data: { yaml_content: yamlContent, original_content: originalContent },
     })
   },
 

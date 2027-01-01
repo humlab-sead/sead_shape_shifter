@@ -16,6 +16,7 @@ from backend.app import models as api
 from backend.app.mappers.project_mapper import ProjectMapper
 from backend.app.mappers.validation_mapper import ValidationMapper
 from backend.app.models.validation import (
+    DEFAULT_SAMPLE_SIZE,
     DataValidationStatus,
     DataValidatorKey,
     EntityDataValidationResult,
@@ -69,9 +70,12 @@ class DataFetchStrategy(ABC):
 
 
 class PreviewDataFetchStrategy(DataFetchStrategy):
-    """Strategy for fetching preview sample data."""
+    """Strategy for fetching preview sample data.
 
-    def __init__(self, preview_service: ShapeShiftService, limit: int = 1000) -> None:
+    ``limit`` is the largest number of rows read for each entity.
+    """
+
+    def __init__(self, preview_service: ShapeShiftService, limit: int = DEFAULT_SAMPLE_SIZE) -> None:
         self.preview_service: ShapeShiftService = preview_service
         self.limit: int = limit
         self._preview_issues: dict[tuple[str, str], list[DataValidationIssue]] = {}

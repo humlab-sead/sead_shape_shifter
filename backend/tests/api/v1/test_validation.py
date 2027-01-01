@@ -87,7 +87,7 @@ class TestEntityValidation:
         monkeypatch.setattr(settings, "PROJECTS_DIR", tmp_path)
         captured: dict[str, object] = {}
 
-        async def fake_validate(_self, project_name, entity_names=None, validation_mode=None, validators=None):
+        async def fake_validate(_self, project_name, entity_names=None, validation_mode=None, validators=None, sample_size=None):
             captured["project_name"] = project_name
             captured["validators"] = validators
             return ValidationResult(is_valid=True)
@@ -104,6 +104,43 @@ class TestEntityValidation:
         assert captured["project_name"] == "test_project"
         assert captured["validators"] == ["column_exists", "non_empty_result"]
 
+    async def test_data_validation_forwards_entities_and_sample_size(self, tmp_path, monkeypatch, reset_services, authorized_client):
+        """The entity names in the request body and the sample size reach the validation service."""
+        monkeypatch.setattr(settings, "PROJECTS_DIR", tmp_path)
+        captured: dict[str, object] = {}
+
+        async def fake_validate(_self, _project_name, entity_names=None, **options):
+            captured.update(options, entity_names=entity_names)
+            return ValidationResult(is_valid=True)
+
+        await _create_data_validation_project(authorized_client)
+        monkeypatch.setattr(validation_service.ValidationService, "validate_project_data", fake_validate)
+
+        response = await authorized_client.post(
+            "/api/v1/projects/test_project/validate/data",
+            params={"validation_mode": "sample", "sample_size": 250},
+            json=["sample"],
+        )
+
+        assert response.status_code == 200, response.text
+        assert captured["entity_names"] == ["sample"]
+        assert captured["sample_size"] == 250
+
+    @pytest.mark.parametrize("sample_size", [0, 10001])
+    async def test_data_validation_rejects_a_sample_size_outside_the_limits(
+        self, tmp_path, monkeypatch, reset_services, authorized_client, sample_size
+    ):
+        """A sample size must be between 1 and 10,000 rows."""
+        monkeypatch.setattr(settings, "PROJECTS_DIR", tmp_path)
+        await _create_data_validation_project(authorized_client)
+
+        response = await authorized_client.post(
+            "/api/v1/projects/test_project/validate/data",
+            params={"validation_mode": "sample", "sample_size": sample_size},
+        )
+
+        assert response.status_code == 422
+
     async def test_data_validation_treats_an_empty_check_list_as_none_selected(
         self, tmp_path, monkeypatch, reset_services, authorized_client
     ):
@@ -111,7 +148,7 @@ class TestEntityValidation:
         monkeypatch.setattr(settings, "PROJECTS_DIR", tmp_path)
         captured: dict[str, object] = {}
 
-        async def fake_validate(_self, project_name, entity_names=None, validation_mode=None, validators=None):
+        async def fake_validate(_self, project_name, entity_names=None, validation_mode=None, validators=None, sample_size=None):
             captured["project_name"] = project_name
             captured["validators"] = validators
             return ValidationResult(is_valid=True)

@@ -799,6 +799,11 @@
               "type": "string",
               "description": "Field delimiter",
               "default": ","
+            },
+            "sanitize_header": {
+              "type": "boolean",
+              "description": "Whether to sanitize column headers to be YAML-friendly",
+              "default": true
             }
           },
           "required": [

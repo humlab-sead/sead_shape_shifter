@@ -2003,6 +2003,48 @@ describe('EntityFormDialog', () => {
     })
   })
 
+  it('enables Save when the grid converts stored values while the form is loading', async () => {
+    // The grid is loaded once per page. From the second entity on it converts values during the first
+    // render, before the form records which values are unchanged.
+    const ConvertingGrid = {
+      name: 'FixedValuesGrid',
+      props: ['modelValue', 'columns', 'publicId', 'columnTypes'],
+      emits: ['update:modelValue', 'values-converted'],
+      mounted(this: { $emit: (event: string, ...args: unknown[]) => void }) {
+        this.$emit('update:modelValue', [[1, 53, 'Sampling', '2026-05-19']])
+        this.$emit('values-converted')
+      },
+      template: '<div data-testid="fixed-values-grid" />',
+    }
+    const wrapper = mountEntityFormDialog(
+      {
+        mode: 'edit',
+        entity: {
+          ...fixedEntity,
+          entity_data: { ...fixedEntity.entity_data, values: [[1, '53', 'Sampling', '2026-05-19']] },
+        },
+      },
+      { ...childStubs, FixedValuesGrid: ConvertingGrid }
+    )
+    await flushPromises()
+    await nextTick()
+    const saveButton = () => wrapper.findAll('button').find((button) => button.text().trim() === 'Save')!
+
+    expect(saveButton().attributes('disabled')).toBeUndefined()
+    expect(wrapper.text()).toContain('Some stored values have been converted')
+    expect(wrapper.find('[data-testid="fixed-values-grid"]').exists()).toBe(true)
+
+    mockState.update.mockResolvedValue(fixedEntity)
+    await saveButton().trigger('click')
+    await flushPromises()
+
+    expect(mockState.update).toHaveBeenCalledWith('method', {
+      entity_data: expect.objectContaining({ values: [[1, 53, 'Sampling', '2026-05-19']] }),
+    })
+    expect(saveButton().attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).not.toContain('Some stored values have been converted')
+  })
+
   it('hydrates the fixed grid with backend metadata order, not business-key order', async () => {
     const wrapper = mountEntityFormDialog({
       mode: 'edit',

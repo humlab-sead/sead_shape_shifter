@@ -207,15 +207,14 @@ A file can be at most 50 MB.
 
 ## Header Actions
 
-| Button       | Purpose                                                                                |
-|--------------|----------------------------------------------------------------------------------------|
-| Advisor      | Ask questions about the project. Shown only when it is turned on                       |
-| Execute      | Process the project and write the output                                               |
-| Backups      | See and restore earlier versions of the project                                        |
-| Refresh      | Read the project again from disk                                                       |
-| Save Changes | Save the project options. Usually disabled, because the editors save their own changes |
+| Button  | Purpose                                                          |
+|---------|------------------------------------------------------------------|
+| Advisor | Ask questions about the project. Shown only when it is turned on |
+| Execute | Process the project and write the output                         |
+| Backups | See and restore earlier versions of the project                  |
+| Refresh | Read the project again from disk                                 |
 
-Save your work with the button in the editor you are using: **Save** in the entity editor, **Save Metadata** in the **Metadata** tab and **Save YAML** in the **YAML** tab. **Save Changes** does not save these edits.
+Save your work with the button in the editor you are using: **Save** in the entity editor, **Save Metadata** in the **Metadata** tab and **Save YAML** in the **YAML** tab.
 
 ## Keyboard Shortcuts
 
@@ -317,11 +316,13 @@ that the Advisor did not look at the project or the documentation again for that
 
 Several people can work in the same project. The line below the header warns you when others have it open.
 
-If someone else has saved a change before you, your save is refused with a message that the project was modified by another user. To continue:
+If someone else has changed the same entity before you, your save is refused. The same happens in the **YAML** tab when the file has changed since you opened it, also when you saved an entity yourself in the meantime. To continue:
 
 1. Copy or note the changes you have not saved.
-2. Click **Refresh** to load the current version.
+2. Load the current version: click **Refresh** in the project header, or **Reload** in the **YAML** tab.
 3. Make your changes again and save.
+
+Metadata and data sources are saved without this check. If two people change them at the same time, the last save wins.
 
 # 5. Working with Entities
 
@@ -541,7 +542,7 @@ If the values are stored in a separate file, the entity has the **External Data 
 
 Columns whose names end with `_id` hold whole numbers. If you paste `"53"` as text, it is changed to `53`.
 
-The project page shows **Load-Time Normalizations Detected** when such values were converted while the project was loaded. The project file still has the old values. They are replaced the next time you change and save the entity named in the message. You can ignore the message until then.
+The project page shows **Load-Time Normalizations Detected** when such values were converted while the project was loaded. The project file still has the old values. They are replaced the next time you open and save the entity named in the message. You can ignore the message until then.
 
 ### When to Use `column_types`
 
@@ -603,7 +604,7 @@ Processes the project and checks the resulting rows. Select **Options** to limit
 
 Links between entities are always checked.
 
-**Complete** is the default. **Sample** reads at most 1,000 rows per entity and is useful for a quick check of large data. It can report links as broken only because the related row is not in the sample, so run a complete check before you act on its link errors and before you export.
+**Complete** is the default. **Sample** reads a limited number of rows per entity and is useful for a quick check of large data. **Sample Size** sets the number, from 10 to 10,000; the default is 1,000. It can report links as broken only because the related row is not in the sample, so run a complete check before you act on its link errors and before you export.
 
 ### Conformance Validation
 
@@ -904,7 +905,7 @@ Use **Schema Explorer** to find table and column names before you create an SQL 
 
 ## Query Tester
 
-Use **Query Tester** to try an SQL query before you put it in an entity. Select a data source, write the query and press `Ctrl+Enter`. Only `SELECT` queries are allowed. The result shows at most 100 rows, and a query that takes more than 30 seconds is stopped.
+Use **Query Tester** to try an SQL query before you put it in an entity. Select a data source, write the query and press `Ctrl+Enter`. Only `SELECT` queries are allowed. The result has at most 10,000 rows, and a query that takes more than 30 seconds is stopped.
 
 ## Backups
 
@@ -973,7 +974,7 @@ The editor marks syntax errors while you type. **Save YAML** stores the project 
 
 - **The message says that the project was modified by another user:** see [Concurrent Editing](#concurrent-editing).
 - **The message is about the YAML:** correct the line it names. Wrong indentation is a common cause.
-- **The save button is disabled:** nothing has changed, or a required field is empty or invalid. **Save Changes** in the project header is a different button and is usually disabled.
+- **The save button is disabled:** nothing has changed, or a required field is empty or invalid.
 
 ## Entity Preview Shows No Data
 

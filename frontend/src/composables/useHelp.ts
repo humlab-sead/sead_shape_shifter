@@ -100,6 +100,25 @@ export function renderHelpMarkdown(markdown: string, docPath: string): string {
   return md.render(markdown)
 }
 
+export interface HelpChapter {
+  id: string
+  title: string
+}
+
+/**
+ * Returns the numbered chapters of a rendered help document, without their numbers.
+ * A chapter is a top-level heading such as "3. Typical Workflow". Other headings are skipped.
+ * @param html - HTML returned by renderHelpMarkdown
+ */
+export function getHelpChapters(html: string): HelpChapter[] {
+  const headings = new DOMParser().parseFromString(html, 'text/html').querySelectorAll('h1[id]')
+
+  return Array.from(headings).flatMap((heading) => {
+    const title = heading.textContent?.match(/^\d+\.\s+(.+)$/)?.[1]
+    return title ? [{ id: heading.id, title }] : []
+  })
+}
+
 /**
  * Composable for loading and rendering help documentation
  */
