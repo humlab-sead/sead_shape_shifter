@@ -86,7 +86,7 @@ def _project_load_warnings(project: Project) -> list[ValidationError]:
             severity="warning",
             message=warning,
             code="FIXED_ENTITY_VALUE_NORMALIZED",
-            suggestion="The project file is updated the next time you change and save the named entity.",
+            suggestion="The project file is updated the next time you open and save the named entity.",
             category=ValidationCategory.STRUCTURAL,
         )
         for warning in getattr(project, "load_warnings", [])

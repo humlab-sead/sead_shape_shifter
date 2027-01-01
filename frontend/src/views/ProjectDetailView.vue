@@ -84,7 +84,7 @@
           <v-alert-title>Load-Time Normalizations Detected</v-alert-title>
           <div class="text-body-2 mb-2">
             These fixed values were converted while the project was loaded. The project file still has the old values.
-            They are replaced the next time you change and save the entity named below.
+            They are replaced the next time you open and save the entity named below.
           </div>
           <ul class="pl-4 mb-0">
             <li v-for="warning in loadWarnings" :key="warning">{{ warning }}</li>

@@ -542,7 +542,7 @@ If the values are stored in a separate file, the entity has the **External Data 
 
 Columns whose names end with `_id` hold whole numbers. If you paste `"53"` as text, it is changed to `53`.
 
-The project page shows **Load-Time Normalizations Detected** when such values were converted while the project was loaded. The project file still has the old values. They are replaced the next time you change and save the entity named in the message. You can ignore the message until then.
+The project page shows **Load-Time Normalizations Detected** when such values were converted while the project was loaded. The project file still has the old values. They are replaced the next time you open and save the entity named in the message. You can ignore the message until then.
 
 ### When to Use `column_types`
 

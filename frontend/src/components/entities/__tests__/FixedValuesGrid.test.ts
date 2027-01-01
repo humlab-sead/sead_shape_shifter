@@ -32,6 +32,25 @@ describe('FixedValuesGrid', () => {
     expect(wrapper.emitted('validation-errors')).toBeUndefined()
   })
 
+  it.each([
+    ['reports that it converted loaded values', '53', 1],
+    ['reports nothing when the loaded values need no conversion', 53, undefined],
+  ])('%s', async (_title, methodId, expectedReports) => {
+    const wrapper = shallowMount(FixedValuesGrid, {
+      props: {
+        modelValue: [[1, methodId, 'Sampling']],
+        columns: ['system_id', 'method_id', 'name'],
+        columnTypes: {},
+        publicId: 'method_id',
+      },
+      global: { stubs: { AgGridVue: AgGridVueStub } },
+    })
+
+    await nextTick()
+
+    expect(wrapper.emitted('values-converted')?.length).toBe(expectedReports)
+  })
+
   it('surfaces validation errors instead of emitting invalid loaded ids', async () => {
     const wrapper = shallowMount(FixedValuesGrid, {
       props: {

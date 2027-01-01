@@ -1549,7 +1549,7 @@ Most structural messages have no code. These do:
 | `SYSTEM_ID_NULL_VALUES`, `SYSTEM_ID_INVALID_TYPE`, `SYSTEM_ID_INVALID_VALUE`, `SYSTEM_ID_DUPLICATE_VALUES` | Error | `system_id` in fixed rows is missing, not a whole number, below 1 or repeated |
 | `DUPLICATE_COLUMNS` | Error | A fixed entity lists a column twice |
 | `KEY_OUTSIDE_FIXED_SCHEMA` | Error | A key of a fixed entity is not in `columns` |
-| `FIXED_ENTITY_VALUE_NORMALIZED` | Warning | Fixed values were converted when the project was loaded, but the file still has the old ones. It is updated the next time you change and save the named entity |
+| `FIXED_ENTITY_VALUE_NORMALIZED` | Warning | Fixed values were converted when the project was loaded, but the file still has the old ones. It is updated the next time you open and save the named entity |
 | `FK_REMOTE_PUBLIC_ID_EMPTY` | Warning | `remote_keys` is the parent's `public_id`, which has no values. See [Link on External IDs](#link-on-external-ids-from-the-target-system) |
 | `CONFIG_INCLUDE_NOT_FOUND` | Error | A file in `@include` does not exist |
 | `CONFIG_DIRECTIVE_REFUSED` | Error | A directive names a file [outside the allowed folders](#where-files-may-be-read-from), or cannot be replaced |

@@ -118,6 +118,8 @@ const emit = defineEmits<{
   'update:modelValue': [value: any[][]]
   'update:columnTypes': [value: Record<string, string>]
   'validation-errors': [value: string[]]
+  /** Values from outside had to be converted to the column types, so the stored values differ from the shown ones. */
+  'values-converted': []
 }>()
 
 const gridApi = ref<GridApi>()
@@ -569,6 +571,7 @@ watch(
 
     if (coercedSignature !== incomingSignature) {
       emitModelValueUpdate(incomingRows)
+      emit('values-converted')
     }
   },
   { deep: true, immediate: true }
