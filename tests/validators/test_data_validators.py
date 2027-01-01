@@ -362,6 +362,44 @@ class TestNaturalKeyUniquenessValidator:
         assert len(issues) == 1
         assert issues[0].code == "NON_UNIQUE_KEYS"
 
+    def test_message_gives_the_number_of_rows_for_each_repeated_key(self):
+        """Two repeated keys that differ from each other must not read as duplicates of each other."""
+        df = pd.DataFrame(
+            {
+                "project": ["P1"] * 6,
+                "fraction": ["ORG 0,5"] * 6,
+                "contact_id": [1, 5, 1, 5, 5, 7],
+            }
+        )
+        issues = NaturalKeyUniquenessValidator.validate(df, ["project", "fraction", "contact_id"], "test_entity")
+
+        assert [i.message for i in issues] == [
+            "Natural keys are not unique. 2 keys occur in more than one row: "
+            "('P1', 'ORG 0,5', 1) in 2 rows, ('P1', 'ORG 0,5', 5) in 3 rows"
+        ]
+        assert issues[0].suggestion == "Fix data source to ensure uniqueness."
+
+    def test_message_for_one_repeated_key(self):
+        df = pd.DataFrame({"a": ["x", "x", "y"]})
+        issues = NaturalKeyUniquenessValidator.validate(df, ["a"], "test_entity")
+
+        assert [i.message for i in issues] == ["Natural keys are not unique. 1 key occurs in more than one row: ('x',) in 2 rows"]
+
+    def test_message_lists_at_most_five_repeated_keys(self):
+        df = pd.DataFrame({"a": [1, 2, 3, 4, 5, 6] * 2})
+        issues = NaturalKeyUniquenessValidator.validate(df, ["a"], "test_entity")
+
+        assert [i.message for i in issues] == [
+            "Natural keys are not unique. 6 keys occur in more than one row, for example: "
+            "(1,) in 2 rows, (2,) in 2 rows, (3,) in 2 rows, (4,) in 2 rows, (5,) in 2 rows"
+        ]
+
+    def test_message_counts_rows_with_a_missing_key_value(self):
+        df = pd.DataFrame({"a": ["x", "x", "x", "y"], "b": [float("nan"), float("nan"), 1.0, float("nan")]})
+        issues = NaturalKeyUniquenessValidator.validate(df, ["a", "b"], "test_entity")
+
+        assert [i.message for i in issues] == ["Natural keys are not unique. 1 key occurs in more than one row: ('x', nan) in 2 rows"]
+
     def test_missing_key_columns_no_error(self):
         """Test missing key columns don't cause errors (ColumnExistsValidator handles this)."""
         df = pd.DataFrame({"a": [1, 2]})
