@@ -340,7 +340,7 @@ project. The button is shown only when your administrator has turned the Advisor
 
 1. Select **Advisor** in the project header. The chat opens on the right and stays open when you change tabs.
 2. Type a question and press **Enter**, or select **Send**. Press **Shift+Enter** for a new line.
-3. Read the answer and its **Sources**.
+3. Read the answer and its **Sources**. The line below them shows how long you waited for the answer.
 4. Ask a follow-up question, or select **New chat** to start again.
 
 Name the entity, or quote the message that you are asking about. For example:
@@ -371,6 +371,8 @@ An answer without sources means that the Advisor did not look at the project aga
 
 - The Advisor sees only the saved version of the project. Save your changes first if you want to ask about them.
 - It cannot change the project. You make the changes yourself.
+- It cannot read this guide. For questions about how to use Shape Shifter, such as how to reconcile an entity, it refers
+  you to **Help**.
 - It reads settings and check results. It does not see your source files or the preview of an entity.
 - It checks data for one entity at a time. Use the **Validate** tab to check the data of the whole project.
 - Your question, and the parts of the project needed to answer it, are sent to the language model server that your

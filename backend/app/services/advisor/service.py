@@ -33,7 +33,9 @@ from backend.app.core.operation_manager import OperationStatus, operation_manage
 from backend.app.services.advisor.agent import build_agent
 from backend.app.services.advisor.conversation_store import Conversation, ConversationStore
 from backend.app.services.advisor.outbound import prepare_for_model
-from backend.app.services.advisor.tools import AdvisorDeps, AdvisorSource, project_overview, read_entity
+from backend.app.services.advisor.tools import AdvisorDeps, AdvisorSource
+from backend.app.services.advisor.tools.project_overview import project_overview
+from backend.app.services.advisor.tools.read_entity import read_entity
 
 OPERATION_TYPE = "advisor_question"
 

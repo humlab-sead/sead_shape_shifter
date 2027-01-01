@@ -47,6 +47,7 @@ describe('AdvisorDrawer', () => {
   afterEach(() => {
     wrapper.unmount()
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
   })
 
   /** Mounts the open drawer inside the application layout that it needs. */
@@ -96,6 +97,23 @@ describe('AdvisorDrawer', () => {
     expect(sources.text()).toContain('Checked sample: data checks, sample mode')
     expect(sources.get('code').text()).toBe('sample')
     expect(wrapper.find('[data-testid="advisor-progress"]').exists()).toBe(false)
+  })
+
+  it('shows below each answer how long it took', async () => {
+    mountDrawer()
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(10_000)
+
+    await ask()
+    expect(wrapper.find('[data-testid="advisor-response-time"]').exists()).toBe(false)
+
+    clock.mockReturnValue(11_350)
+    await answer('A column is missing.')
+    await ask('And site?')
+    clock.mockReturnValue(85_350)
+    await answer('Nothing is missing.')
+
+    const times = wrapper.findAll('[data-testid="advisor-response-time"]')
+    expect(times.map((time) => time.text())).toEqual(['Answered in 1.4 s', 'Answered in 74.0 s'])
   })
 
   it('shows no sources list when the Advisor looked at nothing', async () => {

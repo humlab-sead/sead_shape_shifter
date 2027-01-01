@@ -438,7 +438,7 @@ def import_sub_modules(module_name: str, module_folder: str) -> Any:
     ]
     # logger.info(f"Importing sub-modules for {module_name}: {', '.join(sub_modules)}")
 
-    for filename in os.listdir(module_folder):
+    for filename in sorted(os.listdir(module_folder)):
         if filename.endswith(".py") and filename != "__init__.py":
             submodule_name: str = filename[:-3]
             __all__.append(submodule_name)

@@ -25,10 +25,10 @@ from backend.app.core.config import settings
 from backend.app.core.operation_manager import OperationProgress, OperationStatus, operation_manager
 from backend.app.exceptions import ResourceConflictError, ResourceNotFoundError
 from backend.app.models.project import Project, ProjectMetadata
-from backend.app.services.advisor import tools
 from backend.app.services.advisor.agent import build_model
 from backend.app.services.advisor.conversation_store import ConversationStore
 from backend.app.services.advisor.service import AdvisorService, StartedQuestion
+from backend.app.services.advisor.tools import base
 
 Respond = Callable[[list[ModelMessage], AgentInfo], ModelResponse | Awaitable[ModelResponse]]
 
@@ -55,7 +55,7 @@ def fixture_project_service(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     )
     service = MagicMock()
     service.load_project.side_effect = lambda name: project.model_copy(deep=True)
-    monkeypatch.setattr(tools, "get_project_service", lambda: service)
+    monkeypatch.setattr(base, "get_project_service", lambda: service)
     return service
 
 

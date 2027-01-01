@@ -65,6 +65,13 @@
               <li v-for="source in message.sources" :key="source.label" v-html="renderAdvisorInline(source.label)" />
             </ul>
           </div>
+          <div
+            v-if="message.responseMs !== undefined"
+            class="text-caption text-medium-emphasis mt-1"
+            data-testid="advisor-response-time"
+          >
+            Answered in {{ (message.responseMs / 1000).toFixed(1) }} s
+          </div>
         </div>
       </template>
     </div>

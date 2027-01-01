@@ -2,7 +2,7 @@
 
 ## Status
 
-- Approved December 31, 2026. Step 1 is implemented, but its test in staging is still open. Steps 2–4 are not implemented.
+- Approved December 31, 2026. Step 1 is implemented and passed its test in staging on January 1, 2027. Steps 2–4 are not implemented.
 - Scope: a project chat in Shape Shifter that explains problems, gives modelling advice for SEAD, and suggests entity changes
 - Goal: help project authors fix and improve a project without needing expert knowledge of every part of the system
 - Revised: December 31, 2026. This version replaces the earlier proposal and its phase and task plans, which have been removed. The acceptance criteria are renumbered.

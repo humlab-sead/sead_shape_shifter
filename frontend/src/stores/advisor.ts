@@ -14,6 +14,8 @@ export interface AdvisorMessage {
   role: 'user' | 'advisor'
   text: string
   sources: AdvisorSource[]
+  /** Only for an answer: the milliseconds from sending the question until the answer arrived. */
+  responseMs?: number
 }
 
 const CONNECTION_LOST = 'The connection was lost. Send the question again.'
@@ -36,6 +38,8 @@ export const useAdvisorStore = defineStore('advisor', () => {
   let stream: EventSource | null = null
   /** Changes when a question starts or ends. A response that arrives with an older number is ignored. */
   let currentQuestion = 0
+  /** When the running question was sent, on the clock of `performance.now()`. */
+  let sentAt = 0
 
   /** Reads whether the Advisor is available, and clears the chat when it was about another project. */
   async function openProject(name: string): Promise<void> {
@@ -61,6 +65,7 @@ export const useAdvisorStore = defineStore('advisor', () => {
     if (!question || !projectName.value || loading.value) return
 
     const questionNumber = ++currentQuestion
+    sentAt = performance.now()
     messages.value.push({ role: 'user', text: question, sources: [] })
     draft.value = ''
     error.value = null
@@ -122,6 +127,7 @@ export const useAdvisorStore = defineStore('advisor', () => {
             role: 'advisor',
             text: operation.metadata.answer,
             sources: operation.metadata.sources,
+            responseMs: performance.now() - sentAt,
           })
           error.value = null
           endQuestion()

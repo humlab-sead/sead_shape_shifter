@@ -12,6 +12,7 @@ from src.utility import (
     dotset,
     env2dict,
     get_connection_uri,
+    import_sub_modules,
     normalize_text,
     recursive_filter_dict,
     recursive_update,
@@ -561,6 +562,20 @@ class TestReplaceEnvVars:
         """Test that raise_if_unresolved=False (default) allows missing vars."""
         result = replace_env_vars("${MISSING}", raise_if_unresolved=False)
         assert result == ""
+
+
+class TestImportSubModules:
+    """Tests for import_sub_modules function."""
+
+    def test_imports_in_name_order(self, tmp_path):
+        """The file system lists files in any order. Registries keep the order of import, so it must not vary."""
+        with (
+            patch("src.utility.os.listdir", return_value=["b.py", "notes.txt", "c.py", "__init__.py", "a.py"]),
+            patch("src.utility.importlib.import_module") as import_module,
+        ):
+            import_sub_modules("package", str(tmp_path))
+
+        assert [call.args[0] for call in import_module.call_args_list] == ["package.a", "package.b", "package.c"]
 
 
 class TestRegistry:
