@@ -743,6 +743,36 @@ async def test_preview_asks_the_service_for_twenty_rows(previews: MagicMock) -> 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("project")
 @pytest.mark.parametrize(
+    "column_count, value_length, fewest, most",
+    [
+        # Each row has at least 60 * (9 + 30) = 2,340 characters, and at most 60 * (9 + 30 + 10) = 2,940.
+        pytest.param(60, 30, 12, 17, id="some rows fit"),
+        # One row alone has more than 300 * 190 = 57,000 characters.
+        pytest.param(300, 190, 0, 0, id="no row fits"),
+    ],
+)
+async def test_preview_counts_only_the_rows_that_the_model_gets(
+    previews: MagicMock, column_count: int, value_length: int, fewest: int, most: int
+) -> None:
+    """Long rows are left out as a whole, so that the row count and the source are true."""
+    rows = [{f"column{column:03}": f"{row:02}".ljust(value_length, "x") for column in range(column_count)} for row in range(20)]
+    previews.preview_entity.return_value = make_preview(rows, total_rows=134)
+
+    result, deps, _ = await call_tool("preview_entity", {"entity_name": "sample"})
+
+    assert "[Cut:" not in str(result.content)
+    content = yaml.safe_load(str(result.content))
+    shown = content["rows_shown"]
+    assert fewest <= shown <= most
+    assert content["rows"] == rows[:shown]
+    assert content["total_rows"] == 134
+    assert len(content["columns"]) == column_count
+    assert deps.sources == [AdvisorSource(kind="preview", label=f"Previewed `sample`: {shown} of 134 rows")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("project")
+@pytest.mark.parametrize(
     "value, shown",
     [
         pytest.param(None, None, id="None"),
@@ -890,12 +920,35 @@ async def test_read_target_entity_without_a_name_lists_the_entities() -> None:
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("target_project")
 async def test_unknown_target_entity_lists_the_names_in_the_target_model() -> None:
-    """An entity of the project can have another name in the target model."""
+    """An entity of the project can have another name in the target model, or no target entity at all."""
     result, deps, _ = await call_tool("read_target_entity", {"entity_name": "sample_note"})
 
-    assert result.outcome == "retried"
-    assert "Entities in the target model: location, method, sample, site, site_location" in str(result.content)
-    assert deps.sources == []
+    assert result.outcome == "success"
+    assert yaml.safe_load(str(result.content)) == {
+        "available": True,
+        "target_model": "Small Model",
+        "entity": "sample_note",
+        "found": False,
+        "in_project": ["sample", "site"],
+        "required_but_missing": ["location"],
+        "other": ["method", "site_location"],
+    }
+    assert deps.sources == [AdvisorSource(kind="target_model", label="Read the entity names in the target model")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("target_project")
+async def test_question_is_answered_after_several_unknown_target_entities() -> None:
+    """Many entities of a project have no target entity. Asking about them one after the other must not end the question."""
+    calls = iter([ToolCallPart("read_target_entity", {"entity_name": name}) for name in ("sample_note", "raw_sample", "raw_site")])
+
+    def respond(_messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+        return ModelResponse(parts=[next(calls, TextPart("An answer"))])
+
+    deps = AdvisorDeps(project_name="demo", report=lambda _message: None, sources=[])
+    result = await build_agent(FunctionModel(respond)).run("question", deps=deps)
+
+    assert result.output == "An answer"
 
 
 @pytest.mark.asyncio

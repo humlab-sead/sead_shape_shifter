@@ -1,5 +1,6 @@
 """The Advisor tool that shows the first rows of an entity."""
 
+from bisect import bisect_right
 from datetime import date
 from typing import Any
 
@@ -8,7 +9,7 @@ from loguru import logger
 from pydantic_ai import RunContext
 
 from backend.app.models.shapeshift import PreviewResult
-from backend.app.services.advisor.outbound import prepare_for_model
+from backend.app.services.advisor.outbound import MAX_MODEL_TEXT_LENGTH, prepare_for_model
 from backend.app.services.advisor.tools.base import AdvisorDeps, AdvisorSource, Tools, ask_for_entity, load_project
 from backend.app.services.shapeshift_service import get_shapeshift_service
 from backend.app.utils.safe_logging import describe_exception
@@ -21,10 +22,11 @@ MAX_VALUE_LENGTH = 200
 async def preview_entity(ctx: RunContext[AdvisorDeps], entity_name: str) -> str:
     """Show the columns and the first rows that one entity produces, after all transformations.
 
-    total_rows is the number of rows that the entity has. At most 20 of them are shown, and they are the first
-    ones, so do not draw conclusions about the other rows. An empty value is missing. A value that ends in … was
-    cut at 200 characters. The data can be up to five minutes old. A preview does not check anything: use run_checks
-    to find errors. When ran is false, the entity could not be processed and reason says why.
+    total_rows is the number of rows that the entity has, and rows_shown is how many of them are listed. They are
+    the first 20, or fewer when the rows are long, so do not draw conclusions about the other rows. An empty value is
+    missing. A value that ends in … was cut at 200 characters. The data can be up to five minutes old. A preview does
+    not check anything: use run_checks to find errors. When ran is false, the entity could not be processed and reason
+    says why.
 
     Args:
         entity_name: Name of the entity, exactly as written in the project.
@@ -43,7 +45,7 @@ async def preview_entity(ctx: RunContext[AdvisorDeps], entity_name: str) -> str:
         outcome |= {"ran": False, "reason": describe_exception(error)}
         label = f"Could not preview `{entity_name}`"
     else:
-        outcome |= {"ran": True, **_describe_preview(preview)}
+        outcome = _keep_rows_that_fit({**outcome, "ran": True, **_describe_preview(preview)})
         label = f"Previewed `{entity_name}`: {outcome['rows_shown']} of {outcome['total_rows']:,} rows"
 
     text = prepare_for_model(outcome)
@@ -55,8 +57,7 @@ def _describe_preview(preview: PreviewResult) -> dict[str, Any]:
     """Return the row counts, columns and rows of a preview.
 
     Leaves out whether a column is nullable, because the service only looks at the rows that it returns. Each row is
-    a mapping, so that `prepare_for_model` finds credential columns by name. The rows come last, so that only they are
-    cut when the text is too long.
+    a mapping, so that `prepare_for_model` finds credential columns by name.
     """
     total_rows = preview.estimated_total_rows
     return {
@@ -65,6 +66,27 @@ def _describe_preview(preview: PreviewResult) -> dict[str, Any]:
         "columns": [{"name": column.name, "type": column.data_type, "is_key": column.is_key} for column in preview.columns],
         "rows": [{column: _describe_value(value) for column, value in row.items()} for row in preview.rows],
     }
+
+
+def _keep_rows_that_fit(outcome: dict[str, Any]) -> dict[str, Any]:
+    """Return a preview with as many of its first rows as fit in the text for the model, and with their number.
+
+    `prepare_for_model` would otherwise cut the text within a row, and `rows_shown` would count rows that the model
+    does not get.
+    """
+    rows = outcome["rows"]
+
+    def keep(count: int) -> dict[str, Any]:
+        return {**outcome, "rows_shown": count, "rows": rows[:count]}
+
+    def measure(count: int) -> int:
+        # A text that is cut is still longer than the limit, because a note is added to it.
+        return len(prepare_for_model(keep(count)))
+
+    if measure(len(rows)) <= MAX_MODEL_TEXT_LENGTH:
+        return outcome
+    # Each row makes the text longer, so a binary search finds the largest number of rows that fit.
+    return keep(bisect_right(range(1, len(rows)), MAX_MODEL_TEXT_LENGTH, key=measure))
 
 
 def _describe_value(value: Any) -> Any:

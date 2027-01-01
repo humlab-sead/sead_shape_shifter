@@ -8,7 +8,7 @@ from pydantic_ai import RunContext
 
 from backend.app.exceptions import DomainException
 from backend.app.services.advisor.outbound import prepare_for_model
-from backend.app.services.advisor.tools.base import AdvisorDeps, AdvisorSource, Tools, ask_for_entity, load_project
+from backend.app.services.advisor.tools.base import AdvisorDeps, AdvisorSource, Tools, load_project
 from backend.app.services.target_model_entity_options_service import TargetModelEntityOptionsService
 from backend.app.utils.exceptions import BadRequestError
 from src.target_model import TargetModel
@@ -24,6 +24,8 @@ async def read_target_entity(ctx: RunContext[AdvisorDeps], entity_name: str | No
     required_when is required only under that condition, and a link with via goes through the entity named there.
     public_id is the identity column of the linked entity, and in_project says whether the project has that entity.
     When available is false, the target model could not be read and reason says why.
+    When found is false, the target model has no entity of that name, and the names of all its entities are listed. The
+    entity can have another name there, or no target entity at all, which is not an error.
 
     The result has only the links from this entity to others. Two entities can also be linked by a third one that has a
     link to both, as site_location does for site and location. When the question is how to link two entities and neither
@@ -48,9 +50,7 @@ async def read_target_entity(ctx: RunContext[AdvisorDeps], entity_name: str | No
     if target_model is None:
         result: dict[str, Any] = {"available": False, "reason": reason}
         label = "Could not read the target model"
-    elif entity_name:
-        if entity_name not in target_model.entities:
-            raise ask_for_entity(f"The target model has no entity named '{entity_name}'.", target_model.entities, "the target model")
+    elif entity_name in target_model.entities:
         result = {
             "available": True,
             "target_model": target_model.model.name,
@@ -58,7 +58,10 @@ async def read_target_entity(ctx: RunContext[AdvisorDeps], entity_name: str | No
         }
         label = f"Read target entity `{entity_name}`"
     else:
-        result = {"available": True, "target_model": target_model.model.name, **_list_entities(target_model, project.entities)}
+        # An unknown name is an answer, not a wrong call: many entities of a project have no target entity. Asking the model
+        # to call the tool again would end the question after the second unknown name.
+        unknown = {"entity": entity_name, "found": False} if entity_name else {}
+        result = {"available": True, "target_model": target_model.model.name, **unknown, **_list_entities(target_model, project.entities)}
         label = "Read the entity names in the target model"
 
     text = prepare_for_model(result)

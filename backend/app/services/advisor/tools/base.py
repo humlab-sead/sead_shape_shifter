@@ -61,6 +61,6 @@ def load_project(ctx: RunContext[AdvisorDeps]) -> Project:
     return get_project_service().load_project(ctx.deps.project_name)
 
 
-def ask_for_entity(problem: str, entities: Iterable[str], place: str = "this project") -> ModelRetry:
-    """Return the error that lets the model call the tool again with the name of an entity that exists in the given place."""
-    return ModelRetry(prepare_for_model(f"{problem} Entities in {place}: {', '.join(sorted(entities))}"))
+def ask_for_entity(problem: str, entities: Iterable[str]) -> ModelRetry:
+    """Return the error that lets the model call the tool again with the name of an existing entity."""
+    return ModelRetry(prepare_for_model(f"{problem} Entities in this project: {', '.join(sorted(entities))}"))

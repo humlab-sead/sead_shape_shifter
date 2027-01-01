@@ -420,6 +420,13 @@ Details that the tasks do not describe:
 - A preview applies the mapping file, so its first rows can show target IDs, although the Advisor cannot read the file itself. The user guide therefore refers to the **Reconcile** tab for the state of the reconciliation, and does not say that the Advisor never sees a mapped ID.
 - The table "Workspace Tabs" in the user guide calls three tabs "Dependencies", "Reconciliation", and "Validation". The page calls them **Graph**, **Reconcile**, and **Validate**. The new text uses the names on the page. The table is older and was not changed.
 
+**Changes to `T1.2` and `T1.3`, after the review of the pull request:**
+
+- `read_target_entity` raised `ask_for_entity` for a name that is not in the target model. Pydantic AI ends the question when a tool does this twice without a successful call in between, and many entities of a project have no target entity. The tool now returns `found: false` with the names in the target model, and the source "Read the entity names in the target model". `ask_for_entity` no longer needs a parameter for the words "this project". The other tools still raise it, because a name that is not in the project is a wrong call.
+- `preview_entity` counted 20 rows when `prepare_for_model` had cut the text at 40,000 characters. It now leaves out whole rows until the text fits, and `rows_shown` and the source give the number that is left.
+
+Both changes have new tests in `test_tools.py`. The descriptions of both tools changed, and the `V-4` questions were not asked again.
+
 ## Definition Of Done
 
 * [ ] All seven acceptance criteria have passing validation results.
