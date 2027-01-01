@@ -2029,6 +2029,16 @@ class TestAppendSpecification:
 
         assert result is False
 
+    @pytest.mark.parametrize(("append_mode", "warned_fields"), [("distinct", ["append_mode"]), ("all", [])])
+    def test_append_mode_distinct_gives_a_warning(self, append_mode, warned_fields):
+        """The mode 'distinct' removes no rows, so it is reported together with the setting that does."""
+        append = [{"type": "fixed", "values": [["a"]]}]
+        spec = AppendSpecification({"entities": {"site": {"columns": ["value"], "append": append, "append_mode": append_mode}}})
+
+        assert spec.is_satisfied_by(entity_name="site") is True
+        assert [issue.field for issue in spec.warnings] == warned_fields
+        assert all("use 'drop_duplicates'" in issue.message for issue in spec.warnings)
+
     def test_source_append_match_by_name_rejects_missing_payload_columns(self, project_cfg):
         """Name-based source append should fail when payload columns do not match."""
         spec = AppendSpecification(project_cfg)
