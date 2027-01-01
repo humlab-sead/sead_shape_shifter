@@ -23,7 +23,7 @@ Read the [configuration instructions](../../../.github/instructions/shapeshifter
    - Backend YAML Validation also checks provider metadata and the fixed provider row.
    - Use `--workflow data` when source files and connections are available. It normalizes the project and may read external sources.
    - Use `--workflow conformance` when a target model is configured and resolved. `target-model-conformance` is an accepted alias. Confirm the model loaded; the editor can skip conformance when a referenced file is missing.
-   - Read the reported issue severities and workflow statuses. The CLI can exit 0 while printing error-severity findings; exit status alone does not prove validation passed.
+   - Read the reported issue severities and workflow statuses. The CLI exits 1 when a workflow reports errors, but it also exits 0 when conformance is skipped because the project has no target model; exit status 0 alone does not prove that every workflow ran.
 6. For a review, report findings without changing the project. For a requested repair, make the smallest safe edit and validate it. Report exact commands, issue severities, and limits caused by unavailable files or services.
 
 ## Identity and directives

@@ -55,6 +55,7 @@ These files live under `instructions/features/` and cover specific subsystems.
 | `instructions/testing.instructions.md`       | Editing `docs/TESTING.md`                                    |
 | `instructions/operations.instructions.md`    | Editing `docs/OPERATIONS.md` or deployment and runbook docs  |
 | `instructions/user-guide.instructions.md`    | Editing `docs/USER_GUIDE.md` or end-user task docs           |
+| `instructions/configuration-guide.instructions.md` | Editing `docs/CONFIGURATION_GUIDE.md`                   |
 | `instructions/readme.instructions.md`        | Editing `README.md`                                          |
 | `instructions/design.instructions.md`        | Editing `docs/DESIGN.md` or architecture documentation       |
 | `instructions/glossary.instructions.md`      | Editing `docs/GLOSSARY.md`                                   |
