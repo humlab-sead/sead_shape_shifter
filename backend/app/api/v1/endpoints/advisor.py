@@ -50,6 +50,7 @@ async def ask_advisor(
         project_name=authorized_project.resource.locator,
         conversation_id=request.conversation_id,
         entity_name=request.entity_name,
+        validation_message=request.validation_message,
     )
     return AdvisorQuestionResponse(operation_id=started.operation_id, conversation_id=started.conversation_id)
 

@@ -378,6 +378,7 @@ interface Props {
   dataValidationLoading?: boolean
   conformanceValidationLoading?: boolean
   availableEntities?: string[]
+  advisorEnabled?: boolean
 }
 
 interface ValidationConfig {
@@ -392,20 +393,26 @@ interface Emits {
   (e: 'validate-target-model'): void
   (e: 'open-entity', entityName: string, focus?: ValidationEntityFocus): void
   (e: 'troubleshoot', message: ValidationError): void
+  (e: 'ask-advisor', message: ValidationError): void
 }
 
 const props = withDefaults(defineProps<Props>(), {
   availableEntities: () => [],
+  advisorEnabled: false,
 })
 const emit = defineEmits<Emits>()
 const listEvents = {
   'open-entity': handleOpenEntity,
   troubleshoot: (message: ValidationError) => emit('troubleshoot', message),
+  'ask-advisor': (message: ValidationError) => emit('ask-advisor', message),
 }
 
 // Link troubleshooting replays a configured link on complete data, so it is offered only
 // for results that were not built from truncated sample data.
-const messageListProps = computed(() => ({ validationMode: props.validationResult?.validation_mode ?? null }))
+const messageListProps = computed(() => ({
+  validationMode: props.validationResult?.validation_mode ?? null,
+  advisorEnabled: props.advisorEnabled,
+}))
 
 const activeTab = ref('all')
 const showDataConfig = ref(false)

@@ -172,6 +172,8 @@
               :project-name="projectName"
               :entity-to-edit="entityToEdit"
               :entity-edit-focus="entityEditFocus"
+              :advisor-enabled="advisorEnabled"
+              @ask-advisor="(entityName) => handleAskAdvisor({ kind: 'entity', entityName })"
               @entity-updated="handleEntityUpdated"
               @entity-edit-request-consumed="handleEntityEditRequestConsumed"
             />
@@ -476,6 +478,18 @@
                     {{ selectedNode }}
                   </v-toolbar-title>
                   <v-spacer />
+                  <v-btn
+                    v-if="advisorEnabled && !isSelectedNodeDataSource"
+                    icon
+                    variant="text"
+                    size="small"
+                    :aria-label="`Ask the Advisor about ${selectedNode}`"
+                    data-testid="details-ask-advisor"
+                    @click="handleAskAdvisor({ kind: 'entity', entityName: selectedNode })"
+                  >
+                    <v-icon>mdi-chat-question-outline</v-icon>
+                    <v-tooltip activator="parent" location="bottom">Ask the Advisor</v-tooltip>
+                  </v-btn>
                   <v-btn icon="mdi-open-in-new" variant="text" size="small" @click="handleEditEntity(selectedNode)">
                     <v-tooltip activator="parent" location="bottom">Open Full Editor</v-tooltip>
                   </v-btn>
@@ -636,6 +650,8 @@
               :data-validation-loading="dataValidationLoading"
               :conformance-validation-loading="conformanceValidationLoading"
               :available-entities="entityNames"
+              :advisor-enabled="advisorEnabled"
+              @ask-advisor="(message) => handleAskAdvisor({ kind: 'message', message })"
               @validate="handleValidate"
               @validate-data="handleDataValidate"
               @validate-target-model="handleConformanceValidate"
@@ -1005,7 +1021,7 @@ import { useConformanceValidation } from '@/composables/useConformanceValidation
 import { useEntityPreview } from '@/composables/useEntityPreview'
 import { useSession } from '@/composables/useSession'
 import { getTaskStatusNodeClasses, shouldShowNodeForTaskFilter } from '@/utils/taskGraph'
-import { useAdvisorStore } from '@/stores/advisor'
+import { useAdvisorStore, type AdvisorSelection } from '@/stores/advisor'
 import { useEntityStore } from '@/stores/entity'
 import { useTaskStatusStore } from '@/stores/taskStatus'
 import { getErrorMessage, isHttpError } from '@/utils/errors'
@@ -1189,6 +1205,11 @@ watch(
   },
   { immediate: true }
 )
+
+function handleAskAdvisor(selection: AdvisorSelection) {
+  advisorStore.select(selection)
+  showAdvisor.value = true
+}
 
 // Both drawers open on the right, so only one of them is open at a time.
 watch(showAdvisor, (isOpen) => {

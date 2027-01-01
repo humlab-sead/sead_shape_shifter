@@ -13,8 +13,25 @@ vi.mock('@/api/advisor', () => ({ advisorApi: apiMocks }))
 
 import { useAdvisorStore } from '../advisor'
 import { FakeEventSource } from './fakeEventSource'
+import type { ValidationError } from '@/types'
 
 const SOURCE = { kind: 'entity', label: 'Read `sample`' }
+const ENTITY = { kind: 'entity', entityName: 'sample' } as const
+const WARNING: ValidationError = {
+  severity: 'warning',
+  category: 'data',
+  entity: 'sample',
+  branch_name: 'dendro',
+  field: 'site_id',
+  code: 'FK_DATA_INTEGRITY',
+  message: "2 foreign key value(s) not found in 'site'",
+  suggestion: 'Compare the key columns',
+  priority: 'high',
+  auto_fixable: false,
+  metadata: { orphan_values: 'Umeå' },
+}
+const MESSAGE = { kind: 'message', message: WARNING } as const
+const MESSAGE_QUESTION = 'What does this message mean, and how can I fix it?'
 
 function httpError(status: number, detail: unknown) {
   return Object.assign(new Error(`Request failed with status code ${status}`), {
@@ -290,6 +307,150 @@ describe('advisor store', () => {
       await useAdvisorStore().cancel()
 
       expect(apiMocks.cancel).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('selection', () => {
+    async function openStore() {
+      const store = useAdvisorStore()
+      await store.openProject('arbodat')
+      return store
+    }
+
+    it('sends the selected entity with one question only', async () => {
+      const store = await openStore()
+      store.select(ENTITY)
+      expect(store.draft).toBe('')
+
+      await askQuestion('What is it for?')
+
+      expect(apiMocks.ask).toHaveBeenCalledWith('arbodat', {
+        question: 'What is it for?',
+        conversation_id: null,
+        entity_name: 'sample',
+      })
+      expect(store.selection).toBeNull()
+      expect(store.messages[0]?.selection).toEqual(ENTITY)
+
+      FakeEventSource.latest.send({ status: 'completed', message: '', metadata: { answer: 'Samples.', sources: [] } })
+      await askQuestion('And site?')
+
+      expect(Object.keys(apiMocks.ask.mock.lastCall?.[1])).toEqual(['question', 'conversation_id'])
+    })
+
+    it('sends a selected message with a ready question and without its metadata', async () => {
+      const store = await openStore()
+
+      store.select(MESSAGE)
+      expect(store.draft).toBe(MESSAGE_QUESTION)
+      await store.ask()
+
+      expect(apiMocks.ask.mock.lastCall?.[1]).toStrictEqual({
+        question: MESSAGE_QUESTION,
+        conversation_id: null,
+        validation_message: {
+          severity: 'warning',
+          category: 'data',
+          entity: 'sample',
+          field: 'site_id',
+          code: 'FK_DATA_INTEGRITY',
+          message: "2 foreign key value(s) not found in 'site'",
+          suggestion: 'Compare the key columns',
+        },
+      })
+    })
+
+    it('cuts long texts of a message at the length that the backend accepts', async () => {
+      const store = await openStore()
+
+      // An emoji is two units in a JavaScript string, but one character for the backend.
+      store.select({
+        kind: 'message',
+        message: { severity: 'error', message: '🌲'.repeat(4001), suggestion: 'x'.repeat(4001) },
+      })
+      await store.ask()
+
+      const sent = apiMocks.ask.mock.lastCall?.[1].validation_message
+      expect(sent.message).toBe('🌲'.repeat(4000))
+      expect(sent.suggestion).toBe('x'.repeat(4000))
+    })
+
+    it('keeps the text that the user has typed', async () => {
+      const store = await openStore()
+      store.draft = 'Is this real?'
+
+      store.select(MESSAGE)
+      store.select(null)
+
+      expect(store.draft).toBe('Is this real?')
+      expect(store.selection).toBeNull()
+    })
+
+    it.each([
+      ['it is removed', null],
+      ['an entity is selected instead', ENTITY],
+    ])('takes the ready question away with the message when %s', async (_name, next) => {
+      const store = await openStore()
+      store.select(MESSAGE)
+
+      store.select(next)
+
+      expect(store.draft).toBe('')
+      expect(store.selection).toEqual(next)
+    })
+
+    it.each([
+      ['a failure', () => FakeEventSource.latest.send({ status: 'failed', message: '', error: 'Too slow.' })],
+      ['a lost connection', () => FakeEventSource.latest.onerror?.()],
+      ['Cancel', () => FakeEventSource.latest.send({ status: 'cancelled', message: '' })],
+    ])('comes back with its question after %s, and replaces a newer selection', async (_name, end) => {
+      const store = await openStore()
+      store.select(MESSAGE)
+      await askQuestion('Is this real?')
+      store.select(ENTITY)
+
+      end()
+
+      expect(store.draft).toBe('Is this real?')
+      expect(store.selection).toEqual(MESSAGE)
+
+      await store.ask()
+      expect(apiMocks.ask.mock.lastCall?.[1].validation_message.code).toBe('FK_DATA_INTEGRITY')
+    })
+
+    it('does not add a newer selection to a question that comes back without one', async () => {
+      const store = await askQuestion()
+      store.select(ENTITY)
+
+      FakeEventSource.latest.send({ status: 'failed', message: '', error: 'Too slow.' })
+
+      expect(store.draft).toBe('Why does sample fail?')
+      expect(store.selection).toBeNull()
+    })
+
+    it('comes back when the question is cancelled before the server has confirmed it', async () => {
+      apiMocks.ask.mockReturnValueOnce(new Promise(() => undefined))
+      const store = await openStore()
+      store.select(ENTITY)
+      store.draft = 'What is it for?'
+      void store.ask()
+
+      await store.cancel()
+
+      expect(store.selection).toEqual(ENTITY)
+    })
+
+    it('is kept for a new chat, and cleared when another project is opened', async () => {
+      const store = await openStore()
+      store.select(MESSAGE)
+
+      store.startNewChat()
+      await store.openProject('arbodat')
+      expect(store.selection).toEqual(MESSAGE)
+
+      await store.openProject('dendro')
+      expect(store.selection).toBeNull()
+      expect(store.draft).toBe('')
     })
   })
 

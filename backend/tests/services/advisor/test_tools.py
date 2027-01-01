@@ -2,9 +2,12 @@
 
 import copy
 from collections.abc import Iterator
+from datetime import date
 from typing import Any
 from unittest.mock import MagicMock, create_autospec
 
+import numpy as np
+import pandas as pd
 import pytest
 import yaml
 from httpx import AsyncClient
@@ -12,8 +15,9 @@ from pydantic_ai import models
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from backend.app.exceptions import DataIntegrityError
-from backend.app.models.project import Project, ProjectMetadata
+from backend.app.exceptions import ConfigurationError, DataIntegrityError
+from backend.app.models.project import Project, ProjectIdentityOverride, ProjectMetadata
+from backend.app.models.shapeshift import ColumnInfo, PreviewResult
 from backend.app.models.validation import (
     DataValidationMode,
     DataValidationStatus,
@@ -25,7 +29,16 @@ from backend.app.models.validation import (
 )
 from backend.app.services import project_service, validation_service
 from backend.app.services.advisor.agent import build_agent
-from backend.app.services.advisor.tools import AdvisorDeps, AdvisorSource, base, project_overview, read_entity, run_checks
+from backend.app.services.advisor.tools import (
+    AdvisorDeps,
+    AdvisorSource,
+    base,
+    preview_entity,
+    project_overview,
+    read_entity,
+    run_checks,
+)
+from backend.app.services.shapeshift_service import ShapeShiftService
 from backend.app.services.validation_service import ValidationService
 
 ENTITIES: dict[str, dict[str, Any]] = {
@@ -46,6 +59,34 @@ ENTITIES: dict[str, dict[str, Any]] = {
         "foreign_keys": [{"entity": "site", "local_keys": ["site_name"], "remote_keys": ["site_name"]}],
     },
     "sample_note": {"type": "entity", "source": "sample", "columns": ["sample_name"], "keys": ["sample_name"]},
+}
+
+# The project has site and sample. The other entities exist only in the target model.
+TARGET_MODEL: dict[str, Any] = {
+    "model": {"name": "Small Model", "version": "1.0.0"},
+    "entities": {
+        "location": {"role": "lookup", "required": True, "target_table": "tbl_locations", "public_id": "location_id"},
+        "site_location": {"role": "bridge", "public_id": "site_location_id", "foreign_keys": [{"entity": "site"}, {"entity": "location"}]},
+        "site": {"role": "fact", "required": True, "target_table": "tbl_sites", "public_id": "site_id"},
+        "method": {"role": "lookup", "target_table": "tbl_methods", "public_id": "method_id"},
+        "sample": {
+            "role": "fact",
+            "description": "A physical sample.",
+            "target_table": "tbl_samples",
+            "public_id": "physical_sample_id",
+            "columns": {
+                "sample_name": {"required": True, "type": "string", "nullable": False},
+                "note": {"required": False, "type": "string"},
+            },
+            "unique_sets": [["sample_name"]],
+            "foreign_keys": [
+                {"entity": "site", "required": True},
+                {"entity": "method"},
+                {"entity": "location", "required": True, "via": "site_location"},
+                {"entity": "location", "required_when": {"has_new_rows": "sample"}},
+            ],
+        },
+    },
 }
 
 
@@ -71,12 +112,41 @@ def fixture_project(monkeypatch: pytest.MonkeyPatch) -> Project:
     return project
 
 
+@pytest.fixture(name="target_project")
+def fixture_target_project(project: Project) -> Project:
+    """Give the project a target model."""
+    assert project.metadata is not None
+    project.metadata.target_model = copy.deepcopy(TARGET_MODEL)
+    return project
+
+
 @pytest.fixture(name="checks")
 def fixture_checks(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     """Replace the validation service with one that returns the results a test sets."""
     checks = create_autospec(ValidationService, instance=True)
     monkeypatch.setattr(run_checks, "get_validation_service", lambda: checks)
     return checks
+
+
+@pytest.fixture(name="previews")
+def fixture_previews(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    """Replace the preview service with one that returns the results a test sets."""
+    previews = create_autospec(ShapeShiftService, instance=True)
+    monkeypatch.setattr(preview_entity, "get_shapeshift_service", lambda: previews)
+    return previews
+
+
+def make_preview(rows: list[dict[str, Any]], total_rows: int | None = None) -> PreviewResult:
+    """Return a preview of `sample` with these rows, in which the first column is a key."""
+    columns = [ColumnInfo(name=name, data_type="text", is_key=position == 0) for position, name in enumerate(rows[0])]
+    return PreviewResult(
+        entity_name="sample",
+        rows=rows,
+        columns=columns,
+        total_rows_in_preview=len(rows),
+        estimated_total_rows=len(rows) if total_rows is None else total_rows,
+        execution_time_ms=1,
+    )
 
 
 def make_issue(entity: str | None = None, severity: Any = "error", **details: Any) -> ValidationError:
@@ -626,9 +696,10 @@ async def test_check_shows_fifty_issues_and_counts_all(checks: MagicMock) -> Non
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("project")
 async def test_check_result_has_no_issue_metadata_or_credentials(checks: MagicMock) -> None:
-    """Metadata can hold source values, and an error message can hold a connection URL."""
+    """Metadata can hold source values, and an error message can hold a connection URL or a quoted password."""
+    message = 'Failed: postgresql://reader:hunter2@db/sead\npassword = "first hunter2"'
     checks.validate_project_data.return_value = completed_data_check(
-        errors=[make_issue("sample", message="Failed: postgresql://reader:hunter2@db/sead", metadata={"values": ["Private value"]})]
+        errors=[make_issue("sample", message=message, metadata={"values": ["Private value"]})]
     )
 
     result, _, _ = await call_tool("run_checks", {"check": "data", "entity_name": "sample"})
@@ -636,3 +707,233 @@ async def test_check_result_has_no_issue_metadata_or_credentials(checks: MagicMo
     assert "Failed: postgresql://" in str(result.content)
     assert "Private value" not in str(result.content)
     assert "hunter2" not in str(result.content)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("project")
+async def test_preview_shows_twenty_rows_and_counts_all(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The entity has 25 rows. The real service prepares them, and the columns come before the rows."""
+    service = ShapeShiftService(project_service=base.get_project_service())
+    monkeypatch.setattr(preview_entity, "get_shapeshift_service", lambda: service)
+
+    result, deps, progress = await call_tool("preview_entity", {"entity_name": "site"})
+
+    assert result.outcome == "success"
+    content = yaml.safe_load(str(result.content))
+    assert list(content) == ["entity", "ran", "total_rows", "rows_shown", "columns", "rows"]
+    assert (content["entity"], content["ran"], content["total_rows"], content["rows_shown"]) == ("site", True, 25, 20)
+    assert {"name": "site_name", "type": "text", "is_key": True} in content["columns"]
+    assert [row["site_name"] for row in content["rows"]] == [f"Site {number}" for number in range(1, 21)]
+    assert deps.sources == [AdvisorSource(kind="preview", label="Previewed `site`: 20 of 25 rows")]
+    assert progress == ["Previewing `site`"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("project")
+async def test_preview_asks_the_service_for_twenty_rows(previews: MagicMock) -> None:
+    """The label groups the digits of a large row count."""
+    previews.preview_entity.return_value = make_preview([{"sample_name": f"S{number}"} for number in range(20)], total_rows=1234)
+
+    _, deps, _ = await call_tool("preview_entity", {"entity_name": "sample"})
+
+    previews.preview_entity.assert_awaited_once_with("demo", "sample", limit=20)
+    assert deps.sources == [AdvisorSource(kind="preview", label="Previewed `sample`: 20 of 1,234 rows")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("project")
+@pytest.mark.parametrize(
+    "value, shown",
+    [
+        pytest.param(None, None, id="None"),
+        pytest.param(float("nan"), None, id="NaN"),
+        pytest.param(pd.NaT, None, id="NaT"),
+        pytest.param(pd.NA, None, id="NA"),
+        pytest.param("", "", id="empty text"),
+        pytest.param(0, 0, id="zero"),
+        pytest.param(np.int64(7), "7", id="NumPy integer"),
+        pytest.param(pd.Timestamp("2026-05-04"), "2026-05-04 00:00:00", id="Timestamp"),
+        pytest.param(date(2026, 5, 4), "2026-05-04", id="date"),
+        pytest.param(["a", None], ["a", None], id="list"),
+        pytest.param("x" * 200, "x" * 200, id="longest text"),
+        pytest.param("x" * 201, "x" * 200 + "…", id="long text"),
+    ],
+)
+async def test_preview_values(previews: MagicMock, value: Any, shown: Any) -> None:
+    """Missing values are empty, and long values are cut. Two rows have the same value, which YAML could write as a reference."""
+    previews.preview_entity.return_value = make_preview([{"sample_name": "S1", "found": value}, {"sample_name": "S2", "found": value}])
+
+    result, _, _ = await call_tool("preview_entity", {"entity_name": "sample"})
+
+    assert yaml.safe_load(str(result.content))["rows"] == [{"sample_name": "S1", "found": shown}, {"sample_name": "S2", "found": shown}]
+    assert "&id" not in str(result.content)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("project")
+@pytest.mark.parametrize(
+    "column, value",
+    [
+        pytest.param("password", "hunter2 with spaces", id="credential column"),
+        pytest.param("note", "See postgresql://reader:hunter2@db/sead", id="connection URL"),
+        pytest.param("note", 'Login failed\npassword = "first hunter2"', id="quoted password after a line break"),
+        # The pattern for a URL needs the text after the password, so the value must be cleaned before it is cut.
+        pytest.param("note", "x" * 160 + " postgresql://reader:hunter2" + "-secret" * 5 + "@db/sead", id="connection URL at the cut"),
+        pytest.param("note", {"password": "hunter2", "text": "x" * 300}, id="credential field in a long value"),
+    ],
+)
+async def test_preview_has_no_credentials(previews: MagicMock, column: str, value: Any) -> None:
+    """The source data can contain credentials."""
+    previews.preview_entity.return_value = make_preview([{"sample_name": "S1", column: value}])
+
+    result, _, _ = await call_tool("preview_entity", {"entity_name": "sample"})
+
+    assert f"name: {column}" in str(result.content)
+    assert "hunter2" not in str(result.content)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("project")
+async def test_failed_preview_gives_the_reason_without_credentials(previews: MagicMock) -> None:
+    """Loaders raise many types of error, and a database driver can put the connection URL in the text."""
+    error = RuntimeError("ShapeShift failed")
+    error.__cause__ = ConnectionError("cannot connect to postgresql://reader:hunter2@db/sead")
+    previews.preview_entity.side_effect = error
+
+    result, deps, _ = await call_tool("preview_entity", {"entity_name": "sample"})
+
+    assert result.outcome == "success"
+    content = yaml.safe_load(str(result.content))
+    assert list(content) == ["entity", "ran", "reason"]
+    assert content["ran"] is False
+    assert "ConnectionError: cannot connect to" in content["reason"]
+    assert "hunter2" not in str(result.content)
+    assert deps.sources == [AdvisorSource(kind="preview", label="Could not preview `sample`")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("project")
+async def test_preview_of_an_unknown_entity(previews: MagicMock) -> None:
+    """The model gets the names so that it can correct itself, and nothing is processed."""
+    result, deps, _ = await call_tool("preview_entity", {"entity_name": "sampel"})
+
+    assert result.outcome == "retried"
+    assert "Entities in this project: sample, sample_note, site" in str(result.content)
+    assert previews.mock_calls == []
+    assert deps.sources == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("target_project")
+async def test_read_target_entity_returns_requirements_and_links() -> None:
+    """The result has the entity as written in the model, its identity, and what each link points to."""
+    result, deps, progress = await call_tool("read_target_entity", {"entity_name": "sample"})
+
+    assert result.outcome == "success"
+    assert yaml.safe_load(str(result.content)) == {
+        "available": True,
+        "target_model": "Small Model",
+        "entity": "sample",
+        "identity": {"identity_tracking": "tracked", "reconciliation": "allocate", "aggregate_parent": None},
+        "definition": {
+            "role": "fact",
+            "description": "A physical sample.",
+            "target_table": "tbl_samples",
+            "public_id": "physical_sample_id",
+            "columns": {"sample_name": {"required": True, "type": "string", "nullable": False}, "note": {"type": "string"}},
+            "unique_sets": [["sample_name"]],
+            "foreign_keys": [
+                {"entity": "site", "required": True, "public_id": "site_id", "in_project": True},
+                {"entity": "method", "public_id": "method_id", "in_project": False},
+                {"entity": "location", "required": True, "via": "site_location", "public_id": "location_id", "in_project": False},
+                {"entity": "location", "required_when": {"has_new_rows": "sample"}, "public_id": "location_id", "in_project": False},
+            ],
+        },
+    }
+    assert deps.sources == [AdvisorSource(kind="target_model", label="Read target entity `sample`")]
+    assert progress == ["Reading target entity `sample`"]
+
+
+@pytest.mark.asyncio
+async def test_read_target_entity_uses_identity_overrides(target_project: Project) -> None:
+    """A project can allocate identities for an entity that the model reconciles."""
+    shared, _, _ = await call_tool("read_target_entity", {"entity_name": "location"})
+    assert target_project.metadata is not None
+    target_project.metadata.identity_overrides = {
+        "location": ProjectIdentityOverride(identity_tracking="tracked", reconciliation="allocate")
+    }
+
+    overridden, _, _ = await call_tool("read_target_entity", {"entity_name": "location"})
+
+    identities = [yaml.safe_load(str(result.content))["identity"] for result in (shared, overridden)]
+    assert [identity["identity_tracking"] for identity in identities] == ["reconciled", "tracked"]
+    assert [identity["reconciliation"] for identity in identities] == ["reconcile-exact", "allocate"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("target_project")
+async def test_read_target_entity_without_a_name_lists_the_entities() -> None:
+    """A required entity that the project lacks is not hidden among the optional ones."""
+    result, deps, progress = await call_tool("read_target_entity", {})
+
+    assert yaml.safe_load(str(result.content)) == {
+        "available": True,
+        "target_model": "Small Model",
+        "in_project": ["sample", "site"],
+        "required_but_missing": ["location"],
+        "other": ["method", "site_location"],
+    }
+    assert deps.sources == [AdvisorSource(kind="target_model", label="Read the entity names in the target model")]
+    assert progress == ["Reading the target model"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("target_project")
+async def test_unknown_target_entity_lists_the_names_in_the_target_model() -> None:
+    """An entity of the project can have another name in the target model."""
+    result, deps, _ = await call_tool("read_target_entity", {"entity_name": "sample_note"})
+
+    assert result.outcome == "retried"
+    assert "Entities in the target model: location, method, sample, site, site_location" in str(result.content)
+    assert deps.sources == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("arguments", [{}, {"entity_name": "sample"}])
+@pytest.mark.parametrize(
+    "target_model, reason",
+    [
+        pytest.param(None, "not set", id="no target model"),
+        pytest.param("@load: no_such_model.yml", "could not be loaded", id="missing file"),
+        pytest.param({"model": {"name": "Broken"}, "entities": {}}, "could not be loaded", id="invalid target model"),
+    ],
+)
+async def test_target_model_that_is_not_available(project: Project, arguments: dict[str, Any], target_model: Any, reason: str) -> None:
+    """The model must be able to say why its advice is not based on a target model."""
+    assert project.metadata is not None
+    project.metadata.target_model = target_model
+
+    result, deps, _ = await call_tool("read_target_entity", arguments)
+
+    assert result.outcome == "success"
+    content = yaml.safe_load(str(result.content))
+    assert list(content) == ["available", "reason"]
+    assert content["available"] is False
+    assert [text for text in ("not set", "could not be loaded") if text in content["reason"]] == [reason]
+    assert deps.sources == [AdvisorSource(kind="target_model", label="Could not read the target model")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("target_project")
+async def test_target_model_of_a_project_that_cannot_be_converted(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An error in another part of the project, such as the mapping file, also stops the target model from loading."""
+    error = ConfigurationError(message="Mapping file is invalid: password=hunter2 in line 3")
+    monkeypatch.setattr("backend.app.services.target_model_entity_options_service.ProjectMapper.to_core", MagicMock(side_effect=error))
+
+    result, deps, _ = await call_tool("read_target_entity", {"entity_name": "sample"})
+
+    content = yaml.safe_load(str(result.content))
+    assert content["available"] is False
+    assert "could not be loaded: Mapping file is invalid" in content["reason"]
+    assert "hunter2" not in str(result.content)
+    assert deps.sources == [AdvisorSource(kind="target_model", label="Could not read the target model")]

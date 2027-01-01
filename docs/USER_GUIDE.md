@@ -335,52 +335,84 @@ The sidebar provides access to top-level pages:
 ## Ask the Advisor
 
 The **Advisor** is a chat that answers questions about the open project. Use it when a validation message is
-unclear, or when you want to know how an entity is set up and what it links to. You need only read access to the
-project. The button is shown only when your administrator has turned the Advisor on.
+unclear, when you want advice on how to set up or link an entity, or when you do not know how to do something in
+Shape Shifter. You need only read access to the project. The buttons are shown only when your administrator has turned
+the Advisor on.
 
 1. Select **Advisor** in the project header. The chat opens on the right and stays open when you change tabs.
 2. Type a question and press **Enter**, or select **Send**. Press **Shift+Enter** for a new line.
 3. Read the answer and its **Sources**. The line below them shows how long you waited for the answer.
 4. Ask a follow-up question, or select **New chat** to start again.
 
-Name the entity, or quote the message that you are asking about. For example:
+Name the entity that you are asking about, or select it first as described below. For example:
 
 - "What does `sample` link to, and through which columns?"
 - "Why does the entity `sample` fail validation?"
-- "Does this project match its target model?"
+- "Which columns and links does the target model require for `sample`?"
+- "If I add a `site` entity, how should `sample_group` link to it?"
+- "What do the first rows of `sample` look like?"
+- "How do I add a source file?"
 - "Run a full data check of `sample`." Without the word "full", the Advisor checks only a sample of the rows.
 
+If your question is unclear, the Advisor asks you a question back.
+
 The Advisor can be wrong. Check important answers, for example by running validation yourself.
+
+### Ask About a Message or an Entity
+
+Use **Ask the Advisor** to open the chat with a validation message or an entity already selected:
+
+| Item               | Where to find the button                                                              |
+|--------------------|---------------------------------------------------------------------------------------|
+| Validation message | In the **Validate** tab, select a message to open it, then select **Ask the Advisor** |
+| Entity             | In the **Entities** tab, select the chat icon on the entity's row                     |
+| Entity             | In the **Graph** tab, click an entity, then the chat icon at the top of its details   |
+
+The selected item is shown above the input field. For a validation message, the chat also suggests a question when the
+input field is empty. Press **Enter** to send it, or write your own.
+
+You can select one item at a time, and it is sent with your next question only. To send a question without it, remove it
+with the **x** next to it.
 
 ### What the Sources Mean
 
 **Sources** lists what the Advisor looked at to answer that question. Shape Shifter writes the list, not the
 language model. It shows what was read, not that the answer is correct.
 
-| Source                                           | Meaning                                                                                      |
-|--------------------------------------------------|----------------------------------------------------------------------------------------------|
-| Read project overview                            | The Advisor read the names, types, and dependencies of the entities                          |
-| Read `sample`: saved configuration               | The Advisor read the saved settings of this entity                                           |
-| Checked `sample`: data checks, sample mode       | The check ran while the Advisor was answering, on a sample of the rows                       |
-| Checked `sample`: data checks, complete mode     | The check ran on all rows                                                                    |
-| Could not check the project: target model checks | The check did not run, so the project has not passed it. For example, no target model is set |
+| Source                                               | Meaning                                                                                         |
+|------------------------------------------------------|-------------------------------------------------------------------------------------------------|
+| Read project overview                                | The Advisor read the names, types, and dependencies of the entities                             |
+| Read `sample`: saved configuration                   | The Advisor read the saved settings of this entity                                              |
+| Previewed `sample`: 20 of 134 rows                   | The Advisor saw the columns and the first 20 rows. It does not know what the other rows contain |
+| Could not preview `sample`                           | The entity could not be processed, so the Advisor did not see its data                          |
+| Checked `sample`: data checks, sample mode           | The check ran while the Advisor was answering, on a sample of the rows                          |
+| Checked `sample`: data checks, complete mode         | The check ran on all rows                                                                       |
+| Could not check the project: target model checks     | The check did not run, so the project has not passed it. For example, no target model is set    |
+| Read target entity `sample`                          | The Advisor read what the project's target model requires for this entity                       |
+| Read the entity names in the target model            | The Advisor read which entities the target model has, and which of them the project lacks       |
+| Could not read the target model                      | The advice is not based on a target model, because none is set or it could not be loaded        |
+| Read the user guide: 2. Quick Start > Run Validation | The Advisor read this section of a guide. You can read the user guide under **Help**            |
+| Read the configuration rules                         | The Advisor read short rules about project settings                                             |
 
-An answer without sources means that the Advisor did not look at the project again for that question.
+A documentation search can list sections that turned out not to be useful for the answer. An answer without sources means
+that the Advisor did not look at the project or the documentation again for that question.
 
 ### What to Know Before You Ask
 
 - The Advisor sees only the saved version of the project. Save your changes first if you want to ask about them.
 - It cannot change the project. You make the changes yourself.
-- It cannot read this guide. For questions about how to use Shape Shifter, such as how to reconcile an entity, it refers
-  you to **Help**.
-- It reads settings and check results. It does not see your source files or the preview of an entity.
+- It can search this guide, the configuration guide, the target model guide, and the glossary. If it finds no answer
+  there, it refers you to **Help**.
+- It sees at most the first 20 rows of an entity, after all transformations. It does not open your source files.
+- It cannot read the mapping file, the provider registry, SIMS, or the reconciliation service. Use the **Reconcile**
+  tab to see how far the reconciliation of an entity has come.
 - It checks data for one entity at a time. Use the **Validate** tab to check the data of the whole project.
-- Your question, and the parts of the project needed to answer it, are sent to the language model server that your
-  administrator has chosen.
+- Your question, the selected item, and the parts of the project needed to answer it are sent to the language model
+  server that your administrator has chosen. This can include rows of data.
 - Other users cannot see your conversation. It is cleared when you open another project or reload the page, and
   removed from the server two hours after your last question or when the server restarts.
-- Select **Cancel** to stop a question. A question that is cancelled or fails returns to the input field, so that
-  you can change it and send it again.
+- Select **Cancel** to stop a question. A question that is cancelled or fails returns to the input field with its
+  selected item, so that you can change it and send it again.
 - If the Advisor needs too many steps or too much time, ask about one entity at a time.
 - If the conversation is too long for the language model, select **New chat**. Your question stays in the input field.
 

@@ -128,7 +128,7 @@
 
             <v-btn
               v-if="canTroubleshoot(item)"
-              class="link-troubleshooter-action mt-3"
+              class="link-troubleshooter-action mt-3 mr-2"
               size="small"
               variant="outlined"
               prepend-icon="mdi-link-variant"
@@ -145,13 +145,25 @@
 
             <v-btn
               v-if="columnSettingsFocus(item)"
-              class="direct-fk-column-action mt-3"
+              class="direct-fk-column-action mt-3 mr-2"
               size="small"
               variant="outlined"
               prepend-icon="mdi-table-cog"
               @click.stop="handleOpenColumnSettings(item)"
             >
               Open column settings
+            </v-btn>
+
+            <v-btn
+              v-if="advisorEnabled"
+              class="mt-3"
+              size="small"
+              variant="outlined"
+              prepend-icon="mdi-chat-question-outline"
+              data-testid="ask-advisor"
+              @click.stop="handleAskAdvisor(item)"
+            >
+              Ask the Advisor
             </v-btn>
           </div>
         </td>
@@ -176,6 +188,7 @@ interface Props {
   messages: ValidationError[]
   emptyMessage?: string
   validationMode?: DataValidationMode | null
+  advisorEnabled?: boolean
 }
 
 interface ValidationTableMessage extends ValidationError {
@@ -185,11 +198,13 @@ interface ValidationTableMessage extends ValidationError {
 interface Emits {
   (e: 'open-entity', entityName: string, focus?: ValidationEntityFocus): void
   (e: 'troubleshoot', message: ValidationError): void
+  (e: 'ask-advisor', message: ValidationError): void
 }
 
 const props = withDefaults(defineProps<Props>(), {
   emptyMessage: 'No messages',
   validationMode: null,
+  advisorEnabled: false,
 })
 
 const emit = defineEmits<Emits>()
@@ -265,6 +280,13 @@ function handleTroubleshoot(item: ValidationTableMessage) {
   const message = props.messages[Number(item.rowKey)]
   if (message) {
     emit('troubleshoot', message)
+  }
+}
+
+function handleAskAdvisor(item: ValidationTableMessage) {
+  const message = props.messages[Number(item.rowKey)]
+  if (message) {
+    emit('ask-advisor', message)
   }
 }
 

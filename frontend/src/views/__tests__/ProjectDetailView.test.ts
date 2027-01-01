@@ -7,6 +7,7 @@ import * as components from 'vuetify/components'
 import * as directives from 'vuetify/directives'
 
 import ProjectDetailView from '../ProjectDetailView.vue'
+import { useAdvisorStore } from '@/stores/advisor'
 import type { ValidationResult } from '@/types'
 
 const mockGraphState = vi.hoisted(() => {
@@ -134,7 +135,7 @@ vi.mock('@/composables', async () => {
         has_cycles: false,
         cycles: [],
         topological_order: ['abundance_source', 'analysis_entity'],
-        source_nodes: [],
+        source_nodes: [{ name: 'survey_db', type: 'datasource' }],
         source_edges: [],
       }),
       loading: vue.ref(false),
@@ -325,13 +326,15 @@ function mountProjectDetailView() {
         },
         EntityListCard: {
           name: 'EntityListCard',
-          props: ['projectName', 'entityToEdit', 'entityEditFocus'],
+          props: ['projectName', 'entityToEdit', 'entityEditFocus', 'advisorEnabled'],
+          emits: ['ask-advisor'],
           template: '<div data-testid="entity-list-card" />',
         },
         EntityFormDialog: { template: '<div data-testid="entity-form-dialog" />' },
         ValidationPanel: {
           name: 'ValidationPanel',
-          emits: ['open-entity'],
+          props: ['advisorEnabled'],
+          emits: ['open-entity', 'ask-advisor'],
           template:
             "<button data-testid=\"validation-panel\" @click=\"$emit('open-entity', 'sample', { field: 'columns', column: 'dataset_id' })\" />",
         },
@@ -631,6 +634,12 @@ describe('ProjectDetailView', () => {
     expect(mockAdvisorState.getStatus).toHaveBeenCalledWith('arbodat')
     expect(wrapper.find('[data-testid="advisor-button"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="advisor-drawer"]').exists()).toBe(false)
+    expect(wrapper.getComponent({ name: 'ValidationPanel' }).props('advisorEnabled')).toBe(false)
+    expect(wrapper.getComponent({ name: 'EntityListCard' }).props('advisorEnabled')).toBe(false)
+
+    await mockGraphState.capturedOptions.onNodeClick('analysis_entity')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="details-ask-advisor"]').exists()).toBe(false)
   })
 
   it('opens either the Advisor or the entity details, not both', async () => {
@@ -651,6 +660,50 @@ describe('ProjectDetailView', () => {
     await wrapper.get('[data-testid="advisor-button"]').trigger('click')
     expect((wrapper.vm as any).showDetailsDrawer).toBe(false)
     expect(advisor.props('modelValue')).toBe(true)
+  })
+
+  it('opens the Advisor with the validation message or entity that the user asks about', async () => {
+    mockAdvisorState.getStatus.mockResolvedValue({ enabled: true })
+    const wrapper = mountProjectDetailView()
+    await flushPromises()
+    const store = useAdvisorStore()
+    const advisor = wrapper.getComponent({ name: 'AdvisorDrawer' })
+    const panel = wrapper.getComponent({ name: 'ValidationPanel' })
+    const list = wrapper.getComponent({ name: 'EntityListCard' })
+    expect([panel.props('advisorEnabled'), list.props('advisorEnabled')]).toEqual([true, true])
+    const message = { severity: 'error', entity: 'sample', message: 'No keys' }
+
+    await panel.vm.$emit('ask-advisor', message)
+    await nextTick()
+    expect(advisor.props('modelValue')).toBe(true)
+    expect(store.selection).toEqual({ kind: 'message', message })
+
+    // The chat is already open, so only the selected item changes.
+    await list.vm.$emit('ask-advisor', 'analysis_entity')
+    await nextTick()
+    expect(advisor.props('modelValue')).toBe(true)
+    expect(store.selection).toEqual({ kind: 'entity', entityName: 'analysis_entity' })
+    expect(list.props('entityToEdit')).toBeNull()
+  })
+
+  it('opens the Advisor from the entity details, but not for a data source', async () => {
+    mockAdvisorState.getStatus.mockResolvedValue({ enabled: true })
+    const wrapper = mountProjectDetailView()
+    await flushPromises()
+
+    await mockGraphState.capturedOptions.onNodeClick('survey_db')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="details-ask-advisor"]').exists()).toBe(false)
+
+    await mockGraphState.capturedOptions.onNodeClick('analysis_entity')
+    await flushPromises()
+    const button = wrapper.get('[data-testid="details-ask-advisor"]')
+    expect(button.attributes('aria-label')).toBe('Ask the Advisor about analysis_entity')
+    await button.trigger('click')
+
+    expect(useAdvisorStore().selection).toEqual({ kind: 'entity', entityName: 'analysis_entity' })
+    expect(wrapper.getComponent({ name: 'AdvisorDrawer' }).props('modelValue')).toBe(true)
+    expect((wrapper.vm as any).showDetailsDrawer).toBe(false)
   })
 
   it.each([

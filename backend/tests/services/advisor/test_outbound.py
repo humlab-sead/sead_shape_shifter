@@ -1,10 +1,20 @@
 """Tests for the text that the Advisor sends to the model."""
 
+from collections.abc import Callable
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any
+from uuid import UUID
+
+import numpy as np
+import pandas as pd
 import pytest
+import yaml
 from ruamel.yaml.comments import CommentedSeq
 
 from backend.app.core.config import settings
 from backend.app.services.advisor.outbound import MAX_MODEL_TEXT_LENGTH, prepare_for_model
+from backend.app.services.yaml_service import get_yaml_service
 
 SHARED_DATA = "/srv/shape-shifter/shared/shared-data"
 
@@ -46,6 +56,28 @@ def test_credential_fields_are_removed_completely(password: object) -> None:
     assert "database: app" in text
 
 
+@pytest.mark.parametrize("quote", ["'", '"'])
+@pytest.mark.parametrize(
+    "wrap",
+    [
+        pytest.param(lambda text: {"message": text}, id="value"),
+        pytest.param(lambda text: {"issues": [{"message": text}]}, id="nested value"),
+        pytest.param(lambda text: [text], id="list item"),
+        pytest.param(lambda text: {text: "found"}, id="key"),
+        pytest.param(lambda text: {"error": ValueError(text)}, id="converted value"),
+        pytest.param(lambda text: text, id="text"),
+    ],
+)
+def test_quoted_password_in_a_text_is_removed_completely(wrap: Callable[[str], Any], quote: str) -> None:
+    """A line break makes YAML put the text in quotation marks and change those around the password."""
+    text = prepare_for_model(wrap(f'Login failed\nit\'s "x", password = {quote}first hunter2{quote} for app'))
+
+    assert "Login failed" in text
+    assert "first" not in text
+    assert "hunter2" not in text
+    assert "for app" in text
+
+
 def test_structured_values_become_yaml_and_the_input_is_unchanged() -> None:
     """Mappings are written as YAML in their own order."""
     value = {"type": "fixed", "columns": ["name", "code"], "api_key": "k-123", "label": "Växt"}
@@ -55,6 +87,50 @@ def test_structured_values_become_yaml_and_the_input_is_unchanged() -> None:
     assert text == "type: fixed\ncolumns: [name, code]\napi_key: [REDACTED]\nlabel: Växt\n"
     assert value == {"type": "fixed", "columns": ["name", "code"], "api_key": "k-123", "label": "Växt"}
     assert not isinstance(value["columns"], CommentedSeq)
+
+
+@pytest.mark.parametrize(
+    "value, text",
+    [
+        pytest.param(pd.Timestamp("2026-05-04 03:02:01"), "2026-05-04 03:02:01", id="Timestamp"),
+        pytest.param(pd.NaT, "NaT", id="NaT"),
+        pytest.param(Decimal("1.50"), "1.50", id="Decimal"),
+        pytest.param(UUID("12345678-1234-5678-1234-567812345678"), "12345678-1234-5678-1234-567812345678", id="UUID"),
+        pytest.param(b"raw", "b'raw'", id="bytes"),
+        pytest.param(np.int64(7), "7", id="NumPy integer"),
+        pytest.param(np.float64(1.5), "1.5", id="NumPy float"),
+    ],
+)
+def test_values_that_yaml_cannot_write_become_text(value: Any, text: str) -> None:
+    """One failed write would damage the YAML writer that also saves the project files."""
+    as_value = prepare_for_model({"found": value, "listed": [value]})
+    as_key = prepare_for_model({value: "found"})
+
+    assert yaml.safe_load(as_value) == {"found": text, "listed": [text]}
+    assert yaml.safe_load(as_key) == {text: "found"}
+    assert text in prepare_for_model(value)
+    assert get_yaml_service().dumps({"a": 1}) == "a: 1\n"
+
+
+def test_ordinary_values_keep_their_type() -> None:
+    """A number, date or missing value must not look like text to the model."""
+    value = {
+        "number": 1,
+        "share": 0.5,
+        "used": True,
+        "missing": None,
+        "day": date(2026, 5, 4),
+        "time": datetime(2026, 5, 4, 3, 2),
+        7: "key",
+    }
+
+    assert yaml.safe_load(prepare_for_model(value)) == value
+    assert prepare_for_model(7) == "7"
+
+
+def test_credential_field_is_recognized_when_its_name_is_converted() -> None:
+    """A column name from a data frame can be a NumPy string."""
+    assert "hunter2" not in prepare_for_model({np.str_("password"): "hunter2 with spaces"})
 
 
 def test_resolved_values_are_replaced_by_their_variable() -> None:

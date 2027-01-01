@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from backend.app.models.project import Project, ProjectMetadata
+from backend.app.models.project import Project, ProjectIdentityOverride, ProjectMetadata
 from backend.app.services.project_service import ProjectService
 from backend.app.services.target_model_entity_options_service import TargetModelEntityOptionsService
 from backend.app.utils.exceptions import BadRequestError
@@ -157,6 +157,47 @@ def test_reports_configured_model_resolution_failure(project_service: Mock, monk
 
     mapper.assert_called_once()
     project_service.save_project.assert_not_called()
+
+
+def test_loads_the_whole_target_model(project_service: Mock) -> None:
+    """The entity options leave out optional links and column types, which the model still has."""
+    project = _project(_target_model())
+
+    target_model = TargetModelEntityOptionsService(project_service).load_target_model(project, "test_project")
+
+    assert target_model is not None
+    assert target_model.model.name == "Test Model"
+    assert list(target_model.entities) == list(_target_model()["entities"])
+    assert [link.entity for link in target_model.entities["z_required"].foreign_keys] == ["trigger", "destination", "optional_parent"]
+    project_service.load_project.assert_not_called()
+
+
+def test_loaded_target_model_includes_identity_overrides(project_service: Mock) -> None:
+    project = _project(
+        {
+            "model": {"name": "Test Model", "version": "1"},
+            "entities": {"location": {"role": "lookup", "target_table": "tbl_locations", "public_id": "location_id"}},
+        }
+    )
+    assert project.metadata is not None
+    project.metadata.identity_overrides = {"location": ProjectIdentityOverride(identity_tracking="tracked", reconciliation="allocate")}
+
+    target_model = TargetModelEntityOptionsService(project_service).load_target_model(project, "test_project")
+
+    assert target_model is not None
+    assert target_model.entities["location"].identity_tracking == "tracked"
+
+
+def test_no_target_model_is_loaded_when_none_is_set(project_service: Mock) -> None:
+    assert TargetModelEntityOptionsService(project_service).load_target_model(_project(None), "test_project") is None
+
+
+@pytest.mark.parametrize("target_model", [{}, "@load: no_such_model.yml"])
+def test_loading_an_unusable_target_model_fails(project_service: Mock, target_model: str | dict) -> None:
+    service = TargetModelEntityOptionsService(project_service)
+
+    with pytest.raises(BadRequestError, match="could not be loaded or is invalid"):
+        service.load_target_model(_project(target_model), "test_project")
 
 
 def _direct_fk_target_model() -> dict:
