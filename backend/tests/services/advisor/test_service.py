@@ -14,6 +14,7 @@ from pydantic_ai.exceptions import (
     ModelAuthenticationError,
     ModelConnectionError,
     ModelContextWindowExceededError,
+    ModelRequestRejectedError,
     UnexpectedModelBehavior,
 )
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart
@@ -203,6 +204,7 @@ def _raise(error: Exception) -> Respond:
 
 TOO_MANY_STEPS = "The Advisor needed too many steps. Ask a narrower question."
 TOO_SLOW = "The Advisor took too long. Ask a narrower question."
+TOO_LONG = "The conversation is too long for the model. Start a new chat or ask a narrower question."
 UNAVAILABLE = "The model service is not available. Try again later."
 NO_ANSWER = "The Advisor could not answer this question."
 
@@ -215,7 +217,8 @@ NO_ANSWER = "The Advisor could not answer this question."
         pytest.param(_raise(ModelAPIError("test-model", "secret detail")), UNAVAILABLE, id="redirect"),
         pytest.param(_raise(ModelConnectionError("test-model", "secret detail")), UNAVAILABLE, id="no connection"),
         pytest.param(_raise(ModelAuthenticationError("test-model", "secret detail")), UNAVAILABLE, id="wrong key"),
-        pytest.param(_raise(ModelContextWindowExceededError("test-model", "secret detail")), NO_ANSWER, id="too much text"),
+        pytest.param(_raise(ModelContextWindowExceededError("test-model", "secret detail")), TOO_LONG, id="too much text"),
+        pytest.param(_raise(ModelRequestRejectedError("test-model", "secret detail")), NO_ANSWER, id="rejected request"),
         pytest.param(_raise(UnexpectedModelBehavior("secret detail")), NO_ANSWER, id="unusable response"),
         pytest.param(_raise(KeyError("secret detail")), NO_ANSWER, id="unexpected error"),
     ],

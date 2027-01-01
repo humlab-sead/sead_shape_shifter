@@ -773,6 +773,7 @@ class TestValidateTargetModel:
 
         assert result.is_valid is True
         assert result.errors == []
+        assert "no target model" in (result.status_reason or "")
 
     def test_direct_fk_declaration_without_target_model_returns_specific_error(self, validation_service: ValidationService):
         mock_api_project = Mock(spec=Project)
@@ -792,6 +793,7 @@ class TestValidateTargetModel:
         assert [(issue.code, issue.entity, issue.field) for issue in result.errors] == [
             ("DIRECT_FK_TARGET_MODEL_UNAVAILABLE", "location", "metadata.target_model")
         ]
+        assert "not compared" in (result.status_reason or "")
 
     def test_direct_fk_declaration_with_missing_target_model_file_returns_specific_error(self, validation_service: ValidationService):
         mock_api_project = Mock(spec=Project)
@@ -811,6 +813,7 @@ class TestValidateTargetModel:
         assert result.is_valid is False
         assert result.errors[0].code == "DIRECT_FK_TARGET_MODEL_UNAVAILABLE"
         assert result.errors[0].entity == "location"
+        assert "not compared" in (result.status_reason or "")
 
     def test_target_model_null_is_treated_as_missing(self, validation_service: ValidationService):
         """A resolved null target_model should behave the same as an absent target model."""
@@ -828,6 +831,7 @@ class TestValidateTargetModel:
 
         assert result.is_valid is True
         assert result.errors == []
+        assert "no target model" in (result.status_reason or "")
 
     def test_missing_target_model_file_returns_a_validation_error(self, validation_service: ValidationService):
         """A missing configured reference must not produce an empty successful conformance result."""
@@ -847,6 +851,20 @@ class TestValidateTargetModel:
         assert result.is_valid is False
         assert result.errors[0].code == "TARGET_MODEL_LOAD_FAILED"
         assert result.errors[0].suggestion
+        assert "not compared" in (result.status_reason or "")
+        # The Validate tab shows a result with a status or a mode as a data validation run.
+        assert (result.status, result.validation_mode) == (None, None)
+
+    def test_project_that_cannot_be_prepared_gives_the_reason(self, validation_service: ValidationService):
+        """An error that stops the preparation is the reason that nothing was compared."""
+        with patch("backend.app.services.validation_service.get_project_service") as mock_get_service:
+            mock_get_service.return_value.load_project.return_value = Mock(spec=Project)
+
+            with patch("backend.app.services.validation_service.ProjectMapper.to_core", side_effect=ValueError("Refused directive")):
+                result = validation_service.validate_target_model("test-project")
+
+        assert [issue.code for issue in result.errors] == ["PROJECT_PREPARATION_FAILED"]
+        assert "Refused directive" in (result.status_reason or "")
 
     @pytest.mark.parametrize("include_static_error", [False, True])
     def test_conditional_foreign_key_adds_no_findings(self, validation_service: ValidationService, include_static_error: bool):
@@ -895,6 +913,7 @@ class TestValidateTargetModel:
         assert [issue.code for issue in result.errors] == (["MISSING_REQUIRED_ENTITY"] if include_static_error else [])
         assert result.warnings == []
         assert result.info == []
+        assert result.status_reason is None
 
     def test_target_model_validation_groups_warnings_by_severity(self, validation_service: ValidationService):
         """Target-model validation should keep conformance warnings out of the error bucket."""

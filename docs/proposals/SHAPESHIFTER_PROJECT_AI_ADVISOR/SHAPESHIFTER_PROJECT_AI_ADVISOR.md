@@ -2,7 +2,7 @@
 
 ## Status
 
-- Approved December 31, 2026; not implemented
+- Approved December 31, 2026. Step 1 is implemented, but its test in staging is still open. Steps 2–4 are not implemented.
 - Scope: a project chat in Shape Shifter that explains problems, gives modelling advice for SEAD, and suggests entity changes
 - Goal: help project authors fix and improve a project without needing expert knowledge of every part of the system
 - Revised: December 31, 2026. This version replaces the earlier proposal and its phase and task plans, which have been removed. The acceptance criteria are renumbered.
@@ -64,7 +64,7 @@ Shape Shifter already has most of what the Advisor needs:
 | Temporary storage tied to a user and a project | the context store used by the link troubleshooter |
 | Documentation and framework source | `docs/` and `src/` are included in the container image |
 
-There is no Advisor backend or user interface yet.
+Step 1 has added the chat and the first three tools: project overview, read entity, and run checks. The rest of this proposal is not implemented yet.
 
 ## Proposed Design
 

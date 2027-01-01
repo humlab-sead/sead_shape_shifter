@@ -296,7 +296,8 @@ or the answer.
 |---|---|
 | `The model service is not available. Try again later.` | Repeat step 3. The address, model name, or key is wrong, or the container cannot reach the server. |
 | `The Advisor took too long. Ask a narrower question.` | If this happens often, check the load on the model server or raise `SHAPE_SHIFTER_ADVISOR_TIMEOUT_SECONDS`. |
-| `The Advisor could not answer this question.` | Find the error type in the `Advisor question` log entry. The server can reject a request because it does not support the configured reasoning effort, or because the conversation has become too long. In the second case, a new chat helps. |
+| `The conversation is too long for the model. Start a new chat or ask a narrower question.` | The earlier messages and what the Advisor read no longer fit in the model. If this happens often, use a model or server setting that allows more text. |
+| `The Advisor could not answer this question.` | Find the error type in the `Advisor question` log entry. The server can reject a request because it does not support the configured reasoning effort. Some servers also report a conversation that is too long in a way that Shape Shifter does not recognize. In that case, a new chat helps. |
 
 ### NGINX Group Header
 

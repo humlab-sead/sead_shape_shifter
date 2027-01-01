@@ -140,10 +140,10 @@ async def run_checks(
         outcome["ran"] = True
     elif check == "target_model":
         result = get_validation_service().validate_target_model(project_name)
-        # The service reports a valid result when there is nothing to compare with.
-        outcome["ran"] = project.metadata is not None and project.metadata.target_model is not None
-        if not outcome["ran"]:
-            outcome["reason"] = "The project has no target model: metadata.target_model is not set."
+        # The service gives a reason only when it did not compare the project with a target model.
+        outcome["ran"] = result.status_reason is None
+        if result.status_reason:
+            outcome["reason"] = result.status_reason
     else:
         assert entity_name is not None
         mode = DataValidationMode.COMPLETE if full_data else DataValidationMode.SAMPLE

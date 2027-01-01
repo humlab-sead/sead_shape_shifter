@@ -149,6 +149,15 @@ def _preparation_failure_result(
     )
 
 
+def _target_model_not_compared(errors: list[ValidationError], warnings: list[ValidationError]) -> ValidationResult:
+    """Return the result of a target-model check that stopped before the project was compared with its target model.
+
+    Sets no status, because the Validate tab shows a result with a status as a data validation run.
+    """
+    reason = f"The project was not compared with its target model: {errors[0].message}"
+    return ValidationResult(is_valid=False, errors=errors, warnings=warnings, status_reason=reason)
+
+
 def _unfinished_run_errors(
     status: DataValidationStatus,
     status_reason: str | None,
@@ -667,6 +676,7 @@ class ValidationService:
         Returns:
             ValidationResult with conformance issues grouped by severity.
             is_valid is True only when there are zero conformance errors.
+            status_reason says why when the project was not compared with a target model, and is None otherwise.
         """
         from backend.app.validators.target_model_validator import TargetModelValidator  # pylint: disable=import-outside-toplevel
 
@@ -675,7 +685,7 @@ class ValidationService:
         load_warnings = _project_load_warnings(api_project)
         load_errors: list[ValidationError] = list(getattr(api_project, "load_errors", []))
         if load_errors:
-            return ValidationResult(is_valid=False, errors=load_errors, warnings=load_warnings)
+            return _target_model_not_compared(load_errors, load_warnings)
 
         project_metadata = getattr(api_project, "metadata", None)
         identity_overrides = getattr(project_metadata, "identity_overrides", None) if project_metadata else None
@@ -685,8 +695,7 @@ class ValidationService:
             logger.exception("Could not prepare project '{}' for target-model validation", project_name)
             direct_fk_result = _direct_fk_target_model_error(api_project, "the configured target model could not be loaded")
             if direct_fk_result is not None:
-                direct_fk_result.warnings = load_warnings
-                return direct_fk_result
+                return _target_model_not_compared(direct_fk_result.errors, load_warnings)
             if isinstance(error, FileNotFoundError):
                 issue = ValidationError(
                     severity="error",
@@ -696,13 +705,8 @@ class ValidationService:
                     suggestion="Check that the configured @load: file exists and is readable from the project directory.",
                     category=ValidationCategory.CONFORMANCE,
                 )
-                return ValidationResult(is_valid=False, errors=[issue], warnings=load_warnings)
-            return _preparation_failure_result(
-                error,
-                category=ValidationCategory.CONFORMANCE,
-                project=api_project,
-                warnings=load_warnings,
-            )
+                return _target_model_not_compared([issue], load_warnings)
+            return _target_model_not_compared([_project_preparation_issue(error, ValidationCategory.CONFORMANCE)], load_warnings)
 
         if identity_overrides:
             try:
@@ -722,7 +726,7 @@ class ValidationService:
                     category=ValidationCategory.CONFORMANCE,
                     priority=ValidationPriority.HIGH,
                 )
-                return ValidationResult(is_valid=False, errors=[issue], warnings=load_warnings)
+                return _target_model_not_compared([issue], load_warnings)
 
         target_model_data: dict | None = core_project.metadata.target_model
 
@@ -730,12 +734,15 @@ class ValidationService:
             logger.debug(f"Project '{project_name}' has no resolved target_model — skipping conformance")
             direct_fk_result = _direct_fk_target_model_error(api_project, "metadata.target_model is missing or unresolved")
             if direct_fk_result is not None:
-                direct_fk_result.warnings = load_warnings
-                return direct_fk_result
+                return _target_model_not_compared(direct_fk_result.errors, load_warnings)
             project_metadata = getattr(api_project, "metadata", None)
             configured_target_model = getattr(project_metadata, "target_model", None)
             if configured_target_model is None:
-                return ValidationResult(is_valid=True, warnings=load_warnings)
+                return ValidationResult(
+                    is_valid=True,
+                    warnings=load_warnings,
+                    status_reason="The project has no target model: metadata.target_model is not set.",
+                )
             is_load_reference = isinstance(configured_target_model, str) and configured_target_model.lstrip().startswith("@load:")
             issue = ValidationError(
                 severity="error",
@@ -753,7 +760,7 @@ class ValidationService:
                 ),
                 category=ValidationCategory.CONFORMANCE,
             )
-            return ValidationResult(is_valid=False, errors=[issue], warnings=load_warnings)
+            return _target_model_not_compared([issue], load_warnings)
 
         logger.debug(f"Running target-model conformance for project: {project_name}")
         issues: list[ValidationError] = TargetModelValidator().validate(target_model_data, core_project)

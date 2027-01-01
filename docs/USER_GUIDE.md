@@ -380,6 +380,7 @@ An answer without sources means that the Advisor did not look at the project aga
 - Select **Cancel** to stop a question. A question that is cancelled or fails returns to the input field, so that
   you can change it and send it again.
 - If the Advisor needs too many steps or too much time, ask about one entity at a time.
+- If the conversation is too long for the language model, select **New chat**. Your question stays in the input field.
 
 ---
 

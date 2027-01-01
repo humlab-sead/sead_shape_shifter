@@ -17,6 +17,7 @@ from pydantic_ai import Agent, ModelRetry, RunContext, capture_run_messages
 from pydantic_ai.exceptions import (
     ModelAPIError,
     ModelAuthenticationError,
+    ModelContextWindowExceededError,
     ModelNotFoundError,
     ModelRequestRejectedError,
     UnexpectedModelBehavior,
@@ -55,6 +56,7 @@ CANCEL_WAIT_SECONDS = 5.0
 
 TOO_MANY_STEPS = "The Advisor needed too many steps. Ask a narrower question."
 TOO_SLOW = "The Advisor took too long. Ask a narrower question."
+TOO_LONG = "The conversation is too long for the model. Start a new chat or ask a narrower question."
 MODEL_UNAVAILABLE = "The model service is not available. Try again later."
 NO_ANSWER = "The Advisor could not answer this question."
 
@@ -289,7 +291,10 @@ def _describe_failure(error: BaseException) -> str:
         return TOO_MANY_STEPS
     if isinstance(error, TimeoutError):
         return TOO_SLOW
-    # The service is available when it returns an unusable response, or rejects a request that has too much text.
+    # The earlier messages are kept after a failure, so the next question in this conversation would fail as well.
+    if isinstance(error, ModelContextWindowExceededError):
+        return TOO_LONG
+    # The service is available when it returns an unusable response or rejects a request.
     # An unusable response is a ModelAPIError as well.
     if isinstance(error, UnexpectedModelBehavior):
         return NO_ANSWER

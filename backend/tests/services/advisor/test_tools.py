@@ -419,6 +419,33 @@ async def test_target_model_check_without_a_target_model_did_not_run() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "target_model, load_errors, problem",
+    [
+        pytest.param("@load: no_such_model.yml", [], "could not be loaded", id="missing target model file"),
+        pytest.param(
+            {"model": {"name": "demo"}, "entities": {}}, [make_issue("site")], "Problem in site", id="error while loading the project"
+        ),
+    ],
+)
+async def test_target_model_check_that_could_not_start(
+    project: Project, target_model: Any, load_errors: list[ValidationError], problem: str
+) -> None:
+    """One error that stops the check must not look like the full result of the comparison."""
+    assert project.metadata is not None
+    project.metadata.target_model = target_model
+    project.load_errors = load_errors
+
+    result, deps, _ = await call_tool("run_checks", {"check": "target_model"})
+
+    content = yaml.safe_load(str(result.content))
+    assert (content["ran"], content["errors"]) == (False, 1)
+    assert problem in content["reason"]
+    assert problem in content["issues"][0]["message"]
+    assert deps.sources == [AdvisorSource(kind="check", label="Could not check the project: target model checks")]
+
+
+@pytest.mark.asyncio
 async def test_target_model_check_covers_the_project_and_starts_with_the_entity(project: Project, checks: MagicMock) -> None:
     """An error that stops the check can name another entity, so no issue is left out."""
     assert project.metadata is not None
