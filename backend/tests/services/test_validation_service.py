@@ -682,6 +682,7 @@ class TestDataValidation:
         assert result.error_count == 1
         assert result.warning_count == 3
         assert result.warnings[0].code == "FIXED_ENTITY_VALUE_NORMALIZED"
+        assert result.warnings[0].suggestion == "The project file is updated the next time you change and save the named entity."
         assert len(result.info) == 1
         assert result.status == DataValidationStatus.COMPLETED
         assert result.entity_statuses["entity1"].status == EntityDataValidationStatus.COMPLETED

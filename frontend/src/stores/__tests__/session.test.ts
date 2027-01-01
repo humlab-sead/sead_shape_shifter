@@ -45,7 +45,6 @@ describe('useSessionStore', () => {
       expect(store.sessionId).toBeNull()
       expect(store.projectName).toBeNull()
       expect(store.version).toBe(1)
-      expect(store.isModified).toBe(false)
       expect(store.hasConcurrentEdits).toBe(false)
       expect(store.otherActiveSessions).toEqual([])
     })
@@ -436,94 +435,6 @@ describe('useSessionStore', () => {
 
       expect(consoleError).toHaveBeenCalledWith('Failed to refresh active sessions:', expect.any(Error))
       consoleError.mockRestore()
-    })
-  })
-
-  describe('session modification tracking', () => {
-    it('should mark session as modified', () => {
-      const store = useSessionStore()
-      const mockSession: SessionInfo = {
-        session_id: 'session-123',
-        project_name: 'test-project',
-        version: 1,
-        modified: false,
-        concurrent_sessions: 1,
-        user_id: null,
-        loaded_at: new Date().toISOString(),
-        last_accessed: new Date().toISOString(),
-      }
-
-      store.$patch({ currentSession: mockSession })
-
-      store.markModified()
-
-      expect(store.currentSession?.modified).toBe(true)
-      expect(store.isModified).toBe(true)
-    })
-
-    it('should handle markModified when no session', () => {
-      const store = useSessionStore()
-
-      store.markModified()
-
-      expect(store.currentSession).toBeNull()
-    })
-
-    it('should increment version and clear modified flag', () => {
-      const store = useSessionStore()
-      const mockSession: SessionInfo = {
-        session_id: 'session-123',
-        project_name: 'test-project',
-        version: 1,
-        modified: true,
-        concurrent_sessions: 1,
-        user_id: null,
-        loaded_at: new Date().toISOString(),
-        last_accessed: new Date().toISOString(),
-      }
-
-      store.$patch({ currentSession: mockSession })
-
-      store.incrementVersion()
-
-      expect(store.currentSession?.version).toBe(2)
-      expect(store.currentSession?.modified).toBe(false)
-      expect(store.version).toBe(2)
-    })
-
-    it('should handle incrementVersion when no session', () => {
-      const store = useSessionStore()
-
-      store.incrementVersion()
-
-      expect(store.currentSession).toBeNull()
-    })
-  })
-
-  describe('version conflict detection', () => {
-    it('should detect version conflict', () => {
-      const store = useSessionStore()
-      const mockSession: SessionInfo = {
-        session_id: 'session-123',
-        project_name: 'test-project',
-        version: 1,
-        modified: false,
-        concurrent_sessions: 1,
-        user_id: null,
-        loaded_at: new Date().toISOString(),
-        last_accessed: new Date().toISOString(),
-      }
-
-      store.$patch({ currentSession: mockSession })
-
-      expect(store.checkVersionConflict(2)).toBe(true)
-      expect(store.checkVersionConflict(1)).toBe(false)
-    })
-
-    it('should return false when no session', () => {
-      const store = useSessionStore()
-
-      expect(store.checkVersionConflict(1)).toBe(false)
     })
   })
 

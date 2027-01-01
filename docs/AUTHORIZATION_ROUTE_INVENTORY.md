@@ -60,7 +60,6 @@ Every row above except the health check requires an authenticated principal thro
 | `GET`    | `/api/v1/projects/{name}`                            | `project:read`                               |
 | `POST`   | `/api/v1/projects/{name}/refresh`                    | `project:edit`                               |
 | `POST`   | `/api/v1/projects`                                   | `application:create_project`                 |
-| `PUT`    | `/api/v1/projects/{name}`                            | `project:edit`                               |
 | `PATCH`  | `/api/v1/projects/{name}/metadata`                   | `project:edit`                               |
 | `DELETE` | `/api/v1/projects/{name}`                            | `project:delete`                             |
 | `POST`   | `/api/v1/projects/{name}/copy`                       | `project:read`; `application:create_project` |

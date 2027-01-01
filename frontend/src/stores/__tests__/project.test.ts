@@ -3,7 +3,7 @@ import { setActivePinia, createPinia } from 'pinia'
 import { PROJECT_LIST_TTL_MS, useProjectStore } from '../project'
 import { useValidationStore } from '../validation'
 import type { Project, ProjectMetadata, ValidationResult } from '@/types'
-import type { ProjectCreateRequest, ProjectUpdateRequest, BackupInfo, MetadataUpdateRequest } from '@/api/projects'
+import type { ProjectCreateRequest, BackupInfo, MetadataUpdateRequest } from '@/api/projects'
 
 // Mock the API module
 vi.mock('@/api', () => ({
@@ -25,16 +25,6 @@ vi.mock('@/api', () => ({
       disconnectDataSource: vi.fn(),
     },
   },
-}))
-
-// Mock the session store
-vi.mock('../session', () => ({
-  useSessionStore: vi.fn(() => ({
-    hasActiveSession: false,
-    version: 1,
-    markModified: vi.fn(),
-    incrementVersion: vi.fn(),
-  })),
 }))
 
 import { api } from '@/api'
@@ -59,7 +49,6 @@ describe('useProjectStore', () => {
       expect(store.backups).toEqual([])
       expect(store.loading).toBe(false)
       expect(store.error).toBeNull()
-      expect(store.hasUnsavedChanges).toBe(false)
       expect(store.lastFetchedAt).toBeNull()
     })
   })
@@ -247,7 +236,6 @@ describe('useProjectStore', () => {
 
       expect(api.projects.activate).toHaveBeenCalledWith('test-project')
       expect(store.selectedProject).toEqual(mockProject)
-      expect(store.hasUnsavedChanges).toBe(false)
       expect(result).toEqual(mockProject)
     })
 
@@ -309,7 +297,6 @@ describe('useProjectStore', () => {
       expect(store.projects).toHaveLength(1)
       expect(store.projects[0]?.name).toBe('new-project')
       expect(store.selectedProject).toEqual(mockProject)
-      expect(store.hasUnsavedChanges).toBe(false)
       expect(result).toEqual(mockProject)
     })
 
@@ -328,49 +315,6 @@ describe('useProjectStore', () => {
 
       expect(store.error).toBe('Create failed')
       expect(store.projects).toHaveLength(0)
-    })
-  })
-
-  describe('updateProject', () => {
-    it('should update a project successfully', async () => {
-      const store = useProjectStore()
-      store.projects = [{ name: 'test-project' } as ProjectMetadata]
-
-      const updateData: ProjectUpdateRequest = {
-        entities: { entity1: { name: 'entity1' } },
-        options: {},
-      }
-      const updated = {
-        metadata: {
-          name: 'test-project',
-          entity_count: 1,
-        },
-        entities: { entity1: { name: 'entity1' } },
-      } as Project
-
-      vi.mocked(api.projects.update).mockResolvedValue(updated)
-
-      const result = await store.updateProject('test-project', updateData)
-
-      expect(api.projects.update).toHaveBeenCalledWith('test-project', updateData)
-      expect(store.projects[0]?.entity_count).toBe(1)
-      expect(store.selectedProject).toEqual(updated)
-      expect(store.hasUnsavedChanges).toBe(false)
-      expect(result).toEqual(updated)
-    })
-
-    it('should handle update errors', async () => {
-      const store = useProjectStore()
-      const updateData: ProjectUpdateRequest = {
-        entities: {},
-        options: {},
-      }
-
-      vi.mocked(api.projects.update).mockRejectedValue(new Error('Update failed'))
-
-      await expect(store.updateProject('test-project', updateData)).rejects.toThrow('Update failed')
-
-      expect(store.error).toBe('Update failed')
     })
   })
 
@@ -535,7 +479,6 @@ describe('useProjectStore', () => {
       expect(api.projects.restore).toHaveBeenCalledWith('test-project', { backup_name: 'backup.yml' })
       expect(store.selectedProject).toEqual(restored)
       expect(store.projects[0]?.entity_count).toBe(10)
-      expect(store.hasUnsavedChanges).toBe(false)
       expect(result).toEqual(restored)
     })
 
@@ -679,18 +622,6 @@ describe('useProjectStore', () => {
     })
   })
 
-  describe('markAsChanged', () => {
-    it('should mark as having unsaved changes', () => {
-      const store = useProjectStore()
-
-      expect(store.hasUnsavedChanges).toBe(false)
-
-      store.markAsChanged()
-
-      expect(store.hasUnsavedChanges).toBe(true)
-    })
-  })
-
   describe('clearError', () => {
     it('should clear error state', () => {
       const store = useProjectStore()
@@ -722,7 +653,6 @@ describe('useProjectStore', () => {
       store.backups = [{ file_name: 'backup.yml', created_at: Date.now() } as BackupInfo]
       store.loading = true
       store.error = 'Some error'
-      store.hasUnsavedChanges = true
       store.lastFetchedAt = Date.now()
 
       store.reset()
@@ -733,7 +663,6 @@ describe('useProjectStore', () => {
       expect(store.backups).toEqual([])
       expect(store.loading).toBe(false)
       expect(store.error).toBeNull()
-      expect(store.hasUnsavedChanges).toBe(false)
       expect(store.lastFetchedAt).toBeNull()
     })
   })

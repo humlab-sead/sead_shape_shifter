@@ -5,7 +5,7 @@ import { mount, type VueWrapper } from '@vue/test-utils'
 import { useProjects } from '../useProjects'
 import { useProjectStore } from '@/stores'
 import type { Project, ProjectMetadata } from '@/types'
-import type { ProjectCreateRequest, ProjectUpdateRequest } from '@/api/projects'
+import type { ProjectCreateRequest } from '@/api/projects'
 
 let mountedWrappers: VueWrapper[] = []
 
@@ -133,14 +133,6 @@ describe('useProjects', () => {
 
       store.$patch({ error: null })
       expect(error.value).toBeNull()
-    })
-
-    it('should expose hasUnsavedChanges from store', () => {
-      const store = useProjectStore()
-      const { hasUnsavedChanges } = useProjectsInSetup({ autoFetch: false })
-
-      store.$patch({ hasUnsavedChanges: true })
-      expect(hasUnsavedChanges.value).toBe(true)
     })
 
     it('should expose hasErrors from store', () => {
@@ -325,46 +317,6 @@ describe('useProjects', () => {
       }
 
       await expect(create(createRequest)).rejects.toThrow('Create failed')
-    })
-  })
-
-  describe('update action', () => {
-    it('should update a project', async () => {
-      const store = useProjectStore()
-      const updateRequest: ProjectUpdateRequest = {
-        entities: {},
-        options: { description: 'Updated description' },
-      }
-      const mockProject: Project = {
-        entities: {},
-        metadata: {
-          name: 'test-project',
-          description: 'Updated description',
-          version: '2',
-          entity_count: 0,
-          created_at: '2024-01-01T00:00:00Z',
-          modified_at: '2024-01-02T00:00:00Z',
-        },
-      }
-
-      vi.spyOn(store, 'updateProject').mockResolvedValue(mockProject)
-
-      const { update } = useProjectsInSetup({ autoFetch: false })
-      const result = await update('test-project', updateRequest)
-
-      expect(store.updateProject).toHaveBeenCalledWith('test-project', updateRequest)
-      expect(result).toEqual(mockProject)
-    })
-
-    it('should handle update errors', async () => {
-      const store = useProjectStore()
-      const error = new Error('Update failed')
-      vi.spyOn(store, 'updateProject').mockRejectedValue(error)
-
-      const { update } = useProjectsInSetup({ autoFetch: false })
-      const updateRequest: ProjectUpdateRequest = { entities: {}, options: { description: 'New desc' } }
-
-      await expect(update('test-project', updateRequest)).rejects.toThrow('Update failed')
     })
   })
 

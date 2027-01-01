@@ -2,15 +2,13 @@
  * Session management composable for easy integration in components.
  */
 
-import { computed, onUnmounted, watch } from 'vue'
+import { computed, onUnmounted } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useSessionStore } from '@/stores/session'
-import { useProjectStore } from '@/stores/project'
 import type { SessionCreateRequest } from '@/types/session'
 
 export function useSession() {
   const sessionStore = useSessionStore()
-  const projectStore = useProjectStore()
 
   const {
     currentSession,
@@ -21,7 +19,6 @@ export function useSession() {
     sessionId,
     projectName: projectName,
     version,
-    isModified,
     hasConcurrentEdits,
     otherActiveSessions,
   } = storeToRefs(sessionStore)
@@ -77,50 +74,6 @@ export function useSession() {
   }
 
   /**
-   * Save project with version check.
-   */
-  async function saveWithVersionCheck() {
-    if (!hasActiveSession.value) {
-      throw new Error('No active session')
-    }
-
-    const currentVersion = version.value
-
-    try {
-      // Save through project store (will include version in request)
-      await projectStore.saveProject()
-
-      // Increment version on successful save
-      sessionStore.incrementVersion()
-
-      return true
-    } catch (err: any) {
-      // Check for conflict error (409)
-      if (err?.response?.status === 409) {
-        // Version conflict detected
-        const serverVersion = err.response.data?.current_version
-
-        if (serverVersion && sessionStore.checkVersionConflict(serverVersion)) {
-          throw new Error(
-            `Project was modified by another user. ` +
-              `Expected version ${currentVersion}, current version ${serverVersion}. ` +
-              `Please reload and merge changes.`
-          )
-        }
-      }
-      throw err
-    }
-  }
-
-  /**
-   * Mark project as modified.
-   */
-  function markAsModified() {
-    sessionStore.markModified()
-    projectStore.hasUnsavedChanges = true
-  }
-
-  /**
    * Check for concurrent editors.
    */
   function checkConcurrentEditors() {
@@ -148,22 +101,6 @@ export function useSession() {
     sessionStore.stopAutoRefresh()
   })
 
-  /**
-   * Watch for project changes and mark as modified.
-   */
-  function watchProjectChanges(callback?: () => void) {
-    return watch(
-      () => projectStore.selectedProject,
-      () => {
-        if (hasActiveSession.value) {
-          markAsModified()
-          callback?.()
-        }
-      },
-      { deep: true }
-    )
-  }
-
   return {
     // State
     currentSession,
@@ -176,7 +113,6 @@ export function useSession() {
     sessionId,
     projectName,
     version,
-    isModified,
     hasConcurrentEdits,
     otherActiveSessions,
     concurrentEditWarning,
@@ -184,9 +120,6 @@ export function useSession() {
     // Actions
     startSession,
     endSession,
-    saveWithVersionCheck,
-    markAsModified,
     checkConcurrentEditors,
-    watchProjectChanges,
   }
 }

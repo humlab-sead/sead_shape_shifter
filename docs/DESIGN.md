@@ -188,19 +188,23 @@ Store via Dispatcher (Excel / CSV / database)
 Frontend: Show completion status
 ```
 
-### Project save  →  [sequence diagram](DIAGRAMS.md#19-project-save--sequence)
+### Project save
+
+There is no endpoint that saves a whole project from the forms. Each editor saves its own part, so an open page cannot overwrite the other parts with an older copy.
 
 ```
-User saves
+User saves in an editor
   ↓
-Backend: PUT /api/v1/projects/{name}
-  ├─ Check session version (optimistic concurrency)
-  ├─ [CONFLICT] Return 409 → user must refresh
-  ├─ ProjectMapper.to_core_dict()  ←  preserve @directives, ${ENV_VARS}
-  ├─ Write timestamped backup to BACKUPS_DIR
-  └─ Write project YAML to PROJECTS_DIR
+Backend: one endpoint for each part
+  ├─ Entity        → compares the entity's ETag; [CONFLICT] returns 409 → user must refresh
+  ├─ Metadata      → replaces the metadata section
+  ├─ Data sources  → replaces the options section
+  └─ YAML tab      → replaces the project file or the local target model file
   ↓
-Frontend: Project saved
+Backend: Write a timestamped backup, then the project YAML
+  (@directives and ${ENV_VARS} are kept as written)
+  ↓
+Frontend: Show that the part is saved
 ```
 
 ---
