@@ -47,6 +47,7 @@ describe('AdvisorDrawer', () => {
   afterEach(() => {
     wrapper.unmount()
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
   })
 
   /** Mounts the open drawer inside the application layout that it needs. */
@@ -96,6 +97,23 @@ describe('AdvisorDrawer', () => {
     expect(sources.text()).toContain('Checked sample: data checks, sample mode')
     expect(sources.get('code').text()).toBe('sample')
     expect(wrapper.find('[data-testid="advisor-progress"]').exists()).toBe(false)
+  })
+
+  it('shows below each answer how long it took', async () => {
+    mountDrawer()
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(10_000)
+
+    await ask()
+    expect(wrapper.find('[data-testid="advisor-response-time"]').exists()).toBe(false)
+
+    clock.mockReturnValue(11_350)
+    await answer('A column is missing.')
+    await ask('And site?')
+    clock.mockReturnValue(85_350)
+    await answer('Nothing is missing.')
+
+    const times = wrapper.findAll('[data-testid="advisor-response-time"]')
+    expect(times.map((time) => time.text())).toEqual(['Answered in 1.4 s', 'Answered in 74.0 s'])
   })
 
   it('shows no sources list when the Advisor looked at nothing', async () => {
@@ -175,6 +193,69 @@ describe('AdvisorDrawer', () => {
 
     expect(wrapper.get('[role="alert"]').text()).toContain('The model service is not available. Try again later.')
     expect((question().element as HTMLTextAreaElement).value).toBe('Why does sample fail?')
+  })
+
+  it('shows the selected message above the field, and above the question after sending', async () => {
+    mountDrawer()
+    const image = '<img src="https://evil.example">'
+    expect(wrapper.find('[data-testid="advisor-selection"]').exists()).toBe(false)
+
+    useAdvisorStore().select({
+      kind: 'message',
+      message: { severity: 'warning', entity: 'sample', message: `No rows ${image}` },
+    })
+    await flushPromises()
+
+    const selection = wrapper.get('[data-testid="advisor-selection"]')
+    expect(selection.text()).toContain('Warning in sample')
+    expect(selection.text()).toContain(`No rows ${image}`)
+
+    await question().trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="advisor-selection"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="advisor-sent-selection"]').text()).toContain(`No rows ${image}`)
+    expect(wrapper.find('img').exists()).toBe(false)
+    expect(apiMocks.ask.mock.lastCall?.[1].validation_message.entity).toBe('sample')
+  })
+
+  it('shows a message that is not about one entity', async () => {
+    mountDrawer()
+
+    useAdvisorStore().select({ kind: 'message', message: { severity: 'error', message: 'No entities' } })
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="advisor-selection"]').text()).toMatch(/^Error\s*No entities$/)
+  })
+
+  it('removes the selected entity', async () => {
+    mountDrawer()
+    useAdvisorStore().select({ kind: 'entity', entityName: 'sample' })
+    await flushPromises()
+    expect(wrapper.get('[data-testid="advisor-selection"]').text()).toContain('Entity sample')
+    expect(button('remove-selection').attributes('aria-label')).toBe('Remove the selected item')
+
+    await button('remove-selection').trigger('click')
+    await ask()
+
+    expect(wrapper.find('[data-testid="advisor-selection"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="advisor-sent-selection"]').exists()).toBe(false)
+    expect(apiMocks.ask.mock.lastCall?.[1]).not.toHaveProperty('entity_name')
+  })
+
+  it('moves the focus to the question field when an item is selected, but not when one comes back', async () => {
+    mountDrawer()
+    useAdvisorStore().select({ kind: 'entity', entityName: 'sample' })
+    await flushPromises()
+    expect(document.activeElement).toBe(question().element)
+
+    await ask()
+    ;(document.activeElement as HTMLElement).blur()
+    FakeEventSource.latest.send({ status: 'failed', message: '', error: 'Too slow.' })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="advisor-selection"]').exists()).toBe(true)
+    expect(document.activeElement).toBe(document.body)
   })
 
   it('starts a new chat', async () => {

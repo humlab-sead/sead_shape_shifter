@@ -47,9 +47,19 @@
         fail validation?”
       </p>
       <template v-for="(message, index) in messages" :key="index">
-        <v-sheet v-if="message.role === 'user'" color="primary" rounded class="question px-3 py-2 mb-3 text-body-2">
-          {{ message.text }}
-        </v-sheet>
+        <div v-if="message.role === 'user'" class="question mb-3">
+          <div
+            v-if="message.selection"
+            class="selection text-caption text-medium-emphasis mb-1"
+            data-testid="advisor-sent-selection"
+          >
+            <strong>{{ selectionTitle(message.selection) }}</strong>
+            <div v-if="message.selection.kind === 'message'" class="selection-text">
+              {{ message.selection.message.message }}
+            </div>
+          </div>
+          <v-sheet color="primary" rounded class="question-text px-3 py-2 text-body-2">{{ message.text }}</v-sheet>
+        </div>
         <div v-else class="mb-5">
           <!-- The renderer turns HTML, links, and images in the answer into text. -->
           <!-- eslint-disable-next-line vue/no-v-html -->
@@ -65,6 +75,13 @@
               <li v-for="source in message.sources" :key="source.label" v-html="renderAdvisorInline(source.label)" />
             </ul>
           </div>
+          <div
+            v-if="message.responseMs !== undefined"
+            class="text-caption text-medium-emphasis mt-1"
+            data-testid="advisor-response-time"
+          >
+            Answered in {{ (message.responseMs / 1000).toFixed(1) }} s
+          </div>
         </div>
       </template>
     </div>
@@ -79,6 +96,29 @@
           <span v-else class="text-caption" v-html="renderAdvisorInline(progress ?? '')" />
         </div>
         <v-alert v-if="error" type="error" variant="tonal" density="compact" class="mb-3">{{ error }}</v-alert>
+
+        <v-sheet
+          v-if="selection"
+          border
+          rounded
+          class="d-flex align-start pl-3 py-1 mb-3"
+          role="group"
+          aria-label="Selected for your question"
+          data-testid="advisor-selection"
+        >
+          <div class="selection flex-grow-1 text-caption py-1">
+            <strong>{{ selectionTitle(selection) }}</strong>
+            <div v-if="selection.kind === 'message'" class="selection-text">{{ selection.message.message }}</div>
+          </div>
+          <v-btn
+            icon="mdi-close"
+            variant="text"
+            size="x-small"
+            aria-label="Remove the selected item"
+            data-testid="advisor-remove-selection"
+            @click="advisorStore.select(null)"
+          />
+        </v-sheet>
 
         <v-textarea
           ref="questionField"
@@ -129,11 +169,14 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
-import { useAdvisorStore } from '@/stores/advisor'
+import { useAdvisorStore, type AdvisorSelection } from '@/stores/advisor'
+import type { ValidationSeverity } from '@/types'
 import { renderAdvisorInline, renderAdvisorMarkdown } from '@/utils/advisorMarkdown'
 
 /** The backend rejects longer questions. */
 const MAX_QUESTION_LENGTH = 4000
+
+const SEVERITY_LABELS: Record<ValidationSeverity, string> = { error: 'Error', warning: 'Warning', info: 'Information' }
 
 defineProps<{
   hasUnsavedChanges?: boolean
@@ -142,10 +185,17 @@ defineProps<{
 const isOpen = defineModel<boolean>({ required: true })
 
 const advisorStore = useAdvisorStore()
-const { messages, draft, loading, cancelling, progress, error } = storeToRefs(advisorStore)
+const { messages, draft, selection, loading, cancelling, progress, error } = storeToRefs(advisorStore)
 
 const conversation = ref<HTMLElement | null>(null)
 const questionField = ref<{ focus: () => void } | null>(null)
+
+/** Returns a short title for the selected item. The text of a validation message is shown below it. */
+function selectionTitle(selected: AdvisorSelection): string {
+  if (selected.kind === 'entity') return `Entity ${selected.entityName}`
+  const { severity, entity } = selected.message
+  return entity ? `${SEVERITY_LABELS[severity]} in ${entity}` : SEVERITY_LABELS[severity]
+}
 
 // The Send and Cancel buttons replace each other, so a clicked button disappears and would take the focus with it.
 function handleSend(): void {
@@ -175,18 +225,41 @@ watch(
   }
 )
 
-watch(isOpen, async (open) => {
-  if (!open) return
+async function focusQuestion(): Promise<void> {
   await nextTick()
-  questionField.value?.focus()
+  if (isOpen.value) questionField.value?.focus()
+}
+
+watch(isOpen, focusQuestion)
+
+// The chat can already be open when the user selects an item. A watcher on the selection would also take the focus
+// when an item comes back with its question, while the user may be typing somewhere else.
+advisorStore.$onAction(({ name, after }) => {
+  if (name === 'select') after(focusQuestion)
 })
 </script>
 
 <style scoped>
 .question {
   margin-left: 48px;
+}
+
+.question-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.selection {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.selection-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
 }
 
 .answer {

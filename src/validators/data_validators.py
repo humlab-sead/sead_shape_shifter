@@ -18,6 +18,9 @@ from src.validation_messages import format_validation_message_with_context
 ComparisonStatus = Literal["invalid_input", "remote_empty", "matched", "unmatched"]
 """Outcome of comparing one foreign key's local and remote keys."""
 
+MAX_REPEATED_KEYS_SHOWN: int = 5
+"""The highest number of repeated keys that a `NON_UNIQUE_KEYS` message lists."""
+
 
 @dataclass(frozen=True)
 class ForeignKeyComparison:
@@ -403,7 +406,8 @@ class NaturalKeyUniquenessValidator:
                 in these columns counts as the same value.
 
         Returns:
-            List of validation issues for duplicate keys
+            One issue when any key occurs in more than one row, otherwise an empty list. Its message
+            lists the first repeated keys with the number of rows in ``df`` that have each key.
         """
         if not key_columns or len(df) < 2:
             return []
@@ -422,21 +426,25 @@ class NaturalKeyUniquenessValidator:
         if duplicates.empty:
             return []
 
-        # Count unique duplicate rows
-        duplicate_count = len(duplicates[key_columns].drop_duplicates())  # type: ignore
-
-        # Get sample duplicate values
-        sample_duplicates = duplicates[key_columns].drop_duplicates().head(5)  # type: ignore
-        sample_str = ", ".join([str(tuple(row)) for _, row in sample_duplicates.iterrows()])
+        # Give the number of rows for each key. A plain list of repeated keys reads as if the listed keys were duplicates of each other.
+        rows_per_key: pd.Series = duplicates.groupby(key_columns, sort=False, dropna=False, observed=True).size()
+        key_count: int = len(rows_per_key)
+        examples: str = ", ".join(
+            f"{key if isinstance(key, tuple) else (key,)} in {row_count} rows"
+            for key, row_count in rows_per_key.head(MAX_REPEATED_KEYS_SHOWN).items()
+        )
+        found: str = "1 key occurs in more than one row" if key_count == 1 else f"{key_count} keys occur in more than one row"
+        if key_count > MAX_REPEATED_KEYS_SHOWN:
+            found += ", for example"
 
         return [
             DataValidationIssue(
                 severity="error",
                 entity=entity_name,
                 field="keys",
-                message=f"Natural keys are not unique: {duplicate_count} duplicate key(s) found",
+                message=f"Natural keys are not unique. {found}: {examples}",
                 code="NON_UNIQUE_KEYS",
-                suggestion=f"Fix data source to ensure uniqueness. Sample duplicates: {sample_str}",
+                suggestion="Fix data source to ensure uniqueness.",
                 category="data",
                 priority="high",
                 auto_fixable=False,

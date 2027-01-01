@@ -298,6 +298,20 @@ describe('ValidationMessageList', () => {
     expect(wrapper.find('.integrity-troubleshoot-refusal').exists()).toBe(false)
   })
 
+  it('offers the Advisor for every message when it is enabled, and keeps the row expanded', async () => {
+    const wrapper = mountList()
+    await itemAt(wrapper, 1).trigger('click')
+    expect(wrapper.find('[data-testid="ask-advisor"]').exists()).toBe(false)
+
+    await wrapper.setProps({ advisorEnabled: true })
+    const action = wrapper.get('[data-testid="ask-advisor"]')
+    expect(action.text()).toBe('Ask the Advisor')
+    await action.trigger('click')
+
+    expect(wrapper.emitted('ask-advisor')).toEqual([[messages[1]]])
+    expect(expandButtonAt(wrapper, 1).attributes('aria-expanded')).toBe('true')
+  })
+
   it('offers column settings for a missing direct-FK output column', async () => {
     const message: ValidationError = {
       severity: 'error',

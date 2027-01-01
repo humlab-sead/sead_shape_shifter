@@ -24,11 +24,12 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from backend.app.core.config import settings
 from backend.app.core.operation_manager import OperationProgress, OperationStatus, operation_manager
 from backend.app.exceptions import ResourceConflictError, ResourceNotFoundError
+from backend.app.models.advisor import AdvisorValidationMessage
 from backend.app.models.project import Project, ProjectMetadata
-from backend.app.services.advisor import tools
 from backend.app.services.advisor.agent import build_model
 from backend.app.services.advisor.conversation_store import ConversationStore
 from backend.app.services.advisor.service import AdvisorService, StartedQuestion
+from backend.app.services.advisor.tools import base
 
 Respond = Callable[[list[ModelMessage], AgentInfo], ModelResponse | Awaitable[ModelResponse]]
 
@@ -55,7 +56,7 @@ def fixture_project_service(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     )
     service = MagicMock()
     service.load_project.side_effect = lambda name: project.model_copy(deep=True)
-    monkeypatch.setattr(tools, "get_project_service", lambda: service)
+    monkeypatch.setattr(base, "get_project_service", lambda: service)
     return service
 
 
@@ -169,6 +170,85 @@ async def test_selected_entity_that_is_not_saved(make_service: Callable[..., Adv
     assert progress.metadata["sources"] == [OVERVIEW_SOURCE]
 
 
+def selected_message(**fields: Any) -> AdvisorValidationMessage:
+    """Return a validation message about the entity `sample`, as the browser sends it."""
+    message = {"severity": "warning", "category": "data", "entity": "sample", "message": "2 foreign key value(s) not found in 'site'"}
+    return AdvisorValidationMessage.model_validate({**message, **fields})
+
+
+async def _prompt_and_sources(
+    make_service: Callable[..., AdvisorService], message: AdvisorValidationMessage, **options: Any
+) -> tuple[str, list[dict[str, str]]]:
+    """Ask about a validation message, and return what the model received and the sources of the answer."""
+    prompts: list[str] = []
+
+    def respond(messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+        prompts.append(last_prompt(messages))
+        return answer()
+
+    progress = await finished(ask(make_service(respond), validation_message=message, **options))
+    assert progress.status == OperationStatus.COMPLETED, progress.error
+    return prompts[0], progress.metadata["sources"]
+
+
+async def test_selected_validation_message_is_sent_with_its_entity(make_service: Callable[..., AdvisorService]) -> None:
+    """The model gets the message and the entity that it names, and is told that the message can be out of date."""
+    message = selected_message(field="site_id", code="FK_DATA_INTEGRITY", suggestion="Compare the key columns")
+
+    prompt, sources = await _prompt_and_sources(make_service, message)
+
+    for text in ("severity: warning", "category: data", "entity: sample", "field: site_id", "code: FK_DATA_INTEGRITY"):
+        assert text in prompt
+    assert "2 foreign key value(s) not found in 'site'" in prompt
+    assert "suggestion: Compare the key columns" in prompt
+    assert "shown earlier" in prompt
+    assert "full_data" in prompt
+    assert "source: site" in prompt
+    assert sources == [OVERVIEW_SOURCE, {"kind": "entity", "label": "Read `sample`: saved configuration"}]
+
+
+async def test_validation_message_without_an_entity(make_service: Callable[..., AdvisorService]) -> None:
+    """Some messages are about the whole project. Fields without a value are left out."""
+    prompt, sources = await _prompt_and_sources(make_service, selected_message(entity=None, category=None))
+
+    assert "not found in 'site'" in prompt
+    assert "null" not in prompt
+    assert sources == [OVERVIEW_SOURCE]
+
+
+async def test_validation_message_about_an_entity_that_is_not_saved(make_service: Callable[..., AdvisorService]) -> None:
+    """The message can name an entity that has been renamed or removed since it was shown."""
+    prompt, sources = await _prompt_and_sources(make_service, selected_message(entity="old_entity"))
+
+    assert "There is no entity named 'old_entity'" in prompt
+    assert "not found in 'site'" in prompt
+    assert sources == [OVERVIEW_SOURCE]
+
+
+async def test_selected_entity_is_read_instead_of_the_entity_of_the_message(make_service: Callable[..., AdvisorService]) -> None:
+    """An entity that is given with the message is the selected one."""
+    _, sources = await _prompt_and_sources(make_service, selected_message(), entity_name="site")
+
+    assert sources == [OVERVIEW_SOURCE, {"kind": "entity", "label": "Read `site`: saved configuration"}]
+
+
+@pytest.mark.parametrize("field", ["message", "suggestion", "code"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("Login failed: password=hunter2", id="plain"),
+        # A line break makes YAML put the text in quotation marks, which changes those around the password.
+        pytest.param('Login failed\npassword = "hunter2 hunter2"', id="quoted after a line break"),
+    ],
+)
+async def test_validation_message_is_sent_without_credentials(make_service: Callable[..., AdvisorService], field: str, text: str) -> None:
+    """A message can repeat the error text of a data source."""
+    prompt, _ = await _prompt_and_sources(make_service, selected_message(**{field: text}))
+
+    assert "Login failed" in prompt
+    assert "hunter2" not in prompt
+
+
 async def test_follow_up_question_has_the_earlier_messages(make_service: Callable[..., AdvisorService]) -> None:
     """The model sees the first question and answer, but the overview is not sent again."""
     received: list[list[ModelMessage]] = []
@@ -236,6 +316,22 @@ async def test_failure_messages(
 
     assert (progress.status, progress.error) == (OperationStatus.FAILED, expected)
     assert progress.metadata == {}
+
+
+async def test_question_may_use_twenty_tool_calls(make_service: Callable[..., AdvisorService]) -> None:
+    """Advice on how to fix an entity needs several tools, and some of them more than once."""
+    calls = 0
+
+    def respond(_messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+        nonlocal calls
+        if calls == 20:
+            return answer()
+        calls += 1
+        return ModelResponse(parts=[ToolCallPart("project_overview", {})])
+
+    progress = await finished(ask(make_service(respond)))
+
+    assert progress.status == OperationStatus.COMPLETED, progress.error
 
 
 @pytest.mark.parametrize(
@@ -520,7 +616,8 @@ async def test_log_has_no_text_from_the_question_or_answer(make_service: Callabl
     lines: list[str] = []
     sink = logger.add(lines.append, level="TRACE", format="{level} {message} {exception}")
     try:
-        started = ask(make_service(respond), "private question", entity_name="sample")
+        message = selected_message(message="private message", suggestion="private suggestion")
+        started = ask(make_service(respond), "private question", validation_message=message)
         progress = await finished(started)
         await wait_until(lambda: any("Advisor question" in line for line in lines))
     finally:

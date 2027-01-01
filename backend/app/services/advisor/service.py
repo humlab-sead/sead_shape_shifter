@@ -4,7 +4,7 @@ Each question is an operation, which the browser follows through the route that 
 The answer and its sources are put in the operation's metadata.
 
 The log gets the operation ID, tool names, duration, token counts and the type of an error. It never gets the
-question, the answer, or the text of an exception, which can contain either of them.
+question, the selected validation message, the answer, or the text of an exception, which can contain any of them.
 """
 
 import asyncio
@@ -30,10 +30,13 @@ from pydantic_ai.usage import RunUsage, UsageLimits
 
 from backend.app.core.config import settings
 from backend.app.core.operation_manager import OperationStatus, operation_manager
+from backend.app.models.advisor import AdvisorValidationMessage
 from backend.app.services.advisor.agent import build_agent
 from backend.app.services.advisor.conversation_store import Conversation, ConversationStore
 from backend.app.services.advisor.outbound import prepare_for_model
-from backend.app.services.advisor.tools import AdvisorDeps, AdvisorSource, project_overview, read_entity
+from backend.app.services.advisor.tools import AdvisorDeps, AdvisorSource
+from backend.app.services.advisor.tools.project_overview import project_overview
+from backend.app.services.advisor.tools.read_entity import read_entity
 
 OPERATION_TYPE = "advisor_question"
 
@@ -43,7 +46,7 @@ CANCEL_CHECK_SECONDS = 0.5
 UNREAD_ANSWER_SECONDS = 60.0
 """How long the operation of a finished question is kept when no browser reads it."""
 
-USAGE_LIMITS = UsageLimits(request_limit=12, tool_calls_limit=10)
+USAGE_LIMITS = UsageLimits(request_limit=22, tool_calls_limit=20)
 """How many model responses and tool calls one question may use."""
 
 FOLLOW_UP_NOTE = (
@@ -51,6 +54,13 @@ FOLLOW_UP_NOTE = (
     "Call the tools again for everything that you need to answer this question."
 )
 """Sent with each follow-up question. Without it the model sometimes answers from what it read earlier."""
+
+VALIDATION_MESSAGE_NOTE = (
+    "The validation message that the author has selected. It was shown earlier, so the project may have changed since. Run the "
+    "matching check again before you answer: target_model for the category conformance, and otherwise structural or data. If a "
+    "sample does not show the problem, a full check is needed (full_data) before you say that the problem is gone."
+)
+"""Sent before a selected validation message."""
 
 CANCEL_WAIT_SECONDS = 5.0
 """How long a cancel request waits for the question to stop."""
@@ -128,6 +138,7 @@ class AdvisorService:
         project_name: str,
         conversation_id: str | None = None,
         entity_name: str | None = None,
+        validation_message: AdvisorValidationMessage | None = None,
     ) -> StartedQuestion:
         """Start answering a question about one project and return without waiting for the answer.
 
@@ -138,6 +149,8 @@ class AdvisorService:
             project_name: Name of the project that the tools read.
             conversation_id: The conversation to continue. A new one is opened when it is not given.
             entity_name: The entity that the user has selected.
+            validation_message: The validation message that the user has selected. The entity that it names is
+                read as the selected one when `entity_name` is not given.
 
         Raises:
             ResourceNotFoundError: If the conversation is not available to this user and project.
@@ -152,7 +165,9 @@ class AdvisorService:
             project_resource_id=project_resource_id,
             message="Starting",
         )
-        task = asyncio.create_task(self._run(operation_id, conversation, question, entity_name))
+        if validation_message and not entity_name:
+            entity_name = validation_message.entity
+        task = asyncio.create_task(self._run(operation_id, conversation, question, entity_name, validation_message))
         self._tasks[operation_id] = task
         task.add_done_callback(lambda ended: self._end(operation_id, conversation, ended))
         return StartedQuestion(operation_id=operation_id, conversation_id=conversation.conversation_id)
@@ -187,7 +202,14 @@ class AdvisorService:
         # The route that streams progress removes the operation as soon as a browser has read the result.
         asyncio.get_running_loop().call_later(self._unread_answer_seconds, operation_manager.cleanup_operation, operation_id)
 
-    async def _run(self, operation_id: str, conversation: Conversation, question: str, entity_name: str | None) -> _Answer:
+    async def _run(
+        self,
+        operation_id: str,
+        conversation: Conversation,
+        question: str,
+        entity_name: str | None,
+        validation_message: AdvisorValidationMessage | None,
+    ) -> _Answer:
         """Return the answer to one question, after waiting for a free slot."""
         started_at = time.monotonic()
         outcome = "answered"
@@ -207,7 +229,7 @@ class AdvisorService:
                         operation.status = OperationStatus.RUNNING
                     # The limit starts here. A long wait is not a reason to ask a narrower question.
                     async with asyncio.timeout(settings.ADVISOR_TIMEOUT_SECONDS):
-                        return await self._answer(deps, question, entity_name, history, usage)
+                        return await self._answer(deps, question, entity_name, validation_message, history, usage)
             except asyncio.CancelledError:
                 outcome = "cancelled"
                 raise
@@ -227,14 +249,20 @@ class AdvisorService:
                 )
 
     async def _answer(
-        self, deps: AdvisorDeps, question: str, entity_name: str | None, history: list[ModelMessage], usage: RunUsage
+        self,
+        deps: AdvisorDeps,
+        question: str,
+        entity_name: str | None,
+        validation_message: AdvisorValidationMessage | None,
+        history: list[ModelMessage],
+        usage: RunUsage,
     ) -> _Answer:
         """Let the model answer with the Advisor's tools. Adds the used tokens to `usage`."""
         if self._agent is None:
             self._agent = build_agent(self._model)
         # The tools use only the dependencies. The model and usage are required fields.
         context = RunContext(deps=deps, model=cast(Model, self._agent.model), usage=RunUsage())
-        prompt = await _compose_prompt(context, question, entity_name, is_first_question=not history)
+        prompt = await _compose_prompt(context, question, entity_name, validation_message, is_first_question=not history)
         deps.report("Thinking")
         result = await self._agent.run(prompt, deps=deps, message_history=history, usage=usage, usage_limits=USAGE_LIMITS)
         return _Answer(text=result.output, sources=deps.sources, messages=result.all_messages())
@@ -247,10 +275,18 @@ class AdvisorService:
             task.cancel()
 
 
-async def _compose_prompt(context: RunContext[AdvisorDeps], question: str, entity_name: str | None, *, is_first_question: bool) -> str:
-    """Return the question, after the project overview for a first question and the selected entity when there is one.
+async def _compose_prompt(
+    context: RunContext[AdvisorDeps],
+    question: str,
+    entity_name: str | None,
+    validation_message: AdvisorValidationMessage | None,
+    *,
+    is_first_question: bool,
+) -> str:
+    """Return the question, after the project overview for a first question and the selected entity and validation message.
 
-    Reads both with the Advisor's own tools, so that they are prepared for the model and listed as sources.
+    Reads the overview and the entity with the Advisor's own tools, so that they are prepared for the model and listed
+    as sources.
     """
     parts: list[str] = []
     if is_first_question:
@@ -264,6 +300,9 @@ async def _compose_prompt(context: RunContext[AdvisorDeps], question: str, entit
             # The entity can exist only as an unsaved edit. The model gets the names of the saved ones.
             entity = error.message
         parts.append(f"The entity that the author has selected:\n{entity}")
+    if validation_message:
+        fields = validation_message.model_dump(mode="json", exclude_none=True)
+        parts.append(f"{VALIDATION_MESSAGE_NOTE}\n{prepare_for_model(fields)}")
     parts.append(f"Question from the author:\n{prepare_for_model(question)}")
     return "\n\n".join(parts)
 

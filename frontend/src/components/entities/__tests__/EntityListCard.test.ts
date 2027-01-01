@@ -1,6 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick, ref } from 'vue'
-import { shallowMount } from '@vue/test-utils'
+import { enableAutoUnmount, mount, shallowMount } from '@vue/test-utils'
+import { createVuetify } from 'vuetify'
+import * as components from 'vuetify/components'
+import * as directives from 'vuetify/directives'
 import type { EntityResponse } from '@/api/entities'
 import EntityListCard from '../EntityListCard.vue'
 
@@ -61,6 +64,9 @@ function createEntity(name: string): EntityResponse {
 }
 
 describe('EntityListCard', () => {
+  // All tests share the list of entities, so a component that stays mounted would react to the next test.
+  enableAutoUnmount(afterEach)
+
   beforeEach(() => {
     entities.value = []
     loading.value = false
@@ -156,6 +162,26 @@ describe('EntityListCard', () => {
 
     const dialog = wrapper.findComponent({ name: 'EntityFormDialog' })
     expect(dialog.props('initialFocus')).toEqual({ field: 'columns', column: 'dataset_id' })
+  })
+
+  it('offers the Advisor on each row when it is enabled, without opening the editor', async () => {
+    entities.value = [createEntity('sample'), createEntity('site')]
+    const wrapper = mount(EntityListCard, {
+      props: { projectName: 'demo' },
+      global: { plugins: [createVuetify({ components, directives })], stubs: globalStubs },
+    })
+    expect(wrapper.findAll('[data-testid="ask-advisor"]')).toHaveLength(0)
+
+    await wrapper.setProps({ advisorEnabled: true })
+    const buttons = wrapper.findAll('[data-testid="ask-advisor"]')
+    expect(buttons.map((button) => button.attributes('aria-label'))).toEqual([
+      'Ask the Advisor about sample',
+      'Ask the Advisor about site',
+    ])
+    await buttons[1]!.trigger('click')
+
+    expect(wrapper.emitted('ask-advisor')).toEqual([['site']])
+    expect(wrapper.get('.entity-form-dialog-stub').attributes('data-open')).toBe('false')
   })
 
   it('clears the focus request when the dialog closes', async () => {

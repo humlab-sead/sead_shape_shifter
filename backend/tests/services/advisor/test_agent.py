@@ -4,17 +4,20 @@ import json
 import os
 from collections.abc import Callable
 from typing import Any
+from unittest.mock import MagicMock
 
 import httpx2
 import pytest
+import yaml
 from pydantic import SecretStr
+from pydantic_ai import RunContext
 from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from backend.app.core.config import settings
-from backend.app.services.advisor.agent import build_agent, build_model
-from backend.app.services.advisor.tools import AdvisorDeps
+from backend.app.services.advisor.agent import RULES_FILE, build_agent, build_model
+from backend.app.services.advisor.tools import AdvisorDeps, Tools, ToolsRegistry
 
 HOST = "model.test"
 
@@ -46,6 +49,12 @@ def completion(text: str) -> httpx2.Response:
             "choices": [{"index": 0, "finish_reason": "stop", "message": message}],
         },
     )
+
+
+def read_instructions(request: httpx2.Request) -> str:
+    """Return the instructions in a request to the model, as one line."""
+    messages: list[dict[str, Any]] = json.loads(request.content)["messages"]
+    return " ".join(" ".join(message["content"] for message in messages if message["role"] != "user").split())
 
 
 async def ask(respond: Callable[[httpx2.Request], httpx2.Response]) -> tuple[str, list[httpx2.Request]]:
@@ -155,11 +164,89 @@ async def test_agent_offers_tools_without_a_project_argument() -> None:
 
     arguments = {tool.name: list(tool.parameters_json_schema["properties"]) for tool in offered[0].function_tools}
     assert arguments == {
+        "preview_entity": ["entity_name"],
         "project_overview": [],
         "read_entity": ["entity_name"],
+        "read_target_entity": ["entity_name"],
         "run_checks": ["check", "entity_name", "full_data"],
+        "search_documentation": ["query"],
     }
     assert "tool results" in (offered[0].instructions or "")
+
+
+@pytest.mark.asyncio
+async def test_agent_offers_each_registered_tool(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Registering a tool is enough to offer it. The order is fixed, so that each request lists the tools alike."""
+    monkeypatch.setattr(ToolsRegistry, "items", dict(Tools.items))
+    offered: list[AgentInfo] = []
+
+    @Tools.register()
+    async def count_entities(_ctx: RunContext[AdvisorDeps]) -> str:
+        """Count the entities in the project."""
+        return "3"
+
+    def respond(_messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        offered.append(info)
+        return ModelResponse(parts=[TextPart("done")])
+
+    await build_agent(FunctionModel(respond)).run("question", deps=make_deps())
+
+    tools = offered[0].function_tools
+    assert [tool.name for tool in tools] == [
+        "preview_entity",
+        "project_overview",
+        "read_entity",
+        "read_target_entity",
+        "run_checks",
+        "search_documentation",
+        "count_entities",
+    ]
+    assert tools[-1].description == "Count the entities in the project."
+    assert await count_entities(MagicMock()) == "3"
+
+
+@pytest.mark.asyncio
+async def test_model_is_told_to_search_the_documentation_for_help_with_the_application() -> None:
+    """Without this rule the model made up a procedure from the project's settings."""
+    _, requests = await ask(lambda _request: completion("An answer"))
+
+    instructions = read_instructions(requests[0])
+    assert "call search_documentation" in instructions
+    assert "user guide under **Help**" in instructions
+    assert "cannot read the Shape Shifter documentation" not in instructions
+
+
+@pytest.mark.asyncio
+async def test_request_has_the_reviewed_rules() -> None:
+    """Each rule is sent with its title, its caveats, and a note when it is provisional."""
+    _, requests = await ask(lambda _request: completion("An answer"))
+
+    instructions = read_instructions(requests[0])
+    rules = yaml.safe_load(RULES_FILE.read_text(encoding="utf-8"))["rules"]
+    assert [rule["id"] for rule in rules] == [
+        "shapeshifter.validation.check-coverage",
+        "shapeshifter.config.directives",
+        "shapeshifter.identity.core-foreign-key",
+        "shapeshifter.target-model.conformance",
+        "shapeshifter.provider.binding",
+        "shapeshifter.materialized.sidecar",
+        "sims.identity.responsibilities",
+        "reconciliation.types.live-manifest",
+    ]
+    for rule in rules:
+        for text in (rule["title"], rule["rule"], *rule["caveats"]):
+            assert " ".join(text.split()) in instructions
+    assert "SIMS identity design and reconciliation responsibilities (provisional)" in instructions
+    assert instructions.count("(provisional)") == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", ["at the actual read", "caches manifests by default", "logs the response body", "Phase 1"])
+async def test_request_has_no_caveats_about_the_application_code(text: str) -> None:
+    """These caveats were written for the developers of the Advisor, not for its users."""
+    _, requests = await ask(lambda _request: completion("An answer"))
+
+    assert text not in read_instructions(requests[0])
 
 
 def test_banner_and_version_check_are_off() -> None:

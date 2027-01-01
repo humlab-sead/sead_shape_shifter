@@ -35,13 +35,9 @@ class TargetModelEntityOptionsService:
     def get_entity_options(self, project_name: str, include_configured: bool = False) -> TargetModelEntityOptionsResponse:
         """Return target entities and their declared requirements."""
         api_project: Project = self.project_service.load_project(project_name)
-        if api_project.metadata is None or api_project.metadata.target_model is None:
+        target_model = self.load_target_model(api_project, project_name)
+        if target_model is None:
             return TargetModelEntityOptionsResponse(configured=False, entities=[])
-
-        try:
-            target_model = self._resolve_target_model(api_project, project_name)
-        except _TargetModelResolutionError as exc:
-            raise BadRequestError("The configured target model could not be loaded or is invalid") from exc
 
         project_entity_names: set[str] = set(api_project.entities)
         options = [
@@ -51,6 +47,20 @@ class TargetModelEntityOptionsService:
         ]
         options.sort(key=lambda option: (not option.required, option.name))
         return TargetModelEntityOptionsResponse(configured=True, entities=options)
+
+    def load_target_model(self, api_project: Project, project_name: str) -> TargetModel | None:
+        """Return the project's target model, including the project's identity overrides, or None when none is set.
+
+        Raises:
+            BadRequestError: If the target model cannot be loaded or is invalid.
+        """
+        if api_project.metadata is None or api_project.metadata.target_model is None:
+            return None
+
+        try:
+            return self._resolve_target_model(api_project, project_name)
+        except _TargetModelResolutionError as exc:
+            raise BadRequestError("The configured target model could not be loaded or is invalid") from exc
 
     def get_direct_foreign_keys(self, project_name: str, entity_name: str) -> TargetModelDirectForeignKeysResponse:
         """Return direct target-model foreign keys eligible for a direct target ID.
