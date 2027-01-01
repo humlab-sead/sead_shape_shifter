@@ -23,9 +23,3 @@ export interface SessionInfo extends SessionResponse {
   isStale?: boolean
   hasConflict?: boolean
 }
-
-export interface SessionConflictError extends Error {
-  expected_version: number
-  current_version: number
-  project_name: string
-}

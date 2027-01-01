@@ -268,46 +268,6 @@ class TestProjectsCreate:
 class TestProjectsUpdate:
     """Tests for updating projects."""
 
-    async def test_update_project(self, tmp_path, monkeypatch, reset_services, sample_project_data, authorized_client):
-        """Test updating existing project (options only, not entities)."""
-
-        monkeypatch.setattr(settings, "PROJECTS_DIR", tmp_path)
-
-        # Create project
-        await authorized_client.post(
-            "/api/v1/projects",
-            json={
-                "name": "test_project",
-                "data_provider_code": "test-provider",
-                "provider_schema": "schema-one",
-                "entities": sample_project_data["entities"],
-            },
-        )
-
-        # Update project options (entities are ignored by update endpoint)
-        updated_options = {"some_option": "value", "another_option": 123}
-        response = await authorized_client.put("/api/v1/projects/test_project", json={"entities": {}, "options": updated_options})
-
-        assert response.status_code == 200
-        data = response.json()
-        # Verify project entities are preserved from disk
-        assert "sample" in data["entities"]
-        assert data["entities"]["sample"]["columns"] == ["name", "value"]
-        # Verify options were updated
-        assert data["options"]["some_option"] == "value"
-        assert data["options"]["another_option"] == 123
-
-    async def test_update_nonexistent_project(self, tmp_path, monkeypatch, reset_services, authorized_client):
-        """Test updating non-existent project returns 404."""
-
-        monkeypatch.setattr(settings, "PROJECTS_DIR", tmp_path)
-
-        response = await authorized_client.put(
-            "/api/v1/projects/nonexistent",
-            json={"entities": {"sample": {"type": "entity"}}, "options": {}},
-        )
-        assert response.status_code == 404
-
     async def test_update_metadata(self, tmp_path, monkeypatch, reset_services, sample_project_data, authorized_client):
         """Test updating existing project metadata."""
 
@@ -714,14 +674,7 @@ class TestProjectsValidate:
             },
         )
 
-        # Update options (PUT endpoint updates options only; entities are ignored but required by schema)
-        await authorized_client.put(
-            "/api/v1/projects/test_project",
-            json={
-                "entities": {},
-                "options": {"missing": "@include: definitely-missing.yml"},
-            },
-        )
+        project_service.get_project_service().save_options_boundary("test_project", {"missing": "@include: definitely-missing.yml"})
 
         response = await authorized_client.post("/api/v1/projects/test_project/validate")
         assert response.status_code == 200
@@ -752,8 +705,11 @@ class TestProjectsBackups:
         )
 
         # Update to create backup
-        updated_entities = {"sample": {"type": "entity", "keys": ["id"], "columns": ["name"]}}
-        await authorized_client.put("/api/v1/projects/test_project", json={"entities": updated_entities, "options": {}})
+        update_response = await authorized_client.put(
+            "/api/v1/projects/test_project/entities/sample",
+            json={"entity_data": {"type": "entity", "keys": ["id"], "columns": ["name"]}},
+        )
+        assert update_response.status_code == 200
 
         task_sidecar = tmp_path / "test_project" / "shapeshifter.tasks.yml"
         task_sidecar.write_text("task_list: {}\n", encoding="utf-8")
@@ -786,8 +742,11 @@ class TestProjectsBackups:
         original_data = create_response.json()
 
         # Update to create backup
-        updated_entities = {"sample": {"type": "entity", "keys": ["id"], "columns": ["modified"]}}
-        await authorized_client.put("/api/v1/projects/test_project", json={"entities": updated_entities, "options": {}})
+        update_response = await authorized_client.put(
+            "/api/v1/projects/test_project/entities/sample",
+            json={"entity_data": {"type": "entity", "keys": ["id"], "columns": ["modified"]}},
+        )
+        assert update_response.status_code == 200
 
         # Get backup path
         backups_response = await authorized_client.get("/api/v1/projects/test_project/backups")

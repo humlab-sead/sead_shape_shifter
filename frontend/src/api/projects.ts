@@ -19,11 +19,6 @@ export interface ProjectCreateRequest {
   entities?: Record<string, unknown>
 }
 
-export interface ProjectUpdateRequest {
-  entities: Record<string, unknown>
-  options: Record<string, unknown>
-}
-
 export interface BackupInfo {
   file_name: string
   created_at: number
@@ -131,17 +126,6 @@ export const projectsApi = {
     return apiRequest<Project>({
       method: 'POST',
       url: '/projects',
-      data,
-    })
-  },
-
-  /**
-   * Update project
-   */
-  update: async (name: string, data: ProjectUpdateRequest): Promise<Project> => {
-    return apiRequest<Project>({
-      method: 'PUT',
-      url: `/projects/${name}`,
       data,
     })
   },

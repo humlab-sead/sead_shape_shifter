@@ -96,13 +96,6 @@ class ProjectCreateRequest(BaseModel):
     task_list: dict[str, Any] | None = Field(default=None, description="Task list configuration")
 
 
-class ProjectUpdateRequest(BaseModel):
-    """Request to update project."""
-
-    entities: dict[str, dict[str, Any]] = Field(..., description="Updated entities")
-    options: dict[str, Any] = Field(default_factory=dict, description="Project options")
-
-
 class BackupInfo(BaseModel):
     """Backup file information."""
 
@@ -241,38 +234,6 @@ async def create_project(
     logger.info(f"Created project '{request.name}'")
     assert project is not None
     return project
-
-
-@router.put("/projects/{name}", response_model=Project)
-@handle_endpoint_errors
-async def update_project(
-    name: str,
-    request: ProjectUpdateRequest,
-    authorized_project: Annotated[AuthorizedResource, Depends(require_project(Action.EDIT))],
-    principal: Annotated[Principal, Depends(get_principal())],
-    authorization_service: Annotated[AuthorizationService, Depends(get_authorization_service)],
-) -> Project:
-    """
-    Update existing project.
-
-    IMPORTANT: This endpoint does NOT update entities - use the /entities endpoints for that.
-    This only updates the project options.
-
-    Args:
-        name: Project name
-        request: Project options (entities field is ignored)
-
-    Returns:
-        Updated project with new metadata
-    """
-    project_service: ProjectService = get_project_service()
-    _authorize_referenced_shared_data_sources(request.options.get("data_sources"), principal, authorization_service)
-    # Boundary save: replaces only the options section on disk, leaving entities
-    # and metadata (and all YAML comments) untouched.  No full-file reload needed.
-    project_service.save_options_boundary(authorized_project.resource.locator, request.options or {})
-    updated_project: Project = project_service.load_project(authorized_project.resource.locator, force_reload=True)
-    logger.info(f"Updated project '{name}' options via boundary save")
-    return updated_project
 
 
 @router.patch("/projects/{name}/metadata", response_model=Project)

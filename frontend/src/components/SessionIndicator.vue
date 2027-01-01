@@ -13,7 +13,6 @@
           <v-icon :icon="alertIcon" size="small" class="mr-2" />
           <span class="text-body-2">
             <strong>Session active:</strong> {{ projectName }}
-            <v-chip v-if="isModified" size="x-small" color="warning" variant="flat" class="ml-2"> Unsaved </v-chip>
             <span v-if="version" class="ml-2 text-caption text-grey"> v{{ version }} </span>
           </span>
         </div>
@@ -61,7 +60,7 @@ interface Props {
 
 defineProps<Props>()
 
-const { hasActiveSession, isModified, version, concurrentEditWarning, otherActiveSessions } = useSession()
+const { hasActiveSession, version, concurrentEditWarning, otherActiveSessions } = useSession()
 
 const showConcurrentWarning = ref(false)
 const showIndicator = ref(true)
@@ -70,13 +69,11 @@ const concurrentEditors = computed(() => otherActiveSessions.value.length)
 
 const alertColor = computed(() => {
   if (concurrentEditWarning.value) return 'warning'
-  if (isModified.value) return 'info'
   return 'success'
 })
 
 const alertIcon = computed(() => {
   if (concurrentEditWarning.value) return 'mdi-alert-circle'
-  if (isModified.value) return 'mdi-pencil-circle'
   return 'mdi-check-circle'
 })
 

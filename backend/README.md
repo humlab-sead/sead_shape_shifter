@@ -109,7 +109,6 @@ Dependencies are also cached and validated by hash.
 - `GET /api/v1/projects` - List all projects
 - `GET /api/v1/projects/{name}` - Get project configuration
 - `POST /api/v1/projects` - Create new project
-- `PUT /api/v1/projects/{name}` - Update project
 - `DELETE /api/v1/projects/{name}` - Delete project
 - `POST /api/v1/projects/{name}/activate` - Load into ApplicationState
 - `GET /api/v1/projects/active` - Get active project name

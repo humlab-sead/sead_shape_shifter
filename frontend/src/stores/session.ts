@@ -23,8 +23,6 @@ export const useSessionStore = defineStore('session', () => {
 
   const version = computed(() => currentSession.value?.version || 1)
 
-  const isModified = computed(() => currentSession.value?.modified || false)
-
   const hasConcurrentEdits = computed(() => {
     return (currentSession.value?.concurrent_sessions || 0) > 1
   })
@@ -132,33 +130,6 @@ export const useSessionStore = defineStore('session', () => {
   }
 
   /**
-   * Mark session as modified.
-   */
-  function markModified(): void {
-    if (currentSession.value) {
-      currentSession.value.modified = true
-    }
-  }
-
-  /**
-   * Update session version (after successful save).
-   */
-  function incrementVersion(): void {
-    if (currentSession.value) {
-      currentSession.value.version += 1
-      currentSession.value.modified = false
-    }
-  }
-
-  /**
-   * Check if there's a version conflict.
-   */
-  function checkVersionConflict(serverVersion: number): boolean {
-    if (!currentSession.value) return false
-    return currentSession.value.version !== serverVersion
-  }
-
-  /**
    * Reset store state.
    */
   function $reset(): void {
@@ -199,7 +170,6 @@ export const useSessionStore = defineStore('session', () => {
     sessionId,
     projectName: projectName,
     version,
-    isModified,
     hasConcurrentEdits,
     otherActiveSessions,
 
@@ -208,9 +178,6 @@ export const useSessionStore = defineStore('session', () => {
     refreshSession,
     closeSession,
     refreshActiveSessions,
-    markModified,
-    incrementVersion,
-    checkVersionConflict,
     startAutoRefresh,
     stopAutoRefresh,
     $reset,

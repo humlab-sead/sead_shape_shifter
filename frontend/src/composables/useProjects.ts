@@ -5,7 +5,7 @@
 
 import { computed, onMounted, ref } from 'vue'
 import { useProjectStore } from '@/stores'
-import type { ProjectCreateRequest, ProjectUpdateRequest } from '@/api/projects'
+import type { ProjectCreateRequest } from '@/api/projects'
 
 export interface UseProjectsOptions {
   autoFetch?: boolean
@@ -24,7 +24,6 @@ export function useProjects(options: UseProjectsOptions = {}) {
   const backups = computed(() => store.backups)
   const loading = computed(() => store.loading)
   const error = computed(() => store.error)
-  const hasUnsavedChanges = computed(() => store.hasUnsavedChanges)
   const hasErrors = computed(() => store.hasErrors)
   const hasWarnings = computed(() => store.hasWarnings)
 
@@ -94,15 +93,6 @@ export function useProjects(options: UseProjectsOptions = {}) {
     }
   }
 
-  async function update(name: string, data: ProjectUpdateRequest) {
-    try {
-      return await store.updateProject(name, data)
-    } catch (err) {
-      console.error(`Failed to update project "${name}":`, err)
-      throw err
-    }
-  }
-
   async function remove(name: string) {
     try {
       await store.deleteProject(name)
@@ -139,10 +129,6 @@ export function useProjects(options: UseProjectsOptions = {}) {
     }
   }
 
-  function markAsChanged() {
-    store.markAsChanged()
-  }
-
   function clearError() {
     store.clearError()
   }
@@ -176,7 +162,6 @@ export function useProjects(options: UseProjectsOptions = {}) {
     backups,
     loading,
     error,
-    hasUnsavedChanges,
     hasErrors,
     hasWarnings,
     initialized,
@@ -189,12 +174,10 @@ export function useProjects(options: UseProjectsOptions = {}) {
     select,
     refresh,
     create,
-    update,
     remove,
     validate,
     fetchBackups,
     restore,
-    markAsChanged,
     clearError,
     clearValidation,
     // Helpers

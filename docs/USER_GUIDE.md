@@ -207,15 +207,14 @@ A file can be at most 50 MB.
 
 ## Header Actions
 
-| Button       | Purpose                                                                                |
-|--------------|----------------------------------------------------------------------------------------|
-| Advisor      | Ask questions about the project. Shown only when it is turned on                       |
-| Execute      | Process the project and write the output                                               |
-| Backups      | See and restore earlier versions of the project                                        |
-| Refresh      | Read the project again from disk                                                       |
-| Save Changes | Save the project options. Usually disabled, because the editors save their own changes |
+| Button  | Purpose                                                          |
+|---------|------------------------------------------------------------------|
+| Advisor | Ask questions about the project. Shown only when it is turned on |
+| Execute | Process the project and write the output                         |
+| Backups | See and restore earlier versions of the project                  |
+| Refresh | Read the project again from disk                                 |
 
-Save your work with the button in the editor you are using: **Save** in the entity editor, **Save Metadata** in the **Metadata** tab and **Save YAML** in the **YAML** tab. **Save Changes** does not save these edits.
+Save your work with the button in the editor you are using: **Save** in the entity editor, **Save Metadata** in the **Metadata** tab and **Save YAML** in the **YAML** tab.
 
 ## Keyboard Shortcuts
 
@@ -973,7 +972,7 @@ The editor marks syntax errors while you type. **Save YAML** stores the project 
 
 - **The message says that the project was modified by another user:** see [Concurrent Editing](#concurrent-editing).
 - **The message is about the YAML:** correct the line it names. Wrong indentation is a common cause.
-- **The save button is disabled:** nothing has changed, or a required field is empty or invalid. **Save Changes** in the project header is a different button and is usually disabled.
+- **The save button is disabled:** nothing has changed, or a required field is empty or invalid.
 
 ## Entity Preview Shows No Data
 
