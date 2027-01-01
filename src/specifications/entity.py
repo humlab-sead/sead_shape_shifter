@@ -1565,7 +1565,7 @@ class FilterSpecification(ProjectSpecification):
                 self.add_error(f"{filter_id}: missing required 'type' field", entity=entity_name, field=f"filters[{idx}].type")
                 continue
 
-            if Filters.get(filter_type) is None:
+            if not isinstance(filter_type, str) or not Filters.is_registered(filter_type):
                 self.add_error(
                     f"{filter_id}: unknown filter type '{filter_type}'",
                     entity=entity_name,
