@@ -132,6 +132,73 @@ entities:
     assert {n["name"] for n in graph["nodes"]} == {"datasheet", "sample", "site", "location", "site_location"}
 
 
+async def _create_project_with_local_target_model(tmp_path, client) -> None:
+    """Create ``test_project`` with the target model file ``model.yml`` in the project folder."""
+    created = await client.post(
+        "/api/v1/projects",
+        json={"name": "test_project", "data_provider_code": "test-provider", "provider_schema": "schema-one", "entities": {}},
+    )
+    assert created.status_code == 201, created.text
+    (tmp_path / "test_project" / "model.yml").write_text("model: {name: First}\nentities: {}\n", encoding="utf-8")
+    updated = await client.patch("/api/v1/projects/test_project/metadata", json={"target_model": "@load: model.yml"})
+    assert updated.status_code == 200, updated.text
+
+
+@pytest.mark.parametrize(("resource", "filename"), [("raw-yaml", "shapeshifter.yml"), ("target-model-yaml", "model.yml")])
+class TestYamlSaveConflicts:
+    """Saving YAML is refused when the file is no longer the one that the user opened."""
+
+    async def test_save_is_refused_after_another_change(
+        self, tmp_path, monkeypatch, reset_services_and_state, authorized_client, resource, filename
+    ):
+        """The other user's change stays in the file, and the message says what to do."""
+        monkeypatch.setattr(settings, "PROJECTS_DIR", tmp_path)
+        await _create_project_with_local_target_model(tmp_path, authorized_client)
+        url = f"/api/v1/projects/test_project/{resource}"
+        opened = (await authorized_client.get(url)).json()["yaml_content"]
+        others_text = opened + "# saved by someone else\n"
+        project_file = tmp_path / "test_project" / filename
+        project_file.write_text(others_text, encoding="utf-8")
+
+        response = await authorized_client.put(url, json={"yaml_content": opened + "# mine\n", "original_content": opened})
+
+        assert response.status_code == 409, response.text
+        assert "has changed since you opened it" in response.json()["detail"]["message"]
+        assert project_file.read_text(encoding="utf-8") == others_text
+
+    @pytest.mark.parametrize("line_ending", ["\n", "\r\n"])
+    async def test_save_of_an_unchanged_file_succeeds(
+        self, tmp_path, monkeypatch, reset_services_and_state, authorized_client, resource, filename, line_ending
+    ):
+        """Two saves in a row succeed when each names the text that was saved last, whatever the line endings."""
+        monkeypatch.setattr(settings, "PROJECTS_DIR", tmp_path)
+        await _create_project_with_local_target_model(tmp_path, authorized_client)
+        url = f"/api/v1/projects/test_project/{resource}"
+        opened = (await authorized_client.get(url)).json()["yaml_content"].replace("\n", line_ending)
+        first = f"{opened}# first{line_ending}"
+        second = f"{first}# second{line_ending}"
+
+        for original, new in ((opened, first), (first, second)):
+            response = await authorized_client.put(url, json={"yaml_content": new, "original_content": original})
+            assert response.status_code == 200, response.text
+
+        assert "# second" in (tmp_path / "test_project" / filename).read_text(encoding="utf-8")
+
+    async def test_save_without_original_text_is_not_checked(
+        self, tmp_path, monkeypatch, reset_services_and_state, authorized_client, resource, filename
+    ):
+        """Callers that do not send the original text can still replace the file."""
+        monkeypatch.setattr(settings, "PROJECTS_DIR", tmp_path)
+        await _create_project_with_local_target_model(tmp_path, authorized_client)
+        url = f"/api/v1/projects/test_project/{resource}"
+        opened = (await authorized_client.get(url)).json()["yaml_content"]
+
+        response = await authorized_client.put(url, json={"yaml_content": opened + "# mine\n"})
+
+        assert response.status_code == 200, response.text
+        assert (tmp_path / "test_project" / filename).read_text(encoding="utf-8").endswith("# mine\n")
+
+
 async def test_download_schema_reference_target_model_docs(tmp_path, monkeypatch, reset_services_and_state, authorized_client):
     """GET /target-model-docs with schema-reference returns Markdown and download headers."""
 

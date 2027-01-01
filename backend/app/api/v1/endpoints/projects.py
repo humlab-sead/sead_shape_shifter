@@ -22,6 +22,7 @@ from backend.app.authorization.dependencies import (
 from backend.app.authorization.models import Action, AuthorizedResource, Principal
 from backend.app.authorization.service import AuthorizationService
 from backend.app.core.config import settings
+from backend.app.exceptions import ResourceConflictError
 from backend.app.mappers.project_name_mapper import ProjectNameMapper
 from backend.app.models.project import (
     Project,
@@ -57,6 +58,28 @@ def _project_directory(project_name: str) -> Path:
         return resolve_contained_path(ProjectNameMapper.to_path(project_name), settings.PROJECTS_DIR)
     except ValueError as exc:
         raise BadRequestError("Project path is outside the managed projects directory") from exc
+
+
+def _require_unchanged_file(path: Path, original_content: str | None, *, file_label: str) -> None:
+    """Refuse a save when the file no longer has the text that the user started from.
+
+    Line endings are not compared, because reading a file converts them to ``\\n``.
+    Nothing is checked when ``original_content`` is missing.
+
+    Raises:
+        ResourceConflictError: If the file has other text (HTTP 409).
+    """
+    if original_content is None:
+        return
+    if path.read_text(encoding="utf-8") == original_content.replace("\r\n", "\n").replace("\r", "\n"):
+        return
+    raise ResourceConflictError(
+        f"Your changes were not saved, because the {file_label} has changed since you opened it. "
+        "Copy the text you want to keep, select Reload, and make your changes again.",
+        resource_type="file",
+        resource_id=path.name,
+        tips=["Another user, or an editor in another tab, has saved the file."],
+    )
 
 
 def _list_project_config_backups(yaml_service: YamlService, project_dir: Path) -> list[Path]:
@@ -107,6 +130,10 @@ class RawYamlUpdateRequest(BaseModel):
     """Request to update project with raw YAML."""
 
     yaml_content: str = Field(..., description="Raw YAML content")
+    original_content: str | None = Field(
+        default=None,
+        description="The text that was edited. When given, the save is refused if the file no longer has this text.",
+    )
 
 
 class RestoreBackupRequest(BaseModel):
@@ -671,10 +698,14 @@ async def update_project_raw_yaml(
 
     Args:
         name: Project name
-        request: Raw YAML content
+        request: Raw YAML content, and optionally the text that was edited
 
     Returns:
         Updated project
+
+    Raises:
+        ResourceConflictError: If the file has changed since the text in
+            ``original_content`` was read (HTTP 409)
     """
     yaml_service: YamlService = get_yaml_service()
     project_service: ProjectService = get_project_service()
@@ -707,6 +738,7 @@ async def update_project_raw_yaml(
     if not isinstance(parsed_yaml.get("metadata"), dict):
         raise BadRequestError("YAML must contain project metadata")
     with project_service._get_lock(authorized_project.resource.locator):
+        _require_unchanged_file(project_path, request.original_content, file_label="project file")
         project_service.validate_project_file_write(project_path, parsed_yaml)
         yaml_service.create_backup(project_path)
         project_path.write_text(request.yaml_content, encoding="utf-8")
@@ -856,10 +888,14 @@ async def update_project_target_model_yaml(
 
     Args:
         name: Project name
-        request: Raw YAML content
+        request: Raw YAML content, and optionally the text that was edited
 
     Returns:
         Updated project
+
+    Raises:
+        ResourceConflictError: If the file has changed since the text in
+            ``original_content`` was read (HTTP 409)
     """
     yaml_service: YamlService = get_yaml_service()
     project_service: ProjectService = get_project_service()
@@ -872,10 +908,12 @@ async def update_project_target_model_yaml(
     if not is_valid:
         raise BadRequestError(f"Invalid YAML syntax: {error_msg}")
 
-    yaml_service.create_backup(target_path)
-    target_path.write_text(request.yaml_content, encoding="utf-8")
+    with project_service._get_lock(authorized_project.resource.locator):
+        _require_unchanged_file(target_path, request.original_content, file_label="target model file")
+        yaml_service.create_backup(target_path)
+        target_path.write_text(request.yaml_content, encoding="utf-8")
+        updated_project: Project = project_service.load_project(authorized_project.resource.locator, force_reload=True)
 
-    updated_project: Project = project_service.load_project(authorized_project.resource.locator, force_reload=True)
     logger.info(f"Updated target model YAML for project '{name}'")
     return updated_project
 

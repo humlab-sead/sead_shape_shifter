@@ -62,6 +62,8 @@ const mockProjectState = vi.hoisted(() => ({
   refreshProject: vi.fn(async () => undefined),
   getRawYaml: vi.fn(async () => ({ yaml_content: 'metadata: {}\nentities: {}\n' })),
   getTargetModelYaml: vi.fn(async () => ({ yaml_content: 'model: {}\nentities: {}\n' })),
+  updateRawYaml: vi.fn(),
+  updateTargetModelYaml: vi.fn(),
 }))
 
 const mockTaskStatusState = vi.hoisted(() => ({
@@ -286,9 +288,9 @@ vi.mock('@/api', () => ({
       saveLayout: vi.fn(async () => undefined),
       clearLayout: vi.fn(async () => undefined),
       getRawYaml: mockProjectState.getRawYaml,
-      updateRawYaml: vi.fn(async () => undefined),
+      updateRawYaml: mockProjectState.updateRawYaml,
       getTargetModelYaml: mockProjectState.getTargetModelYaml,
-      updateTargetModelYaml: vi.fn(async () => undefined),
+      updateTargetModelYaml: mockProjectState.updateTargetModelYaml,
       downloadTargetModelDocs: vi.fn(async () => new Blob()),
     },
     tasks: {
@@ -388,6 +390,8 @@ describe('ProjectDetailView', () => {
     mockProjectState.refreshProject.mockReset()
     mockProjectState.getRawYaml.mockReset()
     mockProjectState.getRawYaml.mockResolvedValue({ yaml_content: 'metadata: {}\nentities: {}\n' })
+    mockProjectState.updateRawYaml.mockReset()
+    mockProjectState.updateTargetModelYaml.mockReset()
     mockProjectState.getTargetModelYaml.mockReset()
     mockProjectState.getTargetModelYaml.mockResolvedValue({ yaml_content: 'model: {}\nentities: {}\n' })
     mockGraphState.capturedOptions = null
@@ -440,6 +444,91 @@ describe('ProjectDetailView', () => {
     await flushPromises()
 
     expect(mockProjectState.getRawYaml).toHaveBeenCalledWith('arbodat')
+  })
+
+  describe.each([
+    {
+      file: 'project file',
+      fields: {
+        text: 'rawYamlContent',
+        original: 'originalYamlContent',
+        changed: 'yamlHasChanges',
+        error: 'yamlError',
+      },
+      save: 'handleSaveYaml',
+      update: mockProjectState.updateRawYaml,
+    },
+    {
+      file: 'target model file',
+      fields: {
+        text: 'targetModelYamlContent',
+        original: 'originalTargetModelYamlContent',
+        changed: 'targetModelYamlHasChanges',
+        error: 'targetModelYamlError',
+      },
+      save: 'handleSaveTargetModelYaml',
+      update: mockProjectState.updateTargetModelYaml,
+    },
+  ])('saving the $file', ({ fields, save, update }) => {
+    async function mountWithEdit() {
+      const wrapper = mountProjectDetailView()
+      await flushPromises()
+      const vm = wrapper.vm as any
+      vm[fields.original] = 'loaded'
+      vm[fields.text] = 'edited'
+      vm[fields.changed] = true
+      return vm
+    }
+
+    it('sends the loaded text together with the edited text', async () => {
+      const vm = await mountWithEdit()
+
+      await vm[save]()
+
+      expect(update).toHaveBeenCalledWith('arbodat', 'edited', 'loaded')
+      expect(vm[fields.original]).toBe('edited')
+      expect(vm[fields.changed]).toBe(false)
+    })
+
+    it('keeps the edited text and shows the reason when the save is refused', async () => {
+      const vm = await mountWithEdit()
+      update.mockRejectedValue(
+        Object.assign(new Error('Request failed with status code 409'), {
+          isAxiosError: true,
+          response: {
+            status: 409,
+            data: {
+              detail: {
+                error_type: 'ResourceConflictError',
+                message: 'The file has changed.',
+                tips: [],
+                recoverable: true,
+              },
+            },
+          },
+        })
+      )
+
+      await vm[save]()
+
+      expect(vm[fields.error]).toBe('The file has changed.')
+      expect(vm[fields.text]).toBe('edited')
+      expect(vm[fields.original]).toBe('loaded')
+      expect(vm[fields.changed]).toBe(true)
+    })
+
+    it('keeps text typed during the save as an unsaved change', async () => {
+      const vm = await mountWithEdit()
+      update.mockImplementation(async () => {
+        vm[fields.text] = 'edited more'
+      })
+
+      await vm[save]()
+
+      expect(vm[fields.original]).toBe('edited')
+      expect(vm[fields.text]).toBe('edited more')
+      expect(vm[fields.changed]).toBe(true)
+    })
   })
 
   it('opens the entity with the column focus from a validation issue', async () => {
