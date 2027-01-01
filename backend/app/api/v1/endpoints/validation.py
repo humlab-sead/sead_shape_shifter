@@ -72,7 +72,7 @@ async def validate_project_data(
 
     Args:
         name: Project name
-        entity_names: Optional list of entity names to validate (None = all entities)
+        entity_names: Optional list of entity names to validate, sent as the JSON request body (None = all entities)
         validation_mode: Validation mode (default: COMPLETE):
             - COMPLETE: Full validation using complete normalized dataset (slower but comprehensive)
             - SAMPLE: Fast validation using preview samples (up to 1000 rows per entity); foreign-key
