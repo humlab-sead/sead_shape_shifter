@@ -95,18 +95,28 @@ class CsvLoader(FileLoader):
                 placeholder=",",
                 aliases=["sep", "separator"],
             ),
+            FieldMetadata(
+                name="sanitize_header",
+                type="boolean",
+                required=False,
+                description="Whether to sanitize column headers to be YAML-friendly",
+                default=True,
+            ),
         ],
     )
 
+    @staticmethod
+    def _pandas_options(opts: dict[str, Any]) -> dict[str, Any]:
+        """Return the options for ``pandas.read_csv``, without the ones that only Shape Shifter uses."""
+        return {name: value for name, value in opts.items() if name not in ("filename", "location", "sanitize_header")}
+
     async def load_file(self, opts: dict[str, Any]) -> pd.DataFrame:  # type: ignore[unused-argument]
         """Load data from a delimited text file into a DataFrame."""
-        clean_opts: dict[str, Any] = dict(opts)
         try:
-            filename: str = clean_opts.pop("filename")
+            filename: str = opts["filename"]
         except KeyError as exc:
             raise ValueError("Missing 'filename' in options for CSV loader") from exc
-        clean_opts.pop("location", None)  # Shape Shifter metadata field, not a pandas option
-        df: pd.DataFrame = pd.read_csv(filename, **clean_opts)
+        df: pd.DataFrame = pd.read_csv(filename, **self._pandas_options(opts))
 
         if opts.get("sanitize_header", True):
             # Sanitize column names to be YAML-friendly
@@ -138,8 +148,7 @@ class CsvLoader(FileLoader):
                 raise FileNotFoundError(f"File not found: {file_path}")
 
             # Try to read first few rows
-            read_opts: dict[str, Any] = dict(self.data_source.options or {})
-            read_opts.pop("filename", None)  # Remove filename to avoid passing it twice
+            read_opts: dict[str, Any] = self._pandas_options(self.data_source.options or {})
             df: pd.DataFrame = pd.read_csv(file_path, nrows=5, **read_opts)
 
             elapsed_ms: int = int((time.time() - start_time) * 1000)

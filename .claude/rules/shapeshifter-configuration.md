@@ -58,6 +58,7 @@ options:
 
 - External SQL uses the named `data_source` under `options.data_sources`. `@internal` is a special processed-data source and needs no external definition.
 - A `type: duckdb` entity also reads the internal workspace. List referenced entities in `depends_on` and use a read-only query.
+- CSV and Excel loaders clean the column names unless `sanitize_header: false` is set in `options`. Use the resulting names in `columns`.
 - File loaders read from a configured file or data source. Check loader-specific options when the filename, delimiter, sheet, range, or selected columns matter; an Excel sheet name is not always required.
 - A source-based `type: entity` reads another processed entity. A root entity can omit or set `source: null`, depending on the project workflow.
 
