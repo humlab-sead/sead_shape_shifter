@@ -379,6 +379,7 @@ Staging test, 2027-01-01:
 - `docs/AUTHORIZATION.md` also lists the cleanup tasks for temporary data. Its statement about background tasks left out two of them that are older than the Advisor.
 - `test_cancel_stops_the_question` cancelled the question before the model was called when the computer was busy, and then failed: 10 of 12 runs under load. It now waits for the model request, and 12 of 12 runs under load pass. Only the test was wrong.
 - After `V-9`, a line below each answer was added that shows the response time. The browser measures it from sending the question until the answer arrives, so it includes the wait for a free slot and the network. A question that fails or is cancelled shows no time. This line has not been tested in staging.
+- After `V-9`, a rule was added to the Advisor's instructions: it says that it cannot read the documentation, and refers questions about how to use the application to the user guide. Before, "How do I reconcile an entity?" gave a made-up procedure. With the rule, all 12 test runs with questions about reconciling, exporting, and uploading gave the right reference. Questions about how to fix or link an entity were still answered from the project, apart from those that reached the limit of tool calls; see "Notes For Later Tasks".
 
 ### Notes For Later Tasks
 
@@ -389,6 +390,8 @@ Staging test, 2027-01-01:
 - `T4.1`: a `404` or `409` response has its message in `detail.message`. For `503`, `detail` is the message itself.
 - `T5.2`: the history contains all earlier tool results, so a long conversation could become too large for the model. The user is then told to start a new chat. The model in use has room for about one million tokens, so this is unlikely. Pydantic AI does not recognize how this server words the error, so `service.py` also looks for that text. The text was found with a short question that asked for too much output. A question with too much text was not sent, to spare the shared server.
 - Idea for step 2: tell the Advisor to compare an objection with the check result before it agrees. In `V-9` step 2, the user said that the two listed keys were not duplicates, because they differed from each other. Each key occurred in several rows, so the first answer was right, but the Advisor withdrew it. The text of `NON_UNIQUE_KEYS` invited this mistake. It was changed after `V-9` and now gives the number of rows for each key. The new text has not been tested with the model.
+- Idea for step 2: start with the user guide in the documentation search. In a trial with a tool that returns one section of the guide, three of three answers to "How do I reconcile an entity?" gave the workflow from the guide. Remove the rule about the documentation when this tool is added.
+- Questions about how to fix an entity can reach the limit of ten tool calls, and then give no answer. This happened in 4 of 18 runs with the new rule about the documentation, and in 3 of 18 runs without it. The data check could not run in these tests, which may have led to more calls.
 
 ## Definition Of Done
 

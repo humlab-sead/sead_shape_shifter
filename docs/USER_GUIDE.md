@@ -371,6 +371,8 @@ An answer without sources means that the Advisor did not look at the project aga
 
 - The Advisor sees only the saved version of the project. Save your changes first if you want to ask about them.
 - It cannot change the project. You make the changes yourself.
+- It cannot read this guide. For questions about how to use Shape Shifter, such as how to reconcile an entity, it refers
+  you to **Help**.
 - It reads settings and check results. It does not see your source files or the preview of an entity.
 - It checks data for one entity at a time. Use the **Validate** tab to check the data of the whole project.
 - Your question, and the parts of the project needed to answer it, are sent to the language model server that your

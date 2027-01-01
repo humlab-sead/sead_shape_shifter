@@ -162,6 +162,17 @@ async def test_agent_offers_tools_without_a_project_argument() -> None:
     assert "tool results" in (offered[0].instructions or "")
 
 
+@pytest.mark.asyncio
+async def test_model_is_told_to_refer_to_the_user_guide_for_help_with_the_application() -> None:
+    """No tool reads the documentation. Without this rule the model made up a procedure from the project's settings."""
+    _, requests = await ask(lambda _request: completion("An answer"))
+
+    messages: list[dict[str, Any]] = json.loads(requests[0].content)["messages"]
+    instructions = " ".join(message["content"] for message in messages if message["role"] != "user")
+    assert "You cannot read the Shape Shifter documentation." in instructions
+    assert "user guide under **Help**" in instructions
+
+
 def test_banner_and_version_check_are_off() -> None:
     """Pydantic AI must not contact its own server to look for updates."""
     assert "PYDANTIC_AI_NO_BANNER" in os.environ
