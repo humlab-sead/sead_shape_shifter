@@ -117,6 +117,16 @@ Every row above except the health check requires an authenticated principal thro
 | `POST`   | `/api/v1/projects/{name}/fixes/preview`                          | `project:read` |
 | `POST`   | `/api/v1/projects/{name}/fixes/apply`                            | `project:edit` |
 
+### Advisor
+
+| Method | Path                                              | Requirement    |
+|--------|---------------------------------------------------|----------------|
+| `GET`  | `/api/v1/projects/{project_name}/advisor`         | `project:read` |
+| `POST` | `/api/v1/projects/{project_name}/advisor/questions` | `project:read` |
+| `POST` | `/api/v1/advisor/questions/{operation_id}/cancel` | `project:read` |
+
+The Advisor reads the saved project and cannot change it, so `project:read` is enough to ask and to cancel. The cancel route accepts only an Advisor question that the principal asked, and returns `404` for any other operation. A question's progress and answer are read from `GET /api/v1/operations/{operation_id}/stream`.
+
 ### Tasks
 
 | Method   | Path                                                   | Requirement    |

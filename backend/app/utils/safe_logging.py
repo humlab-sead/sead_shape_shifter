@@ -1,4 +1,4 @@
-"""Helpers for writing untrusted values to server logs."""
+"""Helpers for removing credentials from text and for writing untrusted values to server logs."""
 
 from __future__ import annotations
 
@@ -18,12 +18,16 @@ _SECRET_PATTERNS = (
 )
 
 
+def redact_credentials(text: str) -> str:
+    """Return the text with common credentials replaced by [REDACTED]. Line breaks are kept."""
+    for pattern, replacement in _SECRET_PATTERNS:
+        text = pattern.sub(replacement, text)
+    return text
+
+
 def sanitize_log_value(value: object) -> str:
     """Return a single-line log value with common credentials redacted."""
-    sanitized = str(value)
-    for pattern, replacement in _SECRET_PATTERNS:
-        sanitized = pattern.sub(replacement, sanitized)
-    return sanitized.replace("\r", "\\r").replace("\n", "\\n")
+    return redact_credentials(str(value)).replace("\r", "\\r").replace("\n", "\\n")
 
 
 def summarize_error_text(text: str) -> str:

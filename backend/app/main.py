@@ -23,6 +23,7 @@ from backend.app.core.state_manager import ApplicationState, init_app_state
 from backend.app.ingesters.registry import IngesterRegistry, get_ingester_registry
 from backend.app.middleware.correlation import CorrelationMiddleware, correlation_id_var, get_correlation_id
 from backend.app.middleware.proxy_auth import ProxyAuthenticationMiddleware
+from backend.app.services.advisor.service import AdvisorService, init_advisor_service
 from backend.app.services.data_source_service import DataSourceService
 from backend.app.services.integrity_troubleshooter_context_store import (
     IntegrityTroubleshooterContextStore,
@@ -119,6 +120,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator:  # pylint: disable=unused-ar
     await experiment_context_store.start()
     integrity_context_store: IntegrityTroubleshooterContextStore = init_integrity_troubleshooter_context_store()
     await integrity_context_store.start()
+    advisor_service: AdvisorService = init_advisor_service()
+    await advisor_service.start()
 
     _log_development_authorization_bootstrap_hint()
 
@@ -138,6 +141,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator:  # pylint: disable=unused-ar
     yield
 
     # Cleanup
+    await advisor_service.stop()
     await integrity_context_store.stop()
     await experiment_context_store.stop()
     await app_state.stop()
