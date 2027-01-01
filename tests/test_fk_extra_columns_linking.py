@@ -11,6 +11,7 @@ import pandas as pd
 import pytest
 
 from src.model import ShapeShiftProject
+from src.normalizer import ShapeShifter
 from src.table_store import TableStore
 from src.transforms.link import ForeignKeyLinker
 
@@ -142,3 +143,37 @@ def test_fk_merge_keys_after_rename():
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v", "-s"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("extra_columns", ["country", ["country"], {"country": "country"}])
+async def test_run_accepts_every_form_of_foreign_key_extra_columns(extra_columns):
+    """A name, a list, and a mapping all copy the parent's column to the child."""
+    project = ShapeShiftProject(
+        cfg={
+            "entities": {
+                "site": {
+                    "type": "fixed",
+                    "public_id": "site_id",
+                    "keys": ["site_name"],
+                    "columns": ["site_name", "country"],
+                    "values": [[1, None, "A", "Sweden"], [2, None, "B", "Norway"]],
+                },
+                "sample": {
+                    "type": "fixed",
+                    "public_id": "sample_id",
+                    "keys": ["sample_name"],
+                    "columns": ["sample_name", "site_name"],
+                    "values": [[1, None, "S1", "B"]],
+                    "foreign_keys": [
+                        {"entity": "site", "local_keys": ["site_name"], "remote_keys": ["site_name"], "extra_columns": extra_columns}
+                    ],
+                },
+            }
+        },
+        filename="test-config.yml",
+    )
+
+    result = (await ShapeShifter(default_entity="sample", project=project).normalize()).table_store["sample"]
+
+    assert result[["site_id", "country"]].to_dict(orient="records") == [{"site_id": 2, "country": "Norway"}]

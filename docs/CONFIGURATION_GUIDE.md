@@ -898,7 +898,7 @@ Both key lists can be [`@value`](#reference-another-setting-value) references, s
 - Do not use the parent's `public_id` in `remote_keys` or as the name of a column in this entity. See [Link on External IDs](#link-on-external-ids-from-the-target-system).
 - A parent column in `remote_keys` whose name does not exist in this entity is added to it.
 - A link that cannot be made, for example because a column is missing, is skipped. An error is written to the log, and the run continues.
-- Write `extra_columns` as a mapping. A list or a single name passes validation but stops the run. A parent column that does not exist is skipped with a warning.
+- `extra_columns` maps a new column name to the parent's column name. A list of names, or a single name, copies those columns under their own names. A parent column that does not exist is skipped with a warning.
 
 ## Join Type (`how`)
 
