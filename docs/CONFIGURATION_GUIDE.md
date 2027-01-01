@@ -607,10 +607,10 @@ method:
 
 `method` gets a new column `method_group_id` with the parent's `system_id`, and keeps the SEAD ID in `sead_method_group_id`.
 
-Two mistakes give wrong links without an error:
+Two mistakes give wrong links. Validation reports them as warnings, and the run continues:
 
-- **Joining on the parent's `public_id`** (`remote_keys: [method_group_id]`). During linking, that name stands for the parent's `system_id`. The value 17 is compared with the row numbers 1, 2, 3 …, so the link is empty or goes to the wrong row.
-- **Using the parent's `public_id` as a column name in the child.** The child then seems to be linked already. The link is skipped, and the column keeps the SEAD IDs.
+- **Joining on the parent's `public_id`** (`remote_keys: [method_group_id]`). During linking, that name stands for the parent's `system_id`. The value 17 is compared with the row numbers 1, 2, 3 …, so the link is empty or goes to the wrong row. The warning is `FK_REMOTE_PUBLIC_ID_JOIN`. If the child's values are in fact `system_id` values, the rows are right; write `remote_keys: [system_id]` to make that clear.
+- **Using the parent's `public_id` as a column name in the child.** The child then seems to be linked already. The link is skipped, and the column keeps the SEAD IDs. The warning is `FK_PUBLIC_ID_LINK_SKIPPED`. It is given when `local_keys` and `remote_keys` both have that name.
 
 If the ID only needs to be passed on to a change request, [`foreign_key_value_sources`](#foreign_key_value_sources) does it without a link.
 
@@ -1551,6 +1551,8 @@ Most structural messages have no code. These do:
 | `KEY_OUTSIDE_FIXED_SCHEMA` | Error | A key of a fixed entity is not in `columns` |
 | `FIXED_ENTITY_VALUE_NORMALIZED` | Warning | Fixed values were converted when the project was loaded, but the file still has the old ones. It is updated the next time you open and save the named entity |
 | `FK_REMOTE_PUBLIC_ID_EMPTY` | Warning | `remote_keys` is the parent's `public_id`, which has no values. See [Link on External IDs](#link-on-external-ids-from-the-target-system) |
+| `FK_REMOTE_PUBLIC_ID_JOIN` | Warning | `remote_keys` is the parent's `public_id`, but the join compares the parent's `system_id`. See [Link on External IDs](#link-on-external-ids-from-the-target-system) |
+| `FK_PUBLIC_ID_LINK_SKIPPED` | Warning | `local_keys` and `remote_keys` are both the parent's `public_id`, so the link is skipped. See [Link on External IDs](#link-on-external-ids-from-the-target-system) |
 | `CONFIG_INCLUDE_NOT_FOUND` | Error | A file in `@include` does not exist |
 | `CONFIG_DIRECTIVE_REFUSED` | Error | A directive names a file [outside the allowed folders](#where-files-may-be-read-from), or cannot be replaced |
 | `TARGET_MODEL_LOAD_FAILED`, `TARGET_MODEL_UNAVAILABLE` | Error | The target model in `metadata.target_model` cannot be read |
