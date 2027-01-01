@@ -19,7 +19,7 @@ from backend.app.authorization.models import Grant, ResourceType
 from backend.app.core.config import settings
 from backend.app.core.operation_manager import operation_manager
 from backend.app.main import app
-from backend.app.services import project_service, validation_service
+from backend.app.services import project_service, shapeshift_service, validation_service
 from backend.app.services.advisor import agent
 
 PROJECT = "advised"
@@ -55,6 +55,7 @@ async def never_answer(_messages: list[ModelMessage], _info: AgentInfo) -> Model
 def reset_services(monkeypatch: pytest.MonkeyPatch) -> None:
     """Use services that read the projects folder of this test."""
     monkeypatch.setattr(project_service, "_project_service", None)
+    monkeypatch.setattr(shapeshift_service, "_shapeshift_service", None)
     monkeypatch.setattr(validation_service, "_validation_service", None)
 
 
@@ -145,6 +146,84 @@ async def test_viewer_gets_an_answer_and_the_project_is_unchanged(viewer: AsyncC
         ],
     }
     assert read_files(tmp_path / PROJECT) == before
+
+
+async def test_tools_that_give_advice_do_not_change_the_project(viewer: AsyncClient, use_model: Model, tmp_path: Path) -> None:
+    """A preview, the target model and the documentation can be read with read access."""
+    calls = [
+        ToolCallPart("preview_entity", {"entity_name": "site"}),
+        ToolCallPart("read_target_entity", {"entity_name": "site"}),
+        ToolCallPart("search_documentation", {"query": "export result"}),
+    ]
+    results: dict[str, str] = {}
+
+    def advise(messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+        results.update({part.tool_name: str(part.content) for part in messages[-1].parts if isinstance(part, ToolReturnPart)})
+        return ModelResponse(parts=[TextPart("An answer")] if results else calls)
+
+    use_model(advise)
+    before = read_files(tmp_path / PROJECT)
+
+    started = await ask(viewer, "How do I export site?")
+    result = await read_result(viewer, started["operation_id"])
+
+    assert result["status"] == "completed"
+    assert list(results) == [call.tool_name for call in calls]
+    assert "Umeå" in results["preview_entity"]
+    sources = [(source["kind"], source["label"]) for source in result["metadata"]["sources"]]
+    assert sources[1:3] == [("preview", "Previewed `site`: 1 of 1 rows"), ("target_model", "Could not read the target model")]
+    assert ("document", "Read the user guide: 2. Quick Start > Export the Result") in sources
+    assert read_files(tmp_path / PROJECT) == before
+
+
+async def test_viewer_asks_about_a_validation_message(viewer: AsyncClient, use_model: Model) -> None:
+    """The message reaches the model, and the entity that it names is read."""
+    prompts: list[str] = []
+
+    def explain(messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+        prompts.append(str(messages[-1].parts))
+        return ModelResponse(parts=[TextPart("An answer")])
+
+    use_model(explain)
+    message = {
+        "severity": "error",
+        "category": "structural",
+        "entity": "site",
+        "field": None,
+        "code": "MISSING_KEYS",
+        "message": "The entity has no keys",
+        "suggestion": "Add a key column",
+    }
+
+    started = await ask(viewer, "What does this mean?", validation_message=message)
+    result = await read_result(viewer, started["operation_id"])
+
+    assert result["status"] == "completed"
+    assert "MISSING_KEYS" in prompts[0]
+    assert "The entity has no keys" in prompts[0]
+    assert {"kind": "entity", "label": "Read `site`: saved configuration"} in result["metadata"]["sources"]
+
+
+@pytest.mark.parametrize(
+    "fields, status",
+    [
+        pytest.param({"message": "x" * 4000, "suggestion": "x" * 4000, "code": "x" * 1000}, 202, id="longest"),
+        pytest.param({"message": "x" * 4001}, 422, id="message too long"),
+        pytest.param({"suggestion": "x" * 4001}, 422, id="suggestion too long"),
+        pytest.param({"entity": "x" * 1001}, 422, id="entity too long"),
+        pytest.param({"field": "x" * 1001}, 422, id="field too long"),
+        pytest.param({"code": "x" * 1001}, 422, id="code too long"),
+        pytest.param({"severity": "unknown"}, 422, id="unknown severity"),
+        pytest.param({"metadata": {"orphan_values": ["Umeå"]}}, 422, id="metadata"),
+    ],
+)
+async def test_limits_of_a_validation_message(viewer: AsyncClient, fields: dict[str, Any], status: int) -> None:
+    """Texts that are too long are refused, and so is metadata, which can contain source values."""
+    message = {"severity": "error", "message": "The entity has no keys", **fields}
+
+    response = await viewer.post(QUESTIONS, json={"question": "Why?", "validation_message": message})
+
+    assert response.status_code == status, response.text
 
 
 async def test_viewer_can_ask_a_follow_up_question(viewer: AsyncClient) -> None:

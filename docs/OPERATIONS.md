@@ -239,9 +239,9 @@ rolling back a project file does not change the contract.
 
 ### Set Up the AI Project Advisor
 
-The Advisor is a chat on the project page that answers questions about the project. It sends project content to
-one language model server. When it is on, everyone who can read a project can ask about it. There is no separate
-permission.
+The Advisor is a chat on the project page that answers questions about the project. It sends project content,
+including rows of data, to one language model server. When it is on, everyone who can read a project can ask about
+it. There is no separate permission.
 
 Use only a trusted, self-hosted model server. Sending project content to an external provider needs a separate
 decision; see [Data Protection](./proposals/SHAPESHIFTER_PROJECT_AI_ADVISOR/SHAPESHIFTER_PROJECT_AI_ADVISOR.md#data-protection)
@@ -276,21 +276,31 @@ To turn the Advisor on:
 
 4. Open a project and check that the **Advisor** button is shown in the header.
 
-To turn it off, empty the address or the model name and run `make restart`. The button is then hidden, and the
+To turn it off, empty the address or the model name and run `make restart`. The buttons are then hidden, and the
 API refuses questions with HTTP 503.
 
-**What is sent.** Each question sends its own text, the names, types, and dependencies of the project's entities,
-the saved YAML of the entities that the Advisor reads, and the results of the checks that it runs. The YAML
-includes at most 20 rows of fixed values for each list, and check messages can contain values from the source
-data. Credentials that Shape Shifter recognizes, such as `password` fields and passwords in connection URLs, are
-removed. Values of environment variables that projects may use are replaced by their names, except values that are
-shorter than four characters or contain only digits, such as a port number. Requests go directly to the configured
-address: Shape Shifter ignores proxy variables and does not follow redirects.
+**What is sent.** Each question sends its own text, the validation message or entity that the user has selected,
+and the names, types, and dependencies of the project's entities. It also sends what the Advisor reads to answer it:
+
+- the saved YAML of entities, with at most 20 rows of fixed values for each list
+- previews of entities: the columns, the number of rows, and at most the first 20 rows, with each value cut at 200
+  characters
+- the results of checks
+- target entities: the columns, links, and identity settings in the project's target model
+- sections of the Shape Shifter documentation
+
+Previews contain source data, and validation messages and check results can contain values from it.
+
+Credentials that Shape Shifter recognizes, such as `password` fields and passwords in connection URLs, are
+removed. This includes preview columns with such a name. A password in a column with an ordinary name, such as
+`note`, is not recognized. Values of environment variables that projects may use are replaced by their names, except
+values that are shorter than four characters or contain only digits, such as a port number. Requests go directly to
+the configured address: Shape Shifter ignores proxy variables and does not follow redirects.
 
 **What is kept.** Conversations are held in memory only. They are removed two hours after the last question, and a
 restart removes all of them and stops running questions. The log gets one `Advisor question` entry for each
-question, with its duration, tool names, token counts, and the type of an error. It does not contain the question
-or the answer.
+question, with its duration, tool names, token counts, and the type of an error. It does not contain the question,
+the selected validation message, or the answer.
 
 | Message in the chat | What to check |
 |---|---|

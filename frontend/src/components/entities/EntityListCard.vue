@@ -108,6 +108,18 @@
           </v-list-item-title>
 
           <template #append>
+            <v-btn
+              v-if="advisorEnabled"
+              icon
+              variant="text"
+              size="x-small"
+              :aria-label="`Ask the Advisor about ${entity.name}`"
+              data-testid="ask-advisor"
+              @click.stop="emit('ask-advisor', entity.name)"
+            >
+              <v-icon>mdi-chat-question-outline</v-icon>
+              <v-tooltip activator="parent" location="top">Ask the Advisor</v-tooltip>
+            </v-btn>
             <v-btn icon="mdi-pencil" variant="text" size="x-small" @click.stop="handleEditEntity(entity)" />
             <v-btn
               icon="mdi-delete"
@@ -158,14 +170,16 @@ interface Props {
   projectName: string
   entityToEdit?: string | null
   entityEditFocus?: ValidationEntityFocus | null
+  advisorEnabled?: boolean
 }
 
 interface Emits {
   (e: 'entity-updated'): void
   (e: 'entity-edit-request-consumed', entityName: string): void
+  (e: 'ask-advisor', entityName: string): void
 }
 
-const props = defineProps<Props>()
+const props = withDefaults(defineProps<Props>(), { advisorEnabled: false })
 const emit = defineEmits<Emits>()
 
 const { entities, loading, error, remove } = useEntities({

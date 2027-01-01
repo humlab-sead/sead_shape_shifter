@@ -16,7 +16,7 @@ from src.utility import Registry
 class AdvisorSource:
     """Something the Advisor looked at to answer a question."""
 
-    kind: Literal["project", "entity", "check"]
+    kind: Literal["project", "entity", "check", "preview", "target_model", "document"]
     label: str
 
 

@@ -1,6 +1,7 @@
 """Prepares everything that the Advisor sends to the model."""
 
 import re
+from datetime import date, datetime
 from typing import Any
 
 from backend.app.core.config import settings
@@ -12,6 +13,7 @@ MAX_MODEL_TEXT_LENGTH = 40_000
 
 _MIN_REPLACED_VALUE_LENGTH = 4
 _CREDENTIAL_FIELD = re.compile(r"(?i)(?:password|passwd|pwd|token|secret|api[_-]?key)$")
+_YAML_TYPES = (type(None), bool, int, float, str, date, datetime)
 
 
 def prepare_for_model(value: object) -> str:
@@ -20,7 +22,8 @@ def prepare_for_model(value: object) -> str:
     Mappings and lists are written as YAML. Credentials are removed, resolved environment values are
     replaced by their ${NAME}, and long text is cut with a note that says so. The input is not changed.
     """
-    text = value if isinstance(value, str) else get_yaml_service().dumps(_copy_without_credentials(value))
+    prepared = _copy_without_credentials(value)
+    text = get_yaml_service().dumps(prepared) if isinstance(value, (dict, list, tuple)) else str(prepared)
     text = _restore_variable_names(redact_credentials(text))
     if len(text) > MAX_MODEL_TEXT_LENGTH:
         text = f"{text[:MAX_MODEL_TEXT_LENGTH]}\n[Cut: only the first {MAX_MODEL_TEXT_LENGTH:,} of {len(text):,} characters are shown.]"
@@ -28,7 +31,7 @@ def prepare_for_model(value: object) -> str:
 
 
 def _copy_without_credentials(value: Any) -> Any:
-    """Return a copy in which the whole value of each credential field is removed.
+    """Return a copy in which the whole value of each credential field is removed, and that can be written as YAML.
 
     The text patterns in `redact_credentials` stop at a space, comma or line break, so they would
     leave the rest of such a password in the YAML.
@@ -36,11 +39,25 @@ def _copy_without_credentials(value: Any) -> Any:
     if isinstance(value, dict):
         return {
             key: "[REDACTED]" if isinstance(key, str) and _CREDENTIAL_FIELD.search(key) else _copy_without_credentials(item)
-            for key, item in value.items()
+            for key, item in ((_as_yaml_value(name), item) for name, item in value.items())
         }
     if isinstance(value, (list, tuple)):
         return [_copy_without_credentials(item) for item in value]
-    return value
+    return _as_yaml_value(value)
+
+
+def _as_yaml_value(value: Any) -> Any:
+    """Return the value as text unless YAML can write its type. Credentials in a text are removed.
+
+    A failed write leaves the YAML writer unusable, and the same writer saves the project files. Exact types are
+    compared, because the writer also rejects subclasses such as the pandas `Timestamp`.
+
+    The credentials are removed before the text is written, because YAML can change the quotation marks around a
+    password. A part of the password would then no longer be recognized.
+    """
+    if type(value) not in _YAML_TYPES:
+        value = str(value)
+    return redact_credentials(value) if isinstance(value, str) else value
 
 
 def _restore_variable_names(text: str) -> str:

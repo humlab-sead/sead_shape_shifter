@@ -1,8 +1,10 @@
 """Builds the Pydantic AI agent that answers questions about a project."""
 
 from pathlib import Path
+from typing import Any
 
 import httpx2
+import yaml
 from openai import AsyncOpenAI
 from pydantic_ai import Agent
 from pydantic_ai.models import Model
@@ -12,8 +14,23 @@ from pydantic_ai.providers.openai_compatible import OpenAICompatibleProvider
 from backend.app.core.config import settings
 from backend.app.services.advisor.tools import AdvisorDeps, Tools
 
+INSTRUCTIONS_FILE = Path(__file__).parent / "instructions.md"
+RULES_FILE = Path(__file__).parent / "rules.yml"
+
+
+def read_instructions() -> str:
+    """Return the instructions for the model, followed by the title, text and caveats of each reviewed rule."""
+    parts = [INSTRUCTIONS_FILE.read_text(encoding="utf-8").strip(), "## Reviewed rules"]
+    rules: list[dict[str, Any]] = yaml.safe_load(RULES_FILE.read_text(encoding="utf-8"))["rules"]
+    for rule in rules:
+        title = f"{rule['title']} (provisional)" if rule["status"] == "provisional" else rule["title"]
+        caveats = "\n".join(f"- {caveat}" for caveat in rule["caveats"])
+        parts.append(f"### {title}\n\n{rule['rule']}\n\n{caveats}")
+    return "\n\n".join(parts)
+
+
 # Part of the application, not a setting: the text describes what the tools can do.
-INSTRUCTIONS = (Path(__file__).parent / "instructions.md").read_text(encoding="utf-8")
+INSTRUCTIONS = read_instructions()
 
 
 def build_model(transport: httpx2.AsyncBaseTransport | None = None) -> OpenAIChatModel:

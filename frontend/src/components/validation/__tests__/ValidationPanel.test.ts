@@ -8,7 +8,7 @@ import type { ValidationResult } from '@/types'
 
 const vuetify = createVuetify({ components, directives })
 
-function mountValidationPanel(validationResult: ValidationResult | null) {
+function mountValidationPanel(validationResult: ValidationResult | null, advisorEnabled?: boolean) {
   return mount(ValidationPanel, {
     global: {
       plugins: [vuetify],
@@ -35,6 +35,7 @@ function mountValidationPanel(validationResult: ValidationResult | null) {
       validationResult,
       loading: false,
       availableEntities: ['analysis_entity'],
+      advisorEnabled,
     },
   })
 }
@@ -89,6 +90,22 @@ describe('ValidationPanel', () => {
     await wrapper.find('.link-troubleshooter-action').trigger('click')
 
     expect(wrapper.emitted('troubleshoot')?.[0]).toEqual([warning])
+  })
+
+  it.each([undefined, true])('passes questions for the Advisor on when it is enabled (%s)', async (advisorEnabled) => {
+    const error = { severity: 'error' as const, entity: 'sample', message: 'No keys', metadata: { row: 1 } }
+    const wrapper = mountValidationPanel(
+      { is_valid: false, errors: [error], warnings: [], info: [], error_count: 1, warning_count: 0 },
+      advisorEnabled
+    )
+
+    await wrapper.find('tbody > tr.v-data-table__tr').trigger('click')
+    const action = wrapper.find('[data-testid="ask-advisor"]')
+    expect(action.exists()).toBe(advisorEnabled === true)
+    if (!advisorEnabled) return
+    await action.trigger('click')
+
+    expect(wrapper.emitted('ask-advisor')).toEqual([[error]])
   })
 
   it('turns off link troubleshooting for sample data results', async () => {

@@ -8,10 +8,14 @@ version: 1
 #   conditional      — rules depending on discriminator values such as type: xlsx
 #   structural       — basic required-field rules important for explanation and repair
 #   project_resource — file paths and external resources that must exist
+#   transformation   — expressions, mappings, and value transforms
 #   consistency      — cross-entity reference checks
 #
 # Rule IDs follow the pattern: <area>.<context>.<rule_name>
 # See docs/ai/semantic-rules-agent.md for format details.
+#
+# Maintained against the code in src/specifications/, src/loaders/, src/model.py
+# and backend/app/services/. Re-check that source when a rule disagrees.
 
 rules:
 
@@ -20,7 +24,7 @@ rules:
   # ---------------------------------------------------------------------------
 
   - id: entity.xlsx.requires_filename
-    title: xlsx entities require options.filename
+    title: xlsx entities require a workbook file
     severity: error
     category: conditional
     applies_to: entities.*
@@ -28,20 +32,36 @@ rules:
       type: xlsx
     require:
       - options.filename
-    message: "xlsx entities must define options.filename."
-    fix: "Add options.filename pointing to the .xlsx or .xls file."
+    message: "xlsx entities must supply a workbook file."
+    fix: >-
+      Add options.filename pointing to the .xlsx or .xls file. A file data source's
+      options.filename, or a string or mapping source, is also read by the loader.
     confidence: high
+    agent_guidance:
+      explanation: >
+        FileLoader.get_loader_opts uses a data source's options first, then entity
+        options, then source. DriverSchema aliases (file, filepath, path) are editor
+        hints only; the loader reads the key 'filename'.
+      repair_strategy:
+        - Check options.filename first.
+        - For a file data source, check options.data_sources.<name>.options.filename.
+        - 'When options is absent, source can supply the filename as a string or mapping.'
+      safe_autofix: false
     source:
       - kind: loader
         path: src/loaders/excel_loaders.py
         symbol: PandasLoader
-        note: "DriverSchema declares filename as required=True for the xlsx driver."
+        note: "PandasLoader pops 'filename' from the options mapping."
+      - kind: loader
+        path: src/loaders/file_loaders.py
+        symbol: FileLoader
+        note: "get_loader_opts precedence: data_source.options, entity options, source string or mapping."
       - kind: instructions
         path: .github/instructions/shapeshifter-configuration.instructions.md
         note: "Entity type contract table: xlsx requires options.filename."
 
   - id: entity.openpyxl.requires_filename
-    title: openpyxl entities require options.filename
+    title: openpyxl entities require a workbook file
     severity: error
     category: conditional
     applies_to: entities.*
@@ -49,20 +69,26 @@ rules:
       type: openpyxl
     require:
       - options.filename
-    message: "openpyxl entities must define options.filename."
-    fix: "Add options.filename pointing to the .xlsx file."
+    message: "openpyxl entities must supply a workbook file."
+    fix: >-
+      Add options.filename pointing to the .xlsx file. A file data source's
+      options.filename, or a string or mapping source, is also read by the loader.
     confidence: high
     source:
       - kind: loader
         path: src/loaders/excel_loaders.py
         symbol: OpenPyxlLoader
-        note: "DriverSchema declares filename as required=True for the openpyxl driver."
+        note: "OpenPyxlLoader raises ValueError when filename is missing; DriverSchema marks filename required."
+      - kind: loader
+        path: src/loaders/file_loaders.py
+        symbol: FileLoader
+        note: "get_loader_opts precedence: data_source.options, entity options, source string or mapping."
       - kind: instructions
         path: .github/instructions/shapeshifter-configuration.instructions.md
         note: "Entity type contract table: openpyxl requires options.filename."
 
   - id: entity.csv.requires_filename
-    title: csv entities require options.filename
+    title: csv entities require a data file
     severity: error
     category: conditional
     applies_to: entities.*
@@ -70,20 +96,26 @@ rules:
       type: csv
     require:
       - options.filename
-    message: "csv entities must define options.filename."
-    fix: "Add options.filename pointing to the .csv file."
+    message: "csv entities must supply a CSV file."
+    fix: >-
+      Add options.filename pointing to the .csv file, or use the string source
+      shorthand, or reference a csv data source whose options supply filename.
     confidence: high
     source:
       - kind: loader
         path: src/loaders/file_loaders.py
         symbol: CsvLoader
-        note: "DriverSchema declares filename as required=True for the csv driver."
+        note: "load_file raises ValueError when 'filename' is missing."
+      - kind: loader
+        path: src/loaders/file_loaders.py
+        symbol: FileLoader
+        note: "get_loader_opts precedence: data_source.options, entity options, source string or mapping."
       - kind: instructions
         path: .github/instructions/shapeshifter-configuration.instructions.md
         note: "Entity type contract table: csv requires options.filename."
 
   - id: entity.tsv.requires_filename
-    title: tsv entities require options.filename
+    title: tsv entities require a data file
     severity: error
     category: conditional
     applies_to: entities.*
@@ -91,14 +123,16 @@ rules:
       type: tsv
     require:
       - options.filename
-    message: "tsv entities must define options.filename."
-    fix: "Add options.filename pointing to the .tsv file."
+    message: "tsv entities must supply a TSV file."
+    fix: >-
+      Add options.filename pointing to the .tsv file, or use the string source
+      shorthand, or reference a csv data source whose options supply filename.
     confidence: high
     source:
       - kind: loader
         path: src/loaders/file_loaders.py
         symbol: CsvLoader
-        note: "tsv is registered as an alias for the csv loader; the same DriverSchema applies with filename required=True."
+        note: "tsv is registered as an alias for the csv loader; load_file raises ValueError when filename is missing."
       - kind: instructions
         path: .github/instructions/shapeshifter-configuration.instructions.md
         note: "Entity type contract table: tsv uses the csv loader and requires options.filename."
@@ -132,12 +166,33 @@ rules:
         - Do not remove data_source; add it if missing.
       safe_autofix: false
     source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: SqlEntityFieldsSpecification
+        note: "SqlEntityFieldsSpecification requires data_source and query to be non-empty strings."
       - kind: instructions
         path: .github/instructions/shapeshifter-configuration.instructions.md
         note: "Entity type contract table: sql requires data_source."
-      - kind: loader
-        path: src/loaders/sql_loaders.py
-        note: "SqlLoader validates that data_source is present at load time."
+
+  - id: entity.sql.data_source_must_be_non_empty_string
+    title: sql data_source must be a non-empty string
+    severity: error
+    category: structural
+    applies_to: entities.*
+    when:
+      type: sql
+    check:
+      kind: not_empty
+      field: data_source
+      expected_type: string
+    message: "sql entities must define data_source as a non-empty string."
+    fix: "Set data_source to a data source name from options.data_sources or to @internal."
+    confidence: high
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: SqlEntityFieldsSpecification
+        note: "Checks not_empty_string/E for both data_source and query."
 
   - id: entity.sql.requires_query
     title: sql entities require query
@@ -166,37 +221,32 @@ rules:
     require:
       - columns
     message: "fixed entities must define columns."
-    fix: "Add columns listing the column names that match each position in the values rows."
+    fix: >-
+      Add columns listing the data columns that match each position in the values
+      rows (without system_id and public_id for new configurations).
     confidence: high
+    agent_guidance:
+      explanation: >
+        The fixed entity specification inherits EntityFieldsBaseSpecification, which
+        requires the columns field to exist and to be a list of strings. FixedLoader
+        also reports an error when values are supplied without columns. Older
+        configurations may list system_id/public_id in columns; that form is accepted.
+      repair_strategy:
+        - Add columns with the data columns in row order.
+        - Do not add system_id or public_id unless preserving a legacy configuration.
+      safe_autofix: false
     source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: FixedEntityFieldsSpecification
+        note: "Inherits EntityFieldsBaseSpecification's exists and is_string_list checks for columns."
       - kind: loader
         path: src/loaders/fixed_loader.py
         symbol: FixedLoader
-        note: "FixedLoader requires columns to construct the DataFrame."
+        note: "FixedLoader validates the entity matrix and raises on invalid shape."
       - kind: instructions
         path: .github/instructions/shapeshifter-configuration.instructions.md
         note: "Entity type contract table: fixed requires columns."
-
-  - id: entity.fixed.requires_values
-    title: fixed entities require values
-    severity: error
-    category: structural
-    applies_to: entities.*
-    when:
-      type: fixed
-    require:
-      - values
-    message: "fixed entities must define values."
-    fix: "Add values with a list of rows. Each row must have the same width as columns."
-    confidence: high
-    source:
-      - kind: loader
-        path: src/loaders/fixed_loader.py
-        symbol: FixedLoader
-        note: "FixedLoader requires values to construct the DataFrame."
-      - kind: instructions
-        path: .github/instructions/shapeshifter-configuration.instructions.md
-        note: "Entity type contract table: fixed requires values."
 
   - id: entity.merged.requires_branches
     title: merged entities require branches
@@ -228,10 +278,25 @@ rules:
       type: merged
     require:
       - public_id
-    message: "merged entities must define public_id."
-    fix: "Add public_id with a column name ending in _id (for example, site_id) to identify the merged entity."
+    message: "merged entities must define public_id (or surrogate_id for legacy configs)."
+    fix: >-
+      Add public_id with a column name ending in _id (for example, site_id) to
+      identify the merged entity.
     confidence: high
+    agent_guidance:
+      explanation: >
+        Merged entities define keys and columns per branch. Do not require ordinary
+        entity-level keys or columns for a merged entity; require non-empty branches,
+        unique branch names, and an existing branch source.
+      repair_strategy:
+        - Inspect branches for name, source, and optional branch keys.
+        - Do not add entity-level keys or columns just because other entity types need them.
+      safe_autofix: false
     source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: MergedEntityFieldsSpecification
+        note: "Requires public_id or legacy surrogate_id; keys and columns are per branch."
       - kind: instructions
         path: .github/instructions/shapeshifter-configuration.instructions.md
         note: "Entity type contract table: merged requires public_id."
@@ -252,37 +317,90 @@ rules:
       - kind: loader
         path: src/loaders/duckdb_loader/duckdb_loader.py
         symbol: DuckDbLoader
-        note: "DuckDbLoader raises ValueError if sql_query is absent at load time."
+        note: "load() raises ValueError when sql_query (query) is absent; structural validation does not check query for type duckdb."
       - kind: instructions
         path: .github/instructions/shapeshifter-configuration.instructions.md
         note: "Entity type contract table: duckdb requires query."
 
   - id: entity.duckdb.requires_depends_on
-    title: duckdb entities require depends_on
+    title: duckdb entities should declare depends_on for queried entities
     severity: error
-    category: structural
+    category: consistency
     applies_to: entities.*
     when:
       type: duckdb
     require:
       - depends_on
-    message: "duckdb entities must define depends_on listing the entities they query."
-    fix: "Add depends_on listing every entity name referenced in the DuckDB query to ensure correct processing order."
-    confidence: high
+    message: "duckdb entities should list every queried entity in depends_on."
+    fix: >-
+      Add depends_on listing every entity name referenced in the DuckDB query so
+      those entities are processed and registered in the internal workspace first.
+    confidence: medium
+    agent_guidance:
+      explanation: >
+        SQL text is not parsed for entity references, so depends_on is the only
+        declared dependency for an internal DuckDB query. Core structural validation
+        does not require depends_on; a missing entry can fail at run time with a
+        missing view or follow an unintended processing order.
+      repair_strategy:
+        - Read entity table/view names used in the query.
+        - Add those entity names to depends_on (keep source dependencies if present).
+        - Do not add external data sources to options.data_sources for type duckdb.
+      safe_autofix: false
     source:
       - kind: instructions
         path: .github/instructions/shapeshifter-configuration.instructions.md
-        note: "Entity type contract table: duckdb requires depends_on."
+        note: "DuckDB reads the internal workspace; declare every referenced entity in depends_on."
       - kind: core
-        path: src/workflow.py
-        note: "Workflow builds the dependency graph from depends_on; missing entries cause incorrect processing order."
+        path: src/model.py
+        symbol: TableConfig.depends_on
+        note: "Dependencies are built from depends_on, source, foreign keys, append, branches, and filter references."
+      - kind: loader
+        path: src/loaders/duckdb_loader/duckdb_loader.py
+        symbol: DuckDbLoader
+        note: "The loader queries entities registered from the in-memory table_store."
 
   # ---------------------------------------------------------------------------
   # project_resource — options.filename must point to an existing file
   # ---------------------------------------------------------------------------
 
+  - id: entity.xlsx.requires_sheet_name
+    title: xlsx entities require a worksheet selection
+    severity: error
+    category: conditional
+    applies_to: entities.*
+    when:
+      type: xlsx
+    require:
+      - options.sheet_name
+    message: "xlsx entities must identify one worksheet."
+    fix: >-
+      Set options.sheet_name, or use a string source sheet shorthand when
+      options.filename is defined. The pandas loader reads a single sheet only.
+    confidence: high
+    agent_guidance:
+      explanation: >
+        PandasLoader calls pd.read_excel with sheet_name=None when no sheet is given.
+        pandas then returns a mapping of all sheets and the loader raises ValueError
+        (single sheet only). ExcelLoader.get_loader_opts copies a string source to
+        sheet_name when options is present.
+      repair_strategy:
+        - List the sheet names in the workbook when the file is readable.
+        - Add options.sheet_name with an existing sheet name.
+        - Do not invent a sheet name.
+      safe_autofix: false
+    source:
+      - kind: loader
+        path: src/loaders/excel_loaders.py
+        symbol: PandasLoader
+        note: "load_file raises ValueError when pd.read_excel returns a dict (no sheet_name)."
+      - kind: loader
+        path: src/loaders/excel_loaders.py
+        symbol: ExcelLoader
+        note: "get_loader_opts sets sheet_name from a string source when options is present."
+
   - id: entity.xlsx.filename_must_exist
-    title: xlsx options.filename must point to an existing file
+    title: xlsx filename must point to an existing file
     severity: error
     category: project_resource
     applies_to: entities.*
@@ -292,16 +410,43 @@ rules:
       kind: project_file_exists
       file: options.filename
     message: "options.filename '{{ options.filename }}' does not exist."
-    fix: "Check the path relative to the project file. Verify the file name and extension (.xlsx or .xls)."
+    fix: >-
+      Check the resolved filename from options.filename, a file data source, or
+      source. Verify the path (location: local is relative to the project file) and
+      the .xlsx or .xls extension.
     confidence: high
     source:
       - kind: loader
         path: src/loaders/excel_loaders.py
         symbol: PandasLoader
-        note: "PandasLoader raises FileNotFoundError if the file does not exist."
+        note: "PandasLoader opens the path with pd.read_excel; a missing file raises FileNotFoundError."
+      - kind: core
+        path: src/normalizer.py
+        symbol: LoaderInstanceSet.apply_local_file_options
+        note: "location: local resolves a relative filename against the project file folder."
+
+  - id: entity.xlsx.sheet_name_must_exist
+    title: xlsx sheet_name must exist in the workbook
+    severity: error
+    category: project_resource
+    applies_to: entities.*
+    when:
+      type: xlsx
+    check:
+      kind: excel_sheet_exists
+      file: options.filename
+      sheet: options.sheet_name
+    message: "Sheet '{{ options.sheet_name }}' does not exist in '{{ options.filename }}'."
+    fix: "Choose one of the worksheets that exist in the referenced workbook."
+    confidence: high
+    source:
+      - kind: loader
+        path: src/loaders/excel_loaders.py
+        symbol: PandasLoader
+        note: "pd.read_excel raises ValueError for an unknown sheet, listing available sheets."
 
   - id: entity.openpyxl.filename_must_exist
-    title: openpyxl options.filename must point to an existing file
+    title: openpyxl filename must point to an existing file
     severity: error
     category: project_resource
     applies_to: entities.*
@@ -311,16 +456,43 @@ rules:
       kind: project_file_exists
       file: options.filename
     message: "options.filename '{{ options.filename }}' does not exist."
-    fix: "Check the path relative to the project file. Verify the file name and extension (.xlsx)."
+    fix: >-
+      Check the resolved filename from options.filename, a file data source, or
+      source. Verify the path (location: local is relative to the project file) and
+      the .xlsx extension.
     confidence: high
     source:
       - kind: loader
         path: src/loaders/excel_loaders.py
         symbol: OpenPyxlLoader
         note: "OpenPyxlLoader raises FileNotFoundError if the file does not exist."
+      - kind: core
+        path: src/normalizer.py
+        symbol: LoaderInstanceSet.apply_local_file_options
+        note: "location: local resolves a relative filename against the project file folder."
+
+  - id: entity.openpyxl.sheet_name_must_exist
+    title: openpyxl sheet_name must exist in the workbook
+    severity: error
+    category: project_resource
+    applies_to: entities.*
+    when:
+      type: openpyxl
+    check:
+      kind: excel_sheet_exists
+      file: options.filename
+      sheet: options.sheet_name
+    message: "Sheet '{{ options.sheet_name }}' does not exist in '{{ options.filename }}'."
+    fix: "Choose an existing worksheet name or omit options.sheet_name to use the active sheet."
+    confidence: high
+    source:
+      - kind: loader
+        path: src/loaders/excel_loaders.py
+        symbol: OpenPyxlLoader
+        note: "workbook[sheet_name] raises KeyError for an unknown sheet name."
 
   - id: entity.csv.filename_must_exist
-    title: csv options.filename must point to an existing file
+    title: csv filename must point to an existing file
     severity: error
     category: project_resource
     applies_to: entities.*
@@ -330,13 +502,40 @@ rules:
       kind: project_file_exists
       file: options.filename
     message: "options.filename '{{ options.filename }}' does not exist."
-    fix: "Check the path relative to the project file. Verify the file name and extension."
+    fix: >-
+      Check the resolved filename from options.filename, a csv data source, or a
+      string source shorthand. Verify the path and file extension.
     confidence: high
     source:
       - kind: loader
         path: src/loaders/file_loaders.py
         symbol: CsvLoader
-        note: "CsvLoader raises FileNotFoundError if the file does not exist."
+        note: "CsvLoader calls pd.read_csv; a missing file raises FileNotFoundError."
+      - kind: core
+        path: src/normalizer.py
+        symbol: LoaderInstanceSet.apply_local_file_options
+        note: "location: local resolves a relative filename against the project file folder."
+
+  - id: entity.tsv.filename_must_exist
+    title: tsv filename must point to an existing file
+    severity: error
+    category: project_resource
+    applies_to: entities.*
+    when:
+      type: tsv
+    check:
+      kind: project_file_exists
+      file: options.filename
+    message: "options.filename '{{ options.filename }}' does not exist."
+    fix: >-
+      Check the resolved filename from options.filename, a csv data source, or a
+      string source shorthand. Verify the path and file extension.
+    confidence: high
+    source:
+      - kind: loader
+        path: src/loaders/file_loaders.py
+        symbol: CsvLoader
+        note: "tsv uses CsvLoader; a missing file raises FileNotFoundError."
 
   # ---------------------------------------------------------------------------
   # consistency — cross-entity references must resolve
@@ -355,6 +554,7 @@ rules:
         - foreign_keys[].entity
         - append[].source
         - merged.branches[].source
+        - filters[].other_entity
     message: "Entity reference '{{ value }}' does not exist in entities."
     fix: "Check the entity name for typos. Add the missing entity to the entities mapping if it is required."
     confidence: high
@@ -363,8 +563,12 @@ rules:
         path: .github/instructions/shapeshifter-configuration.instructions.md
         note: "Dependency rules: all dependency references must point to existing entities."
       - kind: core
-        path: src/workflow.py
-        note: "Workflow builds a dependency graph from these references; unresolved names cause KeyError at runtime."
+        path: src/model.py
+        symbol: TableConfig.depends_on
+        note: "Dependencies come from depends_on, source, foreign keys, append, branches, and filter references; unresolved names fail at run time."
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: EntityReferencesExistSpecification
 
   # ---------------------------------------------------------------------------
   # structural + consistency — rules implemented in src/specifications
@@ -415,10 +619,25 @@ rules:
     message: "Circular dependency detected in entities dependency graph."
     fix: "Remove or defer one dependency edge so the dependency graph becomes acyclic."
     confidence: high
+    agent_guidance:
+      explanation: >
+        Core structural validation checks cycles through depends_on and source only.
+        Foreign key, append, filter, and merged branch edges are not part of that
+        structural cycle check. A genuine FK cycle can be broken with
+        defer_dependency: true on the FK that must link in the final pass; that flag
+        does not defer source, append, filter, branch, or explicit depends_on edges.
+      repair_strategy:
+        - Trace the reported path through depends_on and source fields.
+        - 'If the cycle involves foreign keys, check whether one FK can use defer_dependency: true.'
+      safe_autofix: false
     source:
       - kind: specification
         path: src/specifications/project.py
         symbol: CircularDependencySpecification
+        note: "build_dependency_graph adds only depends_on and source edges."
+      - kind: instructions
+        path: .github/instructions/shapeshifter-configuration.instructions.md
+        note: "Structural validation checks cycles through source and depends_on only."
 
   - id: project.data_source_must_exist
     title: Referenced data_source values must exist in options.data_sources
@@ -441,16 +660,305 @@ rules:
         path: src/specifications/project.py
         symbol: DataSourceExistsSpecification
 
+  - id: project.foreign_key_value_sources.must_be_valid
+    title: foreign_key_value_sources maps target entities to system_id or public_id
+    severity: error
+    category: consistency
+    applies_to: entities.*.foreign_key_value_sources
+    check:
+      kind: allowed_values
+      values:
+        - system_id
+        - public_id
+    message: >-
+      foreign_key_value_sources must map target entity names to 'system_id' or
+      'public_id'.
+    fix: >-
+      Set each value to system_id or public_id, or remove the map when the package
+      should use generated local IDs.
+    confidence: high
+    agent_guidance:
+      explanation: >
+        This declaration applies only where the change-request ingester writes the
+        package FK. It does not create a Core link or dependency, and public_id
+        values are looked up in the target database.
+      repair_strategy:
+        - Verify the target entity name and the intended ID kind.
+        - Keep the declaration only for packages that need an existing target ID.
+      safe_autofix: false
+    source:
+      - kind: specification
+        path: src/specifications/project.py
+        symbol: ForeignKeyValueSourceSpecification
+        note: "Reports DIRECT_FK_VALUE_SOURCE_INVALID for non-map values or unsupported entries."
+      - kind: instructions
+        path: .github/instructions/shapeshifter-configuration.instructions.md
+        note: "foreign_key_value_sources.<target>: public_id is a project-specific package exception."
+
+  - id: project.foreign_key_value_sources.requires_target_model
+    title: foreign_key_value_sources requires metadata.target_model
+    severity: error
+    category: conditional
+    applies_to: entities.*
+    when:
+      has_field: foreign_key_value_sources
+    check:
+      kind: exists
+      field: metadata.target_model
+    message: "A non-empty foreign_key_value_sources map requires metadata.target_model."
+    fix: >-
+      Add metadata.target_model (inline mapping or @load: reference) or remove the
+      foreign_key_value_sources map.
+    confidence: high
+    source:
+      - kind: specification
+        path: src/specifications/project.py
+        symbol: ForeignKeyValueSourceSpecification
+        note: "Reports DIRECT_FK_TARGET_MODEL_REQUIRED when the map is non-empty and metadata.target_model is absent."
+
+  - id: project.output_expectations.must_use_sidecar
+    title: output expectations must live in shapeshifter.expectations.yml
+    severity: error
+    category: structural
+    applies_to: options
+    check:
+      kind: absent
+      fields:
+        - output_expectations
+    message: "options.output_expectations is no longer supported."
+    fix: >-
+      Move output expectations to shapeshifter.expectations.yml next to the project
+      file. Do not keep expectations under options.
+    confidence: high
+    source:
+      - kind: specification
+        path: src/specifications/output_expectations.py
+        symbol: OutputExpectationsSpecification
+        note: "Reports options.output_expectations explicitly and validates the sidecar declarations."
+
+  - id: project.directive.include_file_must_exist
+    title: include and load directives must resolve to existing files
+    severity: error
+    category: project_resource
+    applies_to: project
+    check:
+      kind: reference_resolves
+      directives:
+        - "@include:"
+        - "@load:"
+    message: "A referenced include or load file does not exist or cannot be read."
+    fix: >-
+      Correct the directive path relative to the project or shared root, or add
+      the missing file. Keep directives in raw YAML; ProjectMapper.to_core resolves
+      them for processing.
+    confidence: high
+    agent_guidance:
+      explanation: >
+        Backend YAML Validation resolves directives before structural checks and
+        returns CONFIG_INCLUDE_NOT_FOUND when a referenced file is missing. A missing
+        shared file or unavailable environment variable can also stop validation
+        before structure is checked.
+      repair_strategy:
+        - Inspect the directive path and the project file folder.
+        - Check whether the file exists under the approved project or shared roots.
+        - Do not replace the directive with resolved values in the saved YAML.
+      safe_autofix: false
+    source:
+      - kind: backend_validator
+        path: backend/app/services/validation_service.py
+        symbol: ValidationService.validate_project
+        note: "Reports CONFIG_INCLUDE_NOT_FOUND when resolving an include/load directive fails."
+
+  - id: project.directive.must_be_allowed
+    title: directives must stay within allowed paths and environment variables
+    severity: error
+    category: project_resource
+    applies_to: project
+    check:
+      kind: directive_allowed
+      fields:
+        - "@include:"
+        - "@load:"
+        - "${ENV_VAR}"
+    message: "A directive refers to a file path or environment variable that is not allowed."
+    fix: >-
+      Move the referenced file under an approved project or shared data root, or use
+      an environment variable allowed by RESOLVER_ALLOWED_ENV_VARS for the deployment.
+    confidence: high
+    agent_guidance:
+      explanation: >
+        Backend YAML Validation returns CONFIG_DIRECTIVE_REFUSED when directive
+        resolution rejects a path or environment variable. A shell variable being
+        set does not prove the editor resolver allows it; CLI and editor contexts
+        can differ.
+      repair_strategy:
+        - Check the deployment settings for allowed environment variables and roots.
+        - Prefer project-local or shared-directory files for directives.
+      safe_autofix: false
+    source:
+      - kind: backend_validator
+        path: backend/app/services/validation_service.py
+        symbol: ValidationService.validate_project
+        note: "Reports CONFIG_DIRECTIVE_REFUSED when resolve_directives rejects the configuration."
+      - kind: instructions
+        path: .github/instructions/shapeshifter-configuration.instructions.md
+        note: "Directives must remain under approved roots and allowed env var names."
+
+  - id: project.provider_binding.registered_pair_required
+    title: bound projects require a registered provider code and schema pair
+    severity: error
+    category: structural
+    applies_to: metadata
+    require:
+      - data_provider_code
+      - provider_schema
+    message: >-
+      metadata must name a registered data_provider_code and provider_schema pair.
+    fix: >-
+      Use a nonblank pair from the deployment's curated provider registry. Do not
+      invent codes from examples.
+    confidence: high
+    agent_guidance:
+      explanation: >
+        Backend YAML Validation checks that both values are nonblank and registered.
+        Core CLI structural validation does not check the provider registry. Older
+        checked-in projects may still be unbound during migration; report that state
+        instead of choosing a pair. After the first binding, normal saves cannot
+        change or remove the pair, and projects sharing a pair must use consistent
+        key meanings.
+      repair_strategy:
+        - Read the deployment provider registry before suggesting a pair.
+        - If the project is legacy and unbound, report only the missing pair.
+        - Do not change an already assigned pair.
+      safe_autofix: false
+    source:
+      - kind: backend_validator
+        path: backend/app/services/project_provider_binding_service.py
+        symbol: ProjectProviderBindingService.validation_errors
+        note: "Reports PROJECT_PROVIDER_BINDING_INVALID for missing, blank, or unregistered pairs."
+      - kind: instructions
+        path: .github/instructions/shapeshifter-configuration.instructions.md
+        note: "Provider and target-model metadata rules."
+
+  - id: project.data_provider.fixed_row_required
+    title: bound projects require one fixed data_provider row
+    severity: error
+    category: structural
+    applies_to: entities.data_provider
+    require:
+      - type
+      - public_id
+      - keys
+      - values
+    message: >-
+      Bound projects need a fixed data_provider entity with public_id
+      data_provider_id, keys [data_provider_code], and one matching row.
+    fix: >-
+      Set type: fixed, public_id: data_provider_id, keys: [data_provider_code], and
+      one row whose data_provider_id is a positive integer and data_provider_code
+      matches metadata.data_provider_code.
+    confidence: high
+    agent_guidance:
+      explanation: >
+        Backend YAML Validation checks the fixed data_provider entity after the
+        provider pair is registered. The data_provider_id is the SEAD ID, not the
+        local system_id. Structural validation cannot prove the ID exists in the
+        target database; data validation can query SEAD when configured.
+      repair_strategy:
+        - Keep exactly one values row.
+        - Use a positive integer data_provider_id and the project's data_provider_code.
+        - Do not copy SEAD IDs from unrelated projects.
+      safe_autofix: false
+    source:
+      - kind: backend_validator
+        path: backend/app/services/project_data_provider_service.py
+        symbol: ProjectDataProviderService.fixed_row_errors
+        note: "Reports PROJECT_DATA_PROVIDER_INVALID for declaration, row, ID, or code mismatch errors."
+      - kind: instructions
+        path: .github/instructions/shapeshifter-configuration.instructions.md
+        note: "Bound projects require one fixed data_provider row matching metadata."
+
+  - id: project.target_model.must_load
+    title: configured target model must load and parse
+    severity: error
+    category: project_resource
+    applies_to: metadata.target_model
+    check:
+      kind: target_model_loads
+    message: "The configured target model could not be loaded or parsed."
+    fix: >-
+      Fix metadata.target_model (for example a missing @load: file path) or repair
+      the target model YAML, then rerun conformance validation.
+    confidence: high
+    agent_guidance:
+      explanation: >
+        Backend conformance validation reports TARGET_MODEL_LOAD_FAILED or
+        TARGET_MODEL_UNAVAILABLE when a configured model is missing or cannot be read
+        and stops before comparing the project. The CLI marks conformance skipped
+        when the model does not resolve. A missing model is not proved by a skipped
+        conformance workflow.
+      repair_strategy:
+        - Check that the referenced file exists and is readable.
+        - Verify the model YAML parses and matches the TargetModel schema.
+        - Do not report conformance as passed when the model could not load.
+      safe_autofix: false
+    source:
+      - kind: backend_validator
+        path: backend/app/services/validation_service.py
+        symbol: ValidationService
+        note: "Reports TARGET_MODEL_LOAD_FAILED, TARGET_MODEL_UNAVAILABLE, or PROJECT_REFERENCE_NOT_FOUND and skips the comparison."
+      - kind: instructions
+        path: .github/instructions/shapeshifter-configuration.instructions.md
+        note: "Verify that a configured model file exists and was loaded before reporting conformance as passed."
+
   - id: entity.base.requires_keys
     title: entities require keys
     severity: error
     category: structural
     applies_to: entities.*
+    when:
+      type_not: merged
     require:
       - keys
     message: "Entities must define keys."
-    fix: "Add keys as a list of business key columns used for deduplication and matching."
+    fix: "Add keys as a list of business key columns used for deduplication and matching (an empty list is allowed)."
     confidence: high
+    agent_guidance:
+      explanation: >
+        EntityFieldsBaseSpecification requires keys and columns for every entity type
+        that does not have a type-specific specification. Merged entities use
+        MergedEntityFieldsSpecification, which defines keys per branch.
+      repair_strategy:
+        - 'Check that keys is present; keys: [] is valid.'
+        - Every key column must be produced by the entity (and fixed keys must have a positional slot).
+      safe_autofix: false
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: EntityFieldsBaseSpecification
+
+  - id: entity.base.requires_columns
+    title: entities require columns
+    severity: error
+    category: structural
+    applies_to: entities.*
+    when:
+      type_not: merged
+    require:
+      - columns
+    message: "Entities must define columns."
+    fix: >-
+      Add columns as a list of column names. columns may be empty when a loader
+      discovers columns (for example SQL auto-detect).
+    confidence: high
+    agent_guidance:
+      explanation: >
+        EntityFieldsBaseSpecification requires the columns field to exist; it must be
+        a list of strings when present. Merged entities define columns per branch.
+      repair_strategy:
+        - Add columns (empty list allowed only when the loader discovers columns).
+        - List source columns actually read by the entity.
+      safe_autofix: false
     source:
       - kind: specification
         path: src/specifications/entity.py
@@ -486,6 +994,45 @@ rules:
       - kind: specification
         path: src/specifications/entity.py
         symbol: EntityFieldsBaseSpecification
+        note: "Checked when keys is present; an unresolved @value: string is accepted."
+
+  - id: entity.base.keys_must_be_produced_by_entity
+    title: key columns must be produced by the entity
+    severity: error
+    category: consistency
+    applies_to: entities.*
+    when:
+      type_not: merged
+    check:
+      kind: subset
+      subset: keys
+      superset: entity.produced_columns
+    message: >-
+      key column(s) are not produced by this entity. 'keys' marks existing output
+      columns and does not create columns.
+    fix: >-
+      Add the missing key columns to columns, or configure the producer
+      (extra_columns, foreign_keys, or unnest) that creates them; or remove them
+      from keys.
+    confidence: high
+    agent_guidance:
+      explanation: >
+        EntityFieldsBaseSpecification runs keys_subset_of_columns/E. The available set
+        includes columns, extra_columns, foreign-key output columns, and unnest
+        output columns. The check is skipped when keys is empty, columns is empty,
+        either field is an unresolved @value directive, or columns is not a list.
+      repair_strategy:
+        - Identify which producer should create the missing key column.
+        - Do not add a column name to keys to create it.
+      safe_autofix: false
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: EntityFieldsBaseSpecification
+        note: "Runs the keys_subset_of_columns/E field check for each entity."
+      - kind: specification
+        path: src/specifications/fields.py
+        symbol: KeysSubsetOfColumnsValidator
 
   - id: entity.base.columns_must_be_string_list
     title: columns must be a list of strings when present
@@ -568,12 +1115,28 @@ rules:
     require:
       - public_id
     message: "Fixed entities must define public_id (or surrogate_id for legacy configs)."
-    fix: "Add public_id ending with _id."
+    fix: >-
+      Add public_id ending with _id. Prefer public_id over legacy surrogate_id: Core
+      TableConfig.public_id does not read surrogate_id.
     confidence: high
+    agent_guidance:
+      explanation: >
+        FixedEntityFieldsSpecification accepts surrogate_id in place of public_id,
+        but Core TableConfig.public_id only reads public_id. A configuration that uses
+        only surrogate_id can pass structural validation while Core processing sees
+        no public_id.
+      repair_strategy:
+        - Use public_id for new and repaired configurations.
+        - Mention surrogate_id only when describing a legacy entity.
+      safe_autofix: false
     source:
       - kind: specification
         path: src/specifications/entity.py
         symbol: FixedEntityFieldsSpecification
+      - kind: core
+        path: src/model.py
+        symbol: TableConfig.public_id
+        note: "Reads only the public_id key."
 
   - id: entity.fixed.values_must_be_list
     title: fixed entity values must be a list when provided
@@ -688,12 +1251,246 @@ rules:
         - columns
         - columns_plus_identity
     message: "Fixed list rows must match columns width (data-only or with identity columns)."
-    fix: "Adjust row widths to match columns or columns plus system_id/public_id."
+    fix: >-
+      Adjust row widths to match columns or columns plus system_id/public_id. Full
+      rows use the positional order system_id, public_id (when configured), then
+      columns in order.
     confidence: high
     source:
       - kind: specification
         path: src/specifications/entity.py
         symbol: FixedEntityFieldsSpecification
+
+  - id: entity.fixed.values_rows_must_have_consistent_length
+    title: fixed list rows must all have the same width
+    severity: error
+    category: structural
+    applies_to: entities.*
+    when:
+      type: fixed
+    check:
+      kind: equal_length
+      field: values
+    message: "Fixed entity values has list rows with different lengths."
+    fix: "Pad or remove rows so every list row has the same number of values."
+    confidence: high
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: FixedEntityFieldsSpecification
+      - kind: loader
+        path: src/loaders/fixed_loader.py
+        symbol: FixedLoader
+        note: "Load rejects inconsistent row lengths before building the DataFrame."
+
+  - id: entity.fixed.duplicate_columns
+    title: fixed columns must be unique
+    severity: error
+    category: consistency
+    applies_to: entities.*
+    when:
+      type: fixed
+    check:
+      kind: unique_within_scope
+      field: columns
+    message: "Fixed entity columns contain duplicates."
+    fix: "Remove duplicate column names from columns."
+    confidence: high
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: FixedEntityFieldsSpecification
+        note: "Reports code DUPLICATE_COLUMNS; TableConfig.safe_columns would otherwise remove duplicates silently."
+
+  - id: entity.fixed.column_types_must_be_valid
+    title: fixed column_types must name configured columns and supported types
+    severity: error
+    category: structural
+    applies_to: entities.*
+    when:
+      type: fixed
+    check:
+      kind: allowed_mapping
+      field: column_types
+      keys: fixed_columns
+      values:
+        - int
+        - string
+        - float
+        - bool
+        - date
+    message: "Fixed entity column_types declares an unknown column or an unsupported type."
+    fix: >-
+      Set each column_types key to a configured data column (or identity column when
+      columns is omitted) and each value to int, string, float, bool, or date.
+    confidence: high
+    agent_guidance:
+      explanation: >
+        normalize_fixed_entity_column_types rejects types outside int, string, float,
+        bool, and date, and columns not present in the resolved fixed columns. When
+        the entity has append or lists no columns, only configured columns are typed.
+        Resolution order is explicit column_types, then options.fixed_entity_types
+        conventions, then _id as int.
+      repair_strategy:
+        - Use the normalized lowercase type names.
+        - Add the column to columns before declaring its type.
+      safe_autofix: false
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: FixedEntityFieldsSpecification
+        note: "Reports FixedEntityColumnTypeDeclarationError at field column_types."
+      - kind: core
+        path: src/types/fixed_entity_types.py
+        symbol: normalize_fixed_entity_column_types
+
+  - id: entity.fixed.options_fixed_entity_types_must_be_valid
+    title: options.fixed_entity_types must declare valid conventions
+    severity: error
+    category: structural
+    applies_to: options.fixed_entity_types
+    check:
+      kind: allowed_structure
+      fields:
+        - conventions
+    message: "options.fixed_entity_types must be a mapping with a conventions list of pattern/type pairs."
+    fix: >-
+      Set options.fixed_entity_types to a mapping whose conventions list contains
+      objects with a non-empty pattern and a type in int, string, float, bool, or date.
+    confidence: high
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: FixedEntityFieldsSpecification
+        note: "Reports FixedEntityTypeConventionDeclarationError at options.fixed_entity_types."
+      - kind: core
+        path: src/types/fixed_entity_types.py
+        symbol: normalize_fixed_entity_type_conventions
+
+  - id: entity.fixed.keys_must_be_in_fixed_schema
+    title: fixed keys must have a position in the fixed row schema
+    severity: error
+    category: consistency
+    applies_to: entities.*
+    when:
+      type: fixed
+    check:
+      kind: reference_resolves
+      scope: fixed_schema_columns
+      field: keys[]
+    message: >-
+      Fixed entity key(s) are produced only by extra_columns, a foreign key, or
+      unnest, which have no positional slot in a fixed row.
+    fix: >-
+      Use keys from system_id, public_id, or columns, or add the column to columns so
+      it has a position in every row.
+    confidence: high
+    agent_guidance:
+      explanation: >
+        The fixed schema is the managed identity columns plus columns. A key that a
+        producer creates is reported here because values rows cannot address it. Keys
+        that no producer creates are reported by keys_must_be_produced_by_entity.
+      repair_strategy:
+        - 'Inspect the positional column order: system_id, public_id when configured, then columns.'
+        - Choose a key present in that order, or add a data column and fill its values.
+      safe_autofix: false
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: FixedEntityFieldsSpecification
+        note: "Reports code KEY_OUTSIDE_FIXED_SCHEMA."
+
+  - id: entity.fixed.values_must_match_column_types
+    title: fixed values must match declared or inferred column types
+    severity: error
+    category: consistency
+    applies_to: entities.*
+    when:
+      type: fixed
+    check:
+      kind: fixed_value_types
+      field: values
+    message: "A fixed value does not match the expected column type."
+    fix: >-
+      Convert the value to the expected type (int, string, float, bool, or date), or
+      use null when the value is missing.
+    confidence: high
+    agent_guidance:
+      explanation: >
+        Type resolution checks explicit column_types, then project conventions, then
+        _id columns as int. Strict integer checks accept only plain integers (not
+        bool or strings in inline values). Date accepts date/datetime or an ISO date
+        string; float accepts int or float; string accepts text.
+      repair_strategy:
+        - Identify the column type from column_types, conventions, or the _id suffix.
+        - Fix the value; do not silently coerce booleans or decimal strings to integers.
+      safe_autofix: false
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: FixedEntityFieldsSpecification
+        note: "_validate_column_types adds an error at values/column for mismatched inline values."
+      - kind: core
+        path: src/types/fixed_entity_types.py
+        symbol: is_valid_fixed_entity_value
+
+  - id: entity.fixed.dict_rows_must_include_columns
+    title: fixed dict rows must include every declared column
+    severity: error
+    category: structural
+    applies_to: entities.*
+    when:
+      type: fixed
+    check:
+      kind: subset
+      subset: columns
+      superset: values_row_keys
+    message: "Fixed values loaded as dict rows are missing one or more declared columns."
+    fix: "Add the missing column keys to the loaded rows, or adjust columns to match the loaded data."
+    confidence: high
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: FixedEntityFieldsSpecification
+        note: "Reports externally loaded rows missing columns before checking types."
+
+  - id: entity.fixed.key_values_must_be_present
+    title: fixed business key values must be present in inline rows
+    severity: error
+    category: consistency
+    applies_to: entities.*
+    when:
+      type: fixed
+    check:
+      kind: not_missing
+      field: key_columns
+      scope: values
+    message: "Fixed entity business key has a missing or blank value in one or more rows."
+    fix: >-
+      Fill in the source value for every row, or choose keys that are always
+      populated (and declare nullable keys with nullable_keys on non-fixed entities).
+    confidence: high
+    agent_guidance:
+      explanation: >
+        For inline list rows, missing or blank key values are errors in a project
+        bound to a data provider (metadata has both data_provider_code and
+        provider_schema) and warnings in an unbound project. Managed system_id and
+        public_id key columns are skipped. Missing means null, NaN, or empty or
+        whitespace text; zero and false are present. Dict rows loaded from @load are
+        not checked by this rule.
+      repair_strategy:
+        - Locate the first reported row and column.
+        - Prefer filling the source value; do not invent placeholder values.
+        - Reconsider keys only when the column is intentionally sparse.
+      safe_autofix: false
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: FixedEntityFieldsSpecification
+        note: "_validate_key_values reports missing fixed key values as error (bound) or warning (unbound)."
+      - kind: core
+        path: src/business_keys.py
+        symbol: is_provider_bound
 
   - id: entity.fixed.system_id_if_present_must_be_valid
     title: fixed system_id values must be non-null unique positive integers
@@ -710,8 +1507,22 @@ rules:
         - unique
         - positive_integer
     message: "When fixed entities provide system_id, values must be non-null, unique, and positive integers."
-    fix: "Correct invalid system_id values or remove system_id to let Shape Shifter auto-generate it."
+    fix: >-
+      Correct invalid system_id values or remove system_id from columns to let Shape
+      Shifter auto-generate it.
     confidence: high
+    agent_guidance:
+      explanation: >
+        The check runs when system_id is part of the entity's resolved columns; a
+        legacy or full-row configuration that stores system_id is included. A data-only
+        configuration without stored system_id is left to the loader. A raw string
+        such as "53", a decimal, or a boolean in an inline full row is rejected as a
+        strict integer; distinguish raw YAML from values coerced while loading external
+        @load: data.
+      repair_strategy:
+        - Use positive, unique, non-null integers.
+        - Remove stored system_id values to let the loader number rows instead.
+      safe_autofix: false
     source:
       - kind: specification
         path: src/specifications/entity.py
@@ -729,6 +1540,62 @@ rules:
       field: branches
     message: "Merged entities must define at least one branch."
     fix: "Add one or more branch entries with name and source."
+    confidence: high
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: MergedEntityFieldsSpecification
+
+  - id: entity.merged.branches_must_be_list
+    title: merged branches must be a list
+    severity: error
+    category: structural
+    applies_to: entities.*
+    when:
+      type: merged
+    check:
+      kind: type_compatible
+      field: branches
+      expected: list
+    message: "Merged entity 'branches' must be a list."
+    fix: "Wrap branch entries in a YAML list."
+    confidence: high
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: MergedEntityFieldsSpecification
+        note: "A single mapping is tolerated for iteration but still reported by the of_type list check."
+
+  - id: entity.merged.branch_must_be_mapping
+    title: each merged branch must be a mapping
+    severity: error
+    category: structural
+    applies_to: entities.*.branches[]
+    when:
+      type: merged
+    check:
+      kind: type_compatible
+      expected: dict
+    message: "Each merged branch configuration must be a mapping."
+    fix: "Write each branch as a mapping with name and source."
+    confidence: high
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: MergedEntityFieldsSpecification
+
+  - id: entity.merged.branch_keys_must_be_list
+    title: merged branch keys must be a list when present
+    severity: error
+    category: structural
+    applies_to: entities.*.branches[].keys
+    when:
+      type: merged
+    check:
+      kind: type_compatible
+      expected: list
+    message: "A merged branch 'keys' field must be a list when present."
+    fix: "Set branch keys to a YAML list of key column names."
     confidence: high
     source:
       - kind: specification
@@ -847,29 +1714,9 @@ rules:
         path: src/specifications/entity.py
         symbol: SqlColumnConfigurationSpecification
 
-  - id: entity.sql.auto_detect_disabled_keys_must_be_in_columns
-    title: sql keys must be included in configured columns when auto-detect is disabled
-    severity: error
-    category: consistency
-    applies_to: entities.*
-    when:
-      type: sql
-      auto_detect_columns: false
-    check:
-      kind: subset
-      subset: keys
-      superset: columns
-    message: "When auto_detect_columns is false, every key must be present in columns."
-    fix: "Add missing key columns to columns or enable auto-detect."
-    confidence: high
-    source:
-      - kind: specification
-        path: src/specifications/entity.py
-        symbol: SqlColumnConfigurationSpecification
-
   - id: entity.non_fixed.must_not_declare_system_id_column
-    title: non-fixed entities must not declare derived system_id columns
-    severity: error
+    title: non-fixed entities should not declare derived system_id columns
+    severity: warning
     category: structural
     applies_to: entities.*
     when:
@@ -879,13 +1726,18 @@ rules:
       field: columns
       values:
         - system_id
-    message: "Non-fixed entities must not include system_id in columns; it is added later in the pipeline."
-    fix: "Remove system_id from columns for non-fixed entities."
+    message: >-
+      Non-fixed entities list system_id in columns. Runtime preserves supplied
+      values but does not check them for positive, unique integers.
+    fix: >-
+      Remove system_id from columns for non-fixed entities unless supplied values
+      are intentional and valid.
     confidence: high
     source:
       - kind: specification
         path: src/specifications/entity.py
         symbol: NonFixedIdentityColumnsSpecification
+        note: "Adds a warning, not an error."
 
   - id: entity.public_id.should_exist
     title: entities should define public_id
@@ -897,10 +1749,24 @@ rules:
     message: "Entities should define public_id for target-facing identity naming."
     fix: "Add public_id ending with _id."
     confidence: high
+    agent_guidance:
+      explanation: >
+        public_id is an error to omit on fixed and merged entities (their own
+        specifications require it), and a warning on other entities. A parent used by
+        a foreign key needs public_id: linking checks it and skips the FK with an
+        error when it is missing. For a fixed or merged entity, legacy surrogate_id
+        is accepted in place of public_id.
+      repair_strategy:
+        - When the entity is an FK parent, add or restore public_id.
+        - Keep public_id names ending in _id.
+      safe_autofix: false
     source:
       - kind: specification
         path: src/specifications/entity.py
         symbol: PublicIdSpecification
+      - kind: specification
+        path: src/specifications/foreign_key.py
+        symbol: ForeignKeyConfigSpecification
 
   - id: entity.public_id.must_be_string_and_end_with_id
     title: public_id must be a string ending with _id
@@ -936,6 +1802,95 @@ rules:
         path: src/specifications/entity.py
         symbol: PublicIdSpecification
 
+  - id: entity.nullable_keys.must_be_string_list
+    title: nullable_keys must be a list of strings
+    severity: error
+    category: structural
+    applies_to: entities.*
+    when:
+      has_field: nullable_keys
+    check:
+      kind: type_compatible
+      field: nullable_keys
+      expected: list[string]
+    message: "nullable_keys must be a list of strings."
+    fix: "Set nullable_keys to a YAML list of key column names; an empty list is valid."
+    confidence: high
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: NullableKeysSpecification
+        note: "Runs is_string_list/E when nullable_keys is present; an unresolved @value: string is accepted."
+
+  - id: entity.nullable_keys.not_allowed_on_fixed
+    title: fixed entities cannot declare nullable_keys
+    severity: error
+    category: conditional
+    applies_to: entities.*
+    when:
+      type: fixed
+    check:
+      kind: absent
+      fields:
+        - nullable_keys
+    message: "Fixed entities cannot declare nullable_keys."
+    fix: "Remove nullable_keys from fixed entities; fill the key values or choose populated keys."
+    confidence: high
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: NullableKeysSpecification
+
+  - id: entity.nullable_keys.must_be_subset_of_keys
+    title: nullable_keys must list columns declared in keys
+    severity: error
+    category: consistency
+    applies_to: entities.*
+    when:
+      has_field: nullable_keys
+    check:
+      kind: subset
+      subset: nullable_keys
+      superset: keys
+    message: "nullable_keys lists column(s) that are not in keys."
+    fix: "Remove non-key columns from nullable_keys or add them to keys."
+    confidence: high
+    agent_guidance:
+      explanation: >
+        nullable_keys declares business key columns that may hold a missing value.
+        Missing values in a declared column are warnings in data validation, stay
+        NULL in the data, and get a null part in the business ID. A link that joins on
+        a declared column needs constraints.allow_null_keys: true. Dispatch blocks a
+        missing value in a non-nullable target column.
+      repair_strategy:
+        - Confirm each nullable key column is already listed in keys.
+        - Do not mark all keys nullable.
+      safe_autofix: false
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: NullableKeysSpecification
+
+  - id: entity.nullable_keys.must_not_cover_all_keys
+    title: nullable_keys must not cover every key column
+    severity: error
+    category: consistency
+    applies_to: entities.*
+    when:
+      has_field: nullable_keys
+    check:
+      kind: proper_subset
+      subset: nullable_keys
+      superset: keys
+    message: "nullable_keys covers every column in keys; at least one key column must always have a value."
+    fix: "Remove at least one key column from nullable_keys so keys still identify rows."
+    confidence: high
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: NullableKeysSpecification
+        note: "Reports an error when keys is non-empty and every key is listed in nullable_keys."
+
   - id: entity.unnest.requires_value_vars_var_name_value_name
     title: unnest requires value_vars, var_name, and value_name
     severity: error
@@ -945,13 +1900,16 @@ rules:
       - value_vars
       - var_name
       - value_name
-    message: "Unnest requires value_vars, var_name, and value_name."
+    message: >-
+      Unnest requires value_vars as a list of strings, and var_name and value_name
+      as non-empty strings.
     fix: "Add unnest.value_vars, unnest.var_name, and unnest.value_name."
     confidence: high
     source:
       - kind: specification
         path: src/specifications/entity.py
         symbol: UnnestSpecification
+        note: "Runs exists/E for value_vars, var_name, value_name, is_string_list/E for value_vars, and not_empty_string/E for var_name/value_name."
 
   - id: entity.unnest.id_vars_recommended
     title: unnest should define id_vars
@@ -980,16 +1938,19 @@ rules:
         - id_vars[]
         - value_vars[]
     message: "Unnest references columns that are not available when unnest runs."
-    fix: "Use columns available after linking (columns, keys, extra_columns, or FK-added columns)."
+    fix: >-
+      Use columns available after linking: columns, extra_columns, foreign-key-added
+      columns, system_id, or public_id. Keys do not create columns.
     confidence: high
     source:
       - kind: specification
         path: src/specifications/entity.py
         symbol: UnnestColumnsSpecification
+        note: "Checks id_vars and value_vars against columns excluding unnest outputs; missing names are errors."
 
   - id: entity.unnest.id_vars_value_vars_no_overlap
-    title: unnest id_vars and value_vars must not overlap
-    severity: error
+    title: unnest id_vars and value_vars should not overlap
+    severity: warning
     category: consistency
     applies_to: entities.*.unnest
     check:
@@ -997,13 +1958,54 @@ rules:
       fields:
         - id_vars[]
         - value_vars[]
-    message: "A column is listed as both an id_var and a value_var."
-    fix: "Remove the overlapping column from id_vars or value_vars; overlapping columns are kept as identifiers and are not melted."
+    message: >-
+      A column is listed as both an id_var and a value_var; runtime keeps it as an
+      identifier and excludes it from the melted values.
+    fix: >-
+      Remove the overlapping column from id_vars or value_vars, unless it is
+      intentionally kept as an identifier.
     confidence: high
     source:
       - kind: specification
         path: src/specifications/entity.py
         symbol: UnnestColumnsSpecification
+        note: "Adds a warning, not an error; runtime unnesting removes overlapping columns from value_vars."
+
+  - id: entity.unnest.var_name_must_differ_from_value_name
+    title: unnest var_name and value_name must be different
+    severity: error
+    category: structural
+    applies_to: entities.*.unnest
+    check:
+      kind: mutually_exclusive
+      fields:
+        - var_name
+        - value_name
+    message: "Unnest requires var_name and value_name to be different."
+    fix: "Give var_name and value_name distinct column names."
+    confidence: high
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: UnnestSpecification
+
+  - id: entity.unnest.outputs_must_not_match_id_vars
+    title: unnest output names must not match id_vars
+    severity: error
+    category: consistency
+    applies_to: entities.*.unnest
+    check:
+      kind: disjoint
+      fields:
+        - id_vars[]
+        - outputs[]
+    message: "Unnest output names (var_name/value_name) must not match columns in id_vars."
+    fix: "Rename var_name/value_name or remove the conflicting columns from id_vars."
+    confidence: high
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: UnnestSpecification
 
   - id: entity.drop_duplicates.allowed_types
     title: drop_duplicates supports bool, string, list, or dict
@@ -1090,7 +2092,9 @@ rules:
       - local_keys
       - remote_keys
     message: "Each foreign key must define entity, local_keys, and remote_keys."
-    fix: "Add entity, local_keys, and remote_keys for each foreign key entry."
+    fix: >-
+      Add entity, local_keys, and remote_keys for each foreign key entry. A cross
+      join still requires empty local_keys and remote_keys lists.
     confidence: high
     source:
       - kind: specification
@@ -1149,8 +2153,10 @@ rules:
       fields:
         - local_keys
         - remote_keys
-    message: "cross joins should not specify local_keys or remote_keys."
-    fix: "Remove local_keys and remote_keys for cross joins."
+    message: "Cross joins must not specify local_keys or remote_keys."
+    fix: >-
+      Remove local_keys and remote_keys (or set both to empty lists) for cross joins.
+      The keys fields must still exist as empty lists for structural validation.
     confidence: high
     source:
       - kind: specification
@@ -1206,10 +2212,262 @@ rules:
     message: "foreign key local_keys reference columns that are not available at this step."
     fix: "Use columns available before this FK or reorder foreign keys so required columns are produced earlier."
     confidence: high
+    agent_guidance:
+      explanation: >
+        Each FK can use columns, extra_columns, system_id/public_id, unnest outputs,
+        and outputs added by earlier FKs in the list (the remote public_id and FK
+        extra_columns). A local key may come from an inner extra_column or an earlier
+        FK. Do not set defer_dependency only because a local key comes from unnest.
+      repair_strategy:
+        - Identify the earliest FK that produces the missing key.
+        - Move the consuming FK after the producing FK, or add the missing producer.
+      safe_autofix: false
     source:
       - kind: specification
         path: src/specifications/entity.py
         symbol: ForeignKeyColumnsSpecification
+
+  - id: entity.foreign_keys.must_be_mapping
+    title: each foreign key must be a mapping
+    severity: error
+    category: structural
+    applies_to: entities.*.foreign_keys[]
+    check:
+      kind: type_compatible
+      expected: dict
+    message: "Each foreign_keys entry must be a mapping."
+    fix: "Write each foreign key as a mapping with entity, local_keys, and remote_keys."
+    confidence: high
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: ForeignKeySpecification
+
+  - id: entity.foreign_keys.unknown_field
+    title: foreign key entries only accept supported keys
+    severity: error
+    category: structural
+    applies_to: entities.*.foreign_keys[]
+    check:
+      kind: allowed_field_names
+      allowed:
+        - entity
+        - local_keys
+        - remote_keys
+        - how
+        - extra_columns
+        - drop_remote_id
+        - defer_dependency
+        - constraints
+    message: "Unknown foreign key key '{{ key }}'."
+    fix: >-
+      Remove the unknown key or use a supported FK field: entity, local_keys,
+      remote_keys, how, extra_columns, drop_remote_id, defer_dependency, constraints.
+    confidence: high
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: ForeignKeySpecification
+        note: "_validate_fk_fields rejects any key outside _foreign_key_fields."
+
+  - id: entity.foreign_keys.constraints_must_be_mapping
+    title: foreign key constraints must be a mapping
+    severity: error
+    category: structural
+    applies_to: entities.*.foreign_keys[].constraints
+    check:
+      kind: type_compatible
+      expected: dict
+    message: "foreign_keys[].constraints must be a mapping."
+    fix: "Set constraints to a mapping of supported constraint names to values."
+    confidence: high
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: ForeignKeySpecification
+
+  - id: entity.foreign_keys.constraints_unknown_key
+    title: foreign key constraints only accept supported names
+    severity: error
+    category: structural
+    applies_to: entities.*.foreign_keys[].constraints
+    check:
+      kind: allowed_field_names
+      allowed:
+        - cardinality
+        - allow_unmatched_left
+        - allow_unmatched_right
+        - allow_row_decrease
+        - require_unique_left
+        - require_unique_right
+        - allow_null_keys
+        - null_keys_equal
+    message: "Unknown foreign key constraint key '{{ key }}'."
+    fix: "Remove the unknown constraint or use one of the supported constraint names."
+    confidence: high
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: ForeignKeySpecification
+        note: "_validate_fk_fields rejects keys outside _constraint_fields."
+
+  - id: entity.foreign_keys.constraints_cardinality_must_be_supported
+    title: foreign key constraints.cardinality must be supported
+    severity: error
+    category: structural
+    applies_to: entities.*.foreign_keys[].constraints.cardinality
+    check:
+      kind: one_of
+      values:
+        - one_to_one
+        - many_to_one
+        - one_to_many
+        - many_to_many
+    message: "constraints.cardinality must be one of one_to_one, many_to_one, one_to_many, many_to_many."
+    fix: "Set cardinality to one of the four supported values."
+    confidence: high
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: ForeignKeySpecification
+
+  - id: entity.foreign_keys.constraints_booleans_must_be_boolean
+    title: foreign key boolean constraints must be booleans
+    severity: error
+    category: structural
+    applies_to: entities.*.foreign_keys[].constraints
+    check:
+      kind: type_compatible
+      fields:
+        - allow_unmatched_left
+        - allow_unmatched_right
+        - allow_row_decrease
+        - require_unique_left
+        - require_unique_right
+        - allow_null_keys
+        - null_keys_equal
+      expected: boolean
+    message: "constraints boolean fields must be true or false when present."
+    fix: "Set each boolean constraint to true or false (remove it to keep the default)."
+    confidence: high
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: ForeignKeySpecification
+
+  - id: entity.foreign_keys.local_keys_must_be_non_empty_for_non_cross
+    title: non-cross foreign keys require non-empty local_keys and remote_keys
+    severity: error
+    category: consistency
+    applies_to: entities.*.foreign_keys[]
+    when:
+      how_not: cross
+    check:
+      kind: not_empty
+      fields:
+        - local_keys
+        - remote_keys
+    message: "Non-cross joins require non-empty local_keys and remote_keys."
+    fix: >-
+      Provide at least one local key and remote key, or use how: cross for a
+      cartesian join with empty key lists.
+    confidence: high
+    source:
+      - kind: specification
+        path: src/specifications/foreign_key.py
+        symbol: ForeignKeyConfigSpecification
+        note: "Reports an error when either key list is empty for a non-cross join."
+
+  - id: entity.foreign_keys.remote_entity_must_have_public_id
+    title: foreign key remote entity must define public_id
+    severity: error
+    category: consistency
+    applies_to: entities.*.foreign_keys[]
+    check:
+      kind: exists
+      field: remote_entity.public_id
+    message: "Remote entity must define public_id to be a foreign key target."
+    fix: "Add public_id ending with _id to the remote entity."
+    confidence: high
+    agent_guidance:
+      explanation: >
+        The FK linking check rejects a remote entity without public_id or system_id.
+        Core structural validation only warns about a missing public_id on non-fixed,
+        non-merged entities (entity.public_id.should_exist); linking reports an error
+        and skips the FK. The FK column in the child is named after the parent's
+        public_id but stores the parent's system_id values.
+      repair_strategy:
+        - Add public_id to the remote entity.
+        - Do not point remote_keys at the remote public_id unless it carries values.
+      safe_autofix: false
+    source:
+      - kind: specification
+        path: src/specifications/foreign_key.py
+        symbol: ForeignKeyConfigSpecification
+
+  - id: entity.foreign_keys.remote_keys_must_be_produced_by_remote_entity
+    title: foreign key remote_keys must be produced by the remote entity
+    severity: error
+    category: consistency
+    applies_to: entities.*.foreign_keys[]
+    check:
+      kind: reference_resolves
+      scope: remote_entity.columns
+      field: remote_keys[]
+    message: "foreign key remote_keys reference columns not produced by the remote entity."
+    fix: >-
+      Join on the parent's system_id (or another produced column). The parent's
+      public_id names the child FK column but does not hold joinable values here.
+    confidence: high
+    agent_guidance:
+      explanation: >
+        ForeignKeyConfigSpecification checks remote_keys against the remote entity's
+        columns during data/linking validation. A missing public_id or system_id gets
+        an identity hint: A FK stores the parent's system_id values, while public_id
+        only names the child column. If system_id is not a declared column of the
+        remote entity it cannot be selected as a join key; declare it in columns.
+      repair_strategy:
+        - Check which columns the remote entity actually produces.
+        - Prefer system_id for the parent identity.
+        - If system_id is missing from remote columns, add it or join on a produced business key.
+      safe_autofix: false
+    source:
+      - kind: specification
+        path: src/specifications/foreign_key.py
+        symbol: ForeignKeyConfigSpecification
+        note: "Checks remote keys against remote_table_cfg.get_columns()."
+
+  - id: entity.foreign_keys.remote_public_id_should_not_be_join_key
+    title: foreign key should not join on an unpopulated remote public_id
+    severity: warning
+    category: consistency
+    applies_to: entities.*.foreign_keys[]
+    check:
+      kind: remote_public_id_has_values
+      field: remote_keys[]
+    message: >-
+      remote_keys uses the remote entity's public_id, which holds no values, so the
+      join matches nothing.
+    fix: >-
+      Join on the remote entity's system_id instead. The parent's public_id only
+      names the child FK column.
+    confidence: high
+    agent_guidance:
+      explanation: >
+        Warns only when a remote key equals the remote public_id and that public_id
+        has no value source. Fixed entities with populated public_id values, entities
+        with a declared columns/extra_columns public_id, appended entities, and
+        entities with a committed mapping sidecar link are left alone. Cross joins
+        and unresolved directives are skipped.
+      repair_strategy:
+        - Confirm the remote public_id actually carries values before keeping the join.
+        - Otherwise switch remote_keys to the remote system_id.
+      safe_autofix: false
+    source:
+      - kind: specification
+        path: src/specifications/foreign_key.py
+        symbol: ForeignKeyRemotePublicIdSpecification
+        note: "Adds warning code FK_REMOTE_PUBLIC_ID_EMPTY."
 
   - id: entity.depends_on_should_be_string_list
     title: depends_on should be a list of strings
@@ -1286,6 +2544,17 @@ rules:
     message: "extra_columns expression references columns that are never available in this entity."
     fix: "Use existing columns or create required intermediate columns first."
     confidence: high
+    agent_guidance:
+      explanation: >
+        Only formula values (strings beginning with '=') and interpolated strings are
+        parsed for references. Eventual columns are columns, extra_columns, foreign
+        key output columns, and unnest outputs. A string beginning with '==' is an
+        escaped literal and is not checked.
+      repair_strategy:
+        - Compare the reported references with the entity's columns, extra_columns,
+          foreign key outputs, and unnest outputs.
+        - Fix the name or add the missing producer.
+      safe_autofix: false
     source:
       - kind: specification
         path: src/specifications/entity.py
@@ -1301,12 +2570,45 @@ rules:
       scope: entity.initial_columns
       policy: warn_if_only_available_later
     message: "extra_columns expression depends on columns available only after deferred stages."
-    fix: "Confirm evaluation order is intended or rewrite expression to use earlier columns."
+    fix: >-
+      Confirm the deferred evaluation order is intended, or rewrite the expression
+      to use columns available at extraction.
+    confidence: high
+    agent_guidance:
+      explanation: >
+        Initial columns are columns plus system_id/public_id. A reference to an inner
+        extra_column, a foreign key output, or an unnest output warns that evaluation
+        is deferred. Deferred extra columns are evaluated after prior extra columns,
+        foreign keys, or unnesting.
+      repair_strategy:
+        - Check whether an earlier producer creates the referenced column.
+        - Keep the expression when deferred evaluation is intended.
+      safe_autofix: false
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: ExtraColumnsExpressionSpecification
+
+  - id: entity.extra_columns.formula_must_parse
+    title: extra_columns formulas must parse and use supported operations
+    severity: error
+    category: transformation
+    applies_to: entities.*.extra_columns
+    check:
+      kind: expression_parses
+    message: "Invalid extra_columns formula: the expression does not parse or uses an unsupported operation."
+    fix: >-
+      Rewrite the formula with supported syntax. Formulas are not Python or SQL and
+      a literal beginning with '=' can be escaped as '=='.
     confidence: high
     source:
       - kind: specification
         path: src/specifications/entity.py
         symbol: ExtraColumnsExpressionSpecification
+        note: "Validates formulas beginning with '=' using FormulaEngine.parse and validate."
+      - kind: core
+        path: src/transforms/dsl.py
+        symbol: FormulaEngine
 
   - id: entity.extra_columns.must_not_conflict_with_existing_columns
     title: extra_columns names must not override existing result columns
@@ -1318,34 +2620,129 @@ rules:
       scope: entity.result_columns
       conflict_with:
         - columns
-        - unnest
+        - unnest_outputs
         - system_id
-        - public_id
-    message: "extra_columns names conflict with existing result columns."
-    fix: "Rename extra_columns to avoid overriding source/system/unnest columns."
+    message: >-
+      extra_columns conflicts with columns, system_id, or an unnest output
+      (var_name/value_name).
+    fix: >-
+      Rename the derived column instead of overriding source, system_id, or unnest
+      output columns. public_id has separate validation when filled by extra_columns.
+    confidence: high
+    agent_guidance:
+      explanation: >
+        An extra column may fill the entity's public_id (validated separately). It may
+        also supply a key, an unnest id_var, or an FK local key consumed later; those
+        names are not conflicts. Unnest id_vars are passthrough inputs, not outputs.
+      repair_strategy:
+        - Check whether the name is a configured source column, system_id, var_name, or value_name.
+        - If the name is the entity public_id, use public_id_fill_must_be_valid instead.
+      safe_autofix: false
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: ExtraColumnsConflictsSpecification
+
+  - id: entity.extra_columns.public_id_fill_must_be_valid
+    title: extra_columns may fill public_id only when the value gives one correct ID per row
+    severity: error
+    category: consistency
+    applies_to: entities.*.extra_columns
+    check:
+      kind: public_id_fill
+    message: "extra_columns cannot safely fill the entity's public_id."
+    fix: >-
+      Remove public_id from extra_columns and supply it through columns or the
+      mapping sidecar, or use a source column or formula that produces one correct ID
+      per row under the supported conditions.
+    confidence: high
+    agent_guidance:
+      explanation: >
+        An extra column may fill public_id only when columns does not already list
+        it, the entity is not fixed or merged, the entity has no append, and with
+        unnest the public_id is listed in id_vars. The value must not be a constant or
+        escaped literal; plain text must name a copyable source column; with unnest a
+        formula must not depend on columns created after unnest. The configuration
+        instructions still say extra_columns must not redefine public_id; the code
+        now allows a safe fill and reports unsafe fills.
+      repair_strategy:
+        - Check whether columns or the mapping sidecar already supplies the ID.
+        - Prefer a formula or an existing source column.
+        - Do not use a constant; every row would get the same ID.
+      safe_autofix: false
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: ExtraColumnsConflictsSpecification
+        note: "_check_public_id and _public_id_problem report errors for unsafe fills."
+      - kind: instructions
+        path: .github/instructions/shapeshifter-configuration.instructions.md
+        note: "Instructions predate safe public_id fills; follow the current code and report the difference."
+
+  - id: entity.extra_columns.public_id_fill_unverified_warn
+    title: public_id filled from plain text without columns should warn
+    severity: warning
+    category: transformation
+    applies_to: entities.*.extra_columns
+    check:
+      kind: public_id_fill_unverified
+    message: >-
+      extra_columns fills public_id from plain text, but the entity lists no columns
+      so the source name cannot be checked.
+    fix: "List the source column in columns or use a formula so the ID source is explicit."
     confidence: high
     source:
       - kind: specification
         path: src/specifications/entity.py
         symbol: ExtraColumnsConflictsSpecification
+        note: "Adds a warning when an entity without columns fills public_id from plain text."
 
   - id: entity.append_mode_must_be_all_or_distinct
     title: append_mode must be all or distinct
     severity: error
     category: structural
     applies_to: entities.*.append_mode
+    when:
+      has_field: append
     check:
       kind: one_of
       values:
         - all
         - distinct
     message: "append_mode must be all or distinct."
-    fix: "Set append_mode to all or distinct."
+    fix: >-
+      Set append_mode to all or distinct. Note that distinct currently removes no
+      rows; use drop_duplicates when duplicates must be removed.
     confidence: high
     source:
       - kind: specification
         path: src/specifications/entity.py
         symbol: AppendSpecification
+      - kind: instructions
+        path: .github/instructions/shapeshifter-configuration.instructions.md
+        note: "distinct is accepted; the deduplication step is currently disabled in src/normalizer.py."
+
+  - id: entity.append.type_and_source_must_be_strings
+    title: append type and source must be strings when set
+    severity: error
+    category: structural
+    applies_to: entities.*.append[]
+    check:
+      kind: type_compatible
+      fields:
+        - type
+        - source
+      expected:
+        - string
+        - null
+    message: "append item type and source must be strings (or omitted/null)."
+    fix: "Set type and source to strings or remove the unused field."
+    confidence: high
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: AppendSpecification
+        note: "Checks of_type/E for expected_types=(str, None) on type and source."
 
   - id: entity.append.item_requires_type_or_source
     title: append item must define type or source
@@ -1471,23 +2868,6 @@ rules:
         path: src/specifications/entity.py
         symbol: AppendSpecification
 
-  - id: entity.append.columns_recommended_for_source
-    title: append source items should define columns
-    severity: warning
-    category: structural
-    applies_to: entities.*.append[]
-    require:
-      - columns
-    when:
-      has_field: source
-    message: "Append source items should define columns for explicit alignment."
-    fix: "Add append.columns explicitly to avoid implicit source column assumptions."
-    confidence: high
-    source:
-      - kind: specification
-        path: src/specifications/entity.py
-        symbol: AppendSpecification
-
   - id: entity.append.align_by_position_requires_equal_payload_columns
     title: append align_by_position requires equal payload column counts
     severity: error
@@ -1556,12 +2936,30 @@ rules:
       subset: target_payload_columns
       superset: source_payload_columns
     message: "Append match-by-name cannot map all target payload columns from source payload columns."
-    fix: "Add missing source columns, provide append.columns, or configure column_mapping/align_by_position."
+    fix: >-
+      Add missing source columns, provide append.columns, or configure
+      column_mapping or align_by_position.
     confidence: high
+    agent_guidance:
+      explanation: >
+        Source payload columns come from append.columns when it is a list, otherwise
+        from the source entity's columns; identity columns (system_id and public_id)
+        are excluded. Append items inherit most parent settings, including keys,
+        columns, filters, replacements, and duplicate handling, but not foreign_keys,
+        unnest, append, append_mode, or depends_on. With column_mapping or
+        align_by_position, omitted item columns and keys come from the source entity.
+      repair_strategy:
+        - Compare target and source payload columns after removing identity columns.
+        - Prefer adding missing source columns or a column_mapping over renaming columns in the source entity.
+      safe_autofix: false
     source:
       - kind: specification
         path: src/specifications/entity.py
         symbol: AppendSpecification
+      - kind: core
+        path: src/model.py
+        symbol: TableConfig
+        note: "Append inheritance omits foreign_keys, unnest, append, append_mode, and depends_on; source appends also omit loader fields."
 
   - id: entity.filters.must_be_list
     title: filters must be a list
@@ -1639,12 +3037,16 @@ rules:
         - after_link
         - after_unnest
     message: "Filter stage is invalid."
-    fix: "Use extract, after_link, or after_unnest stage values."
+    fix: "Use extract, after_link, or after_unnest stage values (an omitted stage defaults to extract)."
     confidence: high
     source:
       - kind: specification
         path: src/specifications/entity.py
         symbol: FilterSpecification
+      - kind: core
+        path: src/transforms/filter.py
+        symbol: normalize_filter_stage
+        note: "Missing stage defaults to extract; any other value raises ValueError."
 
   - id: entity.filters.column_must_exist_at_stage
     title: filter column must exist at the configured stage
@@ -1658,7 +3060,10 @@ rules:
       except_filter_type:
         - query
     message: "Filter column is not available at the configured stage."
-    fix: "Use a column available at that stage or move the filter to a later stage."
+    fix: >-
+      Use a column available at that stage or move the filter to a later stage.
+      extract filters cannot use FK or unnest outputs; keys are available at each
+      stage.
     confidence: high
     source:
       - kind: specification
@@ -1730,7 +3135,101 @@ rules:
       scope: other_entity.columns
       field: other_column
     message: "exists_in other_column is not available in the referenced other_entity."
-    fix: "Use a valid other_column from the other_entity schema."
+    fix: >-
+      Use a valid other_column from the other_entity schema. other_column defaults
+      to the local column name when omitted.
+    confidence: high
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: FilterSpecification
+
+  - id: entity.filters.exists_in_must_not_use_legacy_keys
+    title: exists_in filter must use other_entity and other_column keys
+    severity: error
+    category: conditional
+    applies_to: entities.*.filters[]
+    when:
+      type: exists_in
+    check:
+      kind: absent
+      fields:
+        - entity
+        - remote_column
+    message: "exists_in filter does not read 'entity' or 'remote_column'."
+    fix: "Rename entity to other_entity and remote_column to other_column."
+    confidence: high
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: FilterSpecification
+        note: "Reports the ignored key and stops further exists_in checks for that item."
+
+  - id: entity.filters.query_requires_expression
+    title: query filter requires a non-empty query expression
+    severity: error
+    category: conditional
+    applies_to: entities.*.filters[]
+    when:
+      type: query
+    check:
+      kind: not_empty
+      field: query
+      expected_type: string
+    message: "query filter requires a non-empty 'query' expression."
+    fix: "Set query to a non-empty pandas query expression string."
+    confidence: high
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: FilterSpecification
+
+  - id: entity.filters.query_references_must_resolve
+    title: query filter must reference columns available at its stage and parse
+    severity: error
+    category: consistency
+    applies_to: entities.*.filters[]
+    when:
+      type: query
+    check:
+      kind: expression_reference_resolves
+      scope: entity.columns_by_stage
+      field: query
+    message: "The query filter references a column not available at its stage or has invalid pandas query syntax."
+    fix: >-
+      Use columns available at the filter stage and valid pandas query syntax.
+      Check whether the stage should be after_link or after_unnest.
+    confidence: high
+    agent_guidance:
+      explanation: >
+        The preflight runs pandas DataFrame.query on an empty DataFrame with the stage
+        columns when columns is a non-empty list without @value: directives, or when
+        type is fixed. It reports an error for undefined variables and syntax errors;
+        other exceptions from empty-data checking become warnings.
+      repair_strategy:
+        - Confirm each referenced column name is available at the stage.
+        - Fix pandas query syntax rather than rewriting it as SQL.
+        - Move the filter to a later stage if it needs FK or unnest outputs.
+      safe_autofix: false
+    source:
+      - kind: specification
+        path: src/specifications/entity.py
+        symbol: FilterSpecification
+
+  - id: entity.filters.query_check_may_warn
+    title: query filter could not be preflight-checked
+    severity: warning
+    category: transformation
+    applies_to: entities.*.filters[]
+    when:
+      type: query
+    check:
+      kind: expression_check_warning
+      field: query
+    message: >-
+      pandas could not check this query against an empty DataFrame; source data types
+      or values may be required.
+    fix: "Review the query expressions and data types before relying on the preflight pass."
     confidence: high
     source:
       - kind: specification

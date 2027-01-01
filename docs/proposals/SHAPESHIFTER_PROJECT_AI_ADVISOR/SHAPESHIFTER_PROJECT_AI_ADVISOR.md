@@ -2,11 +2,12 @@
 
 ## Status
 
-- Approved December 31, 2026. Step 1 is implemented and passed its test in staging on January 1, 2027. Steps 2–4 are not implemented.
+- Approved December 31, 2026. Step 1 is implemented and passed its test in staging on January 1, 2027. Step 2 is implemented, but not yet tested in staging. Steps 3 and 4 are not implemented.
 - Scope: a project chat in Shape Shifter that explains problems, gives modelling advice for SEAD, and suggests entity changes
 - Goal: help project authors fix and improve a project without needing expert knowledge of every part of the system
 - Revised: December 31, 2026. This version replaces the earlier proposal and its phase and task plans, which have been removed. The acceptance criteria are renumbered.
 - Task plan for step 1: [Working chat](./SHAPESHIFTER_PROJECT_AI_ADVISOR_PHASE_1_TASK_PLAN.md)
+- Task plan for step 2: [Useful advice](./SHAPESHIFTER_PROJECT_AI_ADVISOR_PHASE_2_TASK_PLAN.md)
 
 ## Summary
 
@@ -64,7 +65,7 @@ Shape Shifter already has most of what the Advisor needs:
 | Temporary storage tied to a user and a project | the context store used by the link troubleshooter |
 | Documentation and framework source | `docs/` and `src/` are included in the container image |
 
-Step 1 has added the chat and the first three tools: project overview, read entity, and run checks. The rest of this proposal is not implemented yet.
+Step 1 has added the chat and the first three tools: project overview, read entity, and run checks. Step 2 has added three more, preview entity, read target entity, and search documentation, and also the reviewed rules and the **Ask the Advisor** buttons. Suggested changes and the investigation of foreign-key warnings are not implemented yet.
 
 ## Proposed Design
 
@@ -115,7 +116,7 @@ The answer is ordinary Markdown text. The application adds a **Sources** list bu
 | Project overview | Entities, dependencies, cycles, target model name, provider pair | 1 |
 | Read entity | Saved YAML for one entity and its direct relationships | 1 |
 | Run checks | Current structural, target-model, or data check results, and what was checked | 1 |
-| Preview entity | Columns, types, row count, and a limited number of rows | 2 |
+| Preview entity | Columns, types, row count, and at most 20 rows | 2 |
 | Read target entity | Required columns, foreign keys, and names from the project's target model | 2 |
 | Search documentation | Matching sections from a fixed list of guides | 2 |
 | Suggest entity change | A checked draft of one entity | 3 |
@@ -138,7 +139,7 @@ Saving therefore uses the existing editor, permissions, and validation. The Advi
 
 ### Knowledge
 
-The Advisor's instructions include a short set of reviewed rules. Start from the eight rules already reviewed in [mvp_knowledge_pack.yml](./foundation/mvp_knowledge_pack.yml), which cover directives, identities and foreign keys, target models, provider pairs, materialized entities, SIMS, and reconciliation. Move the file into the backend so that it is part of the application.
+The Advisor's instructions include a short set of reviewed rules. These are the eight rules in [rules.yml](../../../backend/app/services/advisor/rules.yml), which cover validation results, directives, identities and foreign keys, target models, provider pairs, materialized entities, SIMS, and reconciliation. The file is in the backend, so that it is part of the application.
 
 Three rules from the earlier work are important for correct answers:
 
@@ -154,7 +155,7 @@ An administrator configures one OpenAI-compatible endpoint, a model name, and op
 
 ### Data Protection
 
-The configured provider is self-hosted and trusted, so project content, including a limited number of preview rows, may be sent to it. These rules apply:
+The configured provider is self-hosted and trusted, so project content, including at most 20 rows of each preview, may be sent to it. These rules apply:
 
 1. **Credentials are never sent.** Tools read YAML with directives unresolved, do not expose data source connection settings, and clean error text with the existing helpers.
 2. **One function prepares everything that is sent to the model.** It removes credentials and limits size. If the provider is later changed to one that is not self-hosted, stricter filtering is added in this one place, after a new decision on what may be sent.
@@ -220,7 +221,7 @@ Stop after any step if the result is good enough. Let user feedback from steps 1
 
 ## Open Questions
 
-1. How many preview rows may be sent to the model? Suggested start: 20. Decide before step 2.
+1. How many preview rows may be sent to the model? Decided January 1, 2027: at most 20 for each preview.
 2. Should everyone with project read access have the Advisor from the start, or a small test group first? Decide before production use.
 
 ## Final Recommendation
