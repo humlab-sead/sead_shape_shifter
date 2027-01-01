@@ -142,28 +142,26 @@ Why this fixture matters:
 
 ### Fixture B: Built-In SEAD Negative Fixture
 
-Use the existing file [target_models/examples/sead_missing_sample_group.yml](../../tests/test_data/examples/sead_missing_sample_group.yml).
+Use the existing file [sead_missing_sample_group.yml](../../tests/test_data/examples/sead_missing_sample_group.yml). The editor shows only projects in the projects folder, so test a copy:
 
-Before testing, add this field to the `metadata` block:
+1. Copy the file to `data/projects/target_model_fixture_b/shapeshifter.yml`.
+2. Add this field to the `metadata` block of the copy:
 
-```yaml
-target_model: "@include: resources/target_models/sead_standard_model.yml"
-```
+   ```yaml
+   target_model: "@load: ${GLOBAL_TARGET_MODEL_DIR}/sead_standard_model.yml"
+   ```
+
+3. Check that `sead_standard_model.yml` is in the backend's target model folder (`data/shared/target-models/` in a default local setup). If it is missing or old, copy it from `resources/target_models/`.
+4. Run `make development-authorization`. The editor cannot open a project that was added as a file until this command has registered it.
 
 Why this fixture matters:
 
 - it intentionally violates the SEAD target model
-- it covers required entity, public ID, required FK, and required column failures in one small project
+- it covers required entity, public ID, required FK, missing bridge entity, and required column failures in one small project
 
 ### Fixture C: Built-In SEAD Conservative-Rule Fixture
 
-This file was removed from the repository. Copy its last version, [sead_arbodat_core.yml](https://github.com/humlab-sead/sead_shape_shifter/blob/fff116eae8e471ef0ab817526e5235b8c8b5f5ce/tests/test_data/examples/sead_arbodat_core.yml), into a disposable project.
-
-Before testing, add this field to the `metadata` block:
-
-```yaml
-target_model: "@include: resources/target_models/sead_standard_model.yml"
-```
+Use the existing file [sead_arbodat_core.yml](../../tests/test_data/examples/sead_arbodat_core.yml). Copy it to `data/projects/target_model_fixture_c/shapeshifter.yml`, then follow steps 2–4 for [Fixture B](#fixture-b-built-in-sead-negative-fixture).
 
 Why this fixture matters:
 
@@ -185,7 +183,7 @@ Use this when you only need a fast confidence check.
 - [ ] Change `artifact.public_id` from `artifact_id` to `artifact_pk`
 - [ ] Re-run **Check Conformance** and confirm the conformance result now contains public-id related failures
 - [ ] Open Fixture B and confirm the SEAD conformance result reports the expected missing-entity and wrong-public-id findings
-- [ ] Open Fixture C and confirm the result stays limited to the known strictness findings instead of producing broad false positives
+- [ ] Open Fixture C and confirm the result includes the known strictness findings and has no issues for `location` or `sample`
 
 ---
 
@@ -448,23 +446,24 @@ This section confirms both a missing direct target relationship and the loss of 
 
 ### Steps
 
-1. Open Fixture B: [target_models/examples/sead_missing_sample_group.yml](../../tests/test_data/examples/sead_missing_sample_group.yml).
-2. Ensure the metadata block includes `target_model: "@include: resources/target_models/sead_standard_model.yml"`.
-3. Save the project under a disposable test name if you do not want to edit the example directly.
-4. Run **Check Conformance**.
-5. Review the **Conformance** results by code and by entity.
+1. Prepare the copy of [Fixture B](#fixture-b-built-in-sead-negative-fixture) as described above.
+2. Open the project `target_model_fixture_b` in the editor.
+3. Run **Check Conformance**.
+4. Review the **Conformance** results by code and by entity.
 
 ### Expected Results
 
 - [ ] The result includes `MISSING_REQUIRED_ENTITY` for `sample_group`
 - [ ] The result includes `UNEXPECTED_PUBLIC_ID` for `sample` because it uses `sample_id` instead of `physical_sample_id`
-- [ ] The result includes `MISSING_REQUIRED_FOREIGN_KEY_TARGET` for `site` missing `location`
+- [ ] The result includes `MISSING_BRIDGE_ENTITY` for `site`, because its link to `location` needs the entity `site_location`
 - [ ] The result includes `MISSING_REQUIRED_FOREIGN_KEY_TARGET` for `sample` missing `sample_group`
 - [ ] The result includes `MISSING_REQUIRED_FOREIGN_KEY_TARGET` for `analysis_entity` missing `dataset`
 - [ ] The result includes `MISSING_REQUIRED_COLUMN` for `sample.sample_group_id`
 - [ ] The result includes `MISSING_REQUIRED_COLUMN` for `sample_type.type_name`
 - [ ] The result includes `MISSING_REQUIRED_COLUMN` for `method.method_group_id`
 - [ ] The result includes `MISSING_REQUIRED_COLUMN` for `analysis_entity.dataset_id`
+
+The result also has other issues, for example for `dataset`, `contact` and `submission`. Which ones depends on the version of the target model.
 
 This fixture is the main manual regression check for the proposal's core rule families.
 
@@ -474,11 +473,10 @@ This fixture is the main manual regression check for the proposal's core rule fa
 
 ### Steps
 
-1. Open your copy of Fixture C, [sead_arbodat_core.yml](https://github.com/humlab-sead/sead_shape_shifter/blob/fff116eae8e471ef0ab817526e5235b8c8b5f5ce/tests/test_data/examples/sead_arbodat_core.yml).
-2. Ensure the metadata block includes `target_model: "@include: resources/target_models/sead_standard_model.yml"`.
-3. Save the project under a disposable name if needed.
-4. Run **Check Conformance**.
-5. Compare the actual issues to the expected narrow set below.
+1. Prepare the copy of [Fixture C](#fixture-c-built-in-sead-conservative-rule-fixture) as described above.
+2. Open the project `target_model_fixture_c` in the editor.
+3. Run **Check Conformance**.
+4. Compare the issues with the lists below.
 
 ### Expected Results
 
@@ -487,8 +485,11 @@ This fixture is the main manual regression check for the proposal's core rule fa
 - [ ] The result includes `MISSING_REQUIRED_FOREIGN_KEY_TARGET` for `analysis_entity` missing `dataset`
 - [ ] The result includes `MISSING_REQUIRED_COLUMN` for `analysis_entity.dataset_id`
 
+The result also has issues for `dataset`, `site` and entities that the project does not have, such as `contact` and `submission`. Which ones depends on the version of the target model.
+
 Just as important, confirm the validator stays conservative:
 
+- [ ] There are no issues at all for `location` or `sample`
 - [ ] `location` does **not** incorrectly fail for `location_name`
 - [ ] `location` does **not** incorrectly fail for `location_type_id`
 - [ ] `sample` does **not** incorrectly fail for `sample_name`
@@ -535,15 +536,17 @@ Use the full Arbodat project at [tests/test_data/projects/arbodat/shapeshifter.y
 
 #### Optional B: CLI Cross-Check
 
-Run the same project through the CLI conformance entry point:
+Check the Arbodat project from Optional A from a terminal. Run this from the repository root:
 
 ```bash
-python -m src.target_model.conformance \
-  --spec resources/target_models/sead_standard_model.yml \
-  --project target_models/examples/sead_missing_sample_group.yml
+uv run python scripts/project/validate_project.py tests/test_data/projects/arbodat/shapeshifter.yml \
+  --workflow conformance --output-format report
 ```
 
-- [ ] CLI output matches the same broad issue families seen in the UI
+Do not use Fixture B here. The script checks the project structure first, and Fixture B has structural errors, so its conformance check is skipped.
+
+- [ ] The report shows a **Conformance** section that is not marked as skipped
+- [ ] The issue codes and entities match those that **Check Conformance** shows in the UI for the same project
 
 #### Optional C: Developer-Level Spec Validator Check
 

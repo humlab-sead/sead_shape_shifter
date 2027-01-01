@@ -67,12 +67,12 @@ See `projects/example-ingester-config.yml` for a complete example.
 
 ## Usage in UI
 
-When a project with ingester configuration is loaded:
+On the **Dispatch** tab of a project with ingester configuration:
 
-1. The **Data Ingestion** view will automatically load defaults from the project configuration
+1. The form is filled in with the defaults from the project configuration
 2. The target database is determined by the `data_source` field
 3. Default values for ignore columns, register, and explode flags are pre-populated
-4. Users can override these defaults before running ingestion
+4. You can change these values before you run **Dispatch**
 
 ## Usage in CLI
 

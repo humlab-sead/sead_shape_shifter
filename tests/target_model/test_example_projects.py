@@ -6,6 +6,7 @@ from src.model import ShapeShiftProject
 from src.target_model.conformance import TargetModelConformanceValidator
 from src.target_model.effective_identity import resolve_effective_identity
 from src.target_model.models import TargetModel
+from src.types.fixed_entity_types import FixedEntityTypeCoercer
 
 EXAMPLES_DIR = Path("tests/test_data/examples")
 TARGET_MODEL_DIR = Path("tests/test_data/target_models")
@@ -33,6 +34,19 @@ def test_all_example_projects_load_as_shapeshifter_projects() -> None:
         assert project["metadata"]["type"] == "shapeshifter-project"
         assert isinstance(project["entities"], dict)
         assert project["entities"]
+
+
+def test_fixed_entity_rows_match_their_columns_in_all_examples() -> None:
+    """The editor rejects a project whose fixed rows do not match the columns, before it can check conformance.
+
+    An unquoted comma in a value, such as ``[ORG 2,0]``, splits the value in two and makes the row too long.
+    """
+    for example_path in sorted(EXAMPLES_DIR.glob("*.yml")):
+        project = load_example_project(example_path.name)
+
+        for entity_name, entity in project["entities"].items():
+            if entity.get("type") == "fixed":
+                FixedEntityTypeCoercer.coerce_fixed_entity_values_with_warnings(entity, entity["columns"], entity_name)
 
 
 def test_canonical_example_is_non_arbodat_positive_control() -> None:
@@ -147,6 +161,21 @@ class TestExampleProjectConformance:
 
         missing = [i for i in issues if i.code == "MISSING_REQUIRED_ENTITY" and i.entity == "sample_group"]
         assert missing, f"Expected MISSING_REQUIRED_ENTITY for 'sample_group', got: {[i.code for i in issues]}"
+
+    def test_arbodat_core_reports_strict_names_but_accepts_derived_columns(self) -> None:
+        """Columns that come from links, unnest or extra_columns are accepted; similar column names are not."""
+        target_model = load_target_model()
+        project = load_example_as_core_project("sead_arbodat_core.yml")
+
+        issues = TargetModelConformanceValidator().validate(target_model, project)
+
+        assert {
+            "Entity 'sample_type' is missing required target column 'type_name'",
+            "Entity 'method' is missing required target column 'method_group_id'",
+            "Entity 'analysis_entity' is missing required foreign key target 'dataset'",
+            "Entity 'analysis_entity' is missing required target column 'dataset_id'",
+        } <= {issue.message for issue in issues}
+        assert not [issue.message for issue in issues if issue.entity in {"location", "sample"}]
 
     def test_all_example_projects_run_without_exception(self) -> None:
         """All example YAMLs should run through the conformance engine without crashing."""
