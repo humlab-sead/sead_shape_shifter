@@ -402,17 +402,20 @@ function createDefaultConstraints(
   }
 }
 
+/** Copies the extra columns. One name becomes a list with that name, which means the same. */
+function cloneExtraColumns(value: unknown): ForeignKeyConfig['extra_columns'] {
+  if (!value) return undefined
+  if (typeof value === 'string') return [value]
+  return Array.isArray(value) ? [...value] : { ...(value as Record<string, string>) }
+}
+
 function cloneForeignKey(fk: ForeignKeyConfig): ForeignKeyConfig {
   return {
     ...fk,
     local_keys: normalizeKeysArray(fk.local_keys),
     remote_keys: normalizeKeysArray(fk.remote_keys),
     constraints: createDefaultConstraints(fk.constraints, fk.how),
-    extra_columns: fk.extra_columns
-      ? Array.isArray(fk.extra_columns)
-        ? [...fk.extra_columns]
-        : { ...(fk.extra_columns as Record<string, string>) }
-      : undefined,
+    extra_columns: cloneExtraColumns(fk.extra_columns),
   }
 }
 
@@ -638,35 +641,28 @@ function handleRemoveForeignKey(index: number) {
 }
 
 /**
+ * Returns the extra columns as a mapping of local name to remote name.
+ * One name, or a list of names, copies each column under its own name.
+ */
+function getExtraColumnsMapping(fk: ForeignKeyConfig): Record<string, string> {
+  const value: unknown = fk.extra_columns
+  if (typeof value === 'string') return value ? { [value]: value } : {}
+  if (Array.isArray(value)) return Object.fromEntries(value.map((column) => [column, column]))
+  return (value ?? {}) as Record<string, string>
+}
+
+/**
  * Get count of extra columns for a foreign key.
  */
 function getExtraColumnsCount(fk: ForeignKeyConfig): number {
-  if (!fk.extra_columns) return 0
-  if (Array.isArray(fk.extra_columns)) return fk.extra_columns.length
-  if (typeof fk.extra_columns === 'object') return Object.keys(fk.extra_columns).length
-  return 0
+  return Object.keys(getExtraColumnsMapping(fk)).length
 }
 
 /**
  * Convert extra_columns to array format for editing.
  */
 function getExtraColumnsArray(fk: ForeignKeyConfig): Array<{ local: string; remote: string }> {
-  if (!fk.extra_columns) return []
-
-  if (Array.isArray(fk.extra_columns)) {
-    // If it's an array of strings, assume they map to themselves
-    return fk.extra_columns.map((col) => ({ local: col, remote: col }))
-  }
-
-  if (typeof fk.extra_columns === 'object' && fk.extra_columns !== null) {
-    // Convert object to array of { local, remote } pairs
-    return Object.entries(fk.extra_columns).map(([local, remote]) => ({
-      local,
-      remote: remote as string,
-    }))
-  }
-
-  return []
+  return Object.entries(getExtraColumnsMapping(fk)).map(([local, remote]) => ({ local, remote }))
 }
 
 /**
@@ -676,14 +672,10 @@ function addExtraColumn(fkIndex: number) {
   const fk = foreignKeys.value[fkIndex]
   if (!fk) return
 
-  // Initialize as object if not exists
-  if (!fk.extra_columns || typeof fk.extra_columns !== 'object' || Array.isArray(fk.extra_columns)) {
-    fk.extra_columns = {}
-  }
-
   // Add new empty entry
-  const newKey = `column_${Object.keys(fk.extra_columns).length + 1}`
-  fk.extra_columns[newKey] = ''
+  const extraColumns = { ...getExtraColumnsMapping(fk) }
+  extraColumns[`column_${Object.keys(extraColumns).length + 1}`] = ''
+  fk.extra_columns = extraColumns
 }
 
 /**
@@ -693,30 +685,20 @@ function updateExtraColumn(fkIndex: number, colIndex: number, localName: string,
   const fk = foreignKeys.value[fkIndex]
   if (!fk) return
 
-  // Ensure extra_columns is an object
-  if (!fk.extra_columns || typeof fk.extra_columns !== 'object' || Array.isArray(fk.extra_columns)) {
-    fk.extra_columns = {}
+  const extraColumns = { ...getExtraColumnsMapping(fk) }
+  const oldKey = Object.keys(extraColumns)[colIndex]
+  if (oldKey === undefined) return
+
+  // If local name changed, remove old key and add new one
+  if (oldKey !== localName) {
+    delete extraColumns[oldKey]
   }
 
-  // Get current entries
-  const entries = Object.entries(fk.extra_columns)
-
-  if (colIndex >= 0 && colIndex < entries.length) {
-    const entry = entries[colIndex]
-    if (!entry) return
-
-    const [oldKey] = entry
-
-    // If local name changed, remove old key and add new one
-    if (oldKey !== localName) {
-      delete fk.extra_columns[oldKey]
-    }
-
-    // Set new/updated mapping
-    if (localName && remoteName) {
-      fk.extra_columns[localName] = remoteName
-    }
+  // Set new/updated mapping
+  if (localName && remoteName) {
+    extraColumns[localName] = remoteName
   }
+  fk.extra_columns = extraColumns
 }
 
 /**
@@ -726,22 +708,12 @@ function removeExtraColumn(fkIndex: number, colIndex: number) {
   const fk = foreignKeys.value[fkIndex]
   if (!fk) return
 
-  if (!fk.extra_columns || typeof fk.extra_columns !== 'object' || Array.isArray(fk.extra_columns)) return
+  const extraColumns = { ...getExtraColumnsMapping(fk) }
+  const key = Object.keys(extraColumns)[colIndex]
+  if (key === undefined) return
 
-  const entries = Object.entries(fk.extra_columns)
-
-  if (colIndex >= 0 && colIndex < entries.length) {
-    const entry = entries[colIndex]
-    if (!entry) return
-
-    const [key] = entry
-    delete fk.extra_columns[key]
-
-    // Clean up if empty
-    if (Object.keys(fk.extra_columns).length === 0) {
-      fk.extra_columns = undefined
-    }
-  }
+  delete extraColumns[key]
+  fk.extra_columns = Object.keys(extraColumns).length > 0 ? extraColumns : undefined
 }
 
 // Emit changes
