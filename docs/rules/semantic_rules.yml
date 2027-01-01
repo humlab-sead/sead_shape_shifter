@@ -2094,7 +2094,7 @@ rules:
     message: "Each foreign key must define entity, local_keys, and remote_keys."
     fix: >-
       Add entity, local_keys, and remote_keys for each foreign key entry. A cross
-      join still requires empty local_keys and remote_keys lists.
+      join needs only entity.
     confidence: high
     source:
       - kind: specification
@@ -2156,7 +2156,6 @@ rules:
     message: "Cross joins must not specify local_keys or remote_keys."
     fix: >-
       Remove local_keys and remote_keys (or set both to empty lists) for cross joins.
-      The keys fields must still exist as empty lists for structural validation.
     confidence: high
     source:
       - kind: specification

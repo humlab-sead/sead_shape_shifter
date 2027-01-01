@@ -857,8 +857,10 @@ class ForeignKeySpecification(ProjectSpecification):
 
             self._validate_fk_fields(entity_name=entity_name, fk_index=idx, fk=fk, fk_id=fk_id)
 
-            self.check_fields(entity_name, ["entity", "local_keys", "remote_keys"], "exists/E", target_cfg=fk, message=fk_id)
-            self.check_fields(entity_name, ["local_keys", "remote_keys"], "is_string_list/E", target_cfg=fk, message=fk_id)
+            self.check_fields(entity_name, ["entity"], "exists/E", target_cfg=fk, message=fk_id)
+            if fk.get("how") != "cross":  # a cross join pairs every row with every parent row and has no keys
+                self.check_fields(entity_name, ["local_keys", "remote_keys"], "exists/E", target_cfg=fk, message=fk_id)
+                self.check_fields(entity_name, ["local_keys", "remote_keys"], "is_string_list/E", target_cfg=fk, message=fk_id)
 
             if fk.get("how") is not None:
                 self.check_fields(
@@ -1897,7 +1899,7 @@ class ForeignKeyColumnsSpecification(ProjectSpecification):
             local_keys: list[str] | str | None = fk_cfg.get("local_keys")
             remote_entity: str | None = fk_cfg.get("entity")
 
-            if not local_keys:
+            if not local_keys and fk_cfg.get("how") != "cross":
                 self.add_error(
                     "Foreign key configuration is missing 'local_keys'",
                     entity=entity_name,
@@ -1906,7 +1908,7 @@ class ForeignKeyColumnsSpecification(ProjectSpecification):
                 continue
 
             # Check that local_keys exist in columns available at this FK's processing time
-            missing_local_keys: set[str] = set(local_keys) - available_columns
+            missing_local_keys: set[str] = set(local_keys or []) - available_columns
             if missing_local_keys:
                 self.add_error(
                     f"Foreign key to '{remote_entity}' references missing local_keys: {missing_local_keys}. "
