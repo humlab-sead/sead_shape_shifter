@@ -124,7 +124,7 @@ This row declares `system_id = 1`, `method_id = 53`, and `name = Sampling` (see 
 - `drop_duplicates` accepts a boolean, a list of column names, a directive, or a mapping with `columns`. A mapping may also include `check_functional_dependency` and `strict_functional_dependency`.
 - `drop_empty_rows` accepts a boolean, a list of columns, or a mapping from columns to values considered empty. A missing named column currently warns and leaves rows unchanged.
 - `replacements` maps column names to a value mapping, a legacy blank-and-forward-fill form, or an ordered list of rule mappings. Do not mix forms for one column. Inspect `src/transforms/replace.py` before changing replacement rules.
-- Filters are a list of mappings. The registered `exists_in` filter needs `column` and `other_entity`; `other_column` defaults to the local column. A `query` filter is also available; inspect its expression before rewriting it.
+- Filters are a list of mappings. An unknown filter `type` or `stage` is a validation error. The registered `exists_in` filter needs `column` and `other_entity`; `other_column` defaults to the local column. A `query` filter is also available; inspect its expression before rewriting it.
 
 ## Directives, materialization, and mapping state
 

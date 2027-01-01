@@ -1184,7 +1184,7 @@ filters:
 
 Common causes are a wrong column name, a column that does not exist at that stage, a missing `na=False`, and an `exists_in` filter without `column` or `other_entity`.
 
-Validation tests each `query` on an empty table with the columns of its stage. It finds wrong syntax and unknown columns, but not a missing `na=False`. It does not check columns when the entity has no list of `columns`. An unknown filter `type` or `stage` stops the run.
+Validation tests each `query` on an empty table with the columns of its stage. It finds wrong syntax and unknown columns, but not a missing `na=False`. It does not check columns when the entity has no list of `columns`. An unknown filter `type` or `stage` is a validation error, and it stops the run.
 
 ## Dependencies Between Entities (`depends_on`)
 

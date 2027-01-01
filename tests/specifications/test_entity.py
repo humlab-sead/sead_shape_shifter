@@ -2094,6 +2094,17 @@ class TestFilterSpecification:
         assert result is True
         assert len(spec.errors) == 0
 
+    @pytest.mark.parametrize("filter_type", ["nope", ["query"]])
+    def test_unknown_filter_type_is_reported(self, project_cfg, filter_type):
+        """An unknown filter type gives an error on the filter instead of stopping validation."""
+        spec = FilterSpecification(project_cfg)
+        project_cfg["entities"]["measurement"]["filters"] = [{"type": filter_type}]
+
+        assert spec.is_satisfied_by(entity_name="measurement") is False
+        assert len(spec.errors) == 1
+        assert "unknown filter type" in spec.errors[0].message
+        assert spec.errors[0].field == "filters[0].type"
+
     def test_invalid_filter_stage(self, project_cfg):
         spec = FilterSpecification(project_cfg)
         project_cfg["entities"]["measurement"]["filters"] = [{"type": "query", "stage": "postprocess", "query": "value > 0"}]
