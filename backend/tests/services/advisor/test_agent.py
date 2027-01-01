@@ -4,17 +4,19 @@ import json
 import os
 from collections.abc import Callable
 from typing import Any
+from unittest.mock import MagicMock
 
 import httpx2
 import pytest
 from pydantic import SecretStr
+from pydantic_ai import RunContext
 from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from backend.app.core.config import settings
 from backend.app.services.advisor.agent import build_agent, build_model
-from backend.app.services.advisor.tools import AdvisorDeps
+from backend.app.services.advisor.tools import AdvisorDeps, Tools, ToolsRegistry
 
 HOST = "model.test"
 
@@ -160,6 +162,29 @@ async def test_agent_offers_tools_without_a_project_argument() -> None:
         "run_checks": ["check", "entity_name", "full_data"],
     }
     assert "tool results" in (offered[0].instructions or "")
+
+
+@pytest.mark.asyncio
+async def test_agent_offers_each_registered_tool(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Registering a tool is enough to offer it. The order is fixed, so that each request lists the tools alike."""
+    monkeypatch.setattr(ToolsRegistry, "items", dict(Tools.items))
+    offered: list[AgentInfo] = []
+
+    @Tools.register()
+    async def count_entities(_ctx: RunContext[AdvisorDeps]) -> str:
+        """Count the entities in the project."""
+        return "3"
+
+    def respond(_messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        offered.append(info)
+        return ModelResponse(parts=[TextPart("done")])
+
+    await build_agent(FunctionModel(respond)).run("question", deps=make_deps())
+
+    tools = offered[0].function_tools
+    assert [tool.name for tool in tools] == ["project_overview", "read_entity", "run_checks", "count_entities"]
+    assert tools[-1].description == "Count the entities in the project."
+    assert await count_entities(MagicMock()) == "3"
 
 
 @pytest.mark.asyncio

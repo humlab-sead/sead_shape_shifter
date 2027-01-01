@@ -1,12 +1,12 @@
 """Read-only tools that the Advisor's model can call.
 
 The application chooses the project, so no tool has a project argument. Every result goes through
-`prepare_for_model`.
+`prepare_for_model`. The agent offers the functions that are registered with `@Tools.register()`.
 """
 
-from collections.abc import Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar
 
 from loguru import logger
 from pydantic_ai import ModelRetry, RunContext
@@ -26,6 +26,7 @@ from backend.app.services.dependency_service import DependencyGraph, get_depende
 from backend.app.services.project_service import get_project_service
 from backend.app.services.validation_service import get_validation_service
 from src.model import TableConfig
+from src.utility import Registry
 
 MAX_FIXED_ROWS = 20
 MAX_ISSUES = 50
@@ -58,6 +59,27 @@ class AdvisorDeps:
             self.sources.append(source)
 
 
+ToolFunction = TypeVar("ToolFunction", bound=Callable[..., Awaitable[str]])
+
+
+class ToolsRegistry(Registry[Callable[..., Awaitable[str]]]):
+    """Registry for the tools that the Advisor's model can call, in the order they are offered.
+
+    Register a tool without a key. The model sees the function's name, which is also the default key.
+    """
+
+    items: dict[str, Callable[..., Awaitable[str]]] = {}
+
+    @classmethod
+    def register(cls, **args: Any) -> Callable[[ToolFunction], ToolFunction]:
+        """Register a tool. Keeps the function's type, so that direct calls to the tool are type-checked."""
+        return super().register(**args)
+
+
+Tools: ToolsRegistry = ToolsRegistry()  # pylint: disable=invalid-name
+
+
+@Tools.register()
 async def project_overview(ctx: RunContext[AdvisorDeps]) -> str:
     """Read an overview of the project: its entities, how they depend on each other, and its target model.
 
@@ -70,6 +92,7 @@ async def project_overview(ctx: RunContext[AdvisorDeps]) -> str:
     return text
 
 
+@Tools.register()
 async def read_entity(ctx: RunContext[AdvisorDeps], entity_name: str) -> str:
     """Read the saved configuration of one entity in the project.
 
@@ -102,6 +125,7 @@ async def read_entity(ctx: RunContext[AdvisorDeps], entity_name: str) -> str:
     return text
 
 
+@Tools.register()
 async def run_checks(
     ctx: RunContext[AdvisorDeps],
     check: Literal["structural", "target_model", "data"],
