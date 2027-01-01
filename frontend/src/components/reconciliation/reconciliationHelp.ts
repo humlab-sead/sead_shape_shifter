@@ -49,7 +49,7 @@ export const reconciliationHelp: ReconciliationHelpContent = {
     'The To review filter is selected when the view opens. It leaves out rows saved as accepted or rejected that have nothing staged. A group is left out or listed as a whole.',
     'Accept, New and Reject stage a decision. Nothing is written to the catalog until you select Save.',
     'Accepting a candidate does not change the active ID until you use Export to Mapping. Manual links are saved directly and are not checked against SEAD.',
-    'Shortcuts: Alt+Right and Alt+Left move between rows, Alt+Down skips, Alt+Enter accepts the selected record, and Alt+Backspace opens New. Typing never triggers a decision.',
+    'The Alt shortcuts do nothing while you type in a field, so typing never triggers a decision.',
     'For classifier entities, rows that mean the same record can be selected and grouped under one parent row. They take its decision.',
     'A New group inserts one row; every grouped label is bound to its ID.',
     'New curated values affect only an approved change-request insert, not normalized rows or identity keys.',

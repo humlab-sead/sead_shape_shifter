@@ -67,12 +67,14 @@ export function useDataValidation() {
    *
    * @param validators Selectable data checks to run. Omit to run every selectable
    *   check; an empty array runs none of them. Foreign-key checks always run.
+   * @param sampleSize Largest number of rows read for each entity in sample mode.
    */
   async function validateData(
     projectName: string,
     entityNames?: string[],
     validationMode: 'sample' | 'complete' = 'complete',
-    validators?: string[]
+    validators?: string[],
+    sampleSize?: number
   ): Promise<ValidationResult> {
     loading.value = true
     error.value = null
@@ -80,15 +82,17 @@ export function useDataValidation() {
 
     try {
       const params: Record<string, string> = { validation_mode: validationMode }
-      if (entityNames && entityNames.length > 0) {
-        params.entity_names = entityNames.join(',')
-      }
       if (validators !== undefined) {
         // An empty value is meaningful: it means none of the selectable checks run.
         params.validators = validators.join(',')
       }
+      if (sampleSize !== undefined) {
+        params.sample_size = String(sampleSize)
+      }
 
-      const response = await apiClient.post<ValidationResult>(`/projects/${projectName}/validate/data`, null, {
+      // The endpoint reads the entity names from the request body. No body means all entities.
+      const body = entityNames && entityNames.length > 0 ? entityNames : null
+      const response = await apiClient.post<ValidationResult>(`/projects/${projectName}/validate/data`, body, {
         params,
       })
 

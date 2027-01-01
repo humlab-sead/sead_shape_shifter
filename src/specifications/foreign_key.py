@@ -127,25 +127,29 @@ class ForeignKeyConfigSpecification(Specification):
 
 
 class ForeignKeyRemotePublicIdSpecification(ProjectSpecification):
-    """Warn when a foreign key joins on a remote ``public_id`` that carries no values.
+    """Warn when a foreign key uses the parent's ``public_id`` as its remote key.
 
-    A child foreign key stores the parent's ``system_id`` values; the parent's
-    ``public_id`` only names the child column. Configuring ``remote_keys`` as the
-    parent's ``public_id`` is therefore a mistake whenever that ``public_id`` has
-    no value source: the join silently matches nothing.
+    A child foreign key stores the parent's ``system_id`` values. The parent's
+    ``public_id`` names the child column, and linking renames the parent's
+    ``system_id`` to that name before the join. A remote key that equals the
+    ``public_id`` is therefore never compared with the parent's public IDs.
+    One of three warnings tells what happens instead:
 
-    The rule fires only when a remote key equals the remote ``public_id`` **and**
-    that ``public_id`` has no value source:
+    - ``FK_REMOTE_PUBLIC_ID_EMPTY``: the ``public_id`` has no values.
+    - ``FK_PUBLIC_ID_LINK_SKIPPED``: the local key has the same name, so the child
+      already has the foreign key column. The link is skipped and the child keeps
+      its own values.
+    - ``FK_REMOTE_PUBLIC_ID_JOIN``: the local key has another name, so its values are
+      compared with the parent's ``system_id``.
 
-    - Fixed entity: the ``public_id`` column is all-null in ``values`` (and the
-      entity is not filled by ``append``). A fixed entity whose ``public_id`` is a
-      populated data column (for example ``master_dataset.master_set_id``) is left
-      alone.
-    - Other entities: the ``public_id`` is not a declared ``columns``/``extra_columns``
-      field and no committed mapping sidecar populates it.
+    A ``public_id`` has values in these cases:
 
-    Severity is ``warning`` because the link is skipped rather than corrupting data,
-    matching ``FK_REMOTE_EMPTY`` and ``FK_DATA_INTEGRITY``.
+    - Fixed entity: at least one row in ``values`` has a public ID, or the entity has ``append``.
+    - Other entities: the ``public_id`` is a declared ``columns``/``extra_columns``
+      field, or a committed mapping sidecar fills it.
+
+    Severity is ``warning`` because such a link can give the right rows, when the
+    local values are ``system_id`` values or happen to equal them.
     """
 
     def __init__(self, project_cfg: dict[str, Any], mapping_catalog: "MappingCatalog | None" = None) -> None:
@@ -153,7 +157,7 @@ class ForeignKeyRemotePublicIdSpecification(ProjectSpecification):
         self._mapping_catalog: MappingCatalog | None = mapping_catalog
 
     def is_satisfied_by(self, **kwargs) -> bool:
-        """Check every foreign key for a join on an unpopulated remote public_id."""
+        """Check every foreign key for a remote key that is the parent's public_id."""
         self.clear()
 
         entities_cfg: dict[str, dict[str, Any]] = self.project_cfg.get("entities", {}) or {}
@@ -164,7 +168,7 @@ class ForeignKeyRemotePublicIdSpecification(ProjectSpecification):
         return not self.has_errors()
 
     def _check_foreign_key(self, *, entity_name: str, fk_cfg: Any) -> None:
-        """Add a warning when one foreign key joins on an unpopulated remote public_id."""
+        """Add a warning when one foreign key uses the parent's public_id as its remote key."""
         if not isinstance(fk_cfg, dict) or fk_cfg.get("how") == "cross":
             return
 
@@ -182,6 +186,7 @@ class ForeignKeyRemotePublicIdSpecification(ProjectSpecification):
             return
 
         if self._public_id_has_value_source(remote_cfg):
+            self._warn_about_populated_public_id(entity_name=entity_name, fk_cfg=fk_cfg, remote_cfg=remote_cfg)
             return
 
         self.add_warning(
@@ -192,6 +197,35 @@ class ForeignKeyRemotePublicIdSpecification(ProjectSpecification):
             entity=entity_name,
             field="foreign_keys[].remote_keys",
             code="FK_REMOTE_PUBLIC_ID_EMPTY",
+        )
+
+    def _warn_about_populated_public_id(self, *, entity_name: str, fk_cfg: dict[str, Any], remote_cfg: TableConfig) -> None:
+        """Add the warning that tells how a remote key with public IDs is handled."""
+        remote_entity: str = remote_cfg.entity_name
+        public_id: str = remote_cfg.public_id
+        system_id: str = remote_cfg.system_id
+
+        if public_id in (fk_cfg.get("local_keys") or []):
+            self.add_warning(
+                f"{entity_name} -> {remote_entity}: the link is skipped because the local key '{public_id}' has the same name "
+                f"as the remote entity's 'public_id'. '{entity_name}.{public_id}' keeps its own values, but a foreign key "
+                f"must store '{remote_entity}.{system_id}' values. To link on public IDs, give the column another name in "
+                f"both entities and join on that name. To pass existing target IDs on without a link, replace the foreign key "
+                f"with 'foreign_key_value_sources'.",
+                entity=entity_name,
+                field="foreign_keys[].local_keys",
+                code="FK_PUBLIC_ID_LINK_SKIPPED",
+            )
+            return
+
+        self.add_warning(
+            f"{entity_name} -> {remote_entity}: remote key '{public_id}' is the remote entity's 'public_id', "
+            f"but the join compares the local values with '{remote_entity}.{system_id}'. Public IDs match the wrong rows or none. "
+            f"If the local values are '{system_id}' values, join on '{remote_entity}.{system_id}'. If they are public IDs, "
+            f"copy '{public_id}' to a column with another name in '{remote_entity}' and join on that column.",
+            entity=entity_name,
+            field="foreign_keys[].remote_keys",
+            code="FK_REMOTE_PUBLIC_ID_JOIN",
         )
 
     def _public_id_has_value_source(self, remote_cfg: TableConfig) -> bool:

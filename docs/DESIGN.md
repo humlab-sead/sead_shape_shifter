@@ -153,7 +153,7 @@ Backend: POST /api/v1/validate → ValidationService
   │   └─ Functional dependencies
   └─ Data validation (optional)
       ├─ complete (default): one full normalization, aborts when any entity cannot be produced
-      ├─ sample: preview fetch per entity (up to 1000 rows); link troubleshooting is turned
+      ├─ sample: preview fetch per entity (up to sample_size rows, default 1000); link troubleshooting is turned
       │            off for these results because a truncated frame cannot confirm a match
       └─ single_pass: one full normalization, reports each entity that cannot be
           produced and skips only its dependents
@@ -188,19 +188,24 @@ Store via Dispatcher (Excel / CSV / database)
 Frontend: Show completion status
 ```
 
-### Project save  →  [sequence diagram](DIAGRAMS.md#19-project-save--sequence)
+### Project save
+
+There is no endpoint that saves a whole project from the forms. Each editor saves its own part, so an open page cannot overwrite the other parts with an older copy.
 
 ```
-User saves
+User saves in an editor
   ↓
-Backend: PUT /api/v1/projects/{name}
-  ├─ Check session version (optimistic concurrency)
-  ├─ [CONFLICT] Return 409 → user must refresh
-  ├─ ProjectMapper.to_core_dict()  ←  preserve @directives, ${ENV_VARS}
-  ├─ Write timestamped backup to BACKUPS_DIR
-  └─ Write project YAML to PROJECTS_DIR
+Backend: one endpoint for each part
+  ├─ Entity        → compares the entity's ETag; [CONFLICT] returns 409 → user must refresh
+  ├─ Metadata      → replaces the metadata section
+  ├─ Data sources  → replaces the options section
+  └─ YAML tab      → replaces the project file or the local target model file; the request also has
+                     the text that was loaded, and [CONFLICT] returns 409 if the file differs from it
   ↓
-Frontend: Project saved
+Backend: Write a timestamped backup, then the project YAML
+  (@directives and ${ENV_VARS} are kept as written)
+  ↓
+Frontend: Show that the part is saved
 ```
 
 ---
@@ -381,9 +386,9 @@ Data loaders are async (database I/O). Backend services mix sync and async; chec
 
 ## Known Limitations and Technical Debt
 
-- **Concurrent write protection is only partial**: per-project locks and ETag/version checks reduce lost updates, but not every project write path is conditional yet, so last-write-wins conflicts can still happen in edge cases.
+- **Concurrent write protection is only partial**: entity saves and the YAML tab refuse to overwrite a newer change. Metadata and data source saves do not check, so the last of two saves wins.
 - **No streaming or incremental processing**: the full entity DataFrame is materialized in memory before any downstream step runs.
-- **Data validation samples preview rows by default**: run the complete mode when you need full-data checks.
+- **Sample data validation reads a limited number of rows**: run the complete mode, which is the default, when you need full-data checks.
 - **No automated cleanup of output and backup directories**: these grow until operators prune them manually.
 - **Remote CORS origins require deployment configuration**: set `SHAPE_SHIFTER_ALLOWED_ORIGINS` for a deployed frontend and do not enable broad wildcard patterns.
 - **FK suggestions are disabled by default** (`SHAPE_SHIFTER_ENABLE_FK_SUGGESTIONS=false`): enable this only when you want the suggestion service to run.

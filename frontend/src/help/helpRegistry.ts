@@ -48,10 +48,6 @@ export const HELP_TOPICS: Record<string, HelpTopic> = {
     title: 'Project Management',
     description: 'Manage your data transformation projects.',
     tips: ['Click a project to open it', 'Use the search bar to filter projects', 'Projects are stored as YAML files'],
-    shortcuts: [
-      { keys: 'Ctrl+N', action: 'New Project' },
-      { keys: 'Ctrl+S', action: 'Save Changes' },
-    ],
   },
   'project-detail-dependencies': {
     title: 'Dependency Graph',
@@ -92,10 +88,7 @@ export const HELP_TOPICS: Record<string, HelpTopic> = {
       'Fixed entities can be edited as grid values, and some entities may load values from external storage instead of inline YAML.',
       'Materialized badges indicate cached entity data; materialize or unmaterialize from the editor when you need to freeze or refresh derived output.',
     ],
-    shortcuts: [
-      { keys: 'Esc', action: 'Close the entity editor' },
-      { keys: 'Ctrl+Shift+P', action: 'Toggle split preview view in the entity editor' },
-    ],
+    shortcuts: [{ keys: 'Ctrl+Shift+P', action: 'Toggle split preview view in the entity editor' }],
   },
   'project-detail-validation': {
     title: 'Validation',
@@ -112,6 +105,13 @@ export const HELP_TOPICS: Record<string, HelpTopic> = {
     description: reconciliationHelp.description,
     tips: reconciliationHelp.quickTips,
     rowActions: reconciliationHelp.rowActions.filter((action) => action.icon),
+    shortcuts: [
+      { keys: 'Alt+Right', action: 'Go to the next row' },
+      { keys: 'Alt+Left', action: 'Go to the previous row' },
+      { keys: 'Alt+Down', action: 'Skip to the next row' },
+      { keys: 'Alt+Enter', action: 'Accept the selected record' },
+      { keys: 'Alt+Backspace', action: 'Open New' },
+    ],
   },
   'project-detail-dispatch': dispatchHelp,
   'project-detail-data-sources': {
@@ -148,6 +148,7 @@ export const HELP_TOPICS: Record<string, HelpTopic> = {
       'Use this to debug query issues',
       'Check column names and data',
     ],
+    shortcuts: [{ keys: 'Ctrl/Cmd+Enter', action: 'Run the query' }],
   },
   'whats-new': {
     title: "What's New",

@@ -497,7 +497,7 @@ class TestIdentityKeyHint:
 
 
 class TestForeignKeyRemotePublicIdSpecification:
-    """Tests for the structural warning on joins against an unpopulated remote public_id."""
+    """Tests for the structural warnings on joins against a remote public_id."""
 
     @staticmethod
     def _project_cfg(*, remote_cfg: dict, remote_keys: list[str], how: str = "left") -> dict:
@@ -527,15 +527,15 @@ class TestForeignKeyRemotePublicIdSpecification:
         )
         assert self._warning_codes(project_cfg) == ["FK_REMOTE_PUBLIC_ID_EMPTY"]
 
-    def test_fixed_populated_public_id_no_warning(self):
-        """A fixed remote whose public_id carries values is left alone."""
+    def test_fixed_populated_public_id_warns(self):
+        """A fixed remote whose public_id carries values warns that the join compares system_id."""
         project_cfg = self._project_cfg(
             remote_cfg={"type": "fixed", "public_id": "site_id", "keys": ["name"], "columns": ["name"], "values": [[1, 100, "foo"]]},
             remote_keys=["site_id"],
         )
-        assert self._warning_codes(project_cfg) == []
+        assert self._warning_codes(project_cfg) == ["FK_REMOTE_PUBLIC_ID_JOIN"]
 
-    def test_fixed_with_append_no_warning(self):
+    def test_fixed_with_append_warns(self):
         """A fixed remote filled by append is assumed to populate the public_id."""
         project_cfg = self._project_cfg(
             remote_cfg={
@@ -548,7 +548,7 @@ class TestForeignKeyRemotePublicIdSpecification:
             },
             remote_keys=["site_id"],
         )
-        assert self._warning_codes(project_cfg) == []
+        assert self._warning_codes(project_cfg) == ["FK_REMOTE_PUBLIC_ID_JOIN"]
 
     def test_sql_public_id_not_a_column_warns(self):
         """A sql remote whose public_id is not a declared column warns when joined on."""
@@ -558,23 +558,38 @@ class TestForeignKeyRemotePublicIdSpecification:
         )
         assert self._warning_codes(project_cfg) == ["FK_REMOTE_PUBLIC_ID_EMPTY"]
 
-    def test_sql_public_id_as_column_no_warning(self):
-        """A sql remote that selects its public_id as a column is left alone."""
+    def test_sql_public_id_as_column_warns(self):
+        """A sql remote that selects its public_id as a column warns that the join compares system_id."""
         project_cfg = self._project_cfg(
             remote_cfg={"type": "sql", "public_id": "site_id", "keys": ["name"], "columns": ["site_id", "name"], "query": "select 1"},
             remote_keys=["site_id"],
         )
-        assert self._warning_codes(project_cfg) == []
+        assert self._warning_codes(project_cfg) == ["FK_REMOTE_PUBLIC_ID_JOIN"]
 
-    def test_committed_sidecar_suppresses_warning(self):
-        """A committed mapping sidecar that populates the public_id suppresses the warning."""
+    def test_committed_sidecar_counts_as_values(self):
+        """A committed mapping sidecar populates the public_id, so the join is reported as comparing system_id."""
         project_cfg = self._project_cfg(
             remote_cfg={"type": "sql", "public_id": "site_id", "keys": ["name"], "columns": ["name"], "query": "select 1"},
             remote_keys=["site_id"],
         )
         catalog = MagicMock()
         catalog.committed_links_by_entity.return_value = {"site_id": MagicMock()}
-        assert self._warning_codes(project_cfg, mapping_catalog=catalog) == []
+        assert self._warning_codes(project_cfg, mapping_catalog=catalog) == ["FK_REMOTE_PUBLIC_ID_JOIN"]
+
+    def test_same_named_local_column_warns_that_link_is_skipped(self):
+        """A child column named like the parent's public_id keeps its own values, because the link is skipped."""
+        project_cfg = self._project_cfg(
+            remote_cfg={"type": "sql", "public_id": "site_id", "keys": ["name"], "columns": ["site_id", "name"], "query": "select 1"},
+            remote_keys=["site_id"],
+        )
+        project_cfg["entities"]["child"]["columns"] = ["site_id"]
+        project_cfg["entities"]["child"]["foreign_keys"][0]["local_keys"] = ["site_id"]
+        spec = ForeignKeyRemotePublicIdSpecification(project_cfg)
+        spec.is_satisfied_by()
+
+        assert [issue.code for issue in spec.warnings] == ["FK_PUBLIC_ID_LINK_SKIPPED"]
+        assert "'child.site_id' keeps its own values" in spec.warnings[0].message
+        assert "'foreign_key_value_sources'" in spec.warnings[0].message
 
     def test_cross_join_skipped(self):
         """A cross join carries no remote keys to check and is skipped."""

@@ -18,6 +18,7 @@ from src.specifications.entity import (
     FilterSpecification,
     FixedEntityFieldsSpecification,
     FixedEntitySystemIdSpecification,
+    ForeignKeyColumnsSpecification,
     ForeignKeySpecification,
     NonFixedIdentityColumnsSpecification,
     NullableKeysSpecification,
@@ -2029,6 +2030,16 @@ class TestAppendSpecification:
 
         assert result is False
 
+    @pytest.mark.parametrize(("append_mode", "warned_fields"), [("distinct", ["append_mode"]), ("all", [])])
+    def test_append_mode_distinct_gives_a_warning(self, append_mode, warned_fields):
+        """The mode 'distinct' removes no rows, so it is reported together with the setting that does."""
+        append = [{"type": "fixed", "values": [["a"]]}]
+        spec = AppendSpecification({"entities": {"site": {"columns": ["value"], "append": append, "append_mode": append_mode}}})
+
+        assert spec.is_satisfied_by(entity_name="site") is True
+        assert [issue.field for issue in spec.warnings] == warned_fields
+        assert all("use 'drop_duplicates'" in issue.message for issue in spec.warnings)
+
     def test_source_append_match_by_name_rejects_missing_payload_columns(self, project_cfg):
         """Name-based source append should fail when payload columns do not match."""
         spec = AppendSpecification(project_cfg)
@@ -2093,6 +2104,17 @@ class TestFilterSpecification:
 
         assert result is True
         assert len(spec.errors) == 0
+
+    @pytest.mark.parametrize("filter_type", ["nope", ["query"]])
+    def test_unknown_filter_type_is_reported(self, project_cfg, filter_type):
+        """An unknown filter type gives an error on the filter instead of stopping validation."""
+        spec = FilterSpecification(project_cfg)
+        project_cfg["entities"]["measurement"]["filters"] = [{"type": filter_type}]
+
+        assert spec.is_satisfied_by(entity_name="measurement") is False
+        assert len(spec.errors) == 1
+        assert "unknown filter type" in spec.errors[0].message
+        assert spec.errors[0].field == "filters[0].type"
 
     def test_invalid_filter_stage(self, project_cfg):
         spec = FilterSpecification(project_cfg)
@@ -2509,3 +2531,49 @@ class TestTableConfigNullableKeys:
 
     def test_fixed_entity_gives_an_empty_list(self):
         assert self._table(type="fixed", values=[], nullable_keys=["b"]).nullable_keys == []
+
+
+class TestCrossJoinForeignKey:
+    """A cross join pairs every row with every parent row, so it has no join keys."""
+
+    @staticmethod
+    def _project_cfg(**fk_settings) -> dict[str, Any]:
+        """Build a project where ``sample`` has one cross join and one link that uses its result."""
+        return {
+            "entities": {
+                "method": {"type": "sql", "public_id": "method_id", "keys": ["method_name"], "columns": ["method_name"]},
+                "method_note": {"type": "sql", "public_id": "method_note_id", "keys": ["method_id"], "columns": ["method_id"]},
+                "sample": {
+                    "type": "sql",
+                    "public_id": "sample_id",
+                    "keys": ["sample_name"],
+                    "columns": ["sample_name"],
+                    "foreign_keys": [
+                        {"entity": "method", "how": "cross", **fk_settings},
+                        {"entity": "method_note", "local_keys": ["method_id"], "remote_keys": ["method_id"]},
+                    ],
+                },
+            }
+        }
+
+    @pytest.mark.parametrize("fk_settings", [{}, {"local_keys": [], "remote_keys": []}])
+    @pytest.mark.parametrize("specification", [ForeignKeySpecification, ForeignKeyColumnsSpecification])
+    def test_cross_join_without_keys_is_valid(self, specification, fk_settings):
+        """No keys are required, and later links can use the column that the cross join adds."""
+        spec = specification(self._project_cfg(**fk_settings))
+
+        assert spec.is_satisfied_by(entity_name="sample") is True, [issue.message for issue in spec.errors]
+
+    def test_cross_join_with_keys_is_rejected(self):
+        """Join keys on a cross join are reported, because the join would ignore them."""
+        spec = ForeignKeySpecification(self._project_cfg(local_keys=["sample_name"], remote_keys=["method_name"]))
+
+        assert spec.is_satisfied_by(entity_name="sample") is False
+        assert all("'cross' join should not specify" in issue.message for issue in spec.errors)
+
+    def test_cross_join_without_target_entity_is_rejected(self):
+        """The target entity is still required."""
+        cfg = self._project_cfg()
+        del cfg["entities"]["sample"]["foreign_keys"][0]["entity"]
+
+        assert ForeignKeySpecification(cfg).is_satisfied_by(entity_name="sample") is False

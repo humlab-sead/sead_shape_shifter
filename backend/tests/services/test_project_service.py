@@ -1102,45 +1102,6 @@ options:
         with pytest.raises(ResourceNotFoundError):
             service.activate_project("nonexistent")
 
-    # Version check tests
-
-    def test_save_with_version_check_success(self, service: ProjectService, sample_config: Project):
-        """Test save with matching version."""
-        mock_state = MagicMock()
-        mock_state.get_active_metadata.return_value = ProjectMetadata(
-            name="test",
-            description="Test",
-            version="1.0.0",
-            file_path="test.yml",
-            entity_count=0,
-            created_at=0,
-            modified_at=0,
-            is_valid=True,
-        )
-        service.state = mock_state
-
-        config = service.save_with_version_check(sample_config, "1.0.0", create_backup=False)
-        assert config.metadata
-        assert config.metadata.name == "test"
-
-    def test_save_with_version_check_conflict(self, service: ProjectService, sample_config: Project):
-        """Test save with version mismatch raises conflict error."""
-        mock_state = MagicMock()
-        mock_state.get_active_metadata.return_value = ProjectMetadata(
-            name="test",
-            description="Test",
-            version="2.0.0",
-            file_path="test.yml",
-            entity_count=0,
-            created_at=0,
-            modified_at=0,
-            is_valid=True,
-        )
-        service.state = mock_state
-
-        with pytest.raises(ResourceConflictError, match="modified by another user"):
-            service.save_with_version_check(sample_config, "1.0.0")
-
     # Roundtrip tests
 
     def test_roundtrip(self, simple_service: ProjectService, sample_config_file):

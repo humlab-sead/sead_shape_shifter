@@ -2,12 +2,11 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { AxiosError } from 'axios'
 import { api } from '@/api'
-import { useSessionStore } from '@/stores/session'
 import { useEntityStore } from '@/stores/entity'
 import { useValidationStore } from '@/stores/validation'
 import { getErrorMessage } from '@/utils/errors'
 import type { Project, ProjectMetadata, ValidationResult } from '@/types'
-import type { ProjectCreateRequest, ProjectUpdateRequest, BackupInfo, MetadataUpdateRequest } from '@/api/projects'
+import type { ProjectCreateRequest, BackupInfo, MetadataUpdateRequest } from '@/api/projects'
 
 /**
  * Extract error message from axios error response
@@ -47,7 +46,6 @@ export const useProjectStore = defineStore('project', () => {
   const backups = ref<BackupInfo[]>([])
   const loading = ref(false)
   const error = ref<string | null>(null)
-  const hasUnsavedChanges = ref(false)
   // When the project list was last read from the server; null means it is not known to be fresh.
   const lastFetchedAt = ref<number | null>(null)
 
@@ -141,7 +139,6 @@ export const useProjectStore = defineStore('project', () => {
 
       // Activate project in backend (loads into ApplicationState)
       selectedProject.value = await api.projects.activate(name)
-      hasUnsavedChanges.value = false
       // logState('selectProject:after', { name })
       return selectedProject.value
     } catch (err) {
@@ -158,7 +155,6 @@ export const useProjectStore = defineStore('project', () => {
     try {
       // Force reload from disk (invalidates server-side cache)
       selectedProject.value = await api.projects.refresh(name)
-      hasUnsavedChanges.value = false
       return selectedProject.value
     } catch (err) {
       error.value = getErrorMessage(err)
@@ -188,42 +184,10 @@ export const useProjectStore = defineStore('project', () => {
       })
       markProjectsStale()
       selectedProject.value = project
-      hasUnsavedChanges.value = false
       // logState('createProject:after', { name: data.name })
       return project
     } catch (err) {
       error.value = err instanceof Error ? err.message : 'Failed to create project'
-      throw err
-    } finally {
-      loading.value = false
-    }
-  }
-
-  async function updateProject(name: string, data: ProjectUpdateRequest) {
-    loading.value = true
-    error.value = null
-    try {
-      const project = await api.projects.update(name, data)
-
-      // Update metadata in list
-      const index = projects.value.findIndex((c) => c.name === name)
-      if (index !== -1) {
-        projects.value[index] = {
-          name: project.metadata?.name ?? name,
-          entity_count: Object.keys(project.entities || {}).length,
-          file_path: project.metadata?.file_path,
-          created_at: project.metadata?.created_at,
-          modified_at: project.metadata?.modified_at,
-          is_valid: project.metadata?.is_valid,
-        }
-      }
-
-      markProjectsStale()
-      selectedProject.value = project
-      hasUnsavedChanges.value = false
-      return project
-    } catch (err) {
-      error.value = err instanceof Error ? err.message : 'Failed to update project'
       throw err
     } finally {
       loading.value = false
@@ -256,7 +220,6 @@ export const useProjectStore = defineStore('project', () => {
 
       markProjectsStale()
       selectedProject.value = project
-      hasUnsavedChanges.value = false
 
       return project
     } catch (err) {
@@ -347,83 +310,9 @@ export const useProjectStore = defineStore('project', () => {
         }
       }
 
-      hasUnsavedChanges.value = false
       return project
     } catch (err) {
       error.value = err instanceof Error ? err.message : 'Failed to restore backup'
-      throw err
-    } finally {
-      loading.value = false
-    }
-  }
-
-  function markAsChanged() {
-    hasUnsavedChanges.value = true
-
-    // Mark session as modified if active
-    const sessionStore = useSessionStore()
-    if (sessionStore.hasActiveSession) {
-      sessionStore.markModified()
-    }
-  }
-
-  /**
-   * Save current project (session-aware).
-   */
-  async function saveProject() {
-    if (!selectedProject.value?.metadata?.name) {
-      throw new Error('No project selected')
-    }
-
-    const sessionStore = useSessionStore()
-    const name = selectedProject.value.metadata.name
-
-    // Build update request
-    const updateData: ProjectUpdateRequest = {
-      entities: selectedProject.value.entities,
-      options: selectedProject.value.options || {},
-    }
-
-    // Include version if session active (optimistic locking)
-    if (sessionStore.hasActiveSession) {
-      ;(updateData as any).version = sessionStore.version
-    }
-
-    loading.value = true
-    error.value = null
-
-    try {
-      const project = await api.projects.update(name, updateData)
-
-      // Update metadata in list
-      const index = projects.value.findIndex((c) => c.name === name)
-      if (index !== -1 && project.metadata) {
-        projects.value[index] = {
-          name: project.metadata.name,
-          entity_count: project.metadata.entity_count,
-          file_path: project.metadata.file_path,
-          created_at: project.metadata.created_at,
-          modified_at: project.metadata.modified_at,
-          is_valid: project.metadata.is_valid,
-        }
-      }
-
-      selectedProject.value = project
-      hasUnsavedChanges.value = false
-
-      // Increment session version on successful save
-      if (sessionStore.hasActiveSession) {
-        sessionStore.incrementVersion()
-      }
-
-      return project
-    } catch (err: any) {
-      // Handle version conflict (409)
-      if (err?.response?.status === 409) {
-        error.value = 'Project was modified by another user. Please reload and merge changes.'
-      } else {
-        error.value = err instanceof Error ? err.message : 'Failed to save project'
-      }
       throw err
     } finally {
       loading.value = false
@@ -509,7 +398,6 @@ export const useProjectStore = defineStore('project', () => {
     backups.value = []
     loading.value = false
     error.value = null
-    hasUnsavedChanges.value = false
     lastFetchedAt.value = null
   }
 
@@ -521,7 +409,6 @@ export const useProjectStore = defineStore('project', () => {
     backups,
     loading,
     error,
-    hasUnsavedChanges,
     lastFetchedAt,
     // Getters
     currentProjectName,
@@ -536,7 +423,6 @@ export const useProjectStore = defineStore('project', () => {
     selectProject,
     refreshProject,
     createProject,
-    updateProject,
     updateMetadata,
     deleteProject,
     validateProject,
@@ -547,8 +433,6 @@ export const useProjectStore = defineStore('project', () => {
     getProjectDataSources,
     connectDataSource,
     disconnectDataSource,
-    saveProject,
-    markAsChanged,
     clearError,
     clearValidation,
     reset,

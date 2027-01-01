@@ -60,7 +60,7 @@ See the [proposal index](proposals/README.md) for proposal status groups and cur
 - **Develop:** [DEVELOPMENT.md](DEVELOPMENT.md), [DESIGN.md](DESIGN.md), and [TESTING.md](TESTING.md)
 - **Operate:** [OPERATIONS.md](OPERATIONS.md), [deployment/container/README.md](../deployment/container/README.md), and [deployment/container/DEPLOYMENT.md](../deployment/container/DEPLOYMENT.md)
 - **Understand requirements:** [REQUIREMENTS.md](REQUIREMENTS.md) and [GLOSSARY.md](GLOSSARY.md)
-- **Configure relationships:** [Foreign Key Constraints](CONFIGURATION_GUIDE.md#foreign-key-constraints) and [Append Project](CONFIGURATION_GUIDE.md#append-project-unionconcatenation)
+- **Configure relationships:** [Foreign Key Constraints](CONFIGURATION_GUIDE.md#foreign-key-constraints) and [Append Rows](CONFIGURATION_GUIDE.md#append-rows-append)
 - **Validate projects:** [Project Validation](CONFIGURATION_GUIDE.md#project-validation)
 
 Archived documents are retained for historical reference and may describe behavior that no longer exists. Use the active documents above for current behavior.

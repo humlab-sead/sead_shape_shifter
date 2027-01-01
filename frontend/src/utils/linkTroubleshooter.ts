@@ -11,7 +11,7 @@ const supportedJoinTypes = ['inner', 'left'] as const
 export const INTEGRITY_ISSUE_CODE = 'FK_DATA_INTEGRITY'
 
 export const SAMPLE_DATA_TROUBLESHOOT_REFUSAL =
-  'Link troubleshooting is turned off for sample data validation results. The troubleshooter replays the configured link on complete data, so it cannot confirm a warning raised from a sample of at most 1000 rows per entity. Run complete data validation to troubleshoot this link.'
+  'Link troubleshooting is turned off for sample data validation results. The troubleshooter replays the configured link on complete data, so it cannot confirm a warning raised from a sample of each entity. Run complete data validation to troubleshoot this link.'
 
 export function isLinkTroubleshootCandidate(message: ValidationError): boolean {
   const metadata = message.metadata
@@ -86,7 +86,7 @@ export function toIntegrityTroubleshootRequest(message: ValidationError): Integr
 /**
  * Check whether a validation result was produced from truncated sample data.
  *
- * Sample runs read at most 1000 rows per entity, so a missing parent value or a
+ * Sample runs read a limited number of rows per entity, so a missing parent value or a
  * changed row count can come from the truncation rather than from the data.
  */
 export function isSampleDataValidation(validationMode: DataValidationMode | null | undefined): boolean {

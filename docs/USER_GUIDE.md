@@ -1,336 +1,232 @@
 # Shape Shifter Project Editor — User Guide
 
----
+This guide explains how to work in the Shape Shifter web editor, from a source file to a finished export or delivery. YAML fields and their rules are in the [Configuration Guide](CONFIGURATION_GUIDE.md).
 
 # Table of Contents
 
-1. Introduction
-2. Quick Start
-3. Typical Workflow
-4. Projects and Workspace
-5. Working with Entities
-6. Entity Types
-7. Validation
-8. Reconciliation
-9. Execute and Export
-10. Dispatch
-11. Advanced Features
-12. YAML Editing
-13. Automation and CLI
-14. Troubleshooting
-15. FAQ
-16. Additional Documentation
-
----
+1. [Introduction](#1-introduction)
+2. [Quick Start](#2-quick-start)
+3. [Typical Workflow](#3-typical-workflow)
+4. [Projects and Workspace](#4-projects-and-workspace)
+5. [Working with Entities](#5-working-with-entities)
+6. [Entity Types](#6-entity-types)
+7. [Validation](#7-validation)
+8. [Reconciliation and Mapping](#8-reconciliation-and-mapping)
+9. [Execute and Export](#9-execute-and-export)
+10. [Dispatch](#10-dispatch)
+11. [Advanced Features](#11-advanced-features)
+12. [YAML Editing](#12-yaml-editing)
+13. [Troubleshooting](#13-troubleshooting)
+14. [FAQ](#14-faq)
+15. [Additional Documentation](#15-additional-documentation)
 
 # 1. Introduction
 
 ## What Is Shape Shifter?
 
-Shape Shifter is a configuration-driven data transformation system used to restructure, validate, reconcile, and export data into formats expected by downstream systems such as SEAD.
+Shape Shifter reads data from spreadsheets, CSV files and databases, and turns it into the tables another system expects. SEAD is the main example. You describe the tables you want, where their data comes from, and how they are linked. Shape Shifter builds the tables, checks them, and exports or delivers the result.
 
-It helps bridge the gap between:
+It helps when the source data has its own names, IDs and layout, when the target system has strict rules, or when your sites, taxa or methods must be matched to records that the target system already has.
 
-- how source data is originally organized
-- how target systems expect that data to look
+Three terms are used throughout:
 
-Typical source data includes:
+| Term         | Meaning                                                                                                        |
+|--------------|----------------------------------------------------------------------------------------------------------------|
+| Project      | The settings and files for one set of source data                                                              |
+| Entity       | One table in the project, such as `site` or `sample`, with its source, columns, keys and links                 |
+| Target model | A description of the tables, columns and links the target system requires. A project can be checked against it |
 
-- spreadsheets
-- CSV files
-- SQL databases
-- exported reports
-- manually curated lookup tables
-
-Typical users include:
-
-- researchers
-- data managers
-- integrators
-- ETL and migration specialists
-- SEAD project contributors
-
----
-
-## What Problems Does It Solve?
-
-Shape Shifter helps when:
-
-- source data uses inconsistent naming
-- identifiers differ between systems
-- relationships between tables are unclear
-- data must be normalized before delivery
-- controlled vocabularies or authority records are required
-- exports must follow strict target-system rules
-
----
-
-## What You Can Do with Shape Shifter
-
-With Shape Shifter you can:
-
-- load data from files or databases
-- define transformation pipelines
-- create relationships between entities
-- preview transformed data
-- validate structure and contents
-- reconcile values against authority systems
-- export normalized datasets
-- dispatch processed data to downstream systems
-
----
+The [Glossary](GLOSSARY.md) explains more terms.
 
 ## Before You Start Editing
 
-There are a few important things to understand early:
-
-- Shape Shifter automatically manages `system_id`
-- Validation is incremental and should be run often
-- Projects support backups and restore operations
-- Multiple users can edit the same project
-- Save conflicts may occur during concurrent editing
-- Previewing entities before execution is strongly recommended
-
----
+- **There is no automatic saving.** Each editor has its own save button, which writes to the project file at once and makes a backup of the previous version.
+- **Validation, Execute and Dispatch use the saved version.** Only the preview in the entity editor includes changes that you have not saved.
+- **Shape Shifter numbers the rows itself.** The `system_id` column holds these numbers and is used to link entities. You cannot edit it in the forms.
+- **Other people can edit the same project.** See [Concurrent Editing](#concurrent-editing).
 
 # 2. Quick Start
 
-This section walks through the simplest successful workflow.
+This is the shortest way from a source file to an export.
 
 ## Create Your First Project
 
-1. Open the **Projects** page.
-2. Click **New Project**.
-3. Enter a project name.
-4. Select a registered **Data Provider** and one of its **Provider Schemas**.
-5. Click **Create**, then open the new project.
+1. Open **Projects** in the sidebar and click **New Project**.
+2. Enter a **Project Name or Path** of 3 to 100 characters. Use a path such as `arbodat/my-project` to put the project in a folder.
+3. Select a **Data Provider** and one of its **Provider Schemas**.
+4. Click **Create**, then open the new project.
 
-The provider and schema must be a registered pair. If the provider list cannot be loaded or contains no entries, the dialog disables project creation until the registry is available.
+If the provider list is empty or cannot be loaded, you cannot create a project. Ask your administrator.
 
 ### Assign a Pair to an Existing Project
 
-An existing project without a provider pair can receive its first assignment in the **Metadata** tab. Select a registered provider and one of its schemas, then save. After the assignment succeeds, both values are shown as read-only. Application saves and raw YAML edits cannot change or remove the pair; direct file changes require repository review.
-
-Projects already checked into the repository may remain unbound until the planned Phase 4 migration. Run **YAML Validation** to see missing, partial, blank, or unregistered provider values reported under project metadata.
-
----
+Older projects may have no provider and schema. Select both in the **Metadata** tab and save. You can do this only once: after that, neither the forms nor the YAML editor can change the pair. **Run YAML Validation** reports an error for a project whose pair is missing, incomplete or not registered.
 
 ## Upload a Source File
 
-1. Open the **Files** tab.
-2. Upload a `.csv` or `.xlsx` file.
-3. Confirm the file appears in the project.
+Add the source file to the project:
 
----
+1. Open the **Files** tab in the project.
+2. Drag an `.xlsx`, `.xls` or `.csv` file to the upload area, or click **Select Files**.
+3. Check that the file appears in the list.
 
 ## Create an Entity
 
-1. Open the **Entities** tab.
-2. Click **Add Entity**.
-3. Choose an entity type.
-4. Select the uploaded source file.
-5. Configure identity fields.
-6. Save the entity.
-
----
+1. Open the **Entities** tab and click **Add Entity**.
+2. Enter an **Entity Name**, for example `site`, and select a **Type**: **CSV File** or one of the **Excel File** types.
+3. Select the uploaded file and, for Excel, the sheet.
+4. Enter a **Public ID** that ends with `_id`, for example `site_id`.
+5. Select one or more **Business Keys**. These are the columns that identify a row in your data, such as a site code.
+6. Select the **Columns** to keep and click **Save**.
 
 ## Preview the Data
 
-1. Open the entity editor.
-2. Switch to **Split View** or **Preview Only**.
-3. Confirm columns and row counts look correct.
-
----
+1. Open the saved entity and switch to **Split View** or **Preview Only**.
+2. Check the columns, the values and the number of rows.
 
 ## Run Validation
 
 1. Open the **Validate** tab.
-2. Run **YAML Validation**.
-3. Run **Sample Data Validation** (choose **Sample** for a quick check or **Complete** for full data).
-4. Review warnings and errors.
-
----
+2. Click **Run YAML Validation** and correct any errors.
+3. Click **Run Data Validation**. It processes the project and checks all rows.
+4. Read the errors and warnings. Select a message to see its details.
 
 ## Export the Result
 
-1. Click **Execute**.
-2. Choose an output format.
-3. Select a destination.
-4. Run the workflow.
-
-You now have your first normalized export.
-
----
+1. Click **Execute** in the project header.
+2. Select an **Output Format**, such as Excel or a ZIP file with CSV files.
+3. Check the output name and run the export.
+4. Click **Download result file**.
 
 # 3. Typical Workflow
 
-Most projects follow the same general lifecycle.
-
 ```text
-Load Data
-   ↓
-Create Entities
-   ↓
-Preview & Validate
-   ↓
-Reconcile Values
-   ↓
-Execute Export
-   ↓
-Dispatch to Target System
+Load Data → Create Entities → Preview and Validate → Reconcile Values → Execute Export → Dispatch
 ```
 
----
+You will usually move back and forth between the first steps. Reconcile and Dispatch are needed only when the data goes to a target system such as SEAD.
 
 ## Step 1 — Load Data
 
-Bring data into the project using:
-
-- uploaded files
-- shared data sources
-- SQL queries
-- inline fixed values
-
----
+Upload files in the **Files** tab, or connect a shared database in the **Data Sources** tab. Short lists can be typed directly into a [fixed entity](#fixed-entities).
 
 ## Step 2 — Create Entities
 
-Entities define:
-
-- data sources
-- transformations
-- relationships
-- identifiers
-- validation behavior
-
----
+Create one entity for each table you need, and link them with [foreign keys](#foreign-keys). Start with entities that do not depend on others, such as lookup tables and sites. If the project has a target model, **Start from target model** in the **Add Entity** dialog shows what the target system requires.
 
 ## Step 3 — Preview and Validate
 
-Use previews and validation continuously while editing.
-
-Recommended workflow:
-
-1. Preview entity output
-2. Run YAML validation
-3. Run complete validation (the default)
-4. Use sample validation only for a quick check while editing
-
----
+Preview an entity each time you have changed it. Run YAML validation after changes to names, keys or links, and data validation before you export. See [Validation](#7-validation).
 
 ## Step 4 — Reconcile Values
 
-If the project uses controlled vocabularies or authority systems:
+Reconcile an entity when its rows may already exist in the target system, for example sites, taxa or methods:
 
-1. Configure reconciliation
-2. Run auto-reconcile
-3. Review uncertain matches
-4. Save accepted mappings
+1. Create a reconciliation specification for the entity in the **Reconcile** tab.
+2. Click **Find Candidates** to search for matching records.
+3. Accept a record, reject the row, or mark it as new. Then click **Save**.
+4. Click **Export to Mapping**. Accepted records have no effect on the output before this step.
 
----
+See [Reconciliation and Mapping](#8-reconciliation-and-mapping) for the details.
 
 ## Step 5 — Execute Export
 
-Run the normalization pipeline and generate:
-
-- Excel exports
-- CSV folders
-- ZIP archives
-- database output
-
----
+Click **Execute** to process the whole project and write the result to Excel, CSV or a database. See [Execute and Export](#9-execute-and-export).
 
 ## Step 6 — Dispatch
 
-Dispatch sends already-processed data to downstream systems using ingester configuration.
+Dispatch creates a SEAD Change Request: the SQL files that add your data to SEAD. Use the **Dispatch** tab and work in this order:
 
-For a SEAD Change Request, you can click **Dry run** first. It creates the complete Change Request and a list of the identities it would request, without contacting SIMS, the SEAD identity service. Use it when you want to:
+1. **Validate** checks the data against the requirements of a Change Request.
+2. **Dry run** creates a complete Change Request for inspection, with temporary IDs.
+3. **Dispatch** requests permanent IDs and creates the real Change Request.
 
-- inspect the Change Request before any permanent ID is created
-- see how many new identities each entity would get
-- prepare a project whose entity types are not yet enabled in SIMS
-
-The result shows the simulated new identities per entity, the checks that were not made, and the folder with the files. The folder is `output/dry-runs/` in the project folder on the server; ask your administrator if you cannot open it.
-
-If Validate, Dry run or Dispatch fails, the errors are grouped per entity. Errors that differ only in the row number are shown once, with the number of rows and the row numbers.
-
-A dry run has limits:
-
-- A successful dry run does not guarantee that Dispatch succeeds, because SIMS can still reject the data.
-- Rows that SIMS already knows from an earlier delivery are also shown as new, unless they have an approved existing ID.
-- New rows have temporary negative IDs. A Change Request from a dry run cannot be deployed. Run **Dispatch** to create the real one.
-
----
+Only **Dispatch** creates permanent IDs. See [Dry Run](#dry-run) for what a dry run shows and where its files are, and [Dispatch](#10-dispatch) for the full procedure.
 
 # 4. Projects and Workspace
 
 ## Projects Page
 
-The **Projects** page is the main entry point.
+The **Projects** page lists the projects you have access to. You can search the list and sort it by name, number of entities or last change. The buttons on each row open, copy, validate or delete the project.
 
-From here you can:
+A copy includes the project settings, materialized files and reconciliation configuration.
 
-- create projects
-- search projects
-- open projects
-- duplicate projects
-- delete projects
-- run quick validation
+Your access decides what you can do in a project:
 
----
+| Access   | Allows                                                |
+|----------|-------------------------------------------------------|
+| Viewer   | Read the project                                      |
+| Editor   | Read and change the project                           |
+| Executor | Read the project and run **Execute** and **Dispatch** |
+| Owner    | All of this, and delete the project                   |
+
+If you need both editing and execution without being an owner, ask your administrator for both.
 
 ## Project Workspace
 
-A project contains:
+The header shows the number of entities, the validation status and the buttons described under [Header Actions](#header-actions). The line below it shows your editing session and whether others are editing the project.
 
-- a header toolbar
-- validation status
-- session status
-- tabbed workspace tools
-
----
+Messages above the tabs point to problems found when the project was loaded. Correct **Project Load Errors** before you validate or execute. **Load-Time Normalizations Detected** is explained under [What Happens to `_id` Columns](#what-happens-to-_id-columns).
 
 ## Workspace Tabs
 
-| Tab            | Purpose                                    |
-|----------------|--------------------------------------------|
-| Entities       | Create and manage entities                 |
-| Dependencies   | Visualize entity dependency graph          |
-| Reconciliation | Configure and run reconciliation           |
-| Validation     | Run validation workflows                   |
-| Dispatch       | Run the ingester to deliver processed data |
-| Data Sources   | Connect shared database sources            |
-| Metadata       | Edit project metadata                      |
-| Files          | Upload local files                         |
-| YAML           | Edit raw project YAML directly             |
+| Tab          | Purpose                                                                                     |
+|--------------|---------------------------------------------------------------------------------------------|
+| Entities     | Create, open and delete entities. Search the list or filter it by type                      |
+| Graph        | See how entities depend on each other. See [Dependencies Graph](#dependencies-graph)        |
+| Reconcile    | Match rows to existing records in the target system                                         |
+| Validate     | Run checks and read the results                                                             |
+| Dispatch     | Create a SEAD Change Request                                                                |
+| Data Sources | Connect shared databases to the project                                                     |
+| Metadata     | Edit the description, version, default entity, target model and identity strategy overrides |
+| Files        | Upload, replace and delete source files                                                     |
+| YAML         | Edit the project file as text, and download documentation of the target model               |
 
----
+## Manage Source Files
+
+The **Files** tab lists the project's own files and shared files, which are read-only.
+
+- **Add a file:** drag it to the upload area or click **Select Files**.
+- **Replace a file:** upload a file with the same name and confirm with **OK**. Entity settings stay as they are. **Cancel** keeps the old file and uploads the new one under another name.
+- **Delete a file:** use the delete button beside it. A file that an entity uses cannot be deleted until you change that entity.
+
+A file can be at most 50 MB.
 
 ## Global Navigation
 
-The sidebar provides access to top-level pages:
-
-| Page            | Purpose                                               |
-|-----------------|-------------------------------------------------------|
-| Projects        | Create and open projects                              |
-| Data Sources    | Manage shared database connections                    |
-| Schema Explorer | Browse database table and column structure            |
-| Query Tester    | Run SQL queries against connected data sources        |
-| Data Ingestion  | Run registered ingesters to load data into a database |
-| Settings        | Application preferences                               |
-| What's New      | Recent release notes                                  |
+| Page            | Purpose                                                         |
+|-----------------|-----------------------------------------------------------------|
+| Projects        | Create and open projects                                        |
+| Data Sources    | Add, test and edit shared database connections                  |
+| Schema Explorer | Look at tables, columns and sample rows in a connected database |
+| Query Tester    | Try out SQL queries                                             |
+| What's New      | Release notes                                                   |
+| Context Help    | Short help for the page you are on                              |
+| Settings        | Theme, compact mode, and suggestions for foreign keys           |
+| Help            | This guide and the other guides                                 |
 
 ## Header Actions
 
-| Button       | Purpose                                                           |
-|--------------|-------------------------------------------------------------------|
-| Advisor      | Ask questions about the project; shown only when it is turned on  |
-| Execute      | Run the normalization workflow and produce output                 |
-| Backups      | View and restore earlier project versions                         |
-| Refresh      | Reload project state from disk                                    |
-| Save Changes | Save current edits                                                |
+| Button  | Purpose                                                          |
+|---------|------------------------------------------------------------------|
+| Advisor | Ask questions about the project. Shown only when it is turned on |
+| Execute | Process the project and write the output                         |
+| Backups | See and restore earlier versions of the project                  |
+| Refresh | Read the project again from disk                                 |
 
----
+Save your work with the button in the editor you are using: **Save** in the entity editor, **Save Metadata** in the **Metadata** tab and **Save YAML** in the **YAML** tab.
+
+## Keyboard Shortcuts
+
+| Shortcut       | Action                                                                                                         |
+|----------------|----------------------------------------------------------------------------------------------------------------|
+| `Ctrl+K`       | Open **Quick Actions** to go to a page or run a command                                                        |
+| `Ctrl+H`       | Go to Home                                                                                                     |
+| `Ctrl+Shift+C` | Go to Projects                                                                                                 |
+| `Ctrl+Shift+P` | Turn **Split View** on or off in the entity editor                                                             |
+| `Ctrl+Enter`   | Run the query in **Query Tester**                                                                              |
+| `Ctrl+Shift+L` | Open or close the log viewer. Works only if you have permission to read the logs                               |
+| `Esc`          | Close a dialog. Some dialogs, such as the entity editor, stay open until you close them with their own buttons |
 
 ## Ask the Advisor
 
@@ -416,86 +312,68 @@ that the Advisor did not look at the project or the documentation again for that
 - If the Advisor needs too many steps or too much time, ask about one entity at a time.
 - If the conversation is too long for the language model, select **New chat**. Your question stays in the input field.
 
----
-
 ## Concurrent Editing
 
-Projects support multiple editing sessions.
+Several people can work in the same project. The line below the header warns you when others have it open.
 
-If another user changes the project while you are editing:
+If someone else has changed the same entity before you, your save is refused. The same happens in the **YAML** tab when the file has changed since you opened it, also when you saved an entity yourself in the meantime. To continue:
 
-- save may fail
-- refresh may be required
-- your changes may need to be reapplied
+1. Copy or note the changes you have not saved.
+2. Load the current version: click **Refresh** in the project header, or **Reload** in the **YAML** tab.
+3. Make your changes again and save.
 
-Always save regularly.
-
----
+Metadata and data sources are saved without this check. If two people change them at the same time, the last save wins.
 
 # 5. Working with Entities
 
 ## What Is an Entity?
 
-An entity is the core transformation object in Shape Shifter.
+An entity describes one table: where its rows come from, which columns it has, what identifies a row, and how it links to other entities. For example, a `sample` entity can read a sheet in an Excel file, use the sample code as its key and link each row to a `site`.
 
-Entities:
+Every entity has three kinds of identifiers:
 
-- load data
-- transform rows
-- define relationships
-- expose normalized columns
-- participate in validation and export
+| Field             | What it is for                                                                              |
+|-------------------|---------------------------------------------------------------------------------------------|
+| **System ID**     | Row number created by Shape Shifter and used in links. It applies only inside the project   |
+| **Business Keys** | The source columns that identify a row, such as a site code. Used to match and check rows   |
+| **Public ID**     | Name of the ID column in the target system, such as `site_id`. The name must end with `_id` |
 
-Conceptually, entities are similar to:
+The public ID column holds the target system's IDs once rows have been reconciled or the source supplies them.
 
-- database tables
-- SQL views
-- ETL pipeline stages
+## Add an Entity
 
----
+1. In the **Entities** tab, click **Add Entity**.
+2. If the project has a target model, you can choose a target entity under **Start from target model**. The dialog then shows the keys, columns and links it requires.
+3. Enter the name and select the type. [Entity Types](#6-entity-types) explains the choices.
+4. Fill in the source, **Public ID**, **Business Keys** and **Columns**. For an SQL entity, **Use detected columns** copies the column names from the query.
+5. Click **Save**. The other tabs and the preview become available.
+6. Add links, filters and other changes on their tabs, and check the preview after each one.
 
-## Common Entity Workflow
+To create an entity from a database table instead, open the project's **Data Sources** tab, click **Connect Data Source**, and then use the **Create Entity from Table** icon on the source. Review the keys and columns it suggests before you save.
 
-Typical editing process:
-
-1. Create entity
-2. Configure source
-3. Define keys and IDs
-4. Preview results
-5. Add relationships
-6. Validate output
-7. Execute export
-
----
+To rename an entity, open it and change its name. This is refused while other entities refer to it, and the message lists them. An entity with an entry in the mapping file cannot be renamed either; see [How Mappings Are Stored](#how-mappings-are-stored).
 
 ## Entity Editor Modes
 
-| Mode         | Purpose                   |
-|--------------|---------------------------|
-| Form Only    | Focused editing           |
-| Split View   | Edit and preview together |
-| Preview Only | Inspect transformed data  |
-
-Shortcut:
-
-- `Ctrl+Shift+P` toggles split view
-
----
+| Mode         | Purpose                               |
+|--------------|---------------------------------------|
+| Form Only    | Edit with the full width of the page  |
+| Split View   | Edit with the preview beside the form |
+| Preview Only | Look at the resulting rows            |
 
 ## Entity Editor Tabs
 
-| Tab           | Purpose                      |
-|---------------|------------------------------|
-| Basic         | Core settings                |
-| Foreign Keys  | Relationship configuration   |
-| Filters       | Row filtering                |
-| Unnest        | Wide-to-long transformations |
-| Append        | Concatenate data             |
-| Replace       | Value replacement rules      |
-| Extra Columns | Add derived fields           |
-| YAML          | Raw configuration editing    |
-
----
+| Tab           | Purpose                                                                                        |
+|---------------|------------------------------------------------------------------------------------------------|
+| Basic         | Source, identifiers, columns, dependencies, and removal of duplicate or empty rows             |
+| Branches      | The entities that a merged entity combines. Shown only for [merged entities](#merged-entities) |
+| Foreign Keys  | Links to other entities. See [Foreign Keys](#foreign-keys)                                     |
+| Filters       | Keep or remove rows                                                                            |
+| Unnest        | Turn columns into rows                                                                         |
+| Append        | Add rows from another source. Not available for merged entities                                |
+| Extra Columns | Add constant, copied or calculated columns                                                     |
+| Replace       | Change values in a column                                                                      |
+| YAML          | Edit the entity's settings as text                                                             |
 
 ## Filtering Rows
 
@@ -523,16 +401,16 @@ When there are several filters, a row must pass all of them.
 
 Enter the expression in the query field. To exclude rows, write the condition for the rows to **keep**, or negate it with `not`.
 
-| To                            | Query expression                                                  |
-|-------------------------------|-------------------------------------------------------------------|
-| Exclude one value             | `status != 'rejected'`                                            |
-| Exclude several values        | `site_code not in ['TEST', 'DUMMY']`                              |
-| Keep values containing a text | `sample_name.str.contains('oak', case=False, na=False)`           |
-| Exclude values containing it  | `not sample_name.str.contains('oak', case=False, na=False)`       |
-| Keep values starting with     | `site_code.str.startswith('SE', na=False)`                        |
-| Remove rows without a value   | `sample_name.notna()`                                             |
-| Keep a numeric range          | `depth >= 0 and depth <= 100`                                     |
-| Use a column name with spaces | `` `Sample Name`.notna() ``                                       |
+| To                            | Query expression                                            |
+|-------------------------------|-------------------------------------------------------------|
+| Exclude one value             | `status != 'rejected'`                                      |
+| Exclude several values        | `site_code not in ['TEST', 'DUMMY']`                        |
+| Keep values containing a text | `sample_name.str.contains('oak', case=False, na=False)`     |
+| Exclude values containing it  | `not sample_name.str.contains('oak', case=False, na=False)` |
+| Keep values starting with     | `site_code.str.startswith('SE', na=False)`                  |
+| Remove rows without a value   | `sample_name.notna()`                                       |
+| Keep a numeric range          | `depth >= 0 and depth <= 100`                               |
+| Use a column name with spaces | `` `Sample Name`.notna() ``                                 |
 
 In the YAML, put the whole expression in double quotes.
 
@@ -562,926 +440,556 @@ The **Stage** setting decides when the filter runs. Keep **After Extract** unles
 
 A common cause is `str.contains` without `na=False` on a column that has missing values. [Validation](#7-validation) does not detect this.
 
-To remove duplicate or empty rows, use `drop_duplicates` and `drop_empty_rows` in the YAML instead of a filter. See the [Configuration Guide](CONFIGURATION_GUIDE.md#data-filters) for these settings and the full filter reference.
+The full filter reference is in the [Configuration Guide](CONFIGURATION_GUIDE.md#data-filters).
 
----
+## Remove Duplicate or Empty Rows
+
+Both settings are on the **Basic** tab:
+
+- **Drop Duplicates** keeps one row for each combination of values in the **Deduplication Columns**. **Check Functional Dependency** reports when rows that are treated as duplicates differ in other columns.
+- **Drop Empty Rows** removes rows without values. To look at some columns only, select them in **Columns to Check for Empty Values**. A row is then removed when all of those are empty.
 
 ## Reshape Data with Unnest
 
-Use the **Unnest** tab to turn wide data (one column per measurement) into long data (one row per measurement). It reshapes the table with a melt operation.
+Use the **Unnest** tab when the source has one column per measurement and you need one row per measurement.
 
-The tab has two column lists that behave differently:
+1. Turn on **Enable Unnest**.
+2. Under **ID Variables**, select the columns to repeat on every new row, such as the sample code.
+3. Under **Value Variables**, select the columns to turn into rows. If you leave this empty, every column that is not an ID variable is used.
+4. Name the two new columns in **Variable Name Column** and **Value Name Column**.
 
-| Setting             | What happens to these columns                                                                 |
-|---------------------|-----------------------------------------------------------------------------------------------|
-| **ID Variables**    | Retained and repeated. The values are copied onto every generated row, so each row keeps its identifier. |
-| **Value Variables** | Reshaped and removed. Their names become rows in the variable-name column, their values become rows in the value-name column, and the original columns no longer appear in the output. |
+With `site_id` as the ID variable and `KoordX`, `KoordY` and `KoordZ` as value variables, one row becomes three:
 
-Value-variable columns are consumed by the reshape. Do not add them to **ID Variables** to keep them; listing a column there stops it being melted and changes the result.
-
-If you leave **Value Variables** empty, every column that is not an ID variable is melted.
-
-**Example.** With `site_id` as an ID variable and `KoordX`, `KoordY`, and `KoordZ` as value variables, one row becomes three:
-
-```
 | site_id | coordinate_type | coordinate_value |
 |---------|-----------------|------------------|
 | 1       | KoordX          | 100              |
 | 1       | KoordY          | 200              |
 | 1       | KoordZ          | 50               |
-```
 
-To keep an original value beside the melted result, add a copy of the column first (for example an alias under **Extra Columns**) and list the copy under **ID Variables**. The copy is retained and repeated on each row; the original is still melted.
+The value-variable columns are not in the result. To keep one of them, first make a copy under **Extra Columns** and add the copy to **ID Variables**. Do not add the original to **ID Variables**, because it is then no longer turned into rows.
 
-For the full `unnest` field reference, see [CONFIGURATION_GUIDE.md](CONFIGURATION_GUIDE.md).
+The `unnest` settings are described in the [Configuration Guide](CONFIGURATION_GUIDE.md#unnest).
 
----
+## Add Calculated Columns
+
+The **Extra Columns** tab adds columns that the source does not have:
+
+| To                             | Enter                                                       |
+|--------------------------------|-------------------------------------------------------------|
+| Copy a column                  | The column name                                             |
+| Use the same value in all rows | The value                                                   |
+| Combine columns                | Text with column names in braces, such as `{site} {trench}` |
+| Calculate a value              | A formula that starts with `=`                              |
+| Leave the column empty         | Nothing                                                     |
+
+If the source has the target system's ID under another name, add an extra column with the public ID's name and copy the source column into it.
+
+To enter text that starts with an equals sign, type `==`. The available functions are listed under [`extra_columns`](CONFIGURATION_GUIDE.md#extra_columns) in the Configuration Guide.
+
+## Replace Values
+
+The **Replace** tab changes values in a column, for example to correct spellings or to turn codes into names. Add a rule, select the column and how to compare, and enter the new value. Rules can match whole values, parts of values, lists or regular expressions, and **Not** reverses a match. They run from top to bottom, so a later rule sees the result of an earlier one.
+
+## Append Rows
+
+The **Append** tab adds rows from fixed values, an SQL query or another entity below the entity's own rows. Columns are matched by name or by position. Match by position only when the columns are in the same order in both sources.
 
 ## Preview While Editing
 
-Preview helps verify:
+The preview shows the entity's rows after its filters, links and other settings have been applied. It is available once the entity has been saved for the first time, and then includes changes in the form that you have not saved. Other entities are read as they were last saved.
 
-- row counts
-- column names
-- inferred data types
-- transformation logic
-- filter behavior
-- dependency joins
+Use **Rows** to choose how many rows to show, and **Refresh** to run it again. **Auto-refresh** is off at first.
 
-Preview early and often.
+Check these after each change:
 
----
-
-## Working with Source Data
-
-Depending on entity type, entities can load data from:
-
-- another entity
-- SQL queries
-- CSV files
-- Excel files
-- inline fixed values
-
----
-
-## Common Editing Patterns
-
-### Create from Scratch
-
-1. Add entity
-2. Choose type
-3. Configure source
-4. Define IDs and keys
-5. Add transformations
-6. Save
-
----
-
-### Create from Database Source
-
-1. Open **Data Sources**
-2. Connect shared source
-3. Use **Create Entity from Table**
-4. Review generated configuration
-
----
-
-### Edit YAML Directly
-
-1. Open entity editor
-2. Switch to **YAML**
-3. Edit configuration
-4. Save
-
----
+- The number of rows. An unexpected increase often comes from a link that matches several rows, and a decrease from a filter or an inner join.
+- The link columns. Empty values mean that no matching row was found.
 
 # 6. Entity Types
 
 ## Overview
 
-Different entity types support different workflows.
+| Type in the editor    | In YAML    | Use it for                                                           |
+|-----------------------|------------|----------------------------------------------------------------------|
+| Data (Derived)        | `entity`   | A table made from the rows of another entity                         |
+| SQL Query             | `sql`      | A query on a connected database, or on other entities in the project |
+| Fixed Values          | `fixed`    | Short lists that you type or paste                                   |
+| CSV File              | `csv`      | A text file. Select the delimiter that it uses                       |
+| Excel File (Pandas)   | `xlsx`     | A whole sheet in an Excel file                                       |
+| Excel File (OpenPyXL) | `openpyxl` | A range of cells in a sheet, such as `A3:F200`                       |
+| Merged (Multi-Branch) | `merged`   | One table made from several entities                                 |
 
-| Type     | Purpose                            |
-|----------|------------------------------------|
-| entity   | Derived entity from another entity |
-| sql      | Query-based entity                 |
-| fixed    | Inline static values               |
-| merged   | Combined multi-source entity       |
-| csv      | CSV or TSV file import             |
-| xlsx     | Excel import via Pandas            |
-| openpyxl | Excel import with range support    |
+To query other entities in the project with SQL, use `@internal` as the data source and list the entities under **Depends On**. See [DuckDB Internal Workspace](CONFIGURATION_GUIDE.md#duckdb-internal-workspace).
 
----
+For a lookup table (a *classifier* in the target model), use **Fixed Values** or **SQL Query**.
 
 ## Fixed Entities
 
-Use `fixed` entities for:
+### Edit a Fixed Entity
 
-- lookup tables
-- small controlled vocabularies
-- manually curated lists
-- frozen cached values
-
-The fixed editor supports spreadsheet-style pasting.
+1. Open the entity.
+2. Type values in the grid, paste a block of cells from a spreadsheet, or use **Add Row** and **Delete Selected**. **Undo** (`Ctrl+Z`) and **Redo** (`Ctrl+Y`) cover the last 50 edits.
+3. Correct the problems listed above the grid.
+4. Click **Save**, then run validation.
 
 ### Fixed Row Order and Business Keys
 
-The fixed grid shows the schema Shape Shifter uses for the stored rows:
+The grid shows `system_id` first, then the public ID column, then the other columns in the configured order. A business key must be one of these columns. Selecting a key does not add a column, and validation reports a key that matches none.
 
-- Managed identity fields lead the grid: `system_id`, then the entity's `public_id` when it has one.
-- Produced data fields follow in their configured order.
-- Business keys label fields that already exist in the grid. Adding a key does not add a grid column, and a key that no produced field matches is reported by validation.
-
-If a fixed entity stores its values in a separate file (an `@load:` directive), the editor loads those rows into the same displayed order. When the values file columns cannot be matched to the displayed schema, the editor shows an error and disables saving instead of writing rows into the wrong fields.
-
-### Edit a Fixed Entity
-
-Use this workflow when you need to maintain a lookup table directly in the project:
-
-1. Open the entity in the editor.
-2. Paste or type values into the fixed grid.
-3. Review any validation messages shown in the grid.
-4. Save the project.
-5. Run validation before executing the full workflow.
-
-### Partial Saves and Mapping Retry
-
-Saving a fixed entity updates the mapping sidecar when the saved rows change a linked ID or row key. The mapping sidecar is a separate file, so the rows can be saved while the mapping update does not happen. When that occurs, the editor reports a partial save instead of a full success:
-
-- The editor shows **Rows saved; mapping changes pending** and a **Retry mapping** button.
-- **Save & Close** keeps the dialog open while changes are pending.
-- The pending result is retained until the retry succeeds or you close and reopen the editor.
-
-Use these steps to recover:
-
-1. Click **Retry mapping**. Shape Shifter applies only the recorded mapping changes; it does not resend the rows.
-2. If the retry succeeds, the pending notice is replaced by the usual save confirmation.
-3. If the retry reports a conflict, the editor lists the changed keys under the notice. Review the current rows and mapping links for those keys, adjust them, and retry, or reload the entity.
-
-A retry does not change rows or links at unaffected keys, so edits you made elsewhere while the mapping was pending are preserved.
+If the values are stored in a separate file, the entity has the **External Data Storage** badge and you edit it in the same way. If the columns in the file do not match the entity's columns, the editor shows an error and you cannot save until it is corrected.
 
 ### What Happens to `_id` Columns
 
-Fixed entities treat columns ending in `_id` as integers by default.
+Columns whose names end with `_id` hold whole numbers. If you paste `"53"` as text, it is changed to `53`.
 
-This matters in two common situations:
-
-- If you paste a quoted integer such as `"53"`, the editor normalizes it to `53` when it can do so safely.
-- If a project is loaded with coercible fixed-entity values, the project page shows a **Load-Time Normalizations Detected** warning banner.
-
-When that banner appears, Shape Shifter has normalized values in memory only. Save the project if you want those normalized values written back to YAML.
+The project page shows **Load-Time Normalizations Detected** when such values were converted while the project was loaded. The project file still has the old values. They are replaced the next time you open and save the entity named in the message. You can ignore the message until then.
 
 ### When to Use `column_types`
 
-Most fixed entities work without extra type configuration. Add `column_types` in YAML only when a fixed column should be treated as something other than the default:
+Columns ending with `_id` are whole numbers and all other columns are text. To make a column a number, a true/false value or a date, select the type in the column's header in the grid. This is stored as [`column_types`](CONFIGURATION_GUIDE.md#column_types).
 
-- `_id` columns default to `int`
-- other fixed columns default to `string`
-- declare `column_types` when a column should be `int`, `float`, `bool`, or `date`
+### Partial Saves and Mapping Retry
 
-Use the configuration reference for the exact YAML format and allowed values: [CONFIGURATION_GUIDE.md](CONFIGURATION_GUIDE.md).
+If you change an ID or a business key in a fixed entity, its entries in the [mapping file](#how-mappings-are-stored) are updated too. The rows can be saved even though that update fails. The editor then shows **Rows saved; mapping changes pending**, and **Save & Close** keeps the dialog open.
 
----
+1. Click **Retry mapping**. Only the mapping is updated; the rows are not saved again.
+2. If the retry reports a conflict, check the rows and links for the listed keys. Correct them and retry, or reload the entity.
+
+The pending update is forgotten when you close the editor. A retry does not change rows or links for other keys.
 
 ## Merged Entities
 
 ### When to Use Merged Entities
 
-Use `type: merged` when:
+Use a merged entity when several entities describe the same kind of thing but have different columns, and the target system has one table for them. An example is one `analysis_entity` table for both dendrochronology and ceramics.
 
-- multiple sources represent one logical parent
-- branch sources differ structurally
-- unified exports are needed
-- sparse branch lineage must be preserved
+### Create a Merged Entity
 
----
+1. Create each source entity and check it on its own.
+2. Add an entity with the type **Merged (Multi-Branch)**.
+3. Add a branch for each source entity on the **Branches** tab.
+4. Save, and check the preview.
 
-### What Merged Entities Produce
-
-Merged entities create:
-
-- discriminator columns
-- sparse lineage foreign keys
-- unified parent outputs
-- new local `system_id` values
-
----
-
-### Recommended Workflow
-
-1. Validate each branch source independently
-2. Create merged parent
-3. Add branches
-4. Preview merged output
-5. Run validation
-
----
+The result has all rows from all branches, with new `system_id` values. A column named after the entity, such as `analysis_entity_branch`, shows which branch each row comes from. Each branch also gets a link column to its source entity, which is empty for rows from other branches.
 
 ### Debugging Merged Entities
 
-If merged previews look incorrect:
-
-- switch preview to **Branch Source**
-- inspect branch-specific rows
-- verify branch keys
-- check source entities independently
-
----
+Switch the preview from **Merged result** to **Branch source rows** and select a branch to see its rows before they are combined. If they are wrong there too, correct the source entity.
 
 # 7. Validation
 
-## Why Validation Matters
-
-Validation catches:
-
-- broken references
-- invalid structure
-- missing columns
-- duplicate keys
-- empty outputs
-- target-model violations
-
----
-
 ## Validation Workflow
 
-Recommended sequence:
+Run the checks in this order, because errors in the settings often cause errors in the data:
 
-1. YAML Validation
-2. Sample Data Validation
-3. Complete Data Validation
-4. Conformance Validation
-
----
+1. **Run YAML Validation** after each change to names, keys, links or sources.
+2. **Run Data Validation** before you execute or dispatch.
+3. **Check Conformance** if the project has a target model.
 
 ## Validation Types
 
 ### YAML Validation
 
-Checks:
-
-- configuration structure
-- entity references
-- consistency rules
-
----
+Checks the settings without reading any data: required fields, references between entities, and circular dependencies.
 
 ### Data Validation
 
-Checks actual processed data.
+Processes the project and checks the resulting rows. Select **Options** to limit the run to some entities, to choose between complete data and a sample, or to turn these checks off:
 
-Selectable checks:
+| Check                  | Reports                                         |
+|------------------------|-------------------------------------------------|
+| Column Exists          | Configured columns that are missing in the data |
+| Natural Key Uniqueness | Rows with the same business key                 |
+| Warn on Empty Results  | Entities without rows                           |
 
-- Column Exists
-- Natural Key Uniqueness
-- Warn on Empty Results — warns when an entity returns no data
+Links between entities are always checked.
 
-Clear a check to skip it for that run. Foreign-key checks always run.
-
----
+**Complete** is the default. **Sample** reads a limited number of rows per entity and is useful for a quick check of large data. **Sample Size** sets the number, from 10 to 10,000; the default is 1,000. It can report links as broken only because the related row is not in the sample, so run a complete check before you act on its link errors and before you export.
 
 ### Conformance Validation
 
-Checks whether the project satisfies a target model.
-
-Examples:
-
-- required entities
-- required columns
-- required foreign keys
-- naming conventions
-
----
+Compares the entities in the project with the target model and reports missing entities, columns and links, and names that break the rules. It looks at the settings, not at the rows. See the [Target Model Guide](TARGET_MODEL_GUIDE.md#conformance-validation).
 
 ## Reading Validation Results
 
-Results are grouped by:
+The results are shown on several tabs: all issues, errors, warnings, by category and by entity. Select a message to see the full text and a suggestion. Depending on the message you can also:
 
-- severity
-- entity
-- category
-- issue type
+- click the entity name to open it in the editor
+- use **Open column settings** to go to the columns that the message is about
+- use **Troubleshoot link** to examine a link (see below)
+- use **Ask the Advisor** to have the message explained
 
-Categories include:
-
-- structural
-- data
-- performance
-- conformance
-
----
+**Copy** copies the results, for example to send them to a colleague.
 
 ## Troubleshooting a Link
 
-A row-count or foreign-key warning can offer a **Troubleshoot link** action. The action opens
-a read-only dialog for the saved link that raised the warning.
+Warnings about links or unexpected row counts can have a **Troubleshoot link** button. It opens a dialog that shows which rows cause the warning. Nothing you do in the dialog changes the project.
 
-Opening the dialog reproduces the warning from current data and keeps that snapshot while the
-dialog stays open. The dialog re-reads the data when it opens and when the snapshot expires
-after 15 minutes. Changing the exception group, the baseline or trial view, the page, or the row
-size reads nothing new; those controls only browse rows the backend already returned.
+1. Look at the rows that have no match or several matches.
+2. To test another setup, change the key columns, the join type or the handling of missing keys, and click **Run trial**. Switch between **Configured link** and **Last trial** to compare.
+3. Click **Reset to configured link** to start again.
+4. When a trial gives the right result, close the dialog and make the same change on the entity's **Foreign Keys** tab.
 
-Use **Run trial** to compare the saved link with different key pairs, join type, or missing-key
-settings. A trial never changes the saved link and never becomes the baseline. **Reset** restores
-the latest baseline and its original settings without running anything. **Close** releases the
-snapshot.
+The dialog uses data read when you opened it. After 15 minutes the next trial reads the data again, and you have to run the trial once more. If the data has changed since the validation, the dialog may report that the warning no longer occurs.
 
-If the snapshot expires while the dialog is open, the next trial reopens the link from current
-data, announces the refresh, and requires a new trial. If the data changed since validation ran,
-the dialog reports that the warning could not be reproduced and names the reason.
-
-The action is not offered for sample data validation results, because a sample cannot settle
-whether a value exists in the full parent entity. Run complete data validation to troubleshoot
-a link.
-
----
-
-## Recommended Best Practice
-
-- validate after structural edits
-- use complete validation; it is the default and reports foreign-key data honestly
-- use sample validation only as a fast smoke check, and re-run complete validation before
-execution
-- re-run complete validation before troubleshooting a link; troubleshooting is turned off for
-sample results, because a parent value outside the sample is reported as missing
-
----
+The button is not available for results from a sample. Run a complete data validation first.
 
 # 8. Reconciliation and Mapping
 
 ## What Is Reconciliation?
 
-Reconciliation links local source values to authoritative target-system records.
+Reconciliation finds out which of your rows already exist in the target system. For example, your site "Ageröd" may already have an ID in SEAD. You search for matching records, decide row by row, and export the decisions so that the IDs are used in the output.
 
-Examples:
-
-- taxon names
-- site names
-- method names
-- vocabulary terms
-
----
-
-## Use a Project Identity Override
-
-Use an identity override when a project already supplies trusted SEAD IDs for existing rows and wants SIMS to handle rows that have no ID, without reviewing each one as a reconciliation decision. The override changes only the project's effective settings; it does not edit the shared target model or create SIMS bindings for supplied IDs.
-
-1. Open the project and select the **Metadata** tab.
-2. Select the target-model entity and set both strategy fields to `tracked` and `allocate`.
-3. Save the metadata. The project must have a readable target model, and the selected entity must use a reconciled strategy in that model. Aggregate children and entities that use database-sequence IDs cannot be overridden.
-4. Run validation, then dispatch as usual. The existing SIMS capability check still applies.
-
-Rows with a nonblank `public_id` continue to reference that ID. Rows without one are sent to SIMS for allocation; SIMS may match an existing identity rather than issue a new ID. Every transformed row, including a row with an existing ID, needs a valid and unique declared business key. A component listed in `nullable_keys` may be missing, but required key components must be present and the complete key cannot be missing.
-
-Resolve or remove the affected reconciliation state before saving the override. Committed New approvals, any mapping-sidecar alias, and saved groups whose parent is New or has no decision block the override. Accepted-parent groups remain usable through their accepted links. See [CONFIGURATION_GUIDE.md](CONFIGURATION_GUIDE.md) for the metadata rules and [TARGET_MODEL_GUIDE.md](TARGET_MODEL_GUIDE.md) for target-model requirements.
-
----
-
-## Create a Reconciliation Specification
-
-A reconciliation specification tells Shape Shifter which entity column to match, which remote type and properties to use, and where the rows being matched come from. Create one specification for each entity and search field pair you want to reconcile.
-
-You need:
-
-- a saved project that contains the entities you want to reconcile
-- a reconciliation service the project can reach — the Reconciliation tab shows **Online** with the number of supported types when the service answers
-
-### Steps
-
-1. Open the project and select the **Reconciliation** tab.
-2. On the **Configuration** tab, select **Add Specification**.
-3. Choose the **Entity** whose rows contain the values to match.
-4. Choose the **Search Field** — the entity column that holds the values sent to the reconciliation service, for example a site name or taxon name column. The matched ID is written to the entity's `public_id` column. The search field supplies the value sent to the service; exported links are keyed by the row's encoded business key, which is built from the entity's `keys`.
-5. Select the **Source Type** under **Local Entity Configuration**:
-
-   | Source Type | Rows used |
-   |-------------|-----------|
-   | Entity | The entity's own rows. This is the default. |
-   | Another Entity | Rows from another entity in the same project, for example a prepared variant of the entity. |
-   | SQL Query | Rows from a custom SQL query. Column checks are skipped because the columns are defined inside the query. |
-
-6. Select a **Remote Type**. The list is read from the reconciliation service. A type the service no longer offers is listed with an `(unsupported)` or `(cannot be verified)` suffix and cannot be used for matching.
-7. Fill in **Property Mappings**. Each row names a property the remote type serves; choose the source column that supplies its value. A property the service does not declare is flagged **Unsupported** or **Cannot verify**.
-8. Adjust **Match Thresholds** if needed. The **Review Threshold** marks rows that need attention. The **Auto-accept Threshold** is kept for compatibility and does not accept candidates on its own.
-9. Select **Save**.
-
-For a remote type that serves `source_language`, you can map that property to a source column containing language codes,
-such as `sv`. The service must have translation enabled for that type. If the service operator removes the translation
-setting, remove this property mapping before matching again; the service will no longer declare it.
-
-The specification is saved in the project folder as `shapeshifter.reconciliation.yml`, alongside `shapeshifter.yml`.
-
-To enter the same content as raw YAML, use the **YAML** tab inside the specification dialog, or the project's **Reconciliation → YAML** tab.
-
-### Edit or Remove a Specification
-
-- **Entity** and **Search Field** are read-only after creation (lock icon). To change either value, delete the specification and create a new one.
-- A specification is identified by its entity and search field together, so one entity can have several specifications, one per search field.
-- Deleting a specification also removes its mapping links and New-row approvals. Manual links and links owned by other specifications are kept.
-
-### Check the Specification Status
-
-The **Configuration** tab lists each specification with a status icon. Hover the icon to read the details.
-
-| Icon | Meaning |
-|------|---------|
-| Green check | No problems detected |
-| Yellow warning | Configuration warnings, such as a missing remote type |
-| Red alert | Configuration errors that must be fixed before matching |
-
-The checks confirm that the entity still exists, that the search field and mapped columns exist in the entity's output columns, and that the remote type and its properties are still served.
-
-### Next Step
-
-Select the **Reconcile & Review** button on the specification row, then **Find Candidates** to search the normalized rows. See [Reconciliation Workflow](#reconciliation-workflow) for the review, export, and approval steps.
-
----
-
-## How Mappings Are Stored
-
-Applied ID links and manual overrides are persisted in a **mapping sidecar file** (`shapeshifter.mapping.yml`) stored alongside `shapeshifter.yml`. This file is the source of truth for links applied during normalization. Review choices are held separately in `shapeshifter.reconciliation.yml` and do not become applied links merely by being accepted there. The candidates, translated search terms, and matching errors are cached in the project's `.cache/candidates/` folder; deleting that folder removes this search information but not the saved decisions. Run **Find Candidates** again to restore search information for rows without a decision. Accepted, rejected, and local-only rows keep their decisions but stay without candidates until you select **Clear decision** and run **Find Candidates** again.
-
-Shape Shifter blocks renaming an entity that has a mapping entry, including an entry with no links. Ask a project maintainer to move or remove that entry before renaming the entity.
-
-Legacy `options.mappings` in `shapeshifter.yml` is no longer used for new projects.
-
-The mapping sidecar stores per-entity links with full provenance:
-
-- **source**: who or what created the link (`manual`, `reconciliation`, `import`)
-- **committed_at**: when the link was finalized (null = draft, not yet applied)
-- **owner**: the reconciliation entity and target field that own an exported link; absent for older, manual, and imported links
-- **verified_at**: when export confirmed that a reconciliation candidate exists in SEAD; exports of accepted links now require successful verification, so null marks only older or unchecked links
-- **confidence**: match confidence (0.0–1.0)
-- **created_by / reviewed_by**: audit trail
-
-## Mapping Precedence
-
-During normalization, mappings are applied in this order (first match wins):
-
-1. **Manual overrides** (`source: "manual"`, committed) — highest priority
-2. **Reconciliation exports** (`source: "reconciliation"`, committed)
-3. **Imported links** (`source: "import"`, committed)
-4. **Draft links** (`committed_at: null`) — skipped, not applied
-
-## Reconciliation Workflow
-
-1. Configure a reconciliation specification for an entity and search field, as described in [Create a Reconciliation Specification](#create-a-reconciliation-specification).
-2. Select the **Reconcile & Review** button on the specification row, then **Find Candidates** to search the normalized rows. Each result is addressed by its encoded business key, not its search label. Missing or duplicate keys, missing labels, and row errors are reported. Candidate scores and thresholds are informational; matching never accepts a candidate for you.
-3. Select a row in the grid and decide it in the decision pane: accept a record from the **Candidates**, **Search**, or **Browse** tab, reject the row, or mark it New when it has no mapping to an existing target. These decisions are staged; select **Save** to write them. Saved review choices are kept by business key, and rerunning candidate search preserves them. Rows without a review choice or candidates are unresolved; rows without a business key are unreviewable. Preview and matching failures are shown separately from an empty result.
-4. To apply a target ID, select **Add Manual Link** and enter the encoded business key and an integer target ID. This saves a trusted `source: manual` link in the mapping sidecar without checking the ID against SEAD. The committed sidecar ID is effective during the next normalization and takes precedence over the fixed row's saved `public_id`.
-5. Select **Export to Mapping** to check accepted candidate URIs against SEAD and add valid links to the mapping sidecar. Accepting a candidate does not change the normalized ID; the link takes effect after export. A candidate reported as absent or invalid blocks the whole export, so no link is written or removed. If the Authority Service is unavailable or returns an invalid response, the export stops without changing the sidecar; export again after recovery. A New-only export needs no verification and still works during an outage. Older accepted review choices that have only a numeric target ID have an invalid saved reference and must be accepted again before export: select the **Needs attention** row, choose the target record, select **Accept**, then **Save**. Re-export updates only links owned by that specification and removes its stale owned links; manual and unowned links are protected. A conflicting owner or mismatched sidecar metadata stops the export without changing the sidecar. Normalization continues to apply committed sidecar links offline and does not check IDs.
-6. Export a row marked **New** to store a separate, committed, owner-tagged approval keyed by the row's business key. It does not set `public_id`. The SEAD Change Request ingester allocates an ID only for an exported New approval in `reconcile-exact` or `reconcile-fuzzy` mode. It blocks rows without a review choice and New approvals in `lookup-only` or `lookup-extensible` mode. Existing committed ID links and non-conflicting pre-linked IDs keep their existing behavior.
-7. Deleting a specification or replacing the catalog removes only the links and New-row approvals owned by specifications that are removed. Cleanup saves the sidecar before the catalog; the two files are not updated in one transaction. If the catalog save fails after cleanup, the error reports the partial operation so you can retry.
-
-Old reconciliation catalogs are ignored with a warning; recreate their specifications and run candidate search again. Invalid or unsupported new catalogs fail rather than silently discarding their contents. The mapping sidecar is a separate file and is unaffected.
-
-### Understand the review grid
-
-The grid shows each normalized row, its review status, any selected target ID, and the active ID used by normalization. Additional mapped property columns vary by specification. The **To review** filter is selected when the view opens and leaves out rows saved as accepted or rejected that have nothing staged. **All** lists every row.
-
-| Column | Meaning |
-|---|---|
-| Review status | The narrow first column. Its title is hidden; point at the header to see it. Shows an icon for Proposed, Accepted, Rejected, or New, or the staged decision with an unsaved marker. New means the row has no mapping to an existing target. Unresolved, Needs attention, and Unreviewable identify rows that need review or cannot be reviewed. |
-| Search label | The configured field value used to find candidates, marked with the **Find Candidates** icon in its header. It is not the row identity. |
-| Business key | The encoded key built from the entity keys. Your review choice is saved against this key. |
-| Other mapped columns | Additional normalized values used by the reconciliation specification. |
-| Selected ID | The target ID of the staged accepted record, otherwise of the saved decision. It does not become the active ID until exported. |
-| Score | The highest score among the cached candidates of the row, as a percentage. Blank when no cached candidate has a score. A score does not accept a candidate. |
-| Active ID | The ID currently used by normalization. Its icons show whether it comes from the normalized row or a committed mapping, and whether a reconciliation mapping was verified; point at them for the explanation. |
-| Row errors | Shown only when a row has an error. Problems reported for this row. A decision can be staged, but the save refuses a row with a source error. |
-
-Point at a column header or a cut-off value to read it. Columns are sized to their content when the rows first appear. A width that you drag is saved in the browser for that entity and target field; **Reset column widths**, above the grid, removes the saved widths.
-
-### Use the review controls
-
-The decision pane beside the grid shows the selected row. Its header shows the row's label and key, with an **Unsaved** chip while the row has a staged decision.
-
-For a translated search, the pane shows the source and target languages and the English search terms, even when no candidates
-were found. The **Score from** column identifies the English term that supplied a candidate's score, or says **Original label**
-when the score came from the original label. A term explains the score, not every way the candidate was found, and does not
-accept the candidate. If the service omits a query, the pane shows an error for that row instead of old candidates.
-After you save a decision for the row, the old search error is no longer shown.
-
-| Control | What it does |
-|---|---|
-| Info | Tab with one table that holds the source row and, beside it, the SEAD record it is compared with: the selected one, else the staged, saved or active target ID; the column heading says which. Every source column is listed once. Columns used in matching come first, marked with a link icon, and show the SEAD value next to the source value; the distance is shown when both sides have coordinates. Values that exist only in SEAD are listed under **Only in SEAD**. When a New decision is saved or staged, an **Edited value** column shows the values it inserts, and New values for columns that are not source columns are listed under **New values for other columns**. The check box above the table hides columns that are neither used in matching nor edited. Above the table, a status chip shows the saved decision with an icon and color (accepted, New, rejected, proposed, or no decision); when a change is staged and not saved, an **Unsaved change** chip follows it. Under the chips are the key, the active ID, saved notes and the parent of a grouped row. Opening the tab keeps the selection, and **Accept** stages that selection. Record values need a reconciliation service that provides them; without them the tab says why, and deciding works as before. |
-| Candidates, Search, Browse | Tabs for choosing a target record in a table, by clicking a row or pressing Enter or Space on it: the cached matches, with the score coloured by the two thresholds, a search by text or `id: <number>`, or the complete target list. When record search is unavailable, the pane states the reason, **Search** shows up to ten suggestions for at least two characters, and **Browse** is disabled. |
-| Accept | Stages the selected record and moves to the next row. On **Info** it is off unless a record is selected. |
-| New… / Edit New values | Records that the row has no mapping to an existing target and sets any insert overrides. The ingester handles it as a new record according to its mode. |
-| Reject | Stages a rejection and moves to the next row. |
-| Skip | Moves to the next row without staging anything. **Previous** and **Next**, above the grid next to the row search, do the same in either direction. |
-| Clear staged | Shown when a decision is staged for the row; removes it. |
-| More → Manual link | Opens the manual-link form with the row's business key filled in. The saved ID is trusted and is not checked against SEAD. |
-| Notes | Saved with the row's decision. |
-
-The toolbar above the grid holds the entity name, **Find Candidates**, **Matching settings** (shows the review and high-score thresholds of the specification), **Add Manual Link**, **Save (n)**, where n is the number of unsaved decisions, **Discard**, **Export to Mapping**, and the control that hides the pane.
-
-- **Save** writes all staged decisions in one batch; **Discard** removes them. The save checks only the staged rows and refuses the whole batch when one of them is missing, repeated, changed in the source, or has a source error. The row is named; use **Clear staged** on it or correct the source data. Staged decisions are kept in the browser, so a reload restores them.
-- **Find Candidates** searches the normalized rows and creates or refreshes proposals. It does not accept candidates.
-- **Add Manual Link** saves a trusted link for an encoded business key and target ID immediately. It does not check the ID against SEAD.
-- **Export to Mapping** checks accepted candidates against SEAD and adds valid links to the mapping sidecar. New approvals are exported separately; manual and unowned links are protected.
-- With staged decisions, **Find Candidates** and **Export to Mapping** first ask you to **Save and continue**, **Discard and continue**, or **Cancel**.
-- **More → Remove saved data…**, shown for rows that have a saved decision, saved notes, or a sidecar mapping, opens a dialog that clears the saved decision, deletes the sidecar mapping, or both. The dialog writes immediately.
-- **Preview** is temporarily unavailable while the preview is updated to show the source labels and values used to find each candidate.
-- **Status filters and row search** narrow the grid to review statuses or errors, chosen in a dropdown, or find matching text. When a row has an error, an **Errors** button beside the dropdown lists those rows. The same row shows how many rows are listed, **Previous** and **Next**, and **Group under…** while rows are selected.
-
-Keyboard shortcuts are Alt+Right and Alt+Left (next and previous row), Alt+Down (skip), Alt+Enter (accept the selected record), and Alt+Backspace (open New). They do nothing while you type, and Alt+Enter and Alt+Backspace do nothing while the pane is hidden. The pane can be resized and hidden. See [Interactive Search/Browse](other/RECONCILIATION_GUIDE.md#30-interactive-searchbrowse) for the Search and Browse rules.
-
-## Materialized Entity Edits
-
-When editing a materialized entity and assigning `public_id` values:
-
-- Saving fixed rows updates sidecar links for ID or row-key changes and adds a missing link for a saved non-blank ID. Saving the same key with the same row ID keeps its existing link and metadata, including a different manual target ID. Editing that row ID replaces the sidecar target with the saved ID. Links at unaffected keys keep their source and details.
-- During normalization, a committed manual link takes precedence over the fixed row's saved `public_id`, reconciliation-sourced links, and imported links. Adding a manual link does not edit the fixed row values or check the target ID against SEAD.
-
-Use **Sync from materialized entity** in Mapping Sidecar Management to seed or repair links from all saved rows. A request without options adds links only where no link exists and keeps every existing link. To rebuild manual links and remove stale manual entries, explicitly set `replace_manual_links` to `true`. A rebuilt link can replace another source at the same key because the sidecar stores one link per key.
-
-## Mapping Sidecar Management
-
-The sidecar file supports full CRUD via API endpoints:
-
-| Action                        | Endpoint                                                       |
-|-------------------------------|----------------------------------------------------------------|
-| List links for entity         | `GET /projects/{project}/mapping/{entity}`                     |
-| Get single link               | `GET /projects/{project}/mapping/{entity}/{key}`               |
-| Create/update link            | `PUT /projects/{project}/mapping/{entity}/{key}`               |
-| Sync from materialized entity | `PATCH /projects/{project}/mapping/from-materialized/{entity}` |
-| Retry pending fixed-entity mapping | `PATCH /projects/{project}/mapping/retry-fixed-entity/{entity}` |
-| Commit draft links            | `POST /projects/{project}/mapping/commit`                      |
-| Delete link                   | `DELETE /projects/{project}/mapping/{entity}/{key}`            |
-| Export to CSV                 | `GET /projects/{project}/mapping/export?format=csv`            |
-| Import from CSV               | `POST /projects/{project}/mapping/import`                      |
+The [Reconciliation Guide](other/RECONCILIATION_GUIDE.md) covers the same work in more detail, including spelling variants, older decisions and error messages.
 
 ## Reconcile Tab Areas
 
-| Area               | Purpose                        |
-|--------------------|--------------------------------|
-| Configuration      | Define reconciliation specs    |
-| YAML               | Edit raw reconciliation config |
-| Reconcile & Review | Interactive review grid        |
+| Area               | Purpose                                |
+|--------------------|----------------------------------------|
+| Configuration      | Create and edit specifications         |
+| YAML               | Edit the specifications as text        |
+| Reconcile & Review | Search for matches and decide each row |
 
-For the full procedure, including catalog fields, validation, and troubleshooting, see [RECONCILIATION_GUIDE.md](other/RECONCILIATION_GUIDE.md).
+The tab shows **Online** when the reconciliation service can be reached.
 
----
+## Create a Reconciliation Specification
+
+A specification says which entity and column to match, and what kind of record to search for. You need one for each combination of entity and search field.
+
+1. Open the **Reconcile** tab and then **Configuration**. Click **Add Specification**.
+2. Select the **Entity** to match.
+3. Select the **Search Field**: the column with the text to search for, such as the site name.
+4. Select the **Source Type**:
+
+   | Source Type    | Rows used                                                                 |
+   |----------------|---------------------------------------------------------------------------|
+   | Entity         | The entity's own rows. This is the default                                |
+   | Another Entity | Rows from another entity in the project, for example a cleaned-up version |
+   | SQL Query      | Rows from an SQL query. The columns are not checked                       |
+
+5. Select the **Remote Type**, the kind of record to search for. A type marked `(unsupported)` or `(cannot be verified)` cannot be used.
+6. Under **Property Mappings**, select the columns that give the service more to compare, such as coordinates or a national site number. If the type has the property `source_language`, you can map it to a column with language codes such as `sv`, and the service translates the search text.
+7. Change the **Review Threshold** if needed. It marks rows with low scores. The **Auto-accept Threshold** does not accept anything; you always decide yourself.
+8. Click **Save**.
+
+### Edit or Remove a Specification
+
+You cannot change the entity or the search field of a specification. Delete it and create a new one instead.
+
+Deleting a specification also removes the links and approvals for new rows that were exported from it. Manual links, and links from other specifications, are kept.
+
+### Check the Specification Status
+
+The icon on each specification shows whether its entity, columns and remote type are valid. Point at it to read the details. Green means no problems, yellow a warning such as a missing remote type, and red an error that you must correct before matching.
+
+## Reconciliation Workflow
+
+1. Click **Reconcile & Review** on the specification.
+2. Click **Find Candidates**. Shape Shifter searches for each row and shows the best scores. It never accepts a match for you.
+3. Select a row. The pane beside the grid shows the row and the records found.
+4. Decide the row:
+   - **Accept** uses the record selected on the **Candidates**, **Search** or **Browse** tab.
+   - **New…** says that the target system does not have the record and that it should be added. You can edit the values to insert.
+   - **Reject** says that none of the records is right.
+   - **Skip** moves on without a decision.
+5. Click **Save**. Until then your decisions are kept only in your browser.
+6. Click **Export to Mapping**. Accepted and new rows take effect in the output only after the export.
+
+The export checks that every accepted record still exists in SEAD. If one does not, nothing is exported. If the service cannot be reached, nothing is changed either; try again later. An export with only new rows works without the service.
+
+You can run **Find Candidates** again at any time. Decisions are stored by business key and are kept. Rows with a missing or repeated business key cannot be decided until you correct the data.
+
+To change a row after it has been exported, change the decision, save and export again.
+
+### Understand the Review Grid
+
+The **To review** filter is on when you open the grid. It hides rows that are saved as accepted or rejected. Select **All** to see every row.
+
+| Column        | Meaning                                                                                                                                       |
+|---------------|-----------------------------------------------------------------------------------------------------------------------------------------------|
+| Review status | An icon for Proposed (records found, not decided), Accepted, Rejected or New. Other rows are unresolved, need attention or cannot be reviewed |
+| Search label  | The text that is searched for                                                                                                                 |
+| Business key  | The key that the decision is stored under                                                                                                     |
+| Selected ID   | The ID you have accepted. Not used in the output until you export it                                                                          |
+| Score         | The best score among the records found                                                                                                        |
+| Active ID     | The ID used in the output now. Point at its icon to see where it comes from                                                                   |
+| Row errors    | Shown only when a row has a problem                                                                                                           |
+
+Columns used for matching are shown as well.
+
+### Use the Review Controls
+
+| Control                   | What it does                                                                                                     |
+|---------------------------|------------------------------------------------------------------------------------------------------------------|
+| Info                      | Compares the row with the selected record, or with the one already accepted                                      |
+| Candidates                | Lists the records found by **Find Candidates**                                                                   |
+| Search                    | Searches by text, or by ID with `id: 1234`                                                                       |
+| Browse                    | Lists all records of the type                                                                                    |
+| Notes                     | Stores a comment with the decision                                                                               |
+| Clear staged              | Removes a decision that you have not saved                                                                       |
+| Discard                   | Removes all decisions that you have not saved                                                                    |
+| Group under…              | Lets several rows share one decision. See below                                                                  |
+| Add Manual Link           | Links a business key to an ID that you already know. It is saved at once, and the ID is not checked against SEAD |
+| More → Remove saved data… | Clears the saved decision, deletes the exported link, or both. It takes effect at once                           |
+
+If the service does not support record search, **Browse** is off and **Search** shows up to ten suggestions. The pane says why.
+
+If one row in a save has changed in the source or has an error, no decisions are saved. The message names the row. Correct it, or use **Clear staged** on it, and save again.
+
+Keyboard shortcuts: `Alt+Right` and `Alt+Left` go to the next and previous row, `Alt+Down` skips, `Alt+Enter` accepts the selected record, and `Alt+Backspace` opens **New…**.
+
+### Group Spelling Variants
+
+When several rows mean the same thing, such as "Posthole" and "Post hole", you can decide them together. This is available for entities that the target model defines as classifiers.
+
+1. Select the rows with their checkboxes and click **Group under…**.
+2. Choose the row that the others should follow.
+3. Decide that row, then **Save** and **Export to Mapping**.
+
+Use **Ungroup** to take a row out. The rules are in [Group Rows](other/RECONCILIATION_GUIDE.md#36-group-rows).
+
+## How Mappings Are Stored
+
+Three files or folders in the project folder hold the results:
+
+| File                              | Contents                                                                           |
+|-----------------------------------|------------------------------------------------------------------------------------|
+| `shapeshifter.reconciliation.yml` | Specifications and your saved decisions                                            |
+| `shapeshifter.mapping.yml`        | Exported and manual links, and approvals of new rows. This is what the output uses |
+| `.cache/candidates/`              | Search results. They can be deleted and searched for again                         |
+
+Some messages call the mapping file the *mapping sidecar*.
+
+An entity that has an entry in the mapping file cannot be renamed, even if the entry has no links. Ask a project maintainer to move or remove the entry first.
+
+## Mapping Precedence
+
+A link in the mapping file replaces the ID that the row already has. Manual links are used first, then links from reconciliation, then imported links. Draft links are not used. Rows without a link keep the ID from the source.
+
+## Materialized Entity Edits
+
+If you edit the public ID of a row in a [materialized entity](#materialized-entities), the link in the mapping file is updated when you save, and a link is added for a new ID. Saving rows that you have not changed keeps their links, including a manual link to another ID. Because a manual link is used before the ID in the row, the output can then have a different ID than the grid shows.
+
+## Use a Project Identity Override
+
+Some projects already have trusted SEAD IDs for their existing rows, and the remaining rows are simply new. With an identity override you do not have to review each new row: a row with an ID refers to that record, and a row without one gets its ID from SIMS, the SEAD identity service. SIMS may find that the record already exists and return its ID instead of a new one.
+
+1. Open the **Metadata** tab. The project must have a saved target model.
+2. Under **Identity strategy overrides**, choose the entity and click **Add**. The strategy is filled in for you.
+3. Click **Save Metadata** and run validation.
+
+The list has only entities that are normally reconciled. Every row needs a complete and unique business key, also the rows that have an ID.
+
+Saving is refused if the entity has approvals for new rows, aliases in the mapping file, or groups without an accepted record. Remove these first. The rules are in the [Configuration Guide](CONFIGURATION_GUIDE.md#metadata-section).
 
 # 9. Execute and Export
 
 ## What Execute Does
 
-Execute runs the normalization workflow and produces output.
+**Execute** processes the whole saved project and writes the resulting tables to files or to a database. It does not send anything to SEAD; that is what [Dispatch](#10-dispatch) is for.
 
----
+## Run an Export
+
+1. Save your changes and run a complete data validation.
+2. Click **Execute** in the project header.
+3. Select the format and name, and check the options.
+4. Run it, and click **Download result file** when it has finished.
+
+Output files are also stored in the project's `outputs/` folder, with the date and time in the name.
 
 ## Common Output Types
 
-| Type             | Dispatcher |
-|------------------|------------|
-| CSV Folder       | csv        |
-| ZIP CSV          | zipcsv     |
-| Excel            | xlsx       |
-| Excel (advanced) | openpyxl   |
-| Database         | db         |
-
----
-
-## Recommended Execution Workflow
-
-1. Save changes
-2. Run complete validation
-3. Execute export
-4. Review output
-5. Dispatch if needed
-
----
+| Output                | Key        | Result                                                                                               |
+|-----------------------|------------|------------------------------------------------------------------------------------------------------|
+| ZIP with CSV files    | `zipcsv`   | One file to download, with a CSV file for each entity                                                |
+| Excel                 | `xlsx`     | One workbook with a sheet for each entity                                                            |
+| Excel with formatting | `openpyxl` | The same, with coloured columns                                                                      |
+| Folder with CSV files | `csv`      | Stays on the server and cannot be downloaded from the dialog                                         |
+| Database              | `db`       | **Replaces** tables that have the same names as the entities. Needs database settings in the project |
 
 ## Execution Options
 
-| Option               | Purpose                       |
-|----------------------|-------------------------------|
-| Run validation first | Validate before processing    |
-| Apply translations   | Apply mapping rules           |
-| Drop FK columns      | Remove FK columns from output |
+| Option                          | Default | Purpose                                                                                              |
+|---------------------------------|---------|------------------------------------------------------------------------------------------------------|
+| Run validation before execution | On      | Checks the project settings first and stops if they have errors. It does not replace data validation |
+| Apply translations              | Off     | Changes column names with the translations configured in the project                                 |
+| Drop foreign key columns        | Off     | Leaves the link columns out of the output                                                            |
 
----
+If the project defines [output expectations](CONFIGURATION_GUIDE.md#output-expectations), such as an expected number of sites, and the result does not meet them, no output is written. The dialog lists what differs.
 
-## After Execution
+# 10. Dispatch
 
-The dialog reports:
+## Execute vs. Dispatch
 
-- success or failure
-- processed entity count
-- destination path
-- downloadable result files
+| Action       | Where                  | Result                                                                   |
+|--------------|------------------------|--------------------------------------------------------------------------|
+| **Execute**  | Project header         | Excel, CSV or database tables for you to use                             |
+| **Dispatch** | Project → **Dispatch** | A SEAD Change Request: SQL files that add the data to SEAD when deployed |
 
----
+Dispatch uses the saved project directly. You do not need to run Execute first. Both need **Execute** access to the project.
 
-# 10. Dispatch and Data Ingestion
+## Create a SEAD Change Request
 
-## Execute vs. Dispatch vs. Ingestion
+1. Check that the project meets the [requirements](#sead-change-request-requirements).
+2. Open the **Dispatch** tab and select **SEAD Change Request** as the workflow.
+3. Fill in the form. Point at a field to see what it is for.
+   - **Submission Name** identifies the submission. Use a new name for each new delivery.
+   - **Dispatch Timestamp** has the form `YYYY-MM-DD HH:MM:SS`, for example `2026-12-21 14:30:00`. Keep the same value when you rerun a submission.
+   - **Deploy Output** decides how the SQL is written. See [Choose a Deploy Output](#choose-a-deploy-output).
+4. Click **Validate** and correct the errors. Errors are grouped by entity, and errors that differ only in the row number are shown once. Validate creates no IDs in SIMS, the SEAD identity service.
+5. Click **Dry run** and inspect the result.
+6. Click **Dispatch**. The result shows where the files are.
 
-These three actions are distinct:
+The Change Request is not part of SEAD until someone deploys it.
 
-| Action             | Where                  | Purpose                                                                                                     |
-|--------------------|------------------------|-------------------------------------------------------------------------------------------------------------|
-| **Execute**        | Header button          | Runs the normalization pipeline and produces output files (CSV, Excel, ZIP, or database)                    |
-| **Dispatch**       | Project → Dispatch tab | Runs a configured ingester directly from the project workspace to deliver processed data to a target system |
-| **Data Ingestion** | Top-level page         | Runs project-independent ingesters without a project                                                       |
+### Dry Run
 
-## Dispatch Tab (in Project Workspace)
+A dry run creates the complete Change Request without contacting SIMS. Use it to inspect the SQL before permanent IDs are created, to see how many new records each entity would get, or to prepare a project whose entity types are not yet enabled in SIMS.
 
-The Dispatch tab lets you configure and run an ingester from within your project.
+The result shows the number of new records for each entity, the checks that were not made, and the folder with the files. The folder is `output/dry-runs/` in the project folder on the server. Ask your administrator if you cannot open it.
 
-Workflow:
-1. Open a project and go to the **Dispatch** tab.
-2. Select a registered ingester from the list.
-3. For a file-based ingester, use output from **Execute** or enter a suitable configured output path.
-4. For **SEAD Change Request**, enter the submission details and selected deploy output, then run **Validate**.
-5. If validation passes, run **Dispatch** and review the generated deploy bundle.
+- Dispatch can still fail after a successful dry run, because SIMS can reject the data.
+- Records that SIMS knows from an earlier delivery are also counted as new, unless they have an approved ID.
+- New records have temporary negative IDs, so the Change Request from a dry run cannot be deployed.
 
-To see what a field is for, point at it or move to it with the Tab key. **Context Help** in the left sidebar lists the
-SEAD Change Request requirements and describes each deploy output.
+### If Dispatch Fails
 
-Enter **Dispatch Timestamp** as `YYYY-MM-DD HH:MM:SS`, for example `2026-12-21 14:30:00`. Keep the same value when you
-rerun the same submission.
+Nothing is published when Dispatch fails. What to do depends on how far it came:
 
-For a SEAD Change Request, reconciliation is the only review of new identities. **Validate** checks the proposed
-IDs and then rejects its Binding Set, whether the checks pass or fail. **Dispatch** confirms the Binding Set only
-after all checks pass and the package files are written under a temporary name, then publishes the package. If
-Dispatch fails before confirmation, it rejects the set and removes the run folder.
+- **Before the IDs were confirmed:** the requested IDs are rejected in SIMS. Correct the error and run **Dispatch** again.
+- **After the IDs were confirmed:** the IDs stay in SIMS. Run **Dispatch** again for the same submission, and the same rows get the same IDs.
+- **The message says that a Binding Set could not be rejected:** a Binding Set is the group of IDs requested in one run. Ask your administrator to reject the one named in the message before you run Dispatch again.
 
-If Dispatch fails after confirmation, for example while associating the change request name, the confirmed IDs
-stay in SEAD and no package is published. Run **Dispatch** again for the same submission; the same rows get the
-same IDs, and rows whose IDs are not yet in SEAD are inserted.
+The result shows a SIMS scope and a run ID. Include both when you report a problem.
 
-If Validate reports that it could not reject its set, or if a run stops before confirmation, a proposed set may
-remain in SIMS. The error names that Binding Set. Reject it in SIMS by hand, then run Validate or Dispatch
-again. The UI uses a fresh run ID for each real Validate or Dispatch action, so a later action does not replay
-the earlier run.
+### Choose a Deploy Output
 
-SEAD Change Request uses normalized tables from the saved project and does not need a workbook path or a previous
-**Execute** run. The operator needs **Execute** access to the saved project. The application-level permission to run
-ingesters is not required for this route; file-based ingesters still require it.
+| Deploy Output                           | Use it when                                                                                                                                           |
+|-----------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **Inline SQL Insert Package** (default) | All new rows get their IDs from SIMS or the source                                                                                                    |
+| **COPY CSV Bundle**                     | The same, but the data is in CSV files beside the SQL                                                                                                 |
+| **Inline Staging SQL Package**          | The delivery adds rows that get their IDs from the database, such as `analysis_entity` or `abundance`. The other two stop with an error for such rows |
 
-## Data Ingestion Page
-
-The top-level **Data Ingestion** page runs ingesters that do not require a saved project. It does not list SEAD Change
-Request because that workflow must use an authorized saved project.
-
-Use it for:
-- one-off ingestion runs
-- batch imports
-- testing ingester configuration before using it in a project
-
-Workflow:
-1. Open **Data Ingestion** from the sidebar.
-2. Select an ingester from the list.
-3. Enter connection and configuration details.
-4. Run the ingester.
-
-To run a SEAD Change Request, open its saved project and use **Project → Dispatch**. The form fixes the project
-locator to the open project and sends only the named submission details and selected deploy output.
+**Inline Staging SQL Package** must be set up by your administrator. It cannot add new `value_type` rows.
 
 ## SEAD Change Request Requirements
 
-A SEAD Change Request run validates the saved project before it normalizes data or creates a bundle. It uses that
-project's normalized tables directly; it does not read a dispatched workbook.
+1. **A registered provider and schema** in the **Metadata** tab.
+2. **A `data_provider` entity** of the type **Fixed Values**, with the public ID `data_provider_id`, the business key `data_provider_code` and exactly one row. The ID and code must match a data provider that exists in SEAD.
+3. **Business keys for every entity that gets IDs from SIMS.** They must be filled in and unique in the delivery.
+4. **A connection to the target database**, which your administrator sets up.
 
-The project needs:
+Do not create entities named `submission` or `submission_state` when the target model has a `submission` entity. Dispatch creates those tables itself and refuses a project that has them.
 
-1. **A registered provider-schema pair.** `metadata.data_provider_code` and
-   `metadata.provider_schema` must match one reviewed pair in the provider registry. The pair
-   selects the SIMS scope as `provider://<provider-code>/<provider-schema>`.
-2. **One fixed `data_provider` row.** The entity must use `type: fixed`,
-   `public_id: data_provider_id`, `keys: [data_provider_code]`, and exactly one row. Enter the
-   SEAD `data_provider_id` yourself. Before SIMS work, the run confirms the ID and code identify
-   one existing `tbl_data_providers` row. Data validation makes the same check earlier, against the
-   same target database, and reports a mismatch as an error on the `data_provider` row.
-   With a target model that has a `submission` entity, do not declare `submission` or `submission_state`
-   entities: the run builds those tables itself and refuses a project that supplies them.
-3. **Declared business keys.** Every tracked project entity declares its identity columns in
-   `keys`. The run rejects a missing key column, a blank value, or a duplicate value in one
-   delivery before any SIMS request or bundle write. Before identity work, the run registers
-   the project's ordered key lists with SIMS for its provider scope. SIMS accepts an exact
-   ordered match; a different key list or order stops the run with a conflict and no batch is
-   sent. Projects that share a provider scope must therefore declare the same keys in the same
-   order before either can send identity work.
-   The submission is identified by its submission name, so give each new delivery a new name.
-4. **A target database connection.** The provider row check reads SEAD, so a run without target
-   database details stops before SIMS.
+**Projects with the same provider and schema must use the same business keys, in the same order.** SIMS stores the keys the first time and refuses a run with other keys. Change the keys back, or ask your administrator for a new provider schema if the new keys are right. Administrators find the procedure under [Provider-Scope Key Contract Conflicts](OPERATIONS.md#provider-scope-key-contract-conflicts).
 
-**Entities and columns outside the target model.** A project may contain entities and columns that the target model does
-not have, such as intermediate tables, source codes and helper columns used for links. You do not need to remove them:
-the run does not write them to SEAD. Validation names them in warnings. Read the names before you deploy, because a
-misspelled entity or column also ends up there. If SEAD has the table or column and the target model does not, the model
-must be corrected before the values can be written. The run stops if none of the project's entities are in the target
-model, not counting `data_provider`.
+**Entities and columns that the target model does not have** are left out of the Change Request, so you can keep helper tables and columns in the project. Validate lists them in warnings. Read the list, because a misspelled name ends up there too. The run stops if nothing except `data_provider` is in the target model.
 
-**Rows that already exist in SEAD.** A row that only refers to an existing SEAD record does not need values in the
-required columns, because the run does not write it. New rows and updates of existing records do.
-
-Project saves no longer lock the `keys` declarations or compare them with other projects on
-disk. SIMS is the enforcement point for the provider-scope key contract, so a conflicting key
-edit is reported by the next Change Request run rather than at save time. When that happens,
-either restore the key list the registered contract holds or, when the new keys are the
-approved contract, move the project to a new provider schema. See
-[OPERATIONS.md](OPERATIONS.md#provider-scope-key-contract-conflicts).
-
-**Deploy Output.** The choice decides how the bundle writes rows:
-
-- **Inline SQL Insert Package** (default) and **COPY CSV Bundle** write rows whose target IDs are known when the
-  bundle is generated. A new child row, such as `analysis_entity` or `abundance`, has no target ID of its own,
-  so the run blocks it.
-- **Inline Staging SQL Package** stages the rows and lets the database assign child IDs when the deploy SQL runs.
-  Use it when the delivery adds child rows. Each child table needs an ID default, and the server must set
-  `SHAPE_SHIFTER_INGEST_STAGING_TARGET_SCHEMA` (see [OPERATIONS.md](OPERATIONS.md)). New child rows of
-  `value_type` are not supported yet.
-
-The response and the emitted `manifest.json` both show the effective `scope_name` and `run_id`.
-A `run_id` is meaningful only together with its scope, so compare the two values together.
-
-The operator needs **Execute** access to the saved project. This route does not require the application-level
-permission to run ingesters; file-based ingesters still require it.
-
----
+**Rows that only refer to an existing SEAD record** do not need values in the required columns. New rows and changed records do.
 
 # 11. Advanced Features
 
 ## Dependencies Graph
 
-The Dependencies tab shows the full entity dependency graph for the project.
+The **Graph** tab shows the entities and how they depend on each other. Use it to understand an unfamiliar project, to find a circular dependency (shown as an alert), or to keep track of what is left to do.
 
-Features:
-- visualize data flow between entities
-- detect circular dependencies (shown as alerts)
-- navigate directly to any entity by clicking a node
-- filter by task completion status
-- switch layout algorithms
-- inspect entity YAML or notes in a side drawer
+- **Click** an entity to see its YAML and notes.
+- **Double-click** it to open the editor, or **Ctrl+double-click** to open the editor's YAML tab.
+- **Right-click** it to preview, duplicate or delete it, to write a note, or to mark it as done, ongoing or ignored.
 
-Useful for:
-- understanding a complex project before editing
-- locating circular dependency errors
-- tracking task progress across entities
-
----
+The toolbar has filters for task status, several layouts, colours by type or status, and a choice of what to show. With the **Custom** layout you can drag the entities and save their positions. The graph can also be exported as a PNG image.
 
 ## Schema Explorer
 
-The **Schema Explorer** page lets you browse the table and column structure of connected data sources.
-
-Use it to:
-- confirm column names before configuring an entity
-- explore available tables in a connected database
-- understand source data structure before writing SQL
-
-Requires at least one data source to be connected.
-
----
+Use **Schema Explorer** to find table and column names before you create an SQL entity. Select a data source and a table to see its columns, keys and some rows. It works with PostgreSQL, MS Access and SQLite.
 
 ## Query Tester
 
-The **Query Tester** page lets you run SQL queries against connected data sources.
-
-Use it to:
-- test SQL before adding it to an entity
-- explore data quality in source tables
-- verify joins and filters
-
-Requires at least one data source to be connected.
-
----
+Use **Query Tester** to try an SQL query before you put it in an entity. Select a data source, write the query and press `Ctrl+Enter`. Only `SELECT` queries are allowed. The result has at most 10,000 rows, and a query that takes more than 30 seconds is stopped.
 
 ## Backups
 
-Use backups before:
+Each time the project file is saved, the previous version is stored as a backup.
 
-- large YAML refactors
-- bulk operations
-- schema restructuring
+1. Click **Backups** in the project header.
+2. Click the version you want. **It is restored at once, without a question.** The current version is backed up first, so you can go back.
 
-Access backups via the **Backups** button in the project header. Restoring replaces the current project YAML with the selected version.
-
----
+A backup contains only the project file. Restoring does not change source files, reconciliation decisions or the mapping file.
 
 ## Materialized Entities
 
-An entity can be materialized — its output is cached to disk instead of recalculated on every preview or execution.
+Materializing an entity runs it once and stores the rows, so that it becomes a fixed entity. Use it when:
 
-When to materialize:
-- the entity's source data is slow to query
-- the source is no longer available but the output is stable
-- execution time needs to be reduced
+- you want rows that stay the same while you reconcile them
+- the source is slow, or will not be available later
+- you need to edit rows by hand that came from a query or a file
 
-The entity shows a **Materialized** badge when cached output is in use. Use the unmaterialize action to restore the live definition. The saved output file remains in the project's `materialized/` folder and may contain edits made after materialization.
+To do it, open the entity and click **Materialize**. All entities that it depends on must be fixed or materialized first.
 
----
+A materialized entity has the **Materialized** badge. **It no longer follows its source**: changes in the file or database are not seen until you click **Unmaterialize**, which brings back the original settings. If other materialized entities depend on it, you are asked whether to unmaterialize them too. The stored rows stay in the project's `materialized/` folder, including edits you have made.
 
 ## Foreign Keys
 
-Always declare foreign keys explicitly.
+Use a foreign key to link two entities. It links each row in one entity to a row in the other, for example each sample to its site.
 
-Benefits include:
+1. Open the entity that should have the link, such as `sample`, and go to the **Foreign Keys** tab.
+2. Add a foreign key and select the **Target Entity**, such as `site`.
+3. Select the **Local Keys** in this entity and the **Remote Keys** in the target. They are paired by position: the first with the first, the second with the second. Check the **Key Pair Preview**.
+4. Select the **Join Type**. `left` keeps rows without a match and `inner` removes them.
+5. Click **Test Join** to see how many rows match. It tests the key and join settings in the form against the saved data of both entities, and saves nothing.
+6. Click **Save**.
 
-- clearer documentation
-- improved validation
-- stronger conformance checking
-- future compatibility
+The entity gets a column with the target's public ID name, such as `site_id`. It holds the target row's `system_id`, not a SEAD ID. The right ID is filled in when you dispatch.
 
----
+**Constraints** let you say what you expect, such as that many samples belong to one site or that every sample must have a site. Validation then reports rows that do not fit. See [Foreign Key Constraints](CONFIGURATION_GUIDE.md#foreign-key-constraints).
+
+**Smart Suggestions** proposes links based on column names. You can turn it on or off in **Settings**.
 
 ## Direct Target IDs
 
-Use **Direct target IDs** when your source already contains the target database ID for a direct target-model relationship. The entity editor shows this control on the **Basic** tab and lists every direct relationship the target model declares for the entity. The control is hidden when there is nothing to choose: the project has no target model, or the model declares no direct foreign key for the entity.
+Use **Direct target IDs** on the **Basic** tab when the source already has the SEAD ID of a related record, for example a `method_id`. Select the relationships that this applies to, and make sure that the entity has the ID column. Validation reports a missing column, and **Open column settings** in the message takes you to the setting.
 
-Selecting a target stores a `public_id` value source for it; clearing the selection removes only that entry. The control creates no project Foreign Keys or dependencies, and a choice whose target already has a project Foreign Key is disabled until that link is removed.
+The ID is used as it is when you dispatch. No link to another entity is created in the project. A relationship that already has a foreign key cannot be selected until you remove the foreign key.
 
-Entries set to `system_id`, targets the target model does not declare, and unrecognized values appear under **Preserved value sources** with an explanation. They are kept as written; change or remove them in the YAML tab.
-
-If the entity does not output the selected target ID column, validation names the entity and the missing column. In the expanded issue, **Open column settings** opens the entity's column fields so you can add the column or remove the selection. Field rules are in [CONFIGURATION_GUIDE.md](CONFIGURATION_GUIDE.md).
-
----
+The setting is shown only when the project has a target model with direct links for the entity. Values listed under **Preserved value sources** cannot be changed here; use the YAML tab. The rules are under [`foreign_key_value_sources`](CONFIGURATION_GUIDE.md#foreign_key_value_sources).
 
 # 12. YAML Editing
 
-## When to Use YAML Editing
+Everything in the forms is stored as YAML text. Edit the text when you need to change many things at once, or to use settings that the forms do not have. The [Configuration Guide](CONFIGURATION_GUIDE.md) describes every field.
 
-Use raw YAML editing when:
+| To edit                        | Go to                                                                              |
+|--------------------------------|------------------------------------------------------------------------------------|
+| One entity                     | The entity's **YAML** tab                                                          |
+| The whole project              | The project's **YAML** tab                                                         |
+| The project's own target model | **Target Model** in the project's **YAML** tab. Shared target models are read-only |
+| Reconciliation specifications  | The **Reconcile** tab, then **YAML**                                               |
 
-- bulk changes are required
-- advanced directives are needed
-- form editing is insufficient
-- debugging configuration problems
+The editor marks syntax errors while you type. **Save YAML** stores the project file and runs validation. **Reload** reads the file again, without your unsaved changes.
 
-Use [CONFIGURATION_GUIDE.md](CONFIGURATION_GUIDE.md) for field names, entity types,
-identity rules, relationships, directives, and valid YAML examples. This guide
-only covers when and why to switch from form editing to YAML.
+**Download Docs** in the **YAML** tab gives you a description of the target model as HTML, Markdown or Excel.
 
----
-
-## YAML Editor Features
-
-The YAML editor supports:
-
-- syntax-aware editing
-- reload from disk
-- direct save
-- partial validation
-
----
-
-## Best Practices
-
-- validate frequently
-- save before major edits
-- use backups before refactors
-- preview after structural changes
-
----
-
-# 14. Troubleshooting
+# 13. Troubleshooting
 
 ## Project Will Not Save
 
-Possible causes:
-
-- concurrent editing conflict
-- invalid YAML
-- failed validation
-
-Try:
-
-1. refresh project
-2. rerun validation
-3. reopen editor
-4. save again
-
----
+- **The message says that the project was modified by another user:** see [Concurrent Editing](#concurrent-editing).
+- **The message is about the YAML:** correct the line it names. Wrong indentation is a common cause.
+- **The save button is disabled:** nothing has changed, or a required field is empty or invalid.
 
 ## Entity Preview Shows No Data
 
-Check:
-
-- source selection
-- uploaded files
-- SQL correctness
-- filters removing all rows
-- missing data sources
-
----
+1. Check the source: file, sheet and cell range, or data source and query. Test a query in **Query Tester**.
+2. Remove the filters one at a time. You do not have to save between the previews.
+3. Look for an inner join under **Foreign Keys**. It removes rows without a match.
+4. Preview the entities that this one depends on.
 
 ## Validation Fails
 
-Start with YAML validation first.
-
-Fix structural problems before investigating data validation.
-
----
+Correct the errors from **Run YAML Validation** first, then run data validation again. One wrong setting can cause many errors in the data.
 
 ## Error Includes a Correlation ID
 
-Some server errors include a `Correlation ID`. This ID identifies the request in the server logs; it does not explain the cause. Copy the full message and note what action you were taking and when it happened. Send those details to your project administrator or support so they can find the matching log entry.
-
----
+The `Correlation ID` helps your administrator find the error in the server logs. Send the full message, what you were doing, and when it happened.
 
 ## Change Request Stops Because a Link Is Missing
 
@@ -1491,12 +999,12 @@ Shape Shifter links a row to a related record in two steps. It looks the related
 
 The message wording is technical. Use it to identify the cause and who can resolve it:
 
-| If the message mentions | The cause is | Resolved by |
-|------------------------|--------------|-------------|
-| a missing link column, or a missing link | The project does not connect the two entities, so the link column is never produced | The project owner |
-| a missing value | A cell in the source data is empty | The data provider |
-| a value that is unresolved, or that could not be found | The value does not match any row in the related data | The data provider |
-| a related entity that could not be found | The related data was not part of this submission | The project owner or the data provider |
+| If the message mentions                                | The cause is                                                                        | Resolved by                            |
+|--------------------------------------------------------|-------------------------------------------------------------------------------------|----------------------------------------|
+| a missing link column, or a missing link               | The project does not connect the two entities, so the link column is never produced | The project owner                      |
+| a missing value                                        | A cell in the source data is empty                                                  | The data provider                      |
+| a value that is unresolved, or that could not be found | The value does not match any row in the related data                                | The data provider                      |
+| a related entity that could not be found               | The related data was not part of this submission                                    | The project owner or the data provider |
 
 To resolve it:
 
@@ -1510,122 +1018,63 @@ Some submissions do not need link values at all. When every row matches a record
 
 For the rule that decides when a link is required, see [TARGET_MODEL_GUIDE.md](TARGET_MODEL_GUIDE.md).
 
----
-
 ## Execute Succeeds but Output Looks Wrong
 
-Review:
-
-- foreign keys
-- unnest logic
-- replacement rules
-- translation settings
-- export options
-
----
+| Problem                       | Check                                                                             |
+|-------------------------------|-----------------------------------------------------------------------------------|
+| Too many rows                 | Foreign keys that match several rows. Use **Test Join** or **Troubleshoot link**  |
+| Too few rows                  | Filters, inner joins and **Drop Duplicates**                                      |
+| A filter has no effect        | A filter that fails is skipped. See [Check the Result](#check-the-result)         |
+| IDs are missing               | Whether the decisions were exported with **Export to Mapping**                    |
+| Old values                    | Whether the entity is materialized                                                |
+| Unexpected or missing columns | **Apply translations** and **Drop foreign key columns** in the **Execute** dialog |
 
 ## Need to Undo Changes?
 
-Use the **Backups** feature to restore an earlier version.
+Restore an earlier version with [Backups](#backups).
 
----
-
-# 15. FAQ
+# 14. FAQ
 
 ## Should I use Graph or Entities to edit?
 
-Use:
-
-- **Entities** for routine editing
-- **Graph** for dependency analysis and navigation
-
----
+Both open the same editor. **Entities** is quicker when you know which entity you want. **Graph** shows what else is affected.
 
 ## Why is `system_id` read-only?
 
-Because Shape Shifter manages it internally for stable relationships.
+Other entities use it to link to the row, so changing it would break the links. It is not an ID in SEAD.
 
----
+## Why is the SEAD ID I accepted not in the output?
+
+An accepted record is used only after **Export to Mapping**. See [Reconciliation Workflow](#reconciliation-workflow).
 
 ## What does the Materialized badge mean?
 
-The entity uses cached output instead of recalculating live results.
-
----
+The entity uses stored rows and does not read its source. See [Materialized Entities](#materialized-entities).
 
 ## What does the External badge mean?
 
-The entity loads values from external storage rather than inline YAML.
-
----
+The values of the entity are stored in a separate file instead of in the project file. You edit them in the same way.
 
 ## Can I paste spreadsheet data into a fixed entity?
 
-Yes.
-
-The fixed editor supports rectangular spreadsheet pasting.
-
-After pasting:
-
-1. Check the grid for validation problems.
-2. Review `_id` columns carefully, because they are treated as integers by default.
-3. Save the project if you want normalized values to be persisted back to YAML.
-
-If the project shows **Load-Time Normalizations Detected**, Shape Shifter has already normalized coercible fixed values in memory while loading the project.
-
----
+Yes. Select a cell in the grid and paste. See [Edit a Fixed Entity](#edit-a-fixed-entity).
 
 ## Where do I upload source files?
 
-Use the **Files** tab.
-
-Upload Excel or CSV files there. If a file with the same name already exists, confirm **Replace** to update it without changing entity settings. Cancel the prompt to keep the existing file and upload the new file under a suffixed name.
-
-Use the delete button beside a file to remove it when it is no longer needed. Shape Shifter will prevent deletion while a local entity references that file; update the entity configuration first.
-
----
+In the project's **Files** tab. See [Manage Source Files](#manage-source-files).
 
 ## Where do shared database connections come from?
 
-They are managed outside the project and connected through **Data Sources**.
+Someone with permission to manage shared sources adds them on the **Data Sources** page. You then connect them to your project in the project's **Data Sources** tab.
 
----
+# 15. Additional Documentation
 
-# 16. Additional Documentation
+| Document                                              | Read it for                                          |
+|-------------------------------------------------------|------------------------------------------------------|
+| [Configuration Guide](CONFIGURATION_GUIDE.md)         | All YAML settings, with examples                     |
+| [Reconciliation Guide](other/RECONCILIATION_GUIDE.md) | Matching, grouping, export and reconciliation errors |
+| [Target Model Guide](TARGET_MODEL_GUIDE.md)           | Target models and conformance                        |
+| [Glossary](GLOSSARY.md)                               | Terms                                                |
+| [Changelog](../CHANGELOG.md)                          | All changes in each version                          |
 
-## User-Oriented References
-
-- [USER_GUIDE_APPENDIX.md](other/USER_GUIDE_APPENDIX.md)
-- [RECONCILIATION_GUIDE.md](other/RECONCILIATION_GUIDE.md)
-- [TARGET_MODEL_GUIDE.md](TARGET_MODEL_GUIDE.md)
-
----
-
-## Technical References
-
-- [CONFIGURATION_GUIDE.md](CONFIGURATION_GUIDE.md)
-- [DESIGN.md](DESIGN.md)
-- [DEVELOPMENT.md](DEVELOPMENT.md)
-- [CHANGELOG.md](../CHANGELOG.md)
-
----
-
-## Release Notes
-
-User-facing release notes are published in:
-
-```text
-docs/whats-new/
-```
-
-These focus on:
-
-- visible improvements
-- workflow changes
-- upgrade notes
-- new features
-
----
-
-**Audience**: End Users, Data Managers, Integrators
-**Focus**: Workflow-Oriented User Documentation
+**What's New** in the sidebar describes the most important changes in each release. Developers and administrators should start with [DEVELOPMENT.md](DEVELOPMENT.md) and [OPERATIONS.md](OPERATIONS.md).

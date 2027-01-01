@@ -47,9 +47,9 @@ const mockGraphState = vi.hoisted(() => {
     clearProjectError: vi.fn(),
     fetchBackups: vi.fn(async () => undefined),
     restore: vi.fn(async () => undefined),
-    markAsChanged: vi.fn(),
+    createEntity: vi.fn(async () => undefined),
+    updateEntity: vi.fn(async () => undefined),
     startSession: vi.fn(async () => undefined),
-    saveWithVersionCheck: vi.fn(async () => undefined),
     getLayout: vi.fn(async () => ({ layout: {}, has_custom_layout: false })),
     getNote: vi.fn(async () => ({ note: '', has_note: false })),
     removeNote: vi.fn(async () => ({ has_note: false })),
@@ -62,6 +62,8 @@ const mockProjectState = vi.hoisted(() => ({
   refreshProject: vi.fn(async () => undefined),
   getRawYaml: vi.fn(async () => ({ yaml_content: 'metadata: {}\nentities: {}\n' })),
   getTargetModelYaml: vi.fn(async () => ({ yaml_content: 'model: {}\nentities: {}\n' })),
+  updateRawYaml: vi.fn(),
+  updateTargetModelYaml: vi.fn(),
 }))
 
 const mockTaskStatusState = vi.hoisted(() => ({
@@ -72,8 +74,6 @@ const mockTaskStatusState = vi.hoisted(() => ({
 const mockAdvisorState = vi.hoisted(() => ({
   getStatus: vi.fn(async () => ({ enabled: false })),
 }))
-
-const mockHasUnsavedChanges = vi.hoisted(() => ({ value: false }))
 
 vi.mock('@/api/advisor', () => ({ advisorApi: mockAdvisorState }))
 
@@ -99,14 +99,12 @@ vi.mock('@/composables', async () => {
       selectedProject,
       loading: vue.ref(false),
       error: vue.ref(null),
-      hasUnsavedChanges: vue.ref(mockHasUnsavedChanges.value),
       backups: vue.ref([]),
       select: mockGraphState.selectProject,
       refresh: mockProjectState.refreshProject,
       clearError: mockGraphState.clearProjectError,
       fetchBackups: mockGraphState.fetchBackups,
       restore: mockGraphState.restore,
-      markAsChanged: mockGraphState.markAsChanged,
     }),
     useEntities: () => ({
       entityCount: vue.ref(2),
@@ -232,8 +230,6 @@ vi.mock('@/composables/useEntityPreview', () => ({
 vi.mock('@/composables/useSession', () => ({
   useSession: () => ({
     startSession: mockGraphState.startSession,
-    saveWithVersionCheck: mockGraphState.saveWithVersionCheck,
-    hasActiveSession: ref(false),
   }),
 }))
 
@@ -252,8 +248,8 @@ vi.mock('@/stores/entity', () => ({
     overlayInitialTab: 'form',
     openEditorOverlay: vi.fn(),
     closeEditorOverlay: vi.fn(),
-    createEntity: vi.fn(async () => undefined),
-    updateEntity: vi.fn(async () => undefined),
+    createEntity: mockGraphState.createEntity,
+    updateEntity: mockGraphState.updateEntity,
     deleteEntity: vi.fn(async () => undefined),
   }),
 }))
@@ -292,9 +288,9 @@ vi.mock('@/api', () => ({
       saveLayout: vi.fn(async () => undefined),
       clearLayout: vi.fn(async () => undefined),
       getRawYaml: mockProjectState.getRawYaml,
-      updateRawYaml: vi.fn(async () => undefined),
+      updateRawYaml: mockProjectState.updateRawYaml,
       getTargetModelYaml: mockProjectState.getTargetModelYaml,
-      updateTargetModelYaml: vi.fn(async () => undefined),
+      updateTargetModelYaml: mockProjectState.updateTargetModelYaml,
       downloadTargetModelDocs: vi.fn(async () => new Blob()),
     },
     tasks: {
@@ -386,13 +382,16 @@ describe('ProjectDetailView', () => {
     mockTaskStatusState.initialize.mockClear()
     mockRouter.push.mockClear()
     mockGraphState.startSession.mockReset()
+    mockGraphState.createEntity.mockClear()
+    mockGraphState.updateEntity.mockClear()
     mockAdvisorState.getStatus.mockReset()
     mockAdvisorState.getStatus.mockResolvedValue({ enabled: false })
-    mockHasUnsavedChanges.value = false
     mockGraphState.validate.mockReset()
     mockProjectState.refreshProject.mockReset()
     mockProjectState.getRawYaml.mockReset()
     mockProjectState.getRawYaml.mockResolvedValue({ yaml_content: 'metadata: {}\nentities: {}\n' })
+    mockProjectState.updateRawYaml.mockReset()
+    mockProjectState.updateTargetModelYaml.mockReset()
     mockProjectState.getTargetModelYaml.mockReset()
     mockProjectState.getTargetModelYaml.mockResolvedValue({ yaml_content: 'model: {}\nentities: {}\n' })
     mockGraphState.capturedOptions = null
@@ -447,6 +446,91 @@ describe('ProjectDetailView', () => {
     expect(mockProjectState.getRawYaml).toHaveBeenCalledWith('arbodat')
   })
 
+  describe.each([
+    {
+      file: 'project file',
+      fields: {
+        text: 'rawYamlContent',
+        original: 'originalYamlContent',
+        changed: 'yamlHasChanges',
+        error: 'yamlError',
+      },
+      save: 'handleSaveYaml',
+      update: mockProjectState.updateRawYaml,
+    },
+    {
+      file: 'target model file',
+      fields: {
+        text: 'targetModelYamlContent',
+        original: 'originalTargetModelYamlContent',
+        changed: 'targetModelYamlHasChanges',
+        error: 'targetModelYamlError',
+      },
+      save: 'handleSaveTargetModelYaml',
+      update: mockProjectState.updateTargetModelYaml,
+    },
+  ])('saving the $file', ({ fields, save, update }) => {
+    async function mountWithEdit() {
+      const wrapper = mountProjectDetailView()
+      await flushPromises()
+      const vm = wrapper.vm as any
+      vm[fields.original] = 'loaded'
+      vm[fields.text] = 'edited'
+      vm[fields.changed] = true
+      return vm
+    }
+
+    it('sends the loaded text together with the edited text', async () => {
+      const vm = await mountWithEdit()
+
+      await vm[save]()
+
+      expect(update).toHaveBeenCalledWith('arbodat', 'edited', 'loaded')
+      expect(vm[fields.original]).toBe('edited')
+      expect(vm[fields.changed]).toBe(false)
+    })
+
+    it('keeps the edited text and shows the reason when the save is refused', async () => {
+      const vm = await mountWithEdit()
+      update.mockRejectedValue(
+        Object.assign(new Error('Request failed with status code 409'), {
+          isAxiosError: true,
+          response: {
+            status: 409,
+            data: {
+              detail: {
+                error_type: 'ResourceConflictError',
+                message: 'The file has changed.',
+                tips: [],
+                recoverable: true,
+              },
+            },
+          },
+        })
+      )
+
+      await vm[save]()
+
+      expect(vm[fields.error]).toBe('The file has changed.')
+      expect(vm[fields.text]).toBe('edited')
+      expect(vm[fields.original]).toBe('loaded')
+      expect(vm[fields.changed]).toBe(true)
+    })
+
+    it('keeps text typed during the save as an unsaved change', async () => {
+      const vm = await mountWithEdit()
+      update.mockImplementation(async () => {
+        vm[fields.text] = 'edited more'
+      })
+
+      await vm[save]()
+
+      expect(vm[fields.original]).toBe('edited')
+      expect(vm[fields.text]).toBe('edited more')
+      expect(vm[fields.changed]).toBe(true)
+    })
+  })
+
   it('opens the entity with the column focus from a validation issue', async () => {
     const wrapper = mountProjectDetailView()
 
@@ -494,8 +578,47 @@ describe('ProjectDetailView', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('Load-Time Normalizations Detected')
-    expect(wrapper.text()).toContain('Save the project to persist these changes.')
+    expect(wrapper.text()).toContain('They are replaced the next time you open and save the entity named below.')
+    expect(wrapper.text()).not.toContain('Save the project')
     expect(wrapper.text()).toContain("Entity 'method', row 1, column 'method_id': normalized '53' to 53 (int)")
+  })
+
+  // The editors save their own changes. A project-wide save could only write this page's older copy of the options.
+  it('has no project-wide save button in the header', async () => {
+    const wrapper = mountProjectDetailView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Backups')
+    expect(wrapper.text()).not.toContain('Save Changes')
+  })
+
+  it('saves a graph quick edit without a project save', async () => {
+    const wrapper = mountProjectDetailView()
+    await flushPromises()
+    const view = wrapper.vm as any
+    view.selectedNode = 'analysis_entity'
+    view.drawerYamlContent = 'type: entity\n'
+
+    await view.handleSaveQuickEdit()
+
+    expect(mockGraphState.updateEntity).toHaveBeenCalledWith('arbodat', 'analysis_entity', {
+      entity_data: { type: 'entity' },
+    })
+    expect(view.successMessage).toBe("Entity 'analysis_entity' saved successfully")
+  })
+
+  it('saves a duplicated entity without a project save', async () => {
+    const wrapper = mountProjectDetailView()
+    await flushPromises()
+    const view = wrapper.vm as any
+
+    await view.handleContextMenuDuplicate('analysis_entity')
+
+    expect(mockGraphState.createEntity).toHaveBeenCalledWith(
+      'arbodat',
+      expect.objectContaining({ name: 'analysis_entity_copy' })
+    )
+    expect(view.successMessage).toBe('Entity "analysis_entity_copy" created from "analysis_entity"')
   })
 
   it('renders project load errors with their suggested fixes', async () => {
@@ -707,18 +830,16 @@ describe('ProjectDetailView', () => {
   })
 
   it.each([
-    ['nothing', false, false, false],
-    ['the project', true, false, true],
-    ['the YAML tab', false, true, true],
-  ])('tells the Advisor about unsaved changes in %s', async (_name, inProject, inYaml, expected) => {
+    ['nothing', false],
+    ['the YAML tab', true],
+  ])('tells the Advisor about unsaved changes in %s', async (_name, inYaml) => {
     mockAdvisorState.getStatus.mockResolvedValue({ enabled: true })
-    mockHasUnsavedChanges.value = inProject
     const wrapper = mountProjectDetailView()
     await flushPromises()
     ;(wrapper.vm as any).yamlHasChanges = inYaml
     await nextTick()
 
-    expect(wrapper.getComponent({ name: 'AdvisorDrawer' }).props('hasUnsavedChanges')).toBe(expected)
+    expect(wrapper.getComponent({ name: 'AdvisorDrawer' }).props('hasUnsavedChanges')).toBe(inYaml)
   })
 
   it.each([403, 404])('stays open for a user who cannot edit the project (%s)', async (status) => {

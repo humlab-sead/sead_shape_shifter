@@ -71,7 +71,7 @@ entities:
     keys: []
     columns: [system_id, method_id, description, method_name, method_abbrev_or_alt_name, sead_method_group_id, arbodat_code]
     values:
-      - [1, null, Organic remains larger than 2.0 mm, ORG 2,0, ORG 2,0, null, ORG 2,0]
+      - [1, null, Organic remains larger than 2.0 mm, 'ORG 2,0', 'ORG 2,0', null, 'ORG 2,0']
 
   sample:
     type: sql

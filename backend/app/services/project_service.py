@@ -1012,42 +1012,6 @@ class ProjectService:
 
         return self.state.get_active_metadata()
 
-    def save_with_version_check(
-        self,
-        project: Project,
-        expected_version: str,
-        create_backup: bool = True,
-    ) -> Project:
-        """
-        Save project with optimistic concurrency control.
-
-        Args:
-            project: Project to save
-            expected_version: Client's expected version number
-            create_backup: Whether to create backup before saving
-
-        Returns:
-            Updated project
-
-        Raises:
-            ResourceConflictError: If version mismatch (concurrent edit detected)
-            ConfigurationError: If save fails
-        """
-
-        current_version: str = self.state.get_active_metadata().version or expected_version
-        if expected_version != current_version:
-            raise ResourceConflictError(
-                resource_type="project",
-                resource_id=project.metadata.name if project.metadata else "unknown",
-                message=(
-                    f"Project was modified by another user. "
-                    f"Expected version {expected_version}, current version {current_version}. "
-                    f"Reload and merge changes."
-                ),
-            )
-
-        return self.save_project(project, create_backup=create_backup)
-
     # File management helpers
 
     def _validate_project_name(self, name: str) -> str:

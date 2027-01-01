@@ -145,8 +145,16 @@ class ForeignKeyConfig:
 
     @property
     def extra_columns(self) -> dict[str, Any]:
-        """Get extra columns {"new-column-name" -> value } mapping from configuration."""
-        return self.fk_cfg.get("extra_columns", {}) or {}
+        """Return the extra columns as a mapping of new column name to the parent's column name.
+
+        The configuration can also give one column name or a list of names. Those columns keep their name.
+        """
+        value: Any = self.fk_cfg.get("extra_columns") or {}
+        if isinstance(value, str):
+            value = [value]
+        if isinstance(value, list):
+            return {column: column for column in value}
+        return value
 
     @property
     def drop_remote_id(self) -> bool:
@@ -193,17 +201,7 @@ class ForeignKeyConfig:
             dict: Resolved extra columns mapping local column names to remote column names.
         """
 
-        cfg_value: str | list[str] | dict[str, str] = self.extra_columns
-
-        if not cfg_value:
-            return {}
-
-        if isinstance(cfg_value, str):
-            cfg_value = {str(cfg_value): cfg_value}
-
-        if isinstance(cfg_value, list):
-            # Use an identity mapping
-            cfg_value = {col: col for col in cfg_value}
+        cfg_value: dict[str, str] = self.extra_columns
 
         if not isinstance(cfg_value, dict):
             raise ValueError(f"Invalid extra_columns format in FK config for '{self.local_entity}'")

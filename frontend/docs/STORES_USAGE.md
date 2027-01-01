@@ -15,7 +15,6 @@ Manages project CRUD operations, validation, and backups.
 - `backups: BackupInfo[]` - Available§ backups
 - `loading: boolean` - Loading state
 - `error: string | null` - Error message
-- `hasUnsavedChanges: boolean` - Unsaved changes flag
 
 **Getters:**
 - `sortedProjects` - Alphabetically sorted projects
@@ -27,12 +26,11 @@ Manages project CRUD operations, validation, and backups.
 - `fetchProjects()` - Load all projects
 - `selectProject(name)` - Load specific project
 - `createProject(data)` - Create new project
-- `updateProject(name, data)` - Update project
+- `updateMetadata(name, data)` - Save the project metadata
 - `deleteProject(name)` - Delete project
 - `validateProject(name)` - Validate project
 - `fetchBackups(name)` - List backups
 - `restoreBackup(name, backupPath)` - Restore from backup
-- `markAsChanged()` - Mark as unsaved
 - `clearError()` - Clear error state
 - `clearValidation()` - Clear validation results
 - `reset()` - Reset store
@@ -55,11 +53,8 @@ await projectStore.createProject({
   entities: {},
 })
 
-// Update project
-await projectStore.updateProject('my-project', {
-  entities: updatedEntities,
-  options: projectOptions,
-})
+// Save the project metadata. Entities are saved with the entity store.
+await projectStore.updateMetadata('my-project', { description: 'New description' })
 
 // Validate
 await projectStore.validateProject('my-project')

@@ -12,7 +12,6 @@ import type {
   // @ts-expect-error Legacy test fixtures use shapes that differ from public types.
   ValidationResult,
   ProjectCreateRequest,
-  ProjectUpdateRequest,
   BackupInfo,
   RestoreBackupRequest,
   MetadataUpdateRequest,
@@ -380,63 +379,6 @@ describe('projectsApi', () => {
         data: createData,
       })
       expect(result.entities).toEqual(createData.entities)
-    })
-  })
-
-  describe('update', () => {
-    it('should update a project', async () => {
-      const updateData: ProjectUpdateRequest = {
-        entities: {
-          entity1: { updated: true },
-        },
-        options: {
-          setting: 'value',
-        },
-      }
-
-      const mockResponse: Project = {
-        name: 'test-project',
-        description: 'Updated',
-        version: '1.0.1',
-        entities: updateData.entities,
-        options: updateData.options,
-      }
-
-      vi.mocked(apiRequest).mockResolvedValue(mockResponse)
-
-      const result = await projectsApi.update('test-project', updateData)
-
-      expect(apiRequest).toHaveBeenCalledWith({
-        method: 'PUT',
-        url: '/projects/test-project',
-        data: updateData,
-      })
-      expect(result).toEqual(mockResponse)
-    })
-
-    it('should update with empty entities', async () => {
-      const updateData: ProjectUpdateRequest = {
-        entities: {},
-        options: {},
-      }
-
-      const mockResponse: Project = {
-        name: 'test-project',
-        description: null,
-        version: '1.0.0',
-        entities: {},
-        options: {},
-      }
-
-      vi.mocked(apiRequest).mockResolvedValue(mockResponse)
-
-      await projectsApi.update('test-project', updateData)
-
-      expect(apiRequest).toHaveBeenCalledWith({
-        method: 'PUT',
-        url: '/projects/test-project',
-        data: updateData,
-      })
     })
   })
 

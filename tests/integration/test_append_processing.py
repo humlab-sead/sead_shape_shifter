@@ -76,33 +76,6 @@ def config_with_source_append():
     return ShapeShiftProject(cfg=cfg, filename="test-config.yml")
 
 
-@pytest.fixture
-def config_with_distinct_mode():
-    """Create a configuration with distinct append mode."""
-    cfg = {
-        "entities": {
-            "default": {"source": None, "depends_on": []},
-            "site": {
-                "public_id": "site_id",
-                "keys": ["site_name"],
-                "columns": ["site_name", "latitude", "longitude"],
-                "depends_on": [],
-                "append": [
-                    {
-                        "type": "fixed",
-                        "values": [
-                            ["Site A", 45.1, 12.1],
-                            ["New Site", 48.0, 16.0],
-                        ],
-                    }
-                ],
-                "append_mode": "distinct",
-            },
-        }
-    }
-    return ShapeShiftProject(cfg=cfg, filename="test-config.yml")
-
-
 class TestAppendProcessingBasic:
     """Tests for basic append processing functionality."""
 
@@ -134,24 +107,6 @@ class TestAppendProcessingBasic:
         result = normalizer.table_store["site"]
 
         assert len(result) == 4
-
-    @pytest.mark.skip(reason="Append with `distinct` is disabled for now.")
-    @pytest.mark.asyncio
-    @with_test_config
-    async def test_append_mode_distinct(
-        self, sample_survey_data, config_with_distinct_mode, test_provider
-    ):  # pylint: disable=unused-argument
-        """Test append mode 'distinct' removes duplicates."""
-        table_store: TableStore = TableStore({"default": sample_survey_data.copy()})
-        normalizer = ShapeShifter(default_entity="default", project=config_with_distinct_mode, table_store=table_store)
-
-        await normalizer.normalize()
-
-        result = normalizer.table_store["site"]
-
-        # Should deduplicate: 3 original + 1 new (duplicate removed)
-        assert len(result) == 4
-        assert result["site_name"].value_counts()["Site A"] == 1  # Deduplicated
 
 
 class TestAppendProcessingSQL:

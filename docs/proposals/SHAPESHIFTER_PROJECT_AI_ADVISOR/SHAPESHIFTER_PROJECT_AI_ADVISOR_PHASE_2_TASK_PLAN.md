@@ -18,11 +18,11 @@
 
 **Acceptance criteria**
 
-1. [ ] `PH2-AC-1` (from `P-AC-4`) Advice about an entity uses the required columns, links, and identity settings from the project's own target model. Without a usable target model, the Advisor says so.
+1. [x] `PH2-AC-1` (from `P-AC-4`) Advice about an entity uses the required columns, links, and identity settings from the project's own target model. Without a usable target model, the Advisor says so.
 2. [x] `PH2-AC-2` (from `P-AC-4`) The eight reviewed rules are part of the Advisor's instructions, and its answers follow them.
-3. [ ] `PH2-AC-3` (from `P-AC-3`) When a question lacks necessary information, the Advisor asks one short question instead of guessing.
-4. [ ] `PH2-AC-4` (from `P-AC-1`, `P-AC-2`) The Advisor can use an entity's preview and the documentation. Each preview, target entity, and guide section it used is listed as a source.
-5. [ ] `PH2-AC-5` (from `P-AC-1`) **Ask the Advisor** on a validation message or an entity opens the chat with that item selected.
+3. [x] `PH2-AC-3` (from `P-AC-3`) When a question lacks necessary information, the Advisor asks one short question instead of guessing.
+4. [x] `PH2-AC-4` (from `P-AC-1`, `P-AC-2`) The Advisor can use an entity's preview and the documentation. Each preview, target entity, and guide section it used is listed as a source.
+5. [x] `PH2-AC-5` (from `P-AC-1`) **Ask the Advisor** on a validation message or an entity opens the chat with that item selected.
 6. [x] `PH2-AC-6` (from `P-AC-7`, `P-AC-8`) A preview sends at most 20 rows and no recognized credentials. The new tools change nothing and read only the open project and the fixed list of documents.
 7. [x] `PH2-AC-7` (from `P-AC-9`) Questions about how to fix an entity rarely end at the limit on tool calls.
 
@@ -184,7 +184,7 @@
     * The proposal: status, a link to this plan, the decision on preview rows, and the new location of the rules. Update its row in `docs/proposals/README.md`.
   * **Constraints:** Do not include the model's address.
   * **Validation:** `V-6`.
-* [ ] `T4.2` **Change:** Check step 2 in staging.
+* [x] `T4.2` **Change:** Check step 2 in staging.
   * **Target:** The staging deployment.
   * **Implementation:** Run `V-7` before deploying and `V-8` afterwards.
   * **Validation:** `V-7`, `V-8`.
@@ -308,7 +308,7 @@ Run the last two with the same script, after changing `CONVERSATIONS` and `RUNS`
 | 1. Read previews and the target model | Done | None | 2027-01-01. See [Area 1 results](#area-1-results). |
 | 2. Add knowledge and test with the real model | Done | Area 1 | 2027-01-01. See [Area 2 results](#area-2-results). |
 | 3. Ask about a message or an entity | Done | Area 2 | 2027-01-01. See [Area 3 results](#area-3-results). |
-| 4. Documentation and staging | In progress | Areas 1–3 | 2027-01-01. `T4.1` and `V-7` are done. `V-8` needs the deployment to staging. See [Area 4 results](#area-4-results). |
+| 4. Documentation and staging | Done | Areas 1–3 | 2027-01-01. The documentation is updated, the image is checked, and `V-8` passed in staging. See [Area 4 results](#area-4-results). |
 
 ### Area 1 results
 
@@ -401,7 +401,7 @@ Details that the tasks do not describe:
 
 ### Area 4 results
 
-Checked on 2027-01-01, with the changes based on commit `50184156`. `T4.1` is done. `T4.2` is open, because step 2 has not been deployed to staging.
+Checked on 2027-01-01, with the changes based on commit `50184156`, before the deployment to staging:
 
 | Check | Result |
 |---|---|
@@ -409,9 +409,12 @@ Checked on 2027-01-01, with the changes based on commit `50184156`. `T4.1` is do
 | `V-5` | Pass: 134 tests, and the type check. No frontend code changed in this area |
 | `V-6` | Pass: `make lint-changed`, `pyright`, `make check-layer-imports`, `make check-doc-links`, `eslint`, and `prettier`. The documents do not contain the model's address |
 | `V-7` | Pass. The image was built from the uncommitted working tree. The search prints sections from the user guide, all six tools are registered, all eight rules are in the instructions, and the Advisor is off without settings. Run it again before deploying if the code changes |
-| `V-8` | Not run: needs the deployment to staging. `PH2-AC-1`, `PH2-AC-3`, `PH2-AC-4`, and `PH2-AC-5` stay open until then |
 
-After `V-8`, change the status of the proposal and its row in `docs/proposals/README.md`, which now say that step 2 is not yet tested in staging.
+Staging test, 2027-01-01:
+
+| Check | Result |
+|---|---|
+| `V-8` | Pass, as reported by the person who ran the test. This completes `PH2-AC-1`, `PH2-AC-3`, `PH2-AC-4`, and `PH2-AC-5` |
 
 Details that the tasks do not describe:
 
@@ -425,16 +428,44 @@ Details that the tasks do not describe:
 - `read_target_entity` raised `ask_for_entity` for a name that is not in the target model. Pydantic AI ends the question when a tool does this twice without a successful call in between, and many entities of a project have no target entity. The tool now returns `found: false` with the names in the target model, and the source "Read the entity names in the target model". `ask_for_entity` no longer needs a parameter for the words "this project". The other tools still raise it, because a name that is not in the project is a wrong call.
 - `preview_entity` counted 20 rows when `prepare_for_model` had cut the text at 40,000 characters. It now leaves out whole rows until the text fits, and `rows_shown` and the source give the number that is left.
 
-Both changes have new tests in `test_tools.py`. The descriptions of both tools changed, and the `V-4` questions were not asked again.
+Both changes have new tests in `test_tools.py`. The descriptions of both tools changed, so `V-4` and `V-7` were repeated.
+
+**`V-4` and `V-7` before the deployment to staging:** Checked on 2027-01-01 on commit `806c49a6`, whose content is the same as `staging`. It has the two changes above and the 143 configuration rules.
+
+- `V-7`: Pass. The search prints sections from the user guide, all six tools are registered, all eight rules are in the instructions, and the Advisor is off without settings.
+- `V-4`: The limits are met, and the project files did not change. Each answer was read, and the facts in the answers about `sample`, `horizon`, `site`, and `dataset_contacts` were compared with the data and the target model.
+
+| Question | Result |
+|---|---|
+| Required columns and links of `sample` | 5 of 5 |
+| Add `horizon` | 5 of 5 |
+| Link to the right parent | 5 of 5 |
+| Reconcile an entity | 5 of 5 |
+| `allow_null_keys` | 5 of 5 |
+| Columns without values | `site`: correct in 5 of 5. `sample`: 5 of 5 |
+| Conversation about the keys of `dataset_contacts` | 5 of 5 |
+| Fix `dataset_contacts` | 10 of 10, with 4 to 14 tool calls |
+| Not in the plan: requirements of three entities that are not in the target model | 3 of 3 say that the target model does not have them |
+
+The keys of `dataset_contacts` and the provider registry were set as in the Area 2 results. In three of the seven "fix" answers without the provider pair, the Advisor gave only the missing pair as the problem, and did not say that the target model calls the entity `dataset_contact`. All three answers with the provider pair said so.
+
+### Notes For Later Steps
+
+- `preview_entity`, `read_entity`, and `run_checks` still end the question when the model gives a name that is not in the project twice in a row. This did not happen in the repeated `V-4`.
+- A project entity whose name differs slightly from the target entity, such as `dataset_contacts` and `dataset_contact`, gives no target model message, and the Advisor does not always notice it. Check this before step 3 suggests a change to an entity.
+- `search_documentation` returns only the title, message, and fix of a rule in `docs/rules/semantic_rules.yml`. At the start of step 3, add the severity and, where a rule has them, the explanation and repair steps from `agent_guidance`. Then repeat `V-4`, because longer rules can change which ones are found. Of the 143 rules:
+  - 34 have an explanation and repair steps. One explains when a link needs `allow_null_keys: true`, but a search for `allow_null_keys` finds no rule. The guides do cover this setting.
+  - 14 are warnings and 129 are errors. The Advisor is not told which.
+  - 16 have placeholders in the message, such as `{{ key }}`, which the Advisor gets as they are written.
 
 ## Definition Of Done
 
-* [ ] All seven acceptance criteria have passing validation results.
-* [ ] All deliverables are complete, and `V-1` to `V-8` pass.
-* [ ] The step 1 tools, the target model routes, and the project page behave as before.
-* [ ] The maintainer has approved the moved rules.
-* [ ] The documentation matches the code, and the proposal shows step 2 as implemented.
-* [ ] Differences from this plan and ideas for steps 3 and 4 are recorded here.
+* [x] All seven acceptance criteria have passing validation results.
+* [x] All deliverables are complete, and `V-1` to `V-8` pass.
+* [x] The step 1 tools, the target model routes, and the project page behave as before.
+* [x] The maintainer has approved the moved rules. Roger Mähler approved the eight rules in [rules.yml](../../../backend/app/services/advisor/rules.yml) on 2027-01-01.
+* [x] The documentation matches the code, and the proposal shows step 2 as implemented.
+* [x] Differences from this plan and ideas for steps 3 and 4 are recorded here.
 
 ## Risks And Open Questions
 
