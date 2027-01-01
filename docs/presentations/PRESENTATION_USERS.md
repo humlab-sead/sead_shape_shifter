@@ -209,7 +209,7 @@ Before delivery, preview changed datasets, resolve errors, and run complete chec
 
 ## Save and work with others
 
-- Use **Save Changes** to save project edits.
+- Save with the button in the editor you are using: **Save** for an entity, **Save Metadata** or **Save YAML**.
 - If a save conflict appears, refresh and review the other changes before saving again.
 - Use **Backups** to inspect or restore an earlier project version. Restoring replaces the current project YAML.
 - Shared data sources are managed separately from project files.
