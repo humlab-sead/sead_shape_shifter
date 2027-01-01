@@ -1339,6 +1339,12 @@ class AppendSpecification(ProjectSpecification):
             categories=["all", "distinct"],
             message="append_mode must be 'all' or 'distinct'",
         )
+        if entity_cfg.get("append_mode") == "distinct":
+            self.add_warning(
+                f"Entity '{entity_name}': append_mode 'distinct' has no effect. To remove repeated rows, use 'drop_duplicates' instead.",
+                entity=entity_name,
+                field="append_mode",
+            )
 
         # Validate each append configuration
         for idx, append_cfg in enumerate(append_configs):

@@ -1106,7 +1106,7 @@ append:
 
 - Not inherited: `foreign_keys`, `unnest`, `append` and `depends_on`. A `source` item does not inherit `type`, `values`, `query` or `data_source` either.
 - Links, `unnest`, filters and the final `drop_duplicates` work on the complete table, after the rows have been added. `filters` inside an item are ignored.
-- `append_mode: distinct` is accepted but removes no rows. Use `drop_duplicates`.
+- `append_mode: distinct` removes no rows, and validation gives a warning. Use [`drop_duplicates`](#remove-duplicate-rows-drop_duplicates) instead.
 - IDs in the entity's own fixed rows are not kept. See [Fixed Values](#fixed-values-type-fixed).
 
 ## Data Filters

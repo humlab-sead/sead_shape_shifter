@@ -2716,16 +2716,14 @@ rules:
         - distinct
     message: "append_mode must be all or distinct."
     fix: >-
-      Set append_mode to all or distinct. Note that distinct currently removes no
-      rows; use drop_duplicates when duplicates must be removed.
+      Set append_mode to all or leave it out. distinct is accepted but removes no
+      rows, and validation warns about it; use drop_duplicates to remove duplicates.
     confidence: high
     source:
       - kind: specification
         path: src/specifications/entity.py
         symbol: AppendSpecification
-      - kind: instructions
-        path: .github/instructions/shapeshifter-configuration.instructions.md
-        note: "distinct is accepted; the deduplication step is currently disabled in src/normalizer.py."
+        note: "Gives an error for other values, and a warning for distinct."
 
   - id: entity.append.type_and_source_must_be_strings
     title: append type and source must be strings when set
