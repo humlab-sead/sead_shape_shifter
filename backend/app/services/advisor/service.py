@@ -8,6 +8,7 @@ question, the answer, or the text of an exception, which can contain either of t
 """
 
 import asyncio
+import re
 import time
 from dataclasses import asdict, dataclass
 from typing import cast
@@ -59,6 +60,9 @@ TOO_SLOW = "The Advisor took too long. Ask a narrower question."
 TOO_LONG = "The conversation is too long for the model. Start a new chat or ask a narrower question."
 MODEL_UNAVAILABLE = "The model service is not available. Try again later."
 NO_ANSWER = "The Advisor could not answer this question."
+
+_CONTEXT_EXCEEDED = re.compile(r"(?i)exceed[^.]{0,40}context")
+"""Finds a rejection such as "request exceeds the context window". Pydantic AI recognizes only some other texts."""
 
 
 @dataclass(frozen=True)
@@ -292,7 +296,9 @@ def _describe_failure(error: BaseException) -> str:
     if isinstance(error, TimeoutError):
         return TOO_SLOW
     # The earlier messages are kept after a failure, so the next question in this conversation would fail as well.
-    if isinstance(error, ModelContextWindowExceededError):
+    if isinstance(error, ModelContextWindowExceededError) or (
+        isinstance(error, ModelRequestRejectedError) and _CONTEXT_EXCEEDED.search(str(error))
+    ):
         return TOO_LONG
     # The service is available when it returns an unusable response or rejects a request.
     # An unusable response is a ModelAPIError as well.

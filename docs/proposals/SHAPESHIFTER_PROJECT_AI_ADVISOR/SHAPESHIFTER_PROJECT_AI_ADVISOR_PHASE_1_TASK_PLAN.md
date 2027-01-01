@@ -335,6 +335,7 @@ Corrections after the review of pull request #1108, 2027-01-01:
 | ID | Result |
 |---|---|
 | `V-2`, `V-3`, `V-4` | Pass, as part of the full `tests` and `backend/tests` suites: 7,174 passed, 73 skipped. New cases cover a target-model check that could not start and a conversation that is too long |
+| `V-2`, `V-3`, `V-4`, second correction | Pass, as part of the full `tests`, `scripts/tests` and `backend/tests` suites: 7,505 passed, 73 skipped. New cases cover a structural check that could not start and the text that the real model server uses for a request that is too long. That server's own response now gives the right message |
 | `V-7` | `make lint-changed`, `pyright` for the Advisor package and the changed validation files, `make check-layer-imports`, and `make check-doc-links` pass. No frontend code changed |
 
 ### Differences From The Plan
@@ -353,7 +354,7 @@ Corrections after the review of pull request #1108, 2027-01-01:
 - The time limit starts when a question gets a free slot. Otherwise, a long wait would end with advice to ask a narrower question.
 - A request that the model server rejects and an unusable response give "The Advisor could not answer this question." Trying again later would not help. A wrong key or model name counts as an unavailable service.
 - A conversation that is too long for the model gives "The conversation is too long for the model. Start a new chat or ask a narrower question." This message is not in `T3.2`. The earlier messages are kept after a failure, so every later question in the same conversation would fail as well (`PH1-AC-5`).
-- A target-model check that stops before the comparison, for example because the target-model file cannot be read, is reported as not run. `ValidationService.validate_target_model` gives the reason in `status_reason`. It sets no `status`, because the **Validate** tab would show the result as a data validation run.
+- A structural or target-model check that stops early, for example because an include file or the target-model file cannot be read, is reported as not run. `ValidationService` gives the reason in `status_reason`. It sets no `status`, because the **Validate** tab would show the result as a data validation run.
 - A conversation that has reached 20 questions returns `409` with "Start a new chat". Failed and cancelled questions count.
 - The cancel route returns `204` after the question has stopped, or after five seconds. It leaves a finished answer as it is.
 - Progress messages are not written to the debug log, because they can contain text from the model.
@@ -373,11 +374,10 @@ Corrections after the review of pull request #1108, 2027-01-01:
 
 - Settings: the model server lists only `low`, `high`, and `max` as reasoning efforts, so `none` and `medium` may be rejected. In Area 5 it accepted both in a short request, and it also accepted a wrong model name and a wrong key. A reply therefore does not show that these values are right.
 - Instructions: in Area 1 the model sometimes repeated `@value: entities.analysis_entity.keys` instead of naming the columns. In the Area 2 runs it looked the columns up every time, so the instructions are unchanged.
-- `run_checks`: when an error such as an include file that cannot be read stops a structural check early, the result says that the check ran and lists that error. There may be more problems than the ones listed.
 - `T4.1`: the last event of the stream has `status` `completed`, with `metadata.answer` and `metadata.sources`, or `failed`, with the message for the user in `error`, or `cancelled`. Close the `EventSource` then. Otherwise the browser connects again and gets `404`, because the operation is deleted.
 - `T4.1`: a lost connection stops the question within about half a second, so the browser cannot continue the same stream. The question has to be sent again.
 - `T4.1`: a `404` or `409` response has its message in `detail.message`. For `503`, `detail` is the message itself.
-- `T5.2`: the history contains all earlier tool results, so a long conversation could become too large for the model. The user is then told to start a new chat. Pydantic AI recognizes the error by its code `context_length_exceeded` or by a few known texts. If the model server words it differently, the user sees "The Advisor could not answer this question." This has not been tested with the real model server.
+- `T5.2`: the history contains all earlier tool results, so a long conversation could become too large for the model. The user is then told to start a new chat. The model in use has room for about one million tokens, so this is unlikely. Pydantic AI does not recognize how this server words the error, so `service.py` also looks for that text. The text was found with a short question that asked for too much output. A question with too much text was not sent, to spare the shared server.
 
 ## Definition Of Done
 

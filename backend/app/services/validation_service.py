@@ -144,7 +144,7 @@ def _preparation_failure_result(
         warnings=warnings or [],
         validation_mode=validation_mode,
         status=DataValidationStatus.FAILED if validation_mode is not None else None,
-        status_reason=issue.message if validation_mode is not None else None,
+        status_reason=issue.message if validation_mode is not None else _structure_not_checked(issue.message),
         entity_statuses=entity_statuses,
     )
 
@@ -156,6 +156,11 @@ def _target_model_not_compared(errors: list[ValidationError], warnings: list[Val
     """
     reason = f"The project was not compared with its target model: {errors[0].message}"
     return ValidationResult(is_valid=False, errors=errors, warnings=warnings, status_reason=reason)
+
+
+def _structure_not_checked(cause: str) -> str:
+    """Return the reason for the result of a structural check that stopped before the configuration was checked."""
+    return f"The configuration was not checked: {cause}"
 
 
 def _unfinished_run_errors(
@@ -409,7 +414,8 @@ class ValidationService:
             project_cfg: Configuration dictionary with entities and options (will be resolved)
 
         Returns:
-            ValidationResult with errors and warnings
+            ValidationResult with errors and warnings. status_reason says why when a directive stopped the check
+            before the configuration was checked, and is None otherwise.
         """
         logger.debug("Validating project")
         provider_errors = self._project_provider_binding_service.validation_errors((project_cfg or {}).get("metadata"))
@@ -445,6 +451,7 @@ class ValidationService:
                         suggestion="Use files in the project folder or a shared data folder.",
                     )
                 ],
+                status_reason=_structure_not_checked(str(e)),
                 error_count=len(provider_errors) + 1,
             )
         except FileNotFoundError as e:
@@ -463,6 +470,7 @@ class ValidationService:
                         suggestion="Ensure the referenced include file exists and the path is relative to the project YAML file.",
                     )
                 ],
+                status_reason=_structure_not_checked(str(e)),
             )
 
         expectations_sidecar = load_expectations_sidecar(source_path)
@@ -630,7 +638,8 @@ class ValidationService:
             entity_name: Name of entity to validate
 
         Returns:
-            ValidationResult with errors and warnings for this entity
+            ValidationResult with errors and warnings for this entity. status_reason says why when an error in the
+            project stopped the check before the entity was checked, and is None otherwise.
         """
 
         load_warnings = _project_load_warnings(project)
@@ -639,7 +648,9 @@ class ValidationService:
             issues = [error for error in load_errors if error.entity == entity_name or error.entity is None]
             if not issues:
                 issues = load_errors
-            return ValidationResult(is_valid=False, errors=issues, warnings=load_warnings)
+            return ValidationResult(
+                is_valid=False, errors=issues, warnings=load_warnings, status_reason=_structure_not_checked(issues[0].message)
+            )
 
         try:
             core_project: ShapeShiftProject = ProjectMapper.to_core(project)
@@ -658,7 +669,9 @@ class ValidationService:
         entity_errors: list[ValidationError] = [e for e in result.errors if e.entity == entity_name or e.entity is None]
         entity_warnings: list[ValidationError] = load_warnings + [w for w in result.warnings if w.entity == entity_name or w.entity is None]
 
-        return ValidationResult(is_valid=len(entity_errors) == 0, errors=entity_errors, warnings=entity_warnings)
+        return ValidationResult(
+            is_valid=len(entity_errors) == 0, errors=entity_errors, warnings=entity_warnings, status_reason=result.status_reason
+        )
 
     def validate_target_model(self, project_name: str) -> ValidationResult:
         """

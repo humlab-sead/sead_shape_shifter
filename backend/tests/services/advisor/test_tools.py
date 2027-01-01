@@ -407,6 +407,34 @@ async def test_structural_check_of_one_entity(project: Project) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("entity_name, subject", [(None, "the project"), ("sample", "`sample`")])
+async def test_structural_check_that_could_not_start(project: Project, entity_name: str | None, subject: str) -> None:
+    """A file that cannot be read stops the check, so the rest of the configuration has not been checked."""
+    project.entities["site"]["values"] = "@include: no_such_file.yml"
+
+    result, deps, _ = await call_tool("run_checks", {"check": "structural", "entity_name": entity_name})
+
+    content = yaml.safe_load(str(result.content))
+    assert content["ran"] is False
+    assert "no_such_file.yml" in content["reason"]
+    assert "no_such_file.yml" in str(content["issues"])
+    assert deps.sources == [AdvisorSource(kind="check", label=f"Could not check {subject}: structural checks")]
+
+
+@pytest.mark.asyncio
+async def test_structural_check_of_one_entity_stops_at_a_loading_error(project: Project) -> None:
+    """The service does not check an entity when the project has errors from loading."""
+    project.load_errors = [make_issue("site")]
+
+    result, deps, _ = await call_tool("run_checks", {"check": "structural", "entity_name": "sample"})
+
+    content = yaml.safe_load(str(result.content))
+    assert (content["ran"], content["errors"]) == (False, 1)
+    assert "Problem in site" in content["reason"]
+    assert deps.sources == [AdvisorSource(kind="check", label="Could not check `sample`: structural checks")]
+
+
+@pytest.mark.asyncio
 @pytest.mark.usefixtures("project")
 async def test_target_model_check_without_a_target_model_did_not_run() -> None:
     """The service reports a valid result here, which must not look like a passed check."""

@@ -135,16 +135,7 @@ async def run_checks(
 
     outcome: dict[str, Any] = {"check": check, "scope": f"entity '{checked_entity}'" if checked_entity else "whole project"}
     label = f"{subject}: {_CHECK_LABELS[check]}"
-    if check == "structural":
-        result = _run_structural_checks(project, entity_name)
-        outcome["ran"] = True
-    elif check == "target_model":
-        result = get_validation_service().validate_target_model(project_name)
-        # The service gives a reason only when it did not compare the project with a target model.
-        outcome["ran"] = result.status_reason is None
-        if result.status_reason:
-            outcome["reason"] = result.status_reason
-    else:
+    if check == "data":
         assert entity_name is not None
         mode = DataValidationMode.COMPLETE if full_data else DataValidationMode.SAMPLE
         result = await get_validation_service().validate_project_data(project_name, [entity_name], validation_mode=mode)
@@ -152,6 +143,15 @@ async def run_checks(
         outcome |= {"mode": mode.value, **_describe_data_run(result, entity_name)}
         if outcome["ran"]:
             result = _without_unrelated_warnings(result, entity_name)
+    else:
+        if check == "structural":
+            result = _run_structural_checks(project, entity_name)
+        else:
+            result = get_validation_service().validate_target_model(project_name)
+        # The service gives a reason only when something stopped the check before it started.
+        outcome["ran"] = result.status_reason is None
+        if result.status_reason:
+            outcome["reason"] = result.status_reason
 
     # Last, so that only the issues are cut when the text is too long.
     outcome |= _describe_issues(result, entity_name)

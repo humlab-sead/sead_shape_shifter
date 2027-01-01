@@ -352,6 +352,13 @@ class TestValidationServiceEntity:
         assert result.is_valid is True
         assert result.error_count == 0
 
+    def test_include_that_cannot_be_read_gives_the_reason(self, validation_service: ValidationService):
+        """Nothing was checked, and the Validate tab must not show the result as a data validation run."""
+        result = validation_service.validate_project({"entities": {"site": {"type": "fixed", "values": "@include: no_such_file.yml"}}})
+
+        assert "no_such_file.yml" in (result.status_reason or "")
+        assert (result.status, result.validation_mode) == (None, None)
+
     def test_validate_entity_with_errors(self, validation_service: ValidationService):
         """Test validating entity with errors."""
         entity_data = {

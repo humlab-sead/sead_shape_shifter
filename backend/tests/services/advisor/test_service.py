@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from typing import Any
 from unittest.mock import MagicMock
 
+import httpx2
 import pytest
 from loguru import logger
 from pydantic_ai import models
@@ -25,6 +26,7 @@ from backend.app.core.operation_manager import OperationProgress, OperationStatu
 from backend.app.exceptions import ResourceConflictError, ResourceNotFoundError
 from backend.app.models.project import Project, ProjectMetadata
 from backend.app.services.advisor import tools
+from backend.app.services.advisor.agent import build_model
 from backend.app.services.advisor.conversation_store import ConversationStore
 from backend.app.services.advisor.service import AdvisorService, StartedQuestion
 
@@ -234,6 +236,33 @@ async def test_failure_messages(
 
     assert (progress.status, progress.error) == (OperationStatus.FAILED, expected)
     assert progress.metadata == {}
+
+
+@pytest.mark.parametrize(
+    "message, expected",
+    [
+        pytest.param(
+            "request exceeds the context window: prompt (1048600 tokens) + max tokens (1000) exceeds the context (1048576)",
+            TOO_LONG,
+            id="too much text",
+        ),
+        pytest.param("unsupported value for reasoning_effort: none", NO_ANSWER, id="unsupported setting"),
+    ],
+)
+async def test_rejection_by_a_server_without_an_error_code(monkeypatch: pytest.MonkeyPatch, message: str, expected: str) -> None:
+    """The model server in use describes a request that is too long only in its error message, which the library does not recognize."""
+    monkeypatch.setattr(settings, "ADVISOR_BASE_URL", "http://model.test/v1")
+    monkeypatch.setattr(settings, "ADVISOR_MODEL", "test-model")
+    response = {"error": {"type": "invalid_request_error", "message": message}}
+    service = AdvisorService(model=build_model(httpx2.MockTransport(lambda _request: httpx2.Response(400, json=response))))
+
+    # The transport answers without a network.
+    with models.override_allow_model_requests(True):
+        progress = await finished(ask(service))
+    await service.stop()
+    operation_manager.cleanup_operation(progress.operation_id)
+
+    assert (progress.status, progress.error) == (OperationStatus.FAILED, expected)
 
 
 async def test_wrong_entity_name_twice_ends_the_question(make_service: Callable[..., AdvisorService]) -> None:

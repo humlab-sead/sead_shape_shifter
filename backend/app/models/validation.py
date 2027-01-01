@@ -96,7 +96,7 @@ class ValidationResult(BaseModel):
     warning_count: int = Field(default=0, description="Number of warnings")
     validation_mode: DataValidationMode | None = Field(default=None, description="Data validation mode used")
     status: DataValidationStatus | None = Field(default=None, description="Execution status for data validation")
-    status_reason: str | None = Field(default=None, description="Reason a data or target-model check failed, was skipped or did not run")
+    status_reason: str | None = Field(default=None, description="Reason a check failed, was skipped or did not run")
     entity_statuses: dict[str, EntityDataValidationResult] = Field(
         default_factory=dict, description="Execution status and reason for each entity"
     )
