@@ -163,6 +163,32 @@ async def test_reproduces_and_matches_the_validator_on_full_normalization():
     assert result.configured_keys is not None and result.configured_keys.local_keys == ["customer_code"]
 
 
+@pytest.mark.parametrize("region_codes", [["R1", None], ["R1", "R1"]], ids=["missing key value", "repeated key value"])
+@pytest.mark.asyncio
+async def test_link_is_examined_when_another_entity_has_unusable_keys(region_codes: list[str | None]):
+    """The data check reports the warning in such a project, so the inspection must reproduce it too."""
+    cfg = copy.deepcopy(BASE_CFG)
+    cfg["metadata"] = {"data_provider_code": "provider-code", "provider_schema": "schema-code"}
+    cfg["entities"]["regions"] = {
+        "type": "fixed",
+        "public_id": "region_id",
+        "keys": ["code"],
+        "columns": ["code", "name"],
+        "values": [[code, f"N{index}"] for index, code in enumerate(region_codes)],
+    }
+    service = service_for(build_api_project(cfg))
+
+    result = await service.inspect(
+        project_name=PROJECT_NAME,
+        issue_type="FK_DATA_INTEGRITY",
+        local_entity="orders",
+        metadata=metadata_for(build_saved_project(cfg), count=2),
+    )
+
+    assert (result.status, result.reason) == ("reproduced", "reproduced"), result.message
+    assert result.current_orphan_count == 2
+
+
 @pytest.mark.asyncio
 async def test_changed_count_is_not_reproduced(monkeypatch):
     """A current count that differs from the warning is reported as changed."""
@@ -363,6 +389,75 @@ async def test_values_report_local_row_counts(monkeypatch):
     assert result.values is not None
     counts = {tuple(value.key_values): value.local_row_count for value in result.values.values}
     assert counts == {("A",): 2, ("B",): 1}
+
+
+@pytest.mark.parametrize(
+    ("null_keys_equal", "expected_orphans", "expected_values", "expected_rows"),
+    [(False, 2, 3, 4), (True, 3, 4, 6)],
+    ids=["empty keys are left out", "empty keys are compared"],
+)
+@pytest.mark.asyncio
+async def test_result_says_how_much_was_compared(
+    monkeypatch, null_keys_equal: bool, expected_orphans: int, expected_values: int, expected_rows: int
+):
+    """Matched values count too. Rows with an empty key count only when the link compares empty keys."""
+    cfg = copy.deepcopy(BASE_CFG)
+    cfg["entities"]["orders"]["foreign_keys"][0]["constraints"] = {"null_keys_equal": null_keys_equal}
+    service = service_for(build_api_project(cfg))
+    codes = ["A", "A", "B", "C1", None, None]
+    patch_frames(monkeypatch, service, FrameSource(local=local_frame(codes), remote=remote_frame(["C1"])))
+
+    result = await service.inspect(
+        project_name=PROJECT_NAME,
+        issue_type="FK_DATA_INTEGRITY",
+        local_entity="orders",
+        metadata=metadata_for(build_saved_project(cfg), count=expected_orphans),
+    )
+
+    assert result.status == "reproduced"
+    assert (result.compared_value_count, result.compared_row_count) == (expected_values, expected_rows)
+
+
+@pytest.mark.asyncio
+async def test_clean_link_says_how_much_was_compared(monkeypatch):
+    """A link without unmatched values still reports the values and rows that matched."""
+    service = service_for(build_api_project(BASE_CFG))
+    patch_frames(monkeypatch, service, FrameSource(local=local_frame(["C1", "C1"]), remote=remote_frame(["C1"])))
+
+    result = await service.inspect(
+        project_name=PROJECT_NAME,
+        issue_type="FK_DATA_INTEGRITY",
+        local_entity="orders",
+        metadata=metadata_for(build_saved_project(BASE_CFG), count=1),
+    )
+
+    assert result.reason == "no_unmatched_values"
+    assert (result.compared_value_count, result.compared_row_count) == (1, 2)
+
+
+@pytest.mark.parametrize(
+    ("source", "reason"),
+    [
+        (FrameSource(local=pd.DataFrame({"order_code": ["O1"]}), remote=remote_frame(["C1"])), "invalid_input"),
+        (FrameSource(local=local_frame(["A"]), remote=remote_frame([])), "remote_empty"),
+    ],
+    ids=["missing column", "no parent values"],
+)
+@pytest.mark.asyncio
+async def test_counts_are_empty_when_nothing_could_be_compared(monkeypatch, source: FrameSource, reason: str):
+    """Zero would say that the link has no values, which is not known."""
+    service = service_for(build_api_project(BASE_CFG))
+    patch_frames(monkeypatch, service, source)
+
+    result = await service.inspect(
+        project_name=PROJECT_NAME,
+        issue_type="FK_DATA_INTEGRITY",
+        local_entity="orders",
+        metadata=metadata_for(build_saved_project(BASE_CFG), count=1),
+    )
+
+    assert result.reason == reason
+    assert (result.compared_value_count, result.compared_row_count) == (None, None)
 
 
 @pytest.mark.asyncio
@@ -727,6 +822,8 @@ async def test_context_reads_reuse_the_normalized_snapshot_and_expire(monkeypatc
 
     assert selected_read.response is not None
     assert selected_read.response.context_id == opened.context_id
+    assert (opened.compared_value_count, opened.compared_row_count) == (1, 250)
+    assert (selected_read.response.compared_value_count, selected_read.response.compared_row_count) == (1, 250)
     assert selected_read.response.selected is not None
     assert len(selected_read.response.selected.rows) == 250
     assert selected_read.response.selected.rows[0]["order_code"] == "O000"

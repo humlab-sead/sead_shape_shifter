@@ -2,13 +2,14 @@
 
 ## Status
 
-- Approved December 31, 2026. Steps 1 and 2 are implemented and passed their tests in staging on January 1, 2027. Step 3 is implemented but not yet tested in staging. Step 4 is not implemented.
+- Approved December 31, 2026. Steps 1 and 2 are implemented and passed their tests in staging on January 1, 2027. Steps 3 and 4 are implemented but not yet tested in staging.
 - Scope: a project chat in Shape Shifter that explains problems, gives modelling advice for SEAD, and suggests entity changes
 - Goal: help project authors fix and improve a project without needing expert knowledge of every part of the system
 - Revised: December 31, 2026. This version replaces the earlier proposal and its phase and task plans, which have been removed. The acceptance criteria are renumbered.
 - Task plan for step 1: [Working chat](./SHAPESHIFTER_PROJECT_AI_ADVISOR_PHASE_1_TASK_PLAN.md)
 - Task plan for step 2: [Useful advice](./SHAPESHIFTER_PROJECT_AI_ADVISOR_PHASE_2_TASK_PLAN.md)
 - Task plan for step 3: [Suggested changes](./SHAPESHIFTER_PROJECT_AI_ADVISOR_PHASE_3_TASK_PLAN.md)
+- Task plan for step 4: [Investigation](./SHAPESHIFTER_PROJECT_AI_ADVISOR_PHASE_4_TASK_PLAN.md)
 
 ## Summary
 
@@ -66,7 +67,7 @@ Shape Shifter already has most of what the Advisor needs:
 | Temporary storage tied to a user and a project | the context store used by the link troubleshooter |
 | Documentation and framework source | `docs/` and `src/` are included in the container image |
 
-Step 1 has added the chat and the first three tools: project overview, read entity, and run checks. Step 2 has added three more, preview entity, read target entity, and search documentation, and also the reviewed rules and the **Ask the Advisor** buttons. Step 3 has added a tool that checks a suggested change to one entity, a card in the chat that shows the difference, and a way to open the suggestion in the entity editor as an unsaved change. The investigation of foreign-key warnings is not implemented yet.
+Step 1 has added the chat and the first three tools: project overview, read entity, and run checks. Step 2 has added three more, preview entity, read target entity, and search documentation, and also the reviewed rules and the **Ask the Advisor** buttons. Step 3 has added a tool that checks a suggested change to one entity, a card in the chat that shows the difference, and a way to open the suggestion in the entity editor as an unsaved change. Step 4 has added two tools: one repeats the check of a link on all rows and counts the rows that a warning affects, and the other reads the code of the check behind a message.
 
 ## Proposed Design
 

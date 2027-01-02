@@ -225,6 +225,8 @@ class IntegrityTroubleshooterService:
                 selected=selected,
             )
 
+        row_counts: dict[tuple[Any, ...], int] = self._local_row_counts(local_df, fk)
+
         if comparison.status == "matched":
             return self._response(
                 status="not_reproduced",
@@ -234,6 +236,7 @@ class IntegrityTroubleshooterService:
                 configured_keys=configured_keys,
                 recorded_orphan_count=recorded_count,
                 current_orphan_count=0,
+                row_counts=row_counts,
                 values=IntegrityTroubleshootValuePage(distinct_value_count=0),
                 selected=selected,
             )
@@ -248,7 +251,6 @@ class IntegrityTroubleshooterService:
         )
 
         sorted_keys: list[tuple[Any, ...]] = sorted(comparison.unmatched_keys, key=_sort_key)
-        row_counts: dict[tuple[Any, ...], int] = self._local_row_counts(local_df, fk)
         values_page: IntegrityTroubleshootValuePage = self._values(sorted_keys, row_counts)
 
         response: IntegrityTroubleshootResponse = self._response(
@@ -259,6 +261,7 @@ class IntegrityTroubleshooterService:
             configured_keys=configured_keys,
             recorded_orphan_count=recorded_count,
             current_orphan_count=current_count,
+            row_counts=row_counts,
             values=values_page,
             selected=selected,
         )
@@ -330,6 +333,7 @@ class IntegrityTroubleshooterService:
             configured_keys=snapshot.configured_keys,
             recorded_orphan_count=snapshot.recorded_orphan_count,
             current_orphan_count=snapshot.current_orphan_count,
+            row_counts=snapshot.row_counts,
             values=self._values(snapshot.sorted_keys, snapshot.row_counts),
             selected=selected,
             context_id=context.context_id,
@@ -362,7 +366,8 @@ class IntegrityTroubleshooterService:
             raise _InspectionStop("remote_entity_not_found", f"Remote entity '{fk.remote_entity}' is not in the project")
 
         try:
-            normalizer = ShapeShifter(project=saved_project.clone(), table_store=TableStore())
+            # Missing and repeated business keys do not stop the run, as in the data check that raises the warning.
+            normalizer = ShapeShifter(project=saved_project.clone(), table_store=TableStore(), enforce_business_keys=False)
             await normalizer.normalize()
         except Exception as exc:  # pylint: disable=broad-exception-caught
             logger.info(f"[integrity-troubleshooter]: normalization failed: {exc}")
@@ -441,7 +446,7 @@ class IntegrityTroubleshooterService:
 
     @staticmethod
     def _local_row_counts(local_df: pd.DataFrame, fk: ForeignKeyConfig) -> dict[tuple[Any, ...], int]:
-        """Count local rows per unmatched-key tuple with the validator's null rules."""
+        """Count local rows per distinct key tuple, matched or not, with the validator's null rules."""
         local_keys: Sequence[str] = fk.local_keys
         null_keys_equal: bool = bool(fk.constraints.data.get("null_keys_equal", False))
 
@@ -526,12 +531,13 @@ class IntegrityTroubleshooterService:
         configured_keys: IntegrityTroubleshootKeys | None = None,
         recorded_orphan_count: int | None = None,
         current_orphan_count: int | None = None,
+        row_counts: Mapping[tuple[Any, ...], int] | None = None,
         values: IntegrityTroubleshootValuePage | None = None,
         selected: IntegrityTroubleshootRows | None = None,
         context_id: str | None = None,
         expires_at: datetime | None = None,
     ) -> IntegrityTroubleshootResponse:
-        """Build one inspection response."""
+        """Build one inspection response. `row_counts` has the local rows of each compared key, or None when none was compared."""
         return IntegrityTroubleshootResponse(
             status=status,
             reason=reason,
@@ -543,6 +549,8 @@ class IntegrityTroubleshooterService:
             configured_keys=configured_keys,
             recorded_orphan_count=recorded_orphan_count,
             current_orphan_count=current_orphan_count,
+            compared_value_count=None if row_counts is None else len(row_counts),
+            compared_row_count=None if row_counts is None else sum(row_counts.values()),
             values=values,
             selected=selected,
         )
