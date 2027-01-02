@@ -190,6 +190,28 @@ async def test_link_is_examined_when_another_entity_has_unusable_keys(region_cod
 
 
 @pytest.mark.asyncio
+async def test_link_on_a_public_id_is_examined_as_the_link_compares_it():
+    """Such a link compares the parent's `system_id`, which is 1 here. The public ID 50 is the value without a match."""
+    cfg = copy.deepcopy(BASE_CFG)
+    cfg["entities"]["orders"]["values"] = [["O1", 1, "A"], ["O2", 50, "B"], ["O3", 50, "C"]]
+    cfg["entities"]["orders"]["foreign_keys"][0]["remote_keys"] = ["customer_id"]
+    cfg["entities"]["customers"]["values"] = [[1, 50, "C1", "Alpha"]]
+    service = service_for(build_api_project(cfg))
+
+    result = await service.inspect(
+        project_name=PROJECT_NAME,
+        issue_type="FK_DATA_INTEGRITY",
+        local_entity="orders",
+        metadata=metadata_for(build_saved_project(cfg), count=1),
+    )
+
+    assert result.status == "reproduced", result.message
+    assert result.values is not None
+    assert [(value.key_values, value.local_row_count) for value in result.values.values] == [([50], 2)]
+    assert result.configured_keys is not None and result.configured_keys.remote_keys == ["customer_id"]
+
+
+@pytest.mark.asyncio
 async def test_changed_count_is_not_reproduced(monkeypatch):
     """A current count that differs from the warning is reported as changed."""
     saved_project = build_saved_project(BASE_CFG)

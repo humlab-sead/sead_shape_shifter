@@ -80,12 +80,6 @@ def no_model_requests() -> Iterator[None]:
         yield
 
 
-@pytest.fixture(autouse=True)
-def no_progress_pause(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Do not wait for a page that shows the progress."""
-    monkeypatch.setattr(diagnose_link, "PROGRESS_PAUSE_SECONDS", 0)
-
-
 @pytest.fixture(name="serve")
 def fixture_serve(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
     """Return a function that serves a project with the given entities to the tool and to the services behind it."""
@@ -564,7 +558,7 @@ async def test_diagnosis_leaves_nothing_behind(serve: Any, monkeypatch: pytest.M
 async def test_page_gets_each_progress_message_before_the_work_starts(serve: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """The checks keep the server busy, so a message that is not read before them would be shown when they are done."""
     serve(UNMATCHED_VALUES)
-    monkeypatch.setattr(diagnose_link, "PROGRESS_PAUSE_SECONDS", 0.2)
+    monkeypatch.setattr(base, "PROGRESS_PAUSE_SECONDS", 0.2)
     reported: list[str] = []
     shown: list[str] = []
     shown_at_start: list[str] = []

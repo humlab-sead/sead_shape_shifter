@@ -98,7 +98,6 @@ async def test_data_validation_orchestrator(ucanaccess_required: None, project: 
 
     expected_issues: set[str] = {
         "warning:dating:EMPTY_RESULT",
-        "warning:dataset_submission:FK_DATA_INTEGRITY",
         "warning:dating_period:FK_ALL_NULL",
         "warning:feature_property:FK_DATA_INTEGRITY",
         "warning:site_natural_region:EMPTY_RESULT",
@@ -111,6 +110,9 @@ async def test_data_validation_orchestrator(ucanaccess_required: None, project: 
     site_location_df = normalizer.table_store["site_location"]
     kville_rows = site_location_df.loc[(site_location_df["Fustel"] == "Kville 1502") & site_location_df["EVNr"].isna()]
     assert not kville_rows.empty, "The site_location row with a null EVNr should link to the matching site row"
+    # The remote key is the parent's public ID, which is 5. The link compares the system_id, which is 1, so it must not give a warning.
+    submission_df = normalizer.table_store["dataset_submission"]
+    assert set(submission_df["submission_type_id"]) == set(submission_df["dataset_submission_type_id"]) == {1}
 
     strategy = TableStoreDataFetchStrategy(table_store=normalizer.table_store)
     orchestrator = DataValidationOrchestrator(fetch_strategy=strategy)

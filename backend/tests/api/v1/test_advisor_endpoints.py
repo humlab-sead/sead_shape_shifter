@@ -21,6 +21,7 @@ from backend.app.core.operation_manager import operation_manager
 from backend.app.main import app
 from backend.app.services import project_service, shapeshift_service, validation_service
 from backend.app.services.advisor import agent
+from backend.app.services.advisor.tools import base
 
 PROJECT = "advised"
 OTHER_PROJECT = "other"
@@ -57,6 +58,12 @@ def reset_services(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(project_service, "_project_service", None)
     monkeypatch.setattr(shapeshift_service, "_shapeshift_service", None)
     monkeypatch.setattr(validation_service, "_validation_service", None)
+
+
+@pytest.fixture(autouse=True)
+def no_progress_pause(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Do not wait for a page that shows the progress."""
+    monkeypatch.setattr(base, "PROGRESS_PAUSE_SECONDS", 0)
 
 
 @pytest.fixture(name="use_model", autouse=True)

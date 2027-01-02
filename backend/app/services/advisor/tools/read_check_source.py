@@ -118,14 +118,15 @@ def read_functions() -> list[CheckFunction]:
 def find_check(functions: list[CheckFunction], message: str) -> CheckFunction | None:
     """Return the function that contains the text of a message, or its code when no text matches.
 
-    The text with the most fixed characters decides, because a short text can also be part of another message.
+    The text with the most fixed characters decides, because a short text can also be part of another message. The name of a
+    setting does not count as a text, because messages of other checks, and of code that is not read, can contain it too.
     """
     message = _BLANKS.sub(" ", message).strip()
     best, most_characters = None, MIN_FIXED_CHARACTERS - 1
     for function in functions:
         for parts in function.texts:
             characters = sum(len(part) for part in parts)
-            if characters > most_characters and _contains_in_order(message, parts):
+            if characters > most_characters and not _is_setting_name(parts) and _contains_in_order(message, parts):
                 best, most_characters = function, characters
     if best:
         return best
@@ -187,6 +188,11 @@ def _contains_in_order(message: str, parts: list[str]) -> bool:
             return False
         position = start + len(part)
     return True
+
+
+def _is_setting_name(parts: list[str]) -> bool:
+    """Return whether a text is one word, such as `extra_columns`, and not the code of a message, which is in upper case."""
+    return len(parts) == 1 and " " not in parts[0] and not parts[0].isupper()
 
 
 def _lower_texts(function: CheckFunction) -> list[list[str]]:

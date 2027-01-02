@@ -777,6 +777,99 @@ async def test_orchestrator_keeps_saved_index_for_links_that_emit_no_integrity_i
     }
 
 
+async def _check_link_on_public_id(
+    *, local_key: str, codes: list[int], public_ids: list[int | None]
+) -> tuple[pd.DataFrame, dict[str, str]]:
+    """Link `dataset` to the public ID of `dataset_type`. Return the linked rows, and the code and text of each message about keys."""
+    project = ShapeShiftProject(
+        cfg={
+            "metadata": {"name": "demo"},
+            "entities": {
+                "dataset": {
+                    "type": "fixed",
+                    "public_id": "dataset_id",
+                    "keys": ["dataset_name"],
+                    "columns": ["dataset_name", local_key],
+                    "values": [[f"D{index}", code] for index, code in enumerate(codes)],
+                    "foreign_keys": [
+                        {"entity": "dataset_type", "local_keys": [local_key], "remote_keys": ["dataset_type_id"], "how": "left"}
+                    ],
+                },
+                "dataset_type": {
+                    "type": "fixed",
+                    "public_id": "dataset_type_id",
+                    "keys": ["type_name"],
+                    "columns": ["type_name"],
+                    "values": [[index, public_id, f"T{index}"] for index, public_id in enumerate(public_ids, start=1)],
+                },
+            },
+        }
+    )
+    normalizer = ShapeShifter(project)
+    await normalizer.normalize()
+    orchestrator = DataValidationOrchestrator(fetch_strategy=TableStoreDataFetchStrategy(normalizer.table_store))
+
+    issues = await orchestrator.validate_all_entities(project, "demo", entity_names=["dataset"])
+
+    messages = {str(issue.code): issue.message for issue in issues if str(issue.code).startswith("FK_")}
+    return normalizer.table_store["dataset"], messages
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("public_ids", [[50, 60], [None, None]], ids=["public IDs with values", "public IDs without values"])
+async def test_link_on_a_public_id_that_finds_its_rows_gives_no_warning(public_ids: list[int | None]):
+    """The link compares such a remote key with the parent's `system_id`, so the check must not use the public IDs."""
+    linked, messages = await _check_link_on_public_id(local_key="type_number", codes=[1, 2], public_ids=public_ids)
+
+    assert linked["dataset_type_id"].tolist() == [1, 2]
+    assert messages == {}
+
+
+@pytest.mark.asyncio
+async def test_link_on_a_public_id_has_the_data_type_of_the_system_id():
+    """Public IDs that are text do not matter for a link that compares whole numbers."""
+    project = ShapeShiftProject(
+        cfg={
+            "entities": {
+                "orders": {
+                    "columns": ["customer_number"],
+                    "foreign_keys": [{"entity": "customers", "local_keys": ["customer_number"], "remote_keys": ["customer_id"]}],
+                },
+                "customers": {"columns": ["customer_id"], "public_id": "customer_id"},
+            }
+        }
+    )
+    table_store = TableStore(
+        {
+            "orders": pd.DataFrame({"customer_number": [1, 2]}),
+            "customers": pd.DataFrame({"system_id": [1, 2], "customer_id": ["C-1", "C-2"]}),
+        }
+    )
+    orchestrator = DataValidationOrchestrator(fetch_strategy=TableStoreDataFetchStrategy(table_store))
+
+    issues = await orchestrator.validate_all_entities(project, "demo", entity_names=["orders"])
+
+    assert [issue.code for issue in issues if str(issue.code).startswith("FK_")] == []
+
+
+@pytest.mark.asyncio
+async def test_link_on_a_public_id_warns_about_the_values_that_the_link_does_not_find():
+    """A public ID is not a `system_id`, so the link leaves the row without a parent."""
+    linked, messages = await _check_link_on_public_id(local_key="type_number", codes=[1, 50], public_ids=[50, 60])
+
+    assert linked["dataset_type_id"].isna().tolist() == [False, True]
+    assert messages == {"FK_DATA_INTEGRITY": "1 foreign key value(s) not found in 'dataset_type' (50)"}
+
+
+@pytest.mark.asyncio
+async def test_skipped_link_on_a_public_id_is_still_compared_with_the_public_ids():
+    """The child already has the foreign-key column, so nothing is linked and the column keeps its own values."""
+    linked, messages = await _check_link_on_public_id(local_key="dataset_type_id", codes=[50, 70], public_ids=[50, 60])
+
+    assert linked["dataset_type_id"].tolist() == [50, 70]
+    assert messages == {"FK_DATA_INTEGRITY": "1 foreign key value(s) not found in 'dataset_type' (70)"}
+
+
 def _key_project(*, bound: bool) -> ShapeShiftProject:
     """Returns a core project with one entity keyed on Fustel and EVNr."""
     metadata = {"data_provider_code": "provider-code", "provider_schema": "schema-code"} if bound else {}

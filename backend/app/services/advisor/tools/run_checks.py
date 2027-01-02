@@ -21,6 +21,7 @@ from backend.app.services.advisor.tools.base import (
     find_similar_target_entity,
     load_project,
     load_target_model,
+    show_progress,
 )
 from backend.app.services.validation_service import get_validation_service
 
@@ -62,7 +63,7 @@ async def run_checks(
 
     checked_entity = entity_name if check != "target_model" else None
     subject = f"`{checked_entity}`" if checked_entity else "the project"
-    ctx.deps.report(f"Running {_CHECK_LABELS[check]} for {subject}")
+    await show_progress(ctx.deps, f"Running {_CHECK_LABELS[check]} for {subject}")
 
     outcome: dict[str, Any] = {"check": check, "scope": f"entity '{checked_entity}'" if checked_entity else "whole project"}
     label = f"{subject}: {_CHECK_LABELS[check]}"

@@ -1,5 +1,6 @@
 """What all Advisor tools use: the registry, the data they get for a question, and shared functions."""
 
+import asyncio
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from difflib import get_close_matches
@@ -19,6 +20,9 @@ from src.utility import Registry
 
 MIN_NAME_SIMILARITY = 0.8
 """How similar two entity names must be, from 0 to 1. It is high enough to match a plural with its singular."""
+
+PROGRESS_PAUSE_SECONDS = 0.6
+"""How long a progress message waits for the user's page. The progress stream reads the message every 0.5 seconds."""
 
 
 @dataclass(frozen=True)
@@ -68,6 +72,18 @@ class ToolsRegistry(Registry[Callable[..., Awaitable[str]]]):
 
 
 Tools: ToolsRegistry = ToolsRegistry()  # pylint: disable=invalid-name
+
+
+async def show_progress(deps: AdvisorDeps, message: str) -> None:
+    """Report progress, and wait until the user's page has received it.
+
+    Use this before checks, which can keep the server busy for seconds. Without the wait, the page shows the message when
+    they are done.
+    """
+    # The model can call several tools at once. The others are quick, so their messages come first and do not replace this one.
+    await asyncio.sleep(0)
+    deps.report(message)
+    await asyncio.sleep(PROGRESS_PAUSE_SECONDS)
 
 
 def load_project(ctx: RunContext[AdvisorDeps]) -> Project:
