@@ -2967,6 +2967,58 @@ describe('EntityFormDialog', () => {
 
       expect(await saveAndRead(wrapper)).toEqual({ ...settings, public_id: 'specimen_id' })
     })
+
+    describe('items that are written as a directive', () => {
+      const sourceEntity = { type: 'entity', source: 'abundance_source', public_id: 'sample_id' }
+      const columns = { keys: ['sample_name'], columns: ['sample_name'] }
+
+      it.each([
+        ['append', '@value: entities.other.append', sourceEntity, false],
+        ['append', '@include: append.yml', sourceEntity, true],
+        ['branches', '@include: branches.yml', { type: 'merged', public_id: 'sample_id' }, false],
+        ['branches', '@value: entities.other.branches', { type: 'merged', public_id: 'sample_id' }, true],
+      ])('keep %s as %s after another edit', async (setting, directive, other, visitsYaml) => {
+        const settings = { ...other, ...columns, [setting]: directive }
+        const wrapper = mountEntityFormDialog({ mode: 'edit', entity: createEntity('sample', settings) })
+        await flushPromises()
+        if (visitsYaml) {
+          expect(await readYaml(wrapper)).toEqual(settings)
+          await openTab(wrapper, 'basic')
+        }
+
+        await setTextFieldValue(wrapper, 'Public ID *', 'specimen_id')
+
+        expect(await saveAndRead(wrapper)).toEqual({ ...settings, public_id: 'specimen_id' })
+      })
+
+      it('are gone when the user removes the directive in the YAML tab', async () => {
+        const settings = { ...sourceEntity, ...columns, append: '@include: append.yml' }
+        const wrapper = mountEntityFormDialog({ mode: 'edit', entity: createEntity('sample', settings) })
+        await flushPromises()
+        await openTab(wrapper, 'yaml')
+        expect(wrapper.findComponent({ name: 'YamlEditor' }).props('modelValue')).toContain('append.yml')
+
+        await editYaml(wrapper, (text) => text.replace(/append: .*\n/, ''))
+
+        expect(await saveAndRead(wrapper)).toEqual({ ...sourceEntity, ...columns })
+      })
+
+      it('are replaced by the items that the user adds in the form', async () => {
+        const settings = { ...sourceEntity, ...columns, append: '@include: append.yml' }
+        const wrapper = mountEntityFormDialog(
+          { mode: 'edit', entity: createEntity('sample', settings) },
+          { ...childStubs, AppendEditor: { name: 'AppendEditor', emits: ['update:modelValue'], template: '<div />' } }
+        )
+        await flushPromises()
+        await openTab(wrapper, 'append')
+
+        const items = [{ source: 'relative_dating_source' }]
+        wrapper.findComponent({ name: 'AppendEditor' }).vm.$emit('update:modelValue', items)
+        await flushPromises()
+
+        expect(await saveAndRead(wrapper)).toEqual({ ...settings, append: items })
+      })
+    })
   })
 
   describe('with a draft', () => {

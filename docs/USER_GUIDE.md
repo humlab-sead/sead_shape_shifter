@@ -281,6 +281,9 @@ The Advisor checks the change together with the whole project and previews the e
 if the change adds no error to these checks and the entity can be previewed. Otherwise the answer says why there is no
 suggestion.
 
+Sometimes a check cannot run on the saved project, for example because a file is missing, and the change repairs this. The
+Advisor then cannot tell which errors are new. You still get the suggestion, and **Not checked** says so.
+
 A suggestion is shown as a card below the answer:
 
 | Part of the card           | Meaning                                                                                                         |

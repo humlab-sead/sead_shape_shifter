@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pandas as pd
 import pytest
 
+from backend.app.models.project import Project, ProjectMetadata
 from backend.app.models.shapeshift import ColumnInfo, PreviewResult
 from backend.app.services.shapeshift_service import PreviewResultBuilder, ShapeShiftCache, ShapeShiftService
 from src.exceptions import SQLColumnMismatchError
@@ -965,6 +966,28 @@ class TestShapeShiftService:
             result = await shapeshift_service.get_entity_sample("test_project", "test_entity")
 
             assert result.total_rows_in_preview <= 100
+
+    @pytest.mark.asyncio
+    async def test_unsaved_changes_can_repair_a_project_that_cannot_be_converted(
+        self, shapeshift_service: ShapeShiftService, project_service: MagicMock, tmp_path: Path
+    ):
+        """A missing file stops every preview, except one with unsaved changes that no longer use the file."""
+        project_name = "project-with-a-missing-file"  # Other tests leave projects in the shared application state.
+        site = {"name": "site", "type": "fixed", "public_id": "site_id", "keys": ["label"], "columns": ["label"], "values": [["A"]]}
+        broken = {**site, "values": "@include: no_such_file.yml"}
+        project_service.load_project.return_value = Project(
+            entities={"site": broken, "other": {**site, "name": "other"}},
+            options={},
+            metadata=ProjectMetadata(name=project_name, entity_count=2, file_path=str(tmp_path / project_name / "shapeshifter.yml")),
+        )
+
+        result = await shapeshift_service.preview_entity(project_name, "site", override_config={**site, "values": [["B"]]})
+
+        assert [row["label"] for row in result.rows] == ["B"]
+        assert broken["values"] == "@include: no_such_file.yml"
+        for entity_name, override_config in (("site", None), ("other", None), ("other", dict(site)), ("site", dict(broken))):
+            with pytest.raises(FileNotFoundError, match="no_such_file.yml"):
+                await shapeshift_service.preview_entity(project_name, entity_name, override_config=override_config)
 
     @pytest.mark.asyncio
     async def test_preview_entity_with_override_config(self, shapeshift_service: ShapeShiftService, sample_project: ShapeShiftProject):

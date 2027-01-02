@@ -12,8 +12,10 @@ from loguru import logger
 from backend.app.core.config import Settings, settings
 from backend.app.core.state_manager import ApplicationState, get_app_state
 from backend.app.core.utility import friendly_dtype
+from backend.app.exceptions import DomainException
 from backend.app.mappers.entity_config_mapper import EntityConfigMapper, EntityConfigMapperFactory, EntityMapperContext
 from backend.app.mappers.project_mapper import ProjectMapper
+from backend.app.models.project import Project
 from backend.app.models.shapeshift import ColumnInfo, PreviewResult
 from backend.app.services.project_service import ProjectService, get_project_service
 from backend.app.utils.caches import ShapeShiftCache, ShapeShiftProjectCache
@@ -81,6 +83,24 @@ class ShapeShiftService:
         transformed: dict[str, Any] = mapper.to_core(dict(entity_config), context, entity_name=entity_name)
         entity_config.update(transformed)
 
+    async def _get_project_for_preview(
+        self, project_name: str, entity_name: str, override_config: dict[str, Any] | None
+    ) -> ShapeShiftProject:
+        """Return the saved project, or the project with the unsaved entity when only that one can be converted.
+
+        The saved entity can be what stops the conversion, for example with a missing `@include:` file, and override_config
+        what repairs it. This project is not put in the cache. Errors are the same as from `ProjectMapper.to_core`.
+        """
+        try:
+            return await self.project_cache.get_project(project_name)
+        except (DomainException, FileNotFoundError, ValueError):
+            if override_config is None:
+                raise
+        # Outside the handler, so that an error here is not reported with the one of the saved project as its cause.
+        api_project: Project = self.project_service.load_project(project_name)
+        entities: dict[str, dict[str, Any]] = {**api_project.entities, entity_name: {"name": entity_name, **override_config}}
+        return ProjectMapper.to_core(api_project.model_copy(update={"entities": entities}))
+
     async def preview_entity(
         self,
         project_name: str,
@@ -115,7 +135,7 @@ class ShapeShiftService:
         """
         start_time: float = time.time()
 
-        project: ShapeShiftProject = await self.project_cache.get_project(project_name)
+        project: ShapeShiftProject = await self._get_project_for_preview(project_name, entity_name, override_config)
         project_version: int = self.get_project_version(project_name)
 
         override_indicator = "yes" if override_config else "no"

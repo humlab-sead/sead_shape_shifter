@@ -55,7 +55,8 @@ ToolFunction = TypeVar("ToolFunction", bound=Callable[..., Awaitable[str]])
 class ToolsRegistry(Registry[Callable[..., Awaitable[str]]]):
     """Registry for the tools that the Advisor's model can call, in the order they are offered.
 
-    Register a tool without a key. The model sees the function's name, which is also the default key.
+    Register a tool without a key. The model sees the function's name, which is also the default key. Other arguments
+    are options of the Pydantic AI `Tool`, such as `sequential=True` for a tool that must not run together with others.
     """
 
     items: dict[str, Callable[..., Awaitable[str]]] = {}

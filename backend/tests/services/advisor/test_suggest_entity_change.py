@@ -1,5 +1,6 @@
 """Tests for the Advisor tool that checks a change to one entity, called through the agent as the model would call it."""
 
+import asyncio
 import copy
 import json
 from collections.abc import Iterator
@@ -13,6 +14,7 @@ from pydantic_ai import models
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
+from backend.app.mappers.project_mapper import ProjectMapper
 from backend.app.models.advisor import AdvisorSuggestion
 from backend.app.models.project import Project, ProjectMetadata
 from backend.app.models.shapeshift import PreviewResult
@@ -136,6 +138,19 @@ async def suggest_one(entity_name: str, settings: dict[str, Any], remove: list[s
     """Call the tool once."""
     results, deps, _ = await suggest({"entity_name": entity_name, "settings": settings, "remove": remove})
     return results[0], deps
+
+
+async def suggest_at_once(*calls: dict[str, Any]) -> tuple[list[dict[str, Any]], AdvisorDeps]:
+    """Let a scripted model make all calls in one response, and return what it got back."""
+    received: list[dict[str, Any]] = []
+
+    def respond(messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+        received.extend(yaml.safe_load(str(part.content)) for part in messages[-1].parts if isinstance(part, ToolReturnPart))
+        return ModelResponse(parts=[TextPart("done")] if received else [ToolCallPart(TOOL, call) for call in calls])
+
+    deps = AdvisorDeps(project_name="demo", report=lambda _message: None)
+    await build_agent(FunctionModel(respond)).run("question", deps=deps)
+    return received, deps
 
 
 def accepted(deps: AdvisorDeps) -> AdvisorSuggestion:
@@ -318,6 +333,59 @@ async def test_error_that_the_project_already_has(previews: MagicMock, project: 
     assert previews.preview_entity.await_count == 2
 
 
+def break_column_type(project: Project) -> None:
+    """Give `region` a column type that its rows do not fit. This loading error stops the target model check."""
+    assert project.metadata is not None
+    project.metadata.target_model = {"model": {"name": "Test", "version": "1.0.0"}, "entities": {"other": {"required": True}}}
+    project.entities["region"]["column_types"] = {"region_name": "int"}
+    project.load_errors = ProjectMapper.to_api_config(ProjectMapper.to_core_dict(project), "demo", project.filename).load_errors
+    assert project.load_errors
+
+
+@pytest.mark.asyncio
+async def test_repair_that_lets_the_target_model_check_run(places: Project) -> None:
+    """The project already lacked the entity `other`, but the check could not say so. The change is not the cause."""
+    break_column_type(places)
+
+    result, deps = await suggest_one("region", {"column_types": {"region_name": "string"}})
+
+    assert result["accepted"] is True
+    assert [text for text in accepted(deps).not_checked if "saved project" in text] == [
+        "It is unknown whether the change adds errors to the target model checks, because they could not run on the saved project. "
+        "Errors that were not found before: 1."
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("old_errors", [0, 2])
+async def test_repair_that_lets_the_structural_check_run(places: Project, old_errors: int) -> None:
+    """A missing file hid the errors of another entity. Without such errors there is nothing to tell."""
+    places.entities["place"]["columns"] = "@include: no_such_file.yml"
+    if old_errors:
+        places.entities["place_note"]["source"] = "missing_source"
+
+    result, deps = await suggest_one("place", {"columns": PLACES["place"]["columns"]})
+
+    assert result["accepted"] is True
+    limits = [text for text in accepted(deps).not_checked if "saved project" in text]
+    assert [text.split(",")[0] for text in limits] == ["It is unknown whether the change adds errors to the structural checks"] * bool(
+        old_errors
+    )
+    assert all(text.endswith(f"Errors that were not found before: {old_errors}.") for text in limits)
+
+
+@pytest.mark.asyncio
+async def test_repair_that_adds_an_error_to_a_check_that_could_run(places: Project) -> None:
+    """Only the target model check could not run before, so the new structural error still refuses the change."""
+    break_column_type(places)
+
+    result, deps = await suggest_one("region", {"column_types": {"region_name": "string"}}, ["keys"])
+
+    assert result["accepted"] is False
+    assert [(error["entity"], error.get("field")) for error in result["errors"]] == [("region", "keys")]
+    assert deps.suggestion is None
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "settings, remove, entity",
@@ -486,6 +554,43 @@ async def test_fourth_draft_is_not_checked() -> None:
     assert results[3]["accepted"] is False
     assert (deps.suggestion, deps.refused_drafts) == (None, 3)
     assert len(progress) == 3
+
+
+@pytest.mark.asyncio
+async def test_drafts_in_one_response_count_towards_the_limit(previews: MagicMock) -> None:
+    """Each draft is checked after the one before it has been refused, so the fourth one is not previewed."""
+
+    async def fail(_project: str, _entity: str, limit: int, override_config: dict[str, Any] | None = None) -> PreviewResult:
+        await asyncio.sleep(0)
+        if override_config:
+            raise RuntimeError("no rows")
+        return make_preview(limit)
+
+    previews.preview_entity.side_effect = fail
+
+    results, deps = await suggest_at_once(*[{"entity_name": "sample", "settings": {"drop_duplicates": ["sample_name"]}}] * 5)
+
+    assert [result["accepted"] for result in results] == [False] * 5
+    assert deps.refused_drafts == 3
+    assert len([call for call in previews.preview_entity.await_args_list if call.kwargs.get("override_config")]) == 3
+
+
+@pytest.mark.asyncio
+async def test_last_draft_in_one_response_is_kept_when_the_first_one_is_slow(previews: MagicMock) -> None:
+    """The order of the calls decides, not which preview ends first."""
+    first, last = ["site_name"], ["sample_name", "site_name"]
+
+    async def preview(_project: str, _entity: str, limit: int, override_config: dict[str, Any] | None = None) -> PreviewResult:
+        for _ in range(50 if override_config and override_config["keys"] == first else 0):
+            await asyncio.sleep(0)
+        return make_preview(limit)
+
+    previews.preview_entity.side_effect = preview
+
+    results, deps = await suggest_at_once(*({"entity_name": "sample", "settings": {"keys": keys}} for keys in (first, last)))
+
+    assert [result["accepted"] for result in results] == [True, True]
+    assert accepted(deps).configuration["keys"] == last
 
 
 @pytest.mark.asyncio

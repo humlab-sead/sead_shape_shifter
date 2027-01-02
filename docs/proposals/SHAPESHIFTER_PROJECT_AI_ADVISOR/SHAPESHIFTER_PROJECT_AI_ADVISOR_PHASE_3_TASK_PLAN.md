@@ -373,6 +373,17 @@ The message about a changed entity can overlap "Entity saved successfully" when 
 
 The Advisor searches the user guide, so the new text can change its results. For 30 search texts, the first three sections were compared before and after. The new section is the first result for "suggest a change" and the second for "change an entity". The first result for all other texts is the same.
 
+### Corrections after review
+
+A review of pull request #1131 on 2027-01-02 found three problems. Each one was reproduced with a failing test and then corrected.
+
+- **Correct repairs were refused.** This changes `T2.1`, step 3, and `PH3-AC-2`. When a check could not run on the saved project, for example because of a wrong column type or a missing `@include:` file, a change that repaired this was refused because of older errors. Such a check is no longer compared. The suggestion is shown, and `not_checked` says how many errors were not found before. Errors in a check that did run on the saved project still refuse the change.
+- **A preview with unsaved changes failed in the same situation**, because the preview service converted the saved project first. If that fails, it now converts the project with the unsaved entity. This also applies to previews in the entity editor. Other previews do not change.
+- **The editor lost an `append` or `branches` that is written as a directive**, such as `"@include: append.yml"`. It now keeps the directive until the user adds items in the form or removes it in the **YAML** tab. For `append`, this was an error in `T3.1`.
+- **Several drafts in one response of the model were checked at the same time.** More than three could be refused, and the one that ended last was kept. They are now checked one after another.
+
+All tests in `tests`, `backend/tests`, `scripts/tests`, and the frontend pass. `V-4` and the browser test were not repeated. The texts for the model did not change, except for the new sentence in `not_checked`.
+
 ### Notes For Step 4
 
 - `test_load_configuration_multiple_entities` depends on the order of the tests. It should load its project without the shared cache. This is a separate change.

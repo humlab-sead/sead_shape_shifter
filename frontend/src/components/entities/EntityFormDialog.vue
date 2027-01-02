@@ -1809,17 +1809,25 @@ function getUnchangedRawDropField(
   }
 }
 
-/** Returns append items or branches as a list. One item can also be written without a list. */
+/**
+ * Returns append items or branches as a list. One item can also be written without a list. A directive gives an empty
+ * list, because the form cannot show the items that it stands for.
+ */
 function normalizeItemsForForm(value: unknown): any[] {
   if (Array.isArray(value)) return value
   return typeof value === 'object' && value !== null ? [value] : []
 }
 
-/** Returns the items as they were written, if one item without a list has not changed in the form. */
-function restoreItems(items: any[], original: unknown): unknown {
+/**
+ * Returns the append items or branches to save, or undefined when there are none. A directive, or one item without a
+ * list, is returned as it was written if the items have not changed in the form.
+ */
+function restoreItems(items: any[] | undefined, original: unknown): unknown {
+  const current = items ?? []
   const isUnchanged =
-    !Array.isArray(original) && JSON.stringify(items) === JSON.stringify(normalizeItemsForForm(original))
-  return isUnchanged ? original : items
+    !Array.isArray(original) && JSON.stringify(current) === JSON.stringify(normalizeItemsForForm(original))
+  if (isUnchanged) return original || undefined
+  return current.length > 0 ? current : undefined
 }
 
 function normalizeForeignKeysForForm(value: unknown): any[] {
@@ -2677,11 +2685,13 @@ function buildEntityConfigFromFormData(options: BuildEntityConfigOptions = {}): 
 
     entityData.unnest = unnest
   }
-  if (formData.value.type !== 'merged' && formData.value.advanced.append?.length) {
-    entityData.append = restoreItems(formData.value.advanced.append, rawRepresentations?.append)
+  const append = restoreItems(formData.value.advanced.append, rawRepresentations?.append)
+  if (formData.value.type !== 'merged' && append) {
+    entityData.append = append
   }
-  if (formData.value.type === 'merged' && formData.value.advanced.branches?.length) {
-    entityData.branches = restoreItems(formData.value.advanced.branches, rawRepresentations?.branches)
+  const branches = restoreItems(formData.value.advanced.branches, rawRepresentations?.branches)
+  if (formData.value.type === 'merged' && branches) {
+    entityData.branches = branches
   }
   if (formData.value.advanced.extra_columns) {
     entityData.extra_columns = formData.value.advanced.extra_columns

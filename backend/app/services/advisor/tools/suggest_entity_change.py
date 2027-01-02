@@ -56,7 +56,9 @@ class _RefusedDraft(Exception):
         self.errors = errors or []
 
 
-@Tools.register()
+# Calls in one response run one after another. Otherwise all of them could be checked before one counts as refused, and the
+# change whose check ends last would be kept instead of the last one.
+@Tools.register(sequential=True)
 async def suggest_entity_change(
     ctx: RunContext[AdvisorDeps], entity_name: str, settings: dict[str, Any], remove: list[str] | None = None
 ) -> str:
@@ -135,9 +137,12 @@ async def _check_change(
     target = get_validation_service().validate_target_model(project_name, project=changed_project)
     if not target.status_reason:
         completed_checks.append("target model checks")
-    saved_target = get_validation_service().validate_target_model(project_name, project=project)
-    if added := _find_added_errors(run_structural_checks(project, None).errors + saved_target.errors, structure.errors + target.errors):
-        raise _RefusedDraft("The change adds errors that the saved project does not have.", added)
+    not_compared = _refuse_added_errors(
+        {
+            "structural checks": (run_structural_checks(project, None), structure),
+            "target model checks": (get_validation_service().validate_target_model(project_name, project=project), target),
+        }
+    )
 
     rows_before = await _count_saved_rows(project_name, entity_name)
     try:
@@ -159,7 +164,7 @@ async def _check_change(
         rows_before=rows_before,
         rows_after=count_rows(preview),
         messages=_collect_messages(entity_name, [structure, target], preview),
-        not_checked=_list_unchecked(project_name, changed_project, entity_name, entities, target),
+        not_checked=_list_unchecked(project_name, changed_project, entity_name, entities, target) + not_compared,
     )
 
 
@@ -251,6 +256,32 @@ def _contains(value: Any, text: str) -> bool:
     if isinstance(value, list):
         return any(_contains(item, text) for item in value)
     return isinstance(value, str) and text in value
+
+
+def _refuse_added_errors(results: dict[str, tuple[ValidationResult, ValidationResult]]) -> list[str]:
+    """Compare the results of each check for the saved and the changed project. Return which checks could not be compared.
+
+    A check that could not run on the saved project found only what stopped it. When the change repairs this, the check
+    finds all errors of the project for the first time, and they can be older than the change.
+
+    Raises:
+        _RefusedDraft: If a check that can be compared has an error that the saved project does not have.
+    """
+    saved_errors: list[ValidationError] = []
+    changed_errors: list[ValidationError] = []
+    not_compared: list[str] = []
+    for check, (saved, changed) in results.items():
+        if not saved.status_reason or changed.status_reason:
+            saved_errors += saved.errors
+            changed_errors += changed.errors
+        elif unknown := _find_added_errors(saved.errors, changed.errors):
+            not_compared.append(
+                f"It is unknown whether the change adds errors to the {check}, because they could not run on the saved project. "
+                f"Errors that were not found before: {len(unknown)}."
+            )
+    if added := _find_added_errors(saved_errors, changed_errors):
+        raise _RefusedDraft("The change adds errors that the saved project does not have.", added)
+    return not_compared
 
 
 def _find_added_errors(saved: list[ValidationError], changed: list[ValidationError]) -> list[ValidationError]:
