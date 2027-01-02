@@ -361,6 +361,21 @@ class DataValidationOrchestrator:
         return core_project.get_table(entity_name).foreign_keys
 
     @staticmethod
+    def _with_compared_keys(
+        core_project: ShapeShiftProject, saved_foreign_keys: list[ForeignKeyConfig], fk_index: int, fk_config: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Return a copy of a link's settings in which `remote_keys` names the parent columns that the link compares.
+
+        The settings are returned unchanged when the project does not have the link or its parent.
+        """
+        if not 0 <= fk_index < len(saved_foreign_keys):
+            return fk_config
+        saved_fk: ForeignKeyConfig = saved_foreign_keys[fk_index]
+        if not core_project.has_table(saved_fk.remote_entity):
+            return fk_config
+        return fk_config | {"remote_keys": saved_fk.compared_remote_keys(core_project.get_table(saved_fk.remote_entity))}
+
+    @staticmethod
     def _nullable_keys(core_project: ShapeShiftProject, entity_name: str) -> list[str]:
         """Return the business key columns the entity declares in `nullable_keys`, or an empty list."""
         if not isinstance(core_project, ShapeShiftProject) or not core_project.has_table(entity_name):
@@ -515,10 +530,13 @@ class DataValidationOrchestrator:
             remote_entity: str | None = fk_config.get("entity")
             if remote_entity:
                 remote_df: pd.DataFrame = await self.fetch_strategy.fetch(project_name, remote_entity)
-                integrity_issues: list[DataValidationIssue] = ForeignKeyIntegrityValidator.validate(df, remote_df, fk_config, entity_name)
+                compared_config: dict[str, Any] = self._with_compared_keys(core_project, saved_foreign_keys, fk_index, fk_config)
+                integrity_issues: list[DataValidationIssue] = ForeignKeyIntegrityValidator.validate(
+                    df, remote_df, compared_config, entity_name
+                )
                 self._attach_saved_fk_identity(integrity_issues, saved_foreign_keys, fk_index)
                 issues.extend(integrity_issues)
-                issues.extend(DataTypeCompatibilityValidator.validate(df, remote_df, fk_config, entity_name))
+                issues.extend(DataTypeCompatibilityValidator.validate(df, remote_df, compared_config, entity_name))
 
         if self.target_model is not None:
             entity_spec = self.target_model.entities.get(entity_name)

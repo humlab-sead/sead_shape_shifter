@@ -1,8 +1,10 @@
 """Tests for the Advisor tools, called through the agent as the model would call them."""
 
+import asyncio
 import copy
 from collections.abc import Iterator
 from datetime import date
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, create_autospec
 
@@ -568,6 +570,34 @@ async def test_target_model_check_covers_the_project_and_starts_with_the_entity(
     ]
     assert deps.sources == [AdvisorSource(kind="check", label="Checked the project: target model checks")]
     assert progress == ["Running target model checks for the project"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("project")
+async def test_page_gets_the_progress_message_before_the_check_starts(checks: MagicMock, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The check keeps the server busy, so a message that is not read before it would be shown when it is done."""
+    monkeypatch.setattr(base, "PROGRESS_PAUSE_SECONDS", 0.2)
+    reported: list[str] = []
+    shown: list[str] = []
+    shown_at_start: list[str] = []
+
+    async def read_as_the_stream_does() -> None:
+        while True:
+            shown.extend(reported[-1:])
+            await asyncio.sleep(0.1)
+
+    async def validate(*_args: Any, **_kwargs: Any) -> ValidationResult:
+        shown_at_start.extend(shown[-1:])
+        return completed_data_check()
+
+    checks.validate_project_data.side_effect = validate
+    ctx: Any = SimpleNamespace(deps=AdvisorDeps(project_name="demo", report=reported.append, sources=[]))
+
+    page = asyncio.create_task(read_as_the_stream_does())
+    await run_checks.run_checks(ctx, "data", "sample")
+    page.cancel()
+
+    assert shown_at_start == ["Running data checks for `sample`"]
 
 
 @pytest.mark.asyncio

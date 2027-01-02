@@ -274,8 +274,7 @@ class ForeignKeyConfig:
             ForeignKeyMergeSetup with columns to select and rename mappings
         """
 
-        # Generate default renames: remote system_id -> remote public_id and extra columns
-        default_renames: dict[str, str] = {remote_cfg.system_id: remote_cfg.public_id} | self.resolved_extra_columns()
+        default_renames: dict[str, str] = self._link_renames(remote_cfg)
 
         # Identify rename targets that aren't identity renames
         rename_targets: set[str] = {target for source, target in default_renames.items() if source != target}
@@ -287,6 +286,27 @@ class ForeignKeyConfig:
         remote_cols_to_select: list[str] = [col for col in remote_extra_cols if col not in rename_targets]
 
         return ForeignKeyMergeSetup(remote_columns=remote_cols_to_select, rename_map=default_renames)
+
+    def _link_renames(self, remote_cfg: "TableConfig") -> dict[str, str]:
+        """Return the new name of each parent column that linking renames: the `system_id` and the extra columns."""
+        return {remote_cfg.system_id: remote_cfg.public_id} | self.resolved_extra_columns()
+
+    def compared_remote_keys(self, remote_cfg: "TableConfig") -> list[str]:
+        """Return the parent columns whose values the link compares, in the order of `remote_keys`.
+
+        Linking renames the parent's `system_id` to the name of its `public_id` before the join. A remote key with
+        the name of the `public_id` is therefore compared with the `system_id` values, not with the public IDs.
+
+        No link is made when a local key also has the name of the `public_id`, because the child already has the foreign
+        key column. The remote keys are then returned as they are configured.
+
+        Args:
+            remote_cfg: Configuration of the parent entity.
+        """
+        if remote_cfg.public_id in self.local_keys:
+            return list(self.remote_keys)
+        source_by_name: dict[str, str] = {name: source for source, name in self._link_renames(remote_cfg).items() if source != name}
+        return [source_by_name.get(key, key) for key in self.remote_keys]
 
     def has_foreign_key_link(self, remote_id: str, table: pd.DataFrame) -> bool:
         """Check if the foreign key linking has already been added to the table."""

@@ -183,7 +183,9 @@ class IntegrityTroubleshooterService:
                 recorded_orphan_count=recorded_count,
             )
 
-        comparison: ForeignKeyComparison = compare_foreign_key_values(local_df, remote_df, fk.fk_cfg)
+        # The same parent columns as in the data check, which are the ones that the link compares.
+        compared_cfg: dict[str, Any] = fk.fk_cfg | {"remote_keys": fk.compared_remote_keys(saved_project.get_table(fk.remote_entity))}
+        comparison: ForeignKeyComparison = compare_foreign_key_values(local_df, remote_df, compared_cfg)
         unmatched_keys: frozenset[tuple[Any, ...]] = frozenset(comparison.unmatched_keys)
 
         # A supplied token is always answered against the current data, even when the
@@ -241,7 +243,7 @@ class IntegrityTroubleshooterService:
                 selected=selected,
             )
 
-        current_count: int = self._validator_count(local_df, remote_df, fk, comparison)
+        current_count: int = self._validator_count(local_df, remote_df, compared_cfg, fk.local_entity, comparison)
         status: IntegrityStatus = "reproduced" if current_count == recorded_count else "not_reproduced"
         reason = "reproduced" if status == "reproduced" else "count_changed"
         message = (
@@ -385,7 +387,8 @@ class IntegrityTroubleshooterService:
     def _validator_count(
         local_df: pd.DataFrame,
         remote_df: pd.DataFrame,
-        fk: ForeignKeyConfig,
+        compared_cfg: dict[str, Any],
+        local_entity: str,
         comparison: ForeignKeyComparison,
     ) -> int:
         """Return the current distinct unmatched count from the production validator.
@@ -397,7 +400,7 @@ class IntegrityTroubleshooterService:
         if comparison.status != "unmatched":
             return comparison.orphan_count
 
-        issues = ForeignKeyIntegrityValidator.validate(local_df, remote_df, fk.fk_cfg, fk.local_entity)
+        issues = ForeignKeyIntegrityValidator.validate(local_df, remote_df, compared_cfg, local_entity)
         for issue in issues:
             if issue.code != "FK_DATA_INTEGRITY":
                 continue

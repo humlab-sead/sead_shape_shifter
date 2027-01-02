@@ -1,6 +1,5 @@
 """The Advisor tool that finds out whether the warnings about a link are real, and how many rows they affect."""
 
-import asyncio
 from collections.abc import Iterable, Sequence
 from itertools import islice
 from typing import Any
@@ -12,7 +11,7 @@ from backend.app.mappers.project_mapper import ProjectMapper
 from backend.app.models.integrity_troubleshooter import IntegrityTroubleshootValue
 from backend.app.models.validation import DataValidationMode, ValidationError, ValidationResult
 from backend.app.services.advisor.outbound import REDACTED, prepare_for_model
-from backend.app.services.advisor.tools.base import AdvisorDeps, AdvisorSource, Tools, load_project
+from backend.app.services.advisor.tools.base import AdvisorDeps, AdvisorSource, Tools, load_project, show_progress
 from backend.app.services.advisor.tools.preview_entity import describe_value
 from backend.app.services.advisor.tools.run_checks import describe_data_run, describe_issues, without_unrelated_warnings
 from backend.app.services.integrity_troubleshooter_service import IntegrityTroubleshooterService
@@ -34,9 +33,6 @@ MAX_DIAGNOSES = 5
 
 MAX_VALUES = 20
 """How many affected values of each warning the model gets."""
-
-PROGRESS_PAUSE_SECONDS = 0.6
-"""How long a progress message waits for the user's page. The progress stream reads the message every 0.5 seconds."""
 
 UNMATCHED_VALUES = "FK_DATA_INTEGRITY"
 CHANGED_ROW_COUNT = "ROW_COUNT_MISMATCH"
@@ -79,7 +75,7 @@ async def diagnose_link(ctx: RunContext[AdvisorDeps], entity_name: str, parent_e
         unknown = {"ran": False, "reason": f"There is no entity named '{entity_name}'.", "entities": sorted(project.entities)}
         return prepare_for_model({"entity": entity_name, **unknown})
 
-    await _show_progress(deps, f"Checking all rows of `{entity_name}`")
+    await show_progress(deps, f"Checking all rows of `{entity_name}`")
     # The current warnings come from this check. The one that the author selected can be from a sample or an older version.
     result = await get_validation_service().validate_project_data(
         deps.project_name, [entity_name], validation_mode=DataValidationMode.COMPLETE
@@ -136,7 +132,7 @@ async def _diagnose_links(
             finding: dict[str, Any] = {"code": issue.code, "message": issue.message}
             if any(issue is other for other in examined):
                 if not findings:
-                    await _show_progress(deps, f"Diagnosing {subject}")
+                    await show_progress(deps, f"Diagnosing {subject}")
                 finding |= await _diagnose_warning(deps.project_name, entity_name, link, issue)
             else:
                 finding["not_examined"] = f"One call examines only the first {MAX_DIAGNOSES} warnings. Give the parent_entity of this link."
@@ -151,17 +147,6 @@ async def _diagnose_links(
     # Last, so that only these are cut when the text is too long.
     diagnosis["other_messages"] = describe_issues(_keep_other_issues(result, entity_name, link_warnings), entity_name)
     return diagnosis
-
-
-async def _show_progress(deps: AdvisorDeps, message: str) -> None:
-    """Report progress, and wait until the user's page has received it.
-
-    The checks that follow keep the server busy for seconds. Without the wait, the page shows the message when they are done.
-    """
-    # The model can call several tools at once. The others are quick, so their messages come first and do not replace this one.
-    await asyncio.sleep(0)
-    deps.report(message)
-    await asyncio.sleep(PROGRESS_PAUSE_SECONDS)
 
 
 def _is_link_warning(issue: ValidationError) -> bool:

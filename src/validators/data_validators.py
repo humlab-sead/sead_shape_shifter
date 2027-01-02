@@ -94,7 +94,8 @@ def compare_foreign_key_values(local_df: pd.DataFrame, remote_df: pd.DataFrame, 
         local_df: Local DataFrame with foreign key columns.
         remote_df: Remote DataFrame with referenced key columns.
         fk_config: Foreign key configuration with ``local_keys``, ``remote_keys``,
-            ``entity``, and optional ``constraints``.
+            ``entity``, and optional ``constraints``. ``remote_keys`` must name the parent
+            columns that the link compares, see ``ForeignKeyConfig.compared_remote_keys``.
 
     Returns:
         ForeignKeyComparison describing whether the keys are comparable, whether the
@@ -613,7 +614,8 @@ class ForeignKeyIntegrityValidator:
         Args:
             local_df: Local DataFrame with foreign key columns
             remote_df: Remote DataFrame with referenced key columns
-            fk_config: Foreign key configuration with 'local_keys', 'remote_keys', 'entity'
+            fk_config: Foreign key configuration with 'local_keys', 'remote_keys', 'entity'. 'remote_keys' must
+                name the parent columns that the link compares, see `ForeignKeyConfig.compared_remote_keys`.
             entity_name: Local entity name for error reporting
 
         Returns:

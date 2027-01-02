@@ -306,10 +306,16 @@ Details that the tasks do not describe:
   - It was tried on all messages of four local projects, 121 in total. Each message led to a function that writes this text.
 - The tools are offered in the order in which their files are imported, so `preview_entity` and `run_checks` come before `diagnose_link`. The order is the same in each request.
 
+Changed after this phase, on 2027-01-02:
+
+- **Same parent columns as the link.** The data check compared a link on the parent's `public_id` with the public IDs, while the link compares `system_id`. The foreign-key value check, the data type check, and the **Troubleshoot link** dialog now use the columns that the link compares, from `ForeignKeyConfig.compared_remote_keys`. In `arbodat`, the false warning about `dataset_submission` is gone, and the other 18 messages of the complete data check are the same. A link that is skipped because the child already has the column is compared as before. The question about `dataset_submission` in `V-5` therefore no longer applies.
+- **Progress of `run_checks`.** It now waits for the page before the check starts, as `diagnose_link` does. Both use `show_progress` in `tools/base.py`.
+- **`read_check_source`.** A message from a file outside the list could be given the wrong check when its text had a single word in common with it. It is now reported as not found.
+- The rule about `FK_REMOTE_PUBLIC_ID_JOIN` in `instructions.md` was rewritten to match. `V-5` was not repeated.
+
 Ideas for later work:
 
-- `ForeignKeyIntegrityValidator` compares with the `public_id`, while the link uses `system_id`. This gives the warning about `dataset_submission`, although the link works.
-- `run_checks` has the same problem with progress messages as `diagnose_link` had. Its message can appear only after the check.
+- `preview_entity` and `suggest_entity_change` report progress without this wait, so their message can appear only after the work.
 
 ### Area 3 results
 
@@ -335,6 +341,6 @@ There are no open questions that block the work.
 - **A diagnosis blocks the application while it runs.** Each one processes the project, and neither the time limit nor **Cancel** can interrupt a running check. The times were measured on two local projects only. If this is slow in staging, lower the limit of five warnings first.
 - **Code can be explained wrongly.** The Advisor then sounds more certain than it should. Rule 6 in `T2.3` asks for two sources before it calls a message a false alarm, and the original message stays visible.
 - **A message text can change.** The tool reads the code of the running version, so a new text is found without an update. A check in a file outside the list is not found, and the Advisor says so.
-- **Checks that give false alarms stay as they are.** The case of `dataset_submission` is a candidate for a separate change to `ForeignKeyIntegrityValidator`.
+- **Checks that give false alarms stay as they are in this phase.** The case of `dataset_submission` was corrected afterwards, see [Area 2 results](#area-2-results).
 
 If the repository no longer matches this plan, stop and report the difference instead of designing a replacement.

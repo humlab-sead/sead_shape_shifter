@@ -9,6 +9,7 @@ from pydantic_ai import models
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
+from backend.app.mappers.fixed_entity_load_issue_collector import FixedEntityLoadIssueCollector
 from backend.app.mappers.project_mapper import ProjectMapper
 from backend.app.mappers.validation_mapper import ValidationMapper
 from backend.app.models.validation import ValidationError
@@ -153,9 +154,17 @@ async def test_message_that_two_checks_can_write() -> None:
     assert "same_message" not in (await read(message=message.replace("public_id", "keys")))[0]
 
 
-@pytest.mark.parametrize("message", ["FK_DATA_INTEGRITY", "fk_data_integrity", " 3 foreign  key\nvalue(s) not found in 'site' (1, 2, 3) "])
+@pytest.mark.parametrize(
+    "message",
+    [
+        "FK_DATA_INTEGRITY",
+        "fk_data_integrity",
+        "The warning FK_DATA_INTEGRITY for 'site'",
+        " 3 foreign  key\nvalue(s) not found in 'site' (1, 2, 3) ",
+    ],
+)
 def test_code_and_blanks_of_a_message(message: str) -> None:
-    """The model can send the code instead of the text, or the text with other line breaks."""
+    """The model can send the code instead of the text, also with other words, or the text with other line breaks."""
     assert find_name(message) == INTEGRITY_CHECK
 
 
@@ -224,6 +233,19 @@ async def test_calls_of_inherited_functions_are_named_by_their_class() -> None:
 async def test_check_that_is_not_found(arguments: dict[str, Any]) -> None:
     """The model is told not to guess, and nothing is listed as a source."""
     text, deps, _ = await read(**arguments)
+
+    assert text == read_check_source.NOT_FOUND
+    assert deps.sources == []
+
+
+@pytest.mark.asyncio
+async def test_message_from_a_file_outside_the_list_is_not_found() -> None:
+    """The message names a setting that a listed check uses too, but that check does not write the message."""
+    project = {"options": {"fixed_entity_types": ["int"]}, "entities": {"orders": ORDERS}}
+    [error] = FixedEntityLoadIssueCollector().collect(project, "demo").errors
+    assert "options.fixed_entity_types" in error.message
+
+    text, deps, _ = await read(message=error.message)
 
     assert text == read_check_source.NOT_FOUND
     assert deps.sources == []
