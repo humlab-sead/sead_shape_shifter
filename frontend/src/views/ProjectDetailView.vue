@@ -958,7 +958,12 @@
     />
 
     <!-- AI Project Advisor -->
-    <advisor-drawer v-if="advisorEnabled" v-model="showAdvisor" :has-unsaved-changes="yamlHasChanges" />
+    <advisor-drawer
+      v-if="advisorEnabled"
+      v-model="showAdvisor"
+      :has-unsaved-changes="yamlHasChanges"
+      @open-suggestion="handleOpenSuggestion"
+    />
 
     <!-- Execute Dialog -->
     <execute-dialog v-model="showExecuteDialog" :project-name="projectName" @executed="handleExecuted" />
@@ -970,6 +975,7 @@
       :project-name="projectName"
       :entity="overlayEntity"
       :initial-tab="entityStore.overlayInitialTab"
+      :draft="entityStore.overlayDraft"
       mode="edit"
       @saved="handleOverlayEntitySaved"
       @update:modelValue="handleOverlayClose"
@@ -1007,6 +1013,7 @@ import { useConformanceValidation } from '@/composables/useConformanceValidation
 import { useEntityPreview } from '@/composables/useEntityPreview'
 import { useSession } from '@/composables/useSession'
 import { getTaskStatusNodeClasses, shouldShowNodeForTaskFilter } from '@/utils/taskGraph'
+import type { AdvisorSuggestion } from '@/api/advisor'
 import { useAdvisorStore, type AdvisorSelection } from '@/stores/advisor'
 import { useEntityStore } from '@/stores/entity'
 import { useTaskStatusStore } from '@/stores/taskStatus'
@@ -1193,6 +1200,30 @@ watch(
 function handleAskAdvisor(selection: AdvisorSelection) {
   advisorStore.select(selection)
   showAdvisor.value = true
+}
+
+/** Opens a suggested change in the entity editor, unless the entity was changed or deleted in the meantime. */
+async function handleOpenSuggestion(suggestion: AdvisorSuggestion) {
+  let problem: string | null = null
+  try {
+    await fetchEntities()
+    if (entityStore.entityByName(suggestion.entity_name)?.etag !== suggestion.base_etag) {
+      problem = 'The entity has changed since this suggestion. Ask the Advisor again.'
+    }
+  } catch (err) {
+    problem = getErrorMessage(err)
+  }
+  if (problem) {
+    errorMessage.value = problem
+    showErrorSnackbar.value = true
+    return
+  }
+
+  entityStore.openEditorOverlay(suggestion.entity_name, 'form', {
+    // A copy, so that edits in the editor do not change the suggestion in the chat.
+    configuration: JSON.parse(JSON.stringify(suggestion.configuration)),
+    changedSettings: suggestion.changed_settings,
+  })
 }
 
 // Both drawers open on the right, so only one of them is open at a time.
@@ -1737,6 +1768,9 @@ function handleEntityEditRequestConsumed(entityName: string) {
 }
 
 async function handleOverlayEntitySaved(_entityName: string, mappingPending = false) {
+  // A suggested change is saved now, so the editor no longer says that it is not.
+  entityStore.overlayDraft = null
+
   // Refresh entity-backed state after saving from overlay without remounting the page.
   await fetchEntities()
 

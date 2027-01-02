@@ -26,10 +26,12 @@ from backend.app.core.operation_manager import OperationProgress, OperationStatu
 from backend.app.exceptions import ResourceConflictError, ResourceNotFoundError
 from backend.app.models.advisor import AdvisorValidationMessage
 from backend.app.models.project import Project, ProjectMetadata
+from backend.app.services import validation_service
 from backend.app.services.advisor.agent import build_model
 from backend.app.services.advisor.conversation_store import ConversationStore
 from backend.app.services.advisor.service import AdvisorService, StartedQuestion
-from backend.app.services.advisor.tools import base
+from backend.app.services.advisor.tools import base, suggest_entity_change
+from backend.app.services.shapeshift_service import ShapeShiftService
 
 Respond = Callable[[list[ModelMessage], AgentInfo], ModelResponse | Awaitable[ModelResponse]]
 
@@ -48,8 +50,22 @@ def fixture_project_service(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     """Serve a project with two entities from a mocked project service."""
     project = Project(
         entities={
-            "site": {"name": "site", "type": "fixed", "keys": ["site_name"], "columns": ["site_name"], "values": [["Umeå"]]},
-            "sample": {"name": "sample", "type": "entity", "source": "site", "columns": ["site_name"], "keys": ["site_name"]},
+            "site": {
+                "name": "site",
+                "type": "fixed",
+                "public_id": "site_id",
+                "keys": ["site_name"],
+                "columns": ["site_name"],
+                "values": [["Umeå"]],
+            },
+            "sample": {
+                "name": "sample",
+                "type": "entity",
+                "source": "site",
+                "public_id": "sample_id",
+                "columns": ["site_name"],
+                "keys": ["site_name"],
+            },
         },
         options={},
         metadata=ProjectMetadata(name="demo", entity_count=2),
@@ -134,7 +150,110 @@ async def test_answer_and_sources_are_put_in_the_operation(make_service: Callabl
     assert json.loads(json.dumps(progress.to_dict()))["metadata"] == {
         "answer": "An answer",
         "sources": [OVERVIEW_SOURCE, {"kind": "entity", "label": "Read `sample`: saved configuration"}],
+        "suggestion": None,
     }
+
+
+def call_tools(*calls: ToolCallPart, then: Callable[[], ModelResponse] = lambda: ModelResponse(parts=[TextPart("An answer")])) -> Respond:
+    """Return a model that makes one tool call after the other, and then ends the question."""
+    remaining = iter(calls)
+
+    def respond(_messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+        call = next(remaining, None)
+        return ModelResponse(parts=[call]) if call else then()
+
+    return respond
+
+
+def suggest(change: dict[str, Any], entity_name: str = "sample") -> ToolCallPart:
+    """Return a call that suggests a change."""
+    return ToolCallPart("suggest_entity_change", {"entity_name": entity_name, "settings": change})
+
+
+@pytest.fixture(name="checked_services")
+def fixture_checked_services(project_service: MagicMock, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let the real validation and preview services read the same project as the Advisor."""
+    previews = ShapeShiftService(project_service=project_service)
+    monkeypatch.setattr(validation_service, "get_project_service", lambda: project_service)
+    monkeypatch.setattr(suggest_entity_change, "get_shapeshift_service", lambda: previews)
+
+
+@pytest.mark.usefixtures("checked_services")
+async def test_suggestion_is_sent_with_the_answer(make_service: Callable[..., AdvisorService]) -> None:
+    """A draft that is refused later does not remove the accepted one. The browser gets it as JSON."""
+    calls = [suggest({"drop_duplicates": ["site_name"]}), suggest({"type": "sql"})]
+
+    progress = await finished(ask(make_service(call_tools(*calls))))
+
+    assert progress.status == OperationStatus.COMPLETED, progress.error
+    suggestion = json.loads(json.dumps(progress.to_dict()))["metadata"]["suggestion"]
+    assert suggestion["entity_name"] == "sample"
+    assert suggestion["changed_settings"] == ["drop_duplicates"]
+    assert suggestion["configuration"]["drop_duplicates"] == ["site_name"]
+    assert (suggestion["rows_before"], suggestion["rows_after"]) == (1, 1)
+
+
+@pytest.mark.usefixtures("checked_services")
+async def test_suggestion_belongs_to_one_question(make_service: Callable[..., AdvisorService]) -> None:
+    """The answer to a follow-up question does not repeat it, and starts with three new attempts."""
+    refused = suggest({"type": "sql"})
+    accepted = suggest({"drop_duplicates": ["site_name"]})
+    answers = iter([answer(), answer()])
+    responses = iter([refused, refused, accepted, None, None])
+
+    def respond(_messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+        call = next(responses)
+        return ModelResponse(parts=[call]) if call else next(answers)
+
+    service = make_service(respond)
+    first = ask(service)
+    with_suggestion = await finished(first)
+    follow_up = await finished(ask(service, conversation_id=first.conversation_id))
+
+    assert with_suggestion.metadata["suggestion"]["entity_name"] == "sample"
+    assert follow_up.metadata["suggestion"] is None
+
+
+@pytest.mark.usefixtures("checked_services")
+async def test_refused_drafts_still_lead_to_an_answer(make_service: Callable[..., AdvisorService]) -> None:
+    """Pydantic AI ends a question when a tool asks for another call twice in a row, so a refusal is an ordinary result."""
+    calls = [suggest({"type": "sql"}), suggest({"keys": ["a"]}, "unknown"), suggest({"foreign_keys": "site"}), suggest({"keys": ["a"]})]
+
+    progress = await finished(ask(make_service(call_tools(*calls))))
+
+    assert (progress.status, progress.metadata["answer"]) == (OperationStatus.COMPLETED, "An answer")
+    assert progress.metadata["suggestion"] is None
+
+
+@pytest.mark.usefixtures("checked_services")
+async def test_failed_question_has_no_suggestion(make_service: Callable[..., AdvisorService]) -> None:
+    """The author gets the question back and asks again, so nothing of the first attempt is shown."""
+
+    def fail() -> ModelResponse:
+        raise ModelConnectionError("test-model", "no connection")
+
+    progress = await finished(ask(make_service(call_tools(suggest({"drop_duplicates": ["site_name"]}), then=fail))))
+
+    assert (progress.status, progress.metadata) == (OperationStatus.FAILED, {})
+
+
+@pytest.mark.usefixtures("checked_services")
+async def test_cancelled_question_has_no_suggestion(make_service: Callable[..., AdvisorService]) -> None:
+    """The suggestion exists already when the user cancels."""
+    checked = asyncio.Event()
+
+    async def respond(messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+        if not any(isinstance(part, ToolReturnPart) for part in messages[-1].parts):
+            return ModelResponse(parts=[suggest({"drop_duplicates": ["site_name"]})])
+        checked.set()
+        return await never_answer(messages, _info)
+
+    service = make_service(respond)
+    started = ask(service)
+    await wait_until(checked.is_set)
+    await service.cancel(started.operation_id)
+
+    assert (progress_of(started).status, progress_of(started).metadata) == (OperationStatus.CANCELLED, {})
 
 
 async def test_first_question_starts_with_overview_and_selected_entity(make_service: Callable[..., AdvisorService]) -> None:
@@ -203,6 +322,7 @@ async def test_selected_validation_message_is_sent_with_its_entity(make_service:
     assert "suggestion: Compare the key columns" in prompt
     assert "shown earlier" in prompt
     assert "full_data" in prompt
+    assert "diagnose_link for the codes FK_DATA_INTEGRITY and ROW_COUNT_MISMATCH" in prompt
     assert "source: site" in prompt
     assert sources == [OVERVIEW_SOURCE, {"kind": "entity", "label": "Read `sample`: saved configuration"}]
 
@@ -632,3 +752,36 @@ async def test_log_has_no_text_from_the_question_or_answer(make_service: Callabl
     if fails:
         assert progress.error == NO_ANSWER
         assert "ToolRetriesExceeded" in summary
+
+
+@pytest.mark.usefixtures("checked_services")
+@pytest.mark.parametrize(
+    "change, fails, accepted",
+    [
+        pytest.param({"extra_columns": {"private": "site_name"}}, False, True, id="accepted"),
+        pytest.param({"private": "private"}, False, False, id="refused"),
+        pytest.param({"extra_columns": {"private": "site_name"}}, True, False, id="error in a check"),
+    ],
+)
+async def test_advisor_does_not_log_a_suggested_change(
+    make_service: Callable[..., AdvisorService],
+    monkeypatch: pytest.MonkeyPatch,
+    change: dict[str, Any],
+    fails: bool,
+    accepted: bool,
+) -> None:
+    """The Advisor logs the type of an error. The services that it calls write the same lines as for any other preview."""
+    if fails:
+        monkeypatch.setattr(suggest_entity_change, "run_structural_checks", MagicMock(side_effect=ValueError("private")))
+    lines: list[str] = []
+    sink = logger.add(lines.append, level="TRACE", filter="backend.app.services.advisor", format="{message} {exception}")
+    try:
+        progress = await finished(ask(make_service(call_tools(suggest(change)))))
+        await wait_until(lambda: any("Advisor question" in line for line in lines))
+    finally:
+        logger.remove(sink)
+
+    assert (progress.metadata["suggestion"] is not None) is accepted
+    assert "private" not in "\n".join(lines)
+    assert any("suggest_entity_change" in line for line in lines)
+    assert any("ValueError" in line for line in lines) is fails

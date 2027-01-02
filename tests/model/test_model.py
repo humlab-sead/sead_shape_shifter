@@ -348,6 +348,38 @@ class TestForeignKeyConfig:
         # Should only return columns that exist in df
         assert set(valid_cols) == {"location_name", "latitude"}
 
+    @pytest.mark.parametrize(
+        "local_keys, remote_keys, extra_columns, compared",
+        [
+            (["type_code"], ["type_id"], {}, ["system_id"]),
+            (["type_code"], ["system_id"], {}, ["system_id"]),
+            (["type_code"], ["code"], {}, ["code"]),
+            (["type_code", "region"], ["type_id", "region"], {}, ["system_id", "region"]),
+            (["type_code"], ["code"], {"type_name": "name"}, ["code"]),
+            (["type_code"], ["code"], {"code": "name"}, ["name"]),
+            (["type_id"], ["type_id"], {}, ["type_id"]),
+        ],
+        ids=[
+            "public_id",
+            "system_id",
+            "other column",
+            "public_id and another column",
+            "extra column with a new name",
+            "extra column that takes the name of the key",
+            "skipped link",
+        ],
+    )
+    def test_compared_remote_keys(self, local_keys: list[str], remote_keys: list[str], extra_columns: dict[str, str], compared: list[str]):
+        """The parent columns are the ones that the link really compares, after it has renamed the parent's columns."""
+        parent = TableConfig(entities_cfg={"type": {"public_id": "type_id", "columns": ["code", "name", "region"]}}, entity_name="type")
+        fk = ForeignKeyConfig(
+            local_entity="site",
+            fk_cfg={"entity": "type", "local_keys": local_keys, "remote_keys": remote_keys, "extra_columns": extra_columns},
+        )
+
+        assert fk.compared_remote_keys(parent) == compared
+        assert fk.remote_keys == remote_keys
+
     def test_has_foreign_key_link_with_remote_id(self):
         """Test has_foreign_key_link returns True when remote_id is in table."""
         fk_data = {"entity": "location", "local_keys": ["location_name"], "remote_keys": ["location_name"]}

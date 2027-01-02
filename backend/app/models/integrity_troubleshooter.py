@@ -215,7 +215,12 @@ class IntegrityTroubleshootRows(BaseModel):
 
 
 class IntegrityTroubleshootResponse(BaseModel):
-    """Read-only integrity result for one saved foreign key."""
+    """Read-only integrity result for one saved foreign key.
+
+    ``compared_value_count`` and ``compared_row_count`` cover all local keys that
+    were compared, with and without a match. They are ``None`` when nothing could
+    be compared.
+    """
 
     status: IntegrityStatus
     reason: str
@@ -227,5 +232,7 @@ class IntegrityTroubleshootResponse(BaseModel):
     configured_keys: IntegrityTroubleshootKeys | None = None
     recorded_orphan_count: int | None = None
     current_orphan_count: int | None = None
+    compared_value_count: int | None = None
+    compared_row_count: int | None = None
     values: IntegrityTroubleshootValuePage | None = None
     selected: IntegrityTroubleshootRows | None = None

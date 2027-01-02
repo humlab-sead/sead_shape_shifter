@@ -1,8 +1,10 @@
 """Tests for the Advisor tools, called through the agent as the model would call them."""
 
+import asyncio
 import copy
 from collections.abc import Iterator
 from datetime import date
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, create_autospec
 
@@ -572,6 +574,34 @@ async def test_target_model_check_covers_the_project_and_starts_with_the_entity(
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("project")
+async def test_page_gets_the_progress_message_before_the_check_starts(checks: MagicMock, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The check keeps the server busy, so a message that is not read before it would be shown when it is done."""
+    monkeypatch.setattr(base, "PROGRESS_PAUSE_SECONDS", 0.2)
+    reported: list[str] = []
+    shown: list[str] = []
+    shown_at_start: list[str] = []
+
+    async def read_as_the_stream_does() -> None:
+        while True:
+            shown.extend(reported[-1:])
+            await asyncio.sleep(0.1)
+
+    async def validate(*_args: Any, **_kwargs: Any) -> ValidationResult:
+        shown_at_start.extend(shown[-1:])
+        return completed_data_check()
+
+    checks.validate_project_data.side_effect = validate
+    ctx: Any = SimpleNamespace(deps=AdvisorDeps(project_name="demo", report=reported.append, sources=[]))
+
+    page = asyncio.create_task(read_as_the_stream_does())
+    await run_checks.run_checks(ctx, "data", "sample")
+    page.cancel()
+
+    assert shown_at_start == ["Running data checks for `sample`"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("project")
 @pytest.mark.parametrize(
     ("arguments", "mode", "label"),
     [
@@ -934,6 +964,55 @@ async def test_unknown_target_entity_lists_the_names_in_the_target_model() -> No
         "other": ["method", "site_location"],
     }
     assert deps.sources == [AdvisorSource(kind="target_model", label="Read the entity names in the target model")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("target_project")
+@pytest.mark.parametrize("name, similar", [("samples", "sample"), ("site_locations", "site_location"), ("raw_sample", None)])
+async def test_unknown_target_entity_names_a_similar_one(name: str, similar: str | None) -> None:
+    """The names often differ only in singular and plural, which is easy to miss in a long list."""
+    result, _, _ = await call_tool("read_target_entity", {"entity_name": name})
+
+    content = yaml.safe_load(str(result.content))
+    assert content["found"] is False
+    assert content.get("similar_target_entity") == similar
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name, similar", [("samples", "sample"), ("raw_sample", None)])
+async def test_target_model_check_says_when_it_does_not_cover_the_entity(target_project: Project, name: str, similar: str | None) -> None:
+    """An entity without a target entity has no issues, which must not look like a passed check."""
+    target_project.entities[name] = {**target_project.entities["sample"], "name": name}
+
+    result, _, _ = await call_tool("run_checks", {"check": "target_model", "entity_name": name})
+
+    content = yaml.safe_load(str(result.content))
+    assert content["ran"] is True
+    assert content["entity_not_covered"] == f"The target model has no entity named '{name}', so this check says nothing about it."
+    assert content.get("similar_target_entity") == similar
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("target_project")
+@pytest.mark.parametrize("arguments", [{"entity_name": "sample"}, {}])
+async def test_target_model_check_that_covers_the_entity(arguments: dict[str, Any]) -> None:
+    """Nothing is added for an entity in the target model, or when no entity is named."""
+    result, _, _ = await call_tool("run_checks", {"check": "target_model", **arguments})
+
+    content = yaml.safe_load(str(result.content))
+    assert content["ran"] is True
+    assert not {"entity_not_covered", "similar_target_entity"} & set(content)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("project")
+async def test_target_model_check_of_an_entity_without_a_target_model() -> None:
+    """Without a target model, nothing is known about the names in it."""
+    result, _, _ = await call_tool("run_checks", {"check": "target_model", "entity_name": "sample"})
+
+    content = yaml.safe_load(str(result.content))
+    assert content["ran"] is False
+    assert not {"entity_not_covered", "similar_target_entity"} & set(content)
 
 
 @pytest.mark.asyncio

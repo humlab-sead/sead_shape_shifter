@@ -12,6 +12,7 @@ import {
   type AdvisorOperation,
   type AdvisorQuestionRequest,
   type AdvisorSource,
+  type AdvisorSuggestion,
   type AdvisorValidationMessage,
 } from '@/api/advisor'
 import type { ValidationError } from '@/types'
@@ -26,6 +27,8 @@ export interface AdvisorMessage {
   sources: AdvisorSource[]
   /** Only for a question: the item that was selected when it was sent. */
   selection?: AdvisorSelection
+  /** Only for an answer: a change to an entity that the user can open in the editor. */
+  suggestion?: AdvisorSuggestion
   /** Only for an answer: the milliseconds from sending the question until the answer arrived. */
   responseMs?: number
 }
@@ -160,6 +163,7 @@ export const useAdvisorStore = defineStore('advisor', () => {
             role: 'advisor',
             text: operation.metadata.answer,
             sources: operation.metadata.sources,
+            suggestion: operation.metadata.suggestion ?? undefined,
             responseMs: performance.now() - sentAt,
           })
           error.value = null

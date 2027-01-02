@@ -33,7 +33,7 @@ async def read_entity(ctx: RunContext[AdvisorDeps], entity_name: str) -> str:
     result: dict[str, Any] = {
         "entity": entity_name,
         "foreign_keys": _summarize_foreign_keys(configuration.get("foreign_keys")),
-        "used_by": _find_users(entities, entity_name),
+        "used_by": find_users(entities, entity_name),
     }
     if rows_left_out:
         result["rows_left_out"] = rows_left_out
@@ -72,7 +72,7 @@ def _summarize_foreign_keys(foreign_keys: Any) -> Any:
     ]
 
 
-def _find_users(entities: dict[str, dict[str, Any]], entity_name: str) -> list[str]:
+def find_users(entities: dict[str, dict[str, Any]], entity_name: str) -> list[str]:
     """Return the entities whose configuration refers to this entity, for example as source or foreign-key target."""
     return [
         name

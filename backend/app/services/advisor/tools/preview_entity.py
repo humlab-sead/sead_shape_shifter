@@ -53,18 +53,22 @@ async def preview_entity(ctx: RunContext[AdvisorDeps], entity_name: str) -> str:
     return text
 
 
+def count_rows(preview: PreviewResult) -> int:
+    """Return how many rows the entity has, which can be more than the preview shows."""
+    return preview.total_rows_in_preview if preview.estimated_total_rows is None else preview.estimated_total_rows
+
+
 def _describe_preview(preview: PreviewResult) -> dict[str, Any]:
     """Return the row counts, columns and rows of a preview.
 
     Leaves out whether a column is nullable, because the service only looks at the rows that it returns. Each row is
     a mapping, so that `prepare_for_model` finds credential columns by name.
     """
-    total_rows = preview.estimated_total_rows
     return {
-        "total_rows": preview.total_rows_in_preview if total_rows is None else total_rows,
+        "total_rows": count_rows(preview),
         "rows_shown": len(preview.rows),
         "columns": [{"name": column.name, "type": column.data_type, "is_key": column.is_key} for column in preview.columns],
-        "rows": [{column: _describe_value(value) for column, value in row.items()} for row in preview.rows],
+        "rows": [{column: describe_value(value) for column, value in row.items()} for row in preview.rows],
     }
 
 
@@ -89,7 +93,7 @@ def _keep_rows_that_fit(outcome: dict[str, Any]) -> dict[str, Any]:
     return keep(bisect_right(range(1, len(rows)), MAX_MODEL_TEXT_LENGTH, key=measure))
 
 
-def _describe_value(value: Any) -> Any:
+def describe_value(value: Any) -> Any:
     """Return a value for the model: None when it is missing, and at most `MAX_VALUE_LENGTH` characters of a long one."""
     if pd.api.types.is_scalar(value) and pd.isna(value):
         return None

@@ -316,10 +316,14 @@ and the names, types, and dependencies of the project's entities. It also sends 
 - previews of entities: the columns, the number of rows, and at most the first 20 rows, with each value cut at 200
   characters
 - the results of checks
+- the diagnosis of link warnings: the number of rows affected and, for each warning, at most 20 key values without a match
+  and 20 with several matches
+- the code of Shape Shifter's own checks, which contains no project content
+- the results of checking a change to an entity: errors, warnings, the number of rows, and what was not checked
 - target entities: the columns, links, and identity settings in the project's target model
 - sections of the Shape Shifter documentation
 
-Previews contain source data, and validation messages and check results can contain values from it.
+Previews and diagnoses contain source data, and validation messages and check results can contain values from it.
 
 Credentials that Shape Shifter recognizes, such as `password` fields and passwords in connection URLs, are
 removed. This includes preview columns with such a name. A password in a column with an ordinary name, such as
