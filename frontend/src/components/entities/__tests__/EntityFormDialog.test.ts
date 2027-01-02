@@ -2830,4 +2830,328 @@ describe('EntityFormDialog', () => {
 
     expect(field.find('input').attributes('placeholder')).toBeUndefined()
   })
+
+  function findSaveButton(wrapper: ReturnType<typeof mountEntityFormDialog>) {
+    return wrapper.findAll('button').find((button) => button.text().trim() === 'Save')!
+  }
+
+  async function openTab(wrapper: ReturnType<typeof mountEntityFormDialog>, value: string) {
+    await wrapper.get(`[data-tab-value="${value}"]`).trigger('click')
+    await flushPromises()
+  }
+
+  /** Returns what the YAML tab shows, without the name and the system ID that are always added. */
+  async function readYaml(wrapper: ReturnType<typeof mountEntityFormDialog>): Promise<Record<string, any>> {
+    await openTab(wrapper, 'yaml')
+    const text = wrapper.findComponent({ name: 'YamlEditor' }).props('modelValue') as string
+    const { name: _name, system_id: _systemId, ...settings } = loadYaml(text) as Record<string, any>
+    return settings
+  }
+
+  async function editYaml(wrapper: ReturnType<typeof mountEntityFormDialog>, edit: (text: string) => string) {
+    const yamlEditor = wrapper.findComponent({ name: 'YamlEditor' })
+    const text = edit(yamlEditor.props('modelValue') as string)
+    yamlEditor.vm.$emit('update:modelValue', text)
+    yamlEditor.vm.$emit('change', text)
+    yamlEditor.vm.$emit('validate', true)
+    await flushPromises()
+  }
+
+  async function saveAndRead(wrapper: ReturnType<typeof mountEntityFormDialog>): Promise<Record<string, unknown>> {
+    mockState.update.mockResolvedValue({ warnings: [] })
+    expect(findSaveButton(wrapper).element.disabled).toBe(false)
+    await findSaveButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(mockState.update).toHaveBeenCalledTimes(1)
+    return mockState.update.mock.calls[0]![1].entity_data
+  }
+
+  describe('settings that the form does not show', () => {
+    const fileSettings = {
+      type: 'csv',
+      public_id: 'site_id',
+      keys: ['site_name'],
+      columns: ['site_name', 'country_name'],
+      options: { filename: 'sites.csv', location: 'global', sep: ';', encoding: 'utf-8', skiprows: 2 },
+      foreign_keys: [
+        {
+          entity: 'country',
+          local_keys: ['country_name'],
+          remote_keys: ['country_name'],
+          how: 'left',
+          defer_dependency: true,
+        },
+      ],
+      nullable_keys: ['site_name'],
+      type_names: { site_name: 'text' },
+      survey_codes: ['a', 'b'],
+    }
+
+    it.each([false, true])(
+      'are saved after an edit in the form, with a visit to the YAML tab: %s',
+      async (visitsYaml) => {
+        const wrapper = mountEntityFormDialog({ mode: 'edit', entity: createEntity('site', fileSettings) })
+        await flushPromises()
+        if (visitsYaml) {
+          expect(await readYaml(wrapper)).toEqual(fileSettings)
+          await openTab(wrapper, 'basic')
+        }
+
+        await setTextFieldValue(wrapper, 'Public ID *', 'place_id')
+
+        expect(await saveAndRead(wrapper)).toEqual({ ...fileSettings, public_id: 'place_id' })
+      }
+    )
+
+    it('are gone when the user removes them in the YAML tab', async () => {
+      const wrapper = mountEntityFormDialog({ mode: 'edit', entity: createEntity('site', fileSettings) })
+      await flushPromises()
+      await openTab(wrapper, 'yaml')
+
+      await editYaml(wrapper, (text) =>
+        text.replace(/nullable_keys:\n +- site_name\n/, '').replace(/ +skiprows: 2\n/, '')
+      )
+
+      const { nullable_keys: _removed, ...rest } = fileSettings
+      const { skiprows: _removedOption, ...options } = fileSettings.options
+      expect(await saveAndRead(wrapper)).toEqual({ ...rest, options })
+    })
+
+    it('do not include the options of the former type after the user selects another one', async () => {
+      const wrapper = mountEntityFormDialog({ mode: 'edit', entity: createEntity('site', fileSettings) })
+      await flushPromises()
+
+      findSelectByLabel(wrapper, 'Type *')!.vm.$emit('update:modelValue', 'openpyxl')
+      await flushPromises()
+      expect((await readYaml(wrapper)).options).toEqual({ filename: 'sites.csv', location: 'global' })
+      await openTab(wrapper, 'basic')
+
+      findSelectByLabel(wrapper, 'Type *')!.vm.$emit('update:modelValue', 'csv')
+      await flushPromises()
+      const settings = await readYaml(wrapper)
+      expect(settings.options).not.toHaveProperty('skiprows')
+      expect(settings.nullable_keys).toEqual(['site_name'])
+    })
+
+    it('keeps the options of a type without an options form', async () => {
+      const settings = { ...fileSettings, type: 'tsv', options: { filename: 'sites.tsv', skiprows: 2 } }
+      const wrapper = mountEntityFormDialog({ mode: 'edit', entity: createEntity('site', settings) })
+      await flushPromises()
+
+      await setTextFieldValue(wrapper, 'Public ID *', 'place_id')
+
+      expect((await saveAndRead(wrapper)).options).toEqual(settings.options)
+    })
+
+    it('keeps the branches of a merged entity after an edit in the YAML tab', async () => {
+      const wrapper = mountEntityFormDialog({ mode: 'edit', entity: mergedEntity })
+      await flushPromises()
+      await openTab(wrapper, 'yaml')
+
+      await editYaml(wrapper, (text) => text.replace('analysis_entity_id', 'analysis_id'))
+
+      expect(await saveAndRead(wrapper)).toEqual({ ...mergedEntity.entity_data, public_id: 'analysis_id' })
+    })
+
+    it.each([
+      ['append', { type: 'entity', source: 'abundance_source', columns: ['sample_name'], keys: ['sample_name'] }],
+      ['branches', { type: 'merged', columns: ['sample_name'], keys: ['sample_name'] }],
+    ])('keeps one item of %s that is written without a list', async (setting, other) => {
+      const settings = { ...other, public_id: 'sample_id', [setting]: { name: 'first', source: 'abundance_source' } }
+      const wrapper = mountEntityFormDialog({ mode: 'edit', entity: createEntity('sample', settings) })
+      await flushPromises()
+      expect(await readYaml(wrapper)).toEqual(settings)
+      await openTab(wrapper, 'basic')
+
+      await setTextFieldValue(wrapper, 'Public ID *', 'specimen_id')
+
+      expect(await saveAndRead(wrapper)).toEqual({ ...settings, public_id: 'specimen_id' })
+    })
+
+    describe('items that are written as a directive', () => {
+      const sourceEntity = { type: 'entity', source: 'abundance_source', public_id: 'sample_id' }
+      const columns = { keys: ['sample_name'], columns: ['sample_name'] }
+
+      it.each([
+        ['append', '@value: entities.other.append', sourceEntity, false],
+        ['append', '@include: append.yml', sourceEntity, true],
+        ['branches', '@include: branches.yml', { type: 'merged', public_id: 'sample_id' }, false],
+        ['branches', '@value: entities.other.branches', { type: 'merged', public_id: 'sample_id' }, true],
+      ])('keep %s as %s after another edit', async (setting, directive, other, visitsYaml) => {
+        const settings = { ...other, ...columns, [setting]: directive }
+        const wrapper = mountEntityFormDialog({ mode: 'edit', entity: createEntity('sample', settings) })
+        await flushPromises()
+        if (visitsYaml) {
+          expect(await readYaml(wrapper)).toEqual(settings)
+          await openTab(wrapper, 'basic')
+        }
+
+        await setTextFieldValue(wrapper, 'Public ID *', 'specimen_id')
+
+        expect(await saveAndRead(wrapper)).toEqual({ ...settings, public_id: 'specimen_id' })
+      })
+
+      it('are gone when the user removes the directive in the YAML tab', async () => {
+        const settings = { ...sourceEntity, ...columns, append: '@include: append.yml' }
+        const wrapper = mountEntityFormDialog({ mode: 'edit', entity: createEntity('sample', settings) })
+        await flushPromises()
+        await openTab(wrapper, 'yaml')
+        expect(wrapper.findComponent({ name: 'YamlEditor' }).props('modelValue')).toContain('append.yml')
+
+        await editYaml(wrapper, (text) => text.replace(/append: .*\n/, ''))
+
+        expect(await saveAndRead(wrapper)).toEqual({ ...sourceEntity, ...columns })
+      })
+
+      it('are replaced by the items that the user adds in the form', async () => {
+        const settings = { ...sourceEntity, ...columns, append: '@include: append.yml' }
+        const wrapper = mountEntityFormDialog(
+          { mode: 'edit', entity: createEntity('sample', settings) },
+          { ...childStubs, AppendEditor: { name: 'AppendEditor', emits: ['update:modelValue'], template: '<div />' } }
+        )
+        await flushPromises()
+        await openTab(wrapper, 'append')
+
+        const items = [{ source: 'relative_dating_source' }]
+        wrapper.findComponent({ name: 'AppendEditor' }).vm.$emit('update:modelValue', items)
+        await flushPromises()
+
+        expect(await saveAndRead(wrapper)).toEqual({ ...settings, append: items })
+      })
+    })
+  })
+
+  describe('with a draft', () => {
+    const savedPlace = {
+      type: 'entity',
+      public_id: 'place_id',
+      source: 'abundance_source',
+      keys: ['sample_name'],
+      columns: ['sample_name', 'abundance_value'],
+      foreign_keys: [{ entity: 'method', local_keys: ['method_name'], remote_keys: ['method_name'], how: 'inner' }],
+      extra_columns: { label: 'sample_name', note: null },
+      nullable_keys: ['sample_name'],
+    }
+    const placeDraft = {
+      ...savedPlace,
+      source: 'relative_dating_source',
+      columns: ['sample_name', 'dating_value'],
+      foreign_keys: [
+        {
+          entity: 'method',
+          local_keys: ['method_name'],
+          remote_keys: ['method_name'],
+          how: 'left',
+          constraints: { allow_unmatched_left: true },
+        },
+      ],
+      extra_columns: { label: 'sample_name' },
+    }
+
+    function openDraft(entity: EntityResponse, configuration: Record<string, unknown>, changedSettings = ['columns']) {
+      return mountEntityFormDialog({ mode: 'edit', entity, draft: { configuration, changedSettings } })
+    }
+
+    it.each<[string, EntityResponse, Record<string, unknown>]>([
+      ['an entity with another source', createEntity('place', savedPlace), placeDraft],
+      [
+        'an SQL query',
+        createEntity('place', {
+          type: 'sql',
+          public_id: 'place_id',
+          data_source: 'survey',
+          query: 'select a from t',
+          keys: ['a'],
+          columns: ['a'],
+          check_column_names: false,
+        }),
+        {
+          type: 'sql',
+          public_id: 'place_id',
+          data_source: 'survey',
+          query: 'select a, b\nfrom t',
+          keys: ['a'],
+          columns: ['a', 'b'],
+          check_column_names: false,
+          filters: [{ type: 'query', query: 'b > 1' }],
+        },
+      ],
+      [
+        'fixed values',
+        createEntity('method', { ...fixedEntity.entity_data, columns: ['label', 'created_at'] }),
+        {
+          ...fixedEntity.entity_data,
+          columns: ['label', 'created_at'],
+          column_types: { label: 'string', created_at: 'string' },
+          extra_columns: { origin: 'survey' },
+        },
+      ],
+      [
+        'merged branches',
+        mergedEntity,
+        {
+          ...mergedEntity.entity_data,
+          branches: [{ name: 'abundance', source: 'abundance_source', keys: ['sample_name'] }],
+          drop_duplicates: ['sample_name'],
+          check_functional_dependency: false,
+        },
+      ],
+    ])('saves exactly the draft of %s, and only after a click on Save', async (_label, entity, draft) => {
+      const wrapper = openDraft(entity, draft)
+      await flushPromises()
+      await nextTick()
+
+      expect(findSaveButton(wrapper).element.disabled).toBe(false)
+      expect(mockState.update).not.toHaveBeenCalled()
+
+      expect(await saveAndRead(wrapper)).toEqual(draft)
+      expect(mockState.update.mock.calls[0]![0]).toBe(entity.name)
+      expect(findSaveButton(wrapper).element.disabled).toBe(true)
+    })
+
+    it('shows the draft in the YAML tab and keeps it after the visit', async () => {
+      const wrapper = openDraft(createEntity('place', savedPlace), placeDraft)
+      await flushPromises()
+
+      expect(await readYaml(wrapper)).toEqual(placeDraft)
+      await openTab(wrapper, 'basic')
+
+      expect(await saveAndRead(wrapper)).toEqual(placeDraft)
+    })
+
+    it('says that the change is not saved and which settings it has', async () => {
+      const wrapper = openDraft(createEntity('place', savedPlace), placeDraft, ['source', 'extra_columns'])
+      await flushPromises()
+
+      expect(wrapper.get('[data-testid="draft-notice"]').text().replace(/\s+/g, ' ')).toBe(
+        'Suggested by the Advisor and not saved yet. Changed: source, extra_columns. Review the change before you save it.'
+      )
+      await wrapper.setProps({ draft: null })
+      expect(wrapper.find('[data-testid="draft-notice"]').exists()).toBe(false)
+    })
+
+    it('asks before closing, and shows the saved entity when it is opened again', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+      const wrapper = openDraft(createEntity('place', savedPlace), placeDraft)
+      await flushPromises()
+      const closeButton = wrapper.findAll('button').find((button) => button.text().trim() === 'Close')!
+
+      await closeButton.trigger('click')
+      expect(confirm).toHaveBeenCalledTimes(1)
+      expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+
+      confirm.mockReturnValue(true)
+      await closeButton.trigger('click')
+      expect(wrapper.emitted('update:modelValue')).toEqual([[false]])
+      confirm.mockRestore()
+      wrapper.unmount()
+
+      const reopened = mountEntityFormDialog({ mode: 'edit', entity: createEntity('place', savedPlace), draft: null })
+      await flushPromises()
+      expect(await readYaml(reopened)).toEqual(savedPlace)
+      expect(findSaveButton(reopened).element.disabled).toBe(true)
+      expect(reopened.find('[data-testid="draft-notice"]').exists()).toBe(false)
+      expect(mockState.update).not.toHaveBeenCalled()
+    })
+  })
 })

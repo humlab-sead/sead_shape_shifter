@@ -5,6 +5,7 @@ import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import yaml
 from pydantic_ai import ModelRetry, RunContext
@@ -62,6 +63,7 @@ async def search_documentation(ctx: RunContext[AdvisorDeps], query: str) -> str:
 
     Use it for questions about how to use the application, what a setting does, and what a term means. Returns the
     best three sections of the guides and the best three rules, which can be about something else than the question.
+    The severity of a rule says whether breaking it is an error or only a warning.
     The documentation describes the application in general. It says nothing about this project.
 
     Args:
@@ -156,9 +158,18 @@ def _join_lines(lines: list[str]) -> str:
 
 
 def _read_rules() -> list[Section]:
-    """Return each configuration rule as one section with its message and fix."""
+    """Return each configuration rule as one section."""
     rules = yaml.safe_load((DOCS_DIR / RULES_FILE).read_text(encoding="utf-8"))["rules"]
-    return [Section(RULES, rule["title"], f"{rule['message']}\n\nFix: {rule['fix']}") for rule in rules]
+    return [Section(RULES, rule["title"], _describe_rule(rule)) for rule in rules]
+
+
+def _describe_rule(rule: dict[str, Any]) -> str:
+    """Return the severity, message and fix of a rule, and the explanation and repair steps of a rule that has guidance."""
+    parts = [f"Severity: {rule['severity']}", rule["message"], f"Fix: {rule['fix']}"]
+    if guidance := rule.get("agent_guidance"):
+        steps = "\n".join(f"- {step}" for step in guidance["repair_strategy"])
+        parts += [f"Explanation: {guidance['explanation'].strip()}", f"Repair steps:\n{steps}"]
+    return "\n\n".join(parts)
 
 
 def _find_best(sections: list[Section], words: list[str]) -> list[Section]:

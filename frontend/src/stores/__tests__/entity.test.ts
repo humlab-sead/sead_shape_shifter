@@ -534,6 +534,34 @@ describe('useEntityStore', () => {
     })
   })
 
+  describe('editor overlay', () => {
+    const draft = { configuration: { type: 'sql', query: 'select 1' }, changedSettings: ['query'] }
+
+    it('opens the saved entity or a draft of it', () => {
+      const store = useEntityStore()
+
+      store.openEditorOverlay('sample', 'form', draft)
+      expect([store.showEditorOverlay, store.overlayEntityName, store.overlayInitialTab]).toEqual([
+        true,
+        'sample',
+        'form',
+      ])
+      expect(store.overlayDraft).toEqual(draft)
+
+      store.openEditorOverlay('sample')
+      expect(store.overlayDraft).toBeNull()
+    })
+
+    it.each(['closeEditorOverlay', 'reset'] as const)('forgets the draft on %s', (action) => {
+      const store = useEntityStore()
+      store.openEditorOverlay('sample', 'form', draft)
+
+      store[action]()
+
+      expect([store.showEditorOverlay, store.overlayEntityName, store.overlayDraft]).toEqual([false, null, null])
+    })
+  })
+
   describe('mapping sync pending', () => {
     it('retains a pending result from an inline update', async () => {
       const store = useEntityStore()

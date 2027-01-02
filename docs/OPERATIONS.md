@@ -316,6 +316,7 @@ and the names, types, and dependencies of the project's entities. It also sends 
 - previews of entities: the columns, the number of rows, and at most the first 20 rows, with each value cut at 200
   characters
 - the results of checks
+- the results of checking a change to an entity: errors, warnings, the number of rows, and what was not checked
 - target entities: the columns, links, and identity settings in the project's target model
 - sections of the Shape Shifter documentation
 

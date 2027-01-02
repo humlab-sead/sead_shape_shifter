@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 
 import pytest
+import yaml
 from pydantic_ai import ModelRetry, models
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
@@ -14,6 +15,7 @@ from backend.app.services.advisor.tools.search_documentation import (
     GUIDES,
     MAX_SECTION_LENGTH,
     MAX_WHOLE_SECTION_LENGTH,
+    RULES,
     RULES_FILE,
     Section,
     find_sections,
@@ -136,13 +138,40 @@ def test_right_section_is_among_the_first_three(query: str, document: str, path:
 
 
 def test_rules_do_not_replace_guide_sections() -> None:
-    """The short rules would otherwise come first. A rule has its message and its fix."""
+    """The short rules would otherwise come first."""
     sections = find_sections("xlsx filename")
 
     assert {section.document for section in sections[:3]} <= set(GUIDES)
     rule = sections[3]
     assert rule.document == "configuration rules"
     assert "options.filename" in rule.text
+
+
+def find_rules(query: str) -> dict[str, str]:
+    """Return the title and text of each configuration rule that a search finds."""
+    return {section.path: section.text for section in find_sections(query) if section.document == RULES}
+
+
+def test_rule_has_its_severity_and_guidance() -> None:
+    """The model must know whether a rule is an error, why it exists, and how to repair the configuration."""
+    text = find_rules("xlsx entities require a workbook file")["xlsx entities require a workbook file"]
+
+    assert text.startswith("Severity: error\n\nxlsx entities must supply a workbook file.\n\nFix: Add options.filename")
+    assert "\n\nExplanation: FileLoader.get_loader_opts uses a data source's options first" in text
+    assert "\n\nRepair steps:\n- Check options.filename first.\n- For a file data source, check" in text
+
+
+def test_rule_without_guidance_has_only_its_severity_message_and_fix() -> None:
+    """Most rules have no guidance, which must not leave an empty heading."""
+    rules = yaml.safe_load((DOCS_DIR / RULES_FILE).read_text(encoding="utf-8"))["rules"]
+    rule = next(rule for rule in rules if rule["severity"] == "warning" and "agent_guidance" not in rule)
+
+    assert find_rules(rule["title"])[rule["title"]] == f"Severity: warning\n\n{rule['message']}\n\nFix: {rule['fix']}"
+
+
+def test_rule_is_found_by_its_guidance() -> None:
+    """Only the explanation of this rule names the setting."""
+    assert any("allow_null_keys: true" in text for text in find_rules("allow_null_keys").values())
 
 
 @pytest.mark.parametrize(

@@ -6,7 +6,7 @@ from typing import Any
 import httpx2
 import yaml
 from openai import AsyncOpenAI
-from pydantic_ai import Agent
+from pydantic_ai import Agent, Tool
 from pydantic_ai.models import Model
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIChatModelSettings
 from pydantic_ai.providers.openai_compatible import OpenAICompatibleProvider
@@ -65,5 +65,5 @@ def build_agent(model: Model | None = None) -> Agent[AdvisorDeps, str]:
         name="advisor",
         deps_type=AdvisorDeps,
         instructions=INSTRUCTIONS,
-        tools=list(Tools.items.values()),
+        tools=[Tool(function, **getattr(function, "_registry_opts", {})) for function in Tools.items.values()],
     )

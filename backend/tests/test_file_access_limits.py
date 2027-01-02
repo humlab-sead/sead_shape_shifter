@@ -175,7 +175,8 @@ async def test_reconciliation_query_cannot_read_a_forbidden_file(layout) -> None
         await _assert_refused(resolver.resolve("e", mapping))
 
 
-async def test_unsaved_preview_settings_cannot_read_a_forbidden_file(layout) -> None:
+def _preview_service(layout) -> ShapeShiftService:
+    """Return a preview service for a saved project with one fixed entity."""
     saved = ProjectMapper.to_core(_api_project(layout, {"type": "fixed", "columns": ["a"], "values": [["x"]]}))
     service = ShapeShiftService(project_service=MagicMock())
 
@@ -184,8 +185,36 @@ async def test_unsaved_preview_settings_cannot_read_a_forbidden_file(layout) -> 
 
     service.project_cache.get_project = get_project  # type: ignore[method-assign]
     service.get_project_version = lambda _name: 1  # type: ignore[method-assign]
+    return service
+
+
+async def test_unsaved_preview_settings_cannot_read_a_forbidden_file(layout) -> None:
     override = {"public_id": "e_id", "keys": [], **_csv_append(str(layout.forbidden["outside the application"]))}
-    await _assert_refused(service.preview_entity("mine", "e", override_config=override))
+    await _assert_refused(_preview_service(layout).preview_entity("mine", "e", override_config=override))
+
+
+@pytest.mark.parametrize("target", ["outside the application", "another project", "application credentials"])
+@pytest.mark.parametrize("directive", ["@load:", "@include:"])
+async def test_directive_in_unsaved_preview_settings_cannot_read_a_forbidden_file(layout, directive: str, target: str) -> None:
+    override = {"type": "fixed", "public_id": "e_id", "keys": [], "columns": ["a"], "values": f"{directive} {layout.forbidden[target]}"}
+    with (
+        patch("src.configuration.resolve.load_data_file") as load_data_file,
+        patch("src.configuration.resolve.load_yaml_file") as load_yaml_file,
+        pytest.raises(ValueError, match="outside the approved data roots") as error,
+    ):
+        await _preview_service(layout).preview_entity("mine", "e", override_config=override)
+    load_data_file.assert_not_called()
+    load_yaml_file.assert_not_called()
+    assert MARKER not in str(error.value)
+
+
+@pytest.mark.parametrize("folder", ["PROJECTS_DIR", "GLOBAL_DATA_DIR"])
+async def test_directive_in_unsaved_preview_settings_still_loads_allowed_files(layout, folder: str) -> None:
+    file = getattr(layout.settings, folder) / ("mine/rows.csv" if folder == "PROJECTS_DIR" else "rows.csv")
+    file.write_text("a\nfrom-file\n", encoding="utf-8")
+    override = {"type": "fixed", "public_id": "e_id", "keys": [], "columns": ["a"], "values": f"@load: {file}"}
+    preview = await _preview_service(layout).preview_entity("mine", "e", override_config=override)
+    assert [row["a"] for row in preview.rows] == ["from-file"]
 
 
 def test_clone_and_resolve_keep_the_allowed_folders(layout) -> None:

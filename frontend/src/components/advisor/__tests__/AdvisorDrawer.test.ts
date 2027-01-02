@@ -16,6 +16,7 @@ const apiMocks = vi.hoisted(() => ({
 vi.mock('@/api/advisor', () => ({ advisorApi: apiMocks }))
 
 import AdvisorDrawer from '../AdvisorDrawer.vue'
+import type { AdvisorSuggestion } from '@/api/advisor'
 import { useAdvisorStore } from '@/stores/advisor'
 import { FakeEventSource } from '@/stores/__tests__/fakeEventSource'
 
@@ -68,8 +69,13 @@ describe('AdvisorDrawer', () => {
     await flushPromises()
   }
 
-  async function answer(text: string, sources: { kind: string; label: string }[] = []) {
-    FakeEventSource.latest.send({ status: 'completed', message: 'Answer ready', metadata: { answer: text, sources } })
+  async function answer(
+    text: string,
+    sources: { kind: string; label: string }[] = [],
+    suggestion: AdvisorSuggestion | null = null
+  ) {
+    const metadata = { answer: text, sources, suggestion }
+    FakeEventSource.latest.send({ status: 'completed', message: 'Answer ready', metadata })
     await flushPromises()
   }
 
@@ -123,6 +129,35 @@ describe('AdvisorDrawer', () => {
     await answer('Which entity do you mean?')
 
     expect(wrapper.find('[data-testid="advisor-sources"]').exists()).toBe(false)
+  })
+
+  it('shows a suggested change below its answer, and asks the page to open it', async () => {
+    const drawer = mountDrawer()
+    const suggestion: AdvisorSuggestion = {
+      entity_name: 'sample',
+      base_etag: 'etag-1',
+      configuration: { type: 'sql' },
+      changed_settings: ['keys'],
+      removed_settings: [],
+      difference: '--- saved\n+++ suggested\n@@ -1 +1,2 @@\n keys:\n+- site_name',
+      rows_before: 3,
+      rows_after: 3,
+      messages: [],
+      not_checked: [],
+    }
+
+    await ask('Which keys does sample have?')
+    await answer('None.')
+    expect(wrapper.find('[data-testid="advisor-suggestion"]').exists()).toBe(false)
+
+    await ask('Add the key site_name.')
+    await answer('I suggest a new key.', [], suggestion)
+    expect(wrapper.findAll('[data-testid="advisor-suggestion"]')).toHaveLength(1)
+    expect(wrapper.text()).toContain('+- site_name')
+    expect(drawer.emitted('open-suggestion')).toBeUndefined()
+
+    await wrapper.get('[data-testid="suggestion-open"]').trigger('click')
+    expect(drawer.emitted('open-suggestion')).toEqual([[suggestion]])
   })
 
   it('shows HTML in an answer, a source, or a question as text', async () => {
