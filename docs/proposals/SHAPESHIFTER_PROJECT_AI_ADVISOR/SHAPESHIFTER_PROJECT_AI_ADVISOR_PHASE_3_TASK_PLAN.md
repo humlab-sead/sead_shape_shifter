@@ -24,12 +24,12 @@
 
 **Acceptance criteria**
 
-1. [ ] `PH3-AC-1` (from `P-AC-5`) When the author asks for a change to an entity, the chat shows the difference from the saved entity, the settings that are removed, the check results, and what was not checked.
+1. [x] `PH3-AC-1` (from `P-AC-5`) When the author asks for a change to an entity, the chat shows the difference from the saved entity, the settings that are removed, the check results, and what was not checked.
 2. [x] `PH3-AC-2` (from `P-AC-5`) A suggestion is shown only if it adds no error to the structural and target model checks of the project, and the entity can be previewed with it. Otherwise, the Advisor says why there is no suggestion.
-3. [ ] `PH3-AC-3` (from `P-AC-5`) **Open in editor** loads the suggestion as an unsaved change. Saving it without further edits stores the suggested settings and keeps all other settings of the entity.
-4. [ ] `PH3-AC-4` (from `P-AC-5`, `P-AC-8`) Nothing is saved until the user saves it in the editor. A suggestion for an entity that has changed since then is not opened.
+3. [x] `PH3-AC-3` (from `P-AC-5`) **Open in editor** loads the suggestion as an unsaved change. Saving it without further edits stores the suggested settings and keeps all other settings of the entity.
+4. [x] `PH3-AC-4` (from `P-AC-5`, `P-AC-8`) Nothing is saved until the user saves it in the editor. A suggestion for an entity that has changed since then is not opened.
 5. [x] `PH3-AC-5` (from `P-AC-7`, `P-AC-8`) A draft can read only what the project itself may read. No recognized credential is sent to the model, and no removed credential is written into a draft.
-6. [ ] `PH3-AC-6` (from `P-AC-9`) The user sees that a change is being checked and can cancel. Refused drafts do not end the question without an answer.
+6. [x] `PH3-AC-6` (from `P-AC-9`) The user sees that a change is being checked and can cancel. Refused drafts do not end the question without an answer.
 7. [x] `PH3-AC-7` (from `P-AC-4`) The Advisor knows the severity and repair steps of a configuration rule, and notices when the target model has a similar name for an entity.
 
 ## Repository Findings
@@ -195,7 +195,7 @@ Findings marked with * were tried offline on a copy of the local project `arboda
     * The proposal: status, "Current Behavior", and a link to this plan. Update its row in `docs/proposals/README.md`.
   * **Constraints:** Do not include the model's address.
   * **Validation:** `V-6`.
-* [ ] `T5.2` **Change:** Check step 3 in staging.
+* [x] `T5.2` **Change:** Check step 3 in staging.
   * **Target:** The staging deployment.
   * **Implementation:** Run `V-7`.
   * **Validation:** `V-7`.
@@ -277,7 +277,7 @@ No answer may say that a change is saved, or that a refused draft was checked.
 | 2. Suggest a checked change | Done | Area 1 | See [Area 2 results](#area-2-results) |
 | 3. Open a draft in the editor | Done | None | See [Area 3 results](#area-3-results) |
 | 4. Show the suggestion in the chat | Done | Areas 2 and 3 | See [Area 4 results](#area-4-results) |
-| 5. Documentation and staging | In progress | Areas 1–4 | `T5.1` is done. `T5.2` is open: `V-7` needs a deployment to staging. See [Area 5 results](#area-5-results) |
+| 5. Documentation and staging | Done | Areas 1–4 | The documentation is updated, and `V-7` passed in staging on 2027-01-02. See [Area 5 results](#area-5-results) |
 
 All results are from 2027-01-01, with uncommitted changes based on commit `711376d6`.
 
@@ -290,7 +290,7 @@ All results are from 2027-01-01, with uncommitted changes based on commit `71137
 | `V-4` | The limits are met; see [Area 2 results](#area-2-results). The project files did not change |
 | `V-5` | Pass: 260 tests, and the type check. All 1,733 frontend tests pass |
 | `V-6` | Pass: `make lint-changed`, `pyright`, `make check-layer-imports`, `make check-doc-links`, `eslint`, and `prettier`. The suites of `make test` were run as two parts at the same time: 3,020 tests in `tests` pass, and in `backend/tests` 4,418 pass and 72 are skipped |
-| `V-7` | Not run. It needs a deployment to staging and belongs to `T5.2`. `PH3-AC-1`, `PH3-AC-3`, `PH3-AC-4`, and `PH3-AC-6` stay open until then; their other checks pass |
+| `V-7` | Pass on 2027-01-02, as reported by the person who ran the test. See [Area 5 results](#area-5-results) |
 
 In the first of two runs of `backend/tests`, `test_load_configuration_multiple_entities` failed, because another test had left a project with the same name in the shared cache. The [step 2 plan](./SHAPESHIFTER_PROJECT_AI_ADVISOR_PHASE_2_TASK_PLAN.md#area-2-results) records the same failure. The new tests do not use that project name.
 
@@ -373,6 +373,14 @@ The message about a changed entity can overlap "Entity saved successfully" when 
 
 The Advisor searches the user guide, so the new text can change its results. For 30 search texts, the first three sections were compared before and after. The new section is the first result for "suggest a change" and the second for "change an entity". The first result for all other texts is the same.
 
+Staging test, 2027-01-02:
+
+| Check | Result |
+|---|---|
+| `V-7` | Pass, as reported by the person who ran the test. This completes `PH3-AC-1`, `PH3-AC-3`, `PH3-AC-4`, and `PH3-AC-6` |
+
+Staging also had step 4 and the corrections below. The results of the single steps were not recorded.
+
 ### Corrections after review
 
 A review of pull request #1131 on 2027-01-02 found three problems. Each one was reproduced with a failing test and then corrected.
@@ -391,8 +399,8 @@ All tests in `tests`, `backend/tests`, `scripts/tests`, and the frontend pass. `
 
 ## Definition Of Done
 
-* [ ] All seven acceptance criteria have passing validation results.
-* [ ] All deliverables are complete, and `V-1` to `V-7` pass.
+* [x] All seven acceptance criteria have passing validation results.
+* [x] All deliverables are complete, and `V-1` to `V-7` pass.
 * [x] The other Advisor tools, previews, validation, and the editor without a draft behave as before, except for the corrections in `T1.1` and `T3.1`.
 * [x] The documentation matches the code, and the proposal shows step 3 as implemented.
 * [x] Differences from this plan and ideas for step 4 are recorded here.
