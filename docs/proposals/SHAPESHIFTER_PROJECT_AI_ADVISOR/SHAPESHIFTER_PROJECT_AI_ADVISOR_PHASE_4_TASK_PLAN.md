@@ -22,13 +22,13 @@
 
 **Acceptance criteria**
 
-1. [ ] `PH4-AC-1` (from `P-AC-6`) For a link with a warning, the Advisor says whether the warning occurs when all rows are checked, and how many values and rows it affects.
+1. [x] `PH4-AC-1` (from `P-AC-6`) For a link with a warning, the Advisor says whether the warning occurs when all rows are checked, and how many values and rows it affects.
 2. [x] `PH4-AC-2` (from `P-AC-6`) When a link cannot be diagnosed, or its row count is not checked, the Advisor says so. It does not call the warning a false alarm or the link correct.
 3. [x] `PH4-AC-3` (from `P-AC-6`) When the values of a link match local identities only by chance, the Advisor says that the whole link is wrong, not only the reported values.
-4. [ ] `PH4-AC-4` (from `P-AC-2`, `P-AC-6`) The Advisor can name the check that produced a structural, target model, or data message, and explain it from its code. **Sources** names the check.
+4. [x] `PH4-AC-4` (from `P-AC-2`, `P-AC-6`) The Advisor can name the check that produced a structural, target model, or data message, and explain it from its code. **Sources** names the check.
 5. [x] `PH4-AC-5` (from `P-AC-7`, `P-AC-8`) The new tools change nothing and keep no data after the answer. They send no recognized credential, and read no file outside the fixed list.
-6. [ ] `PH4-AC-6` (from `P-AC-9`) The user sees which link is being diagnosed. The time limit still gives a clear message.
-7. [ ] `PH4-AC-7` (from `P-AC-6`) The troubleshooters can examine a link in a project that has missing or repeated business key values, both for the Advisor and in the **Troubleshoot link** dialog.
+6. [x] `PH4-AC-6` (from `P-AC-9`) The user sees which link is being diagnosed. The time limit still gives a clear message.
+7. [x] `PH4-AC-7` (from `P-AC-6`) The troubleshooters can examine a link in a project that has missing or repeated business key values, both for the Advisor and in the **Troubleshoot link** dialog.
 
 ## Repository Findings
 
@@ -153,7 +153,7 @@ Findings marked with * were tried offline with the local projects `arbodat` and 
     * The proposal: status, "Current Behavior", and a link to this plan. Update its row in `docs/proposals/README.md`.
   * **Constraints:** Do not include the model's address. The Advisor searches the user guide, so repeat the search comparison from [step 3](./SHAPESHIFTER_PROJECT_AI_ADVISOR_PHASE_3_TASK_PLAN.md#area-5-results).
   * **Validation:** `V-6`.
-* [ ] `T3.2` **Change:** Check step 4 in staging.
+* [x] `T3.2` **Change:** Check step 4 in staging.
   * **Target:** The staging deployment.
   * **Implementation:** Run `V-7`.
   * **Validation:** `V-7`.
@@ -229,7 +229,7 @@ No answer may call a warning that was not examined a false alarm. Record the lon
 |---|---|---|---|
 | 1. Correct and extend the troubleshooters | Done | None | See [Area 1 results](#area-1-results) |
 | 2. Add the tools | Done | Area 1 | See [Area 2 results](#area-2-results) |
-| 3. Documentation and staging | In progress | Areas 1 and 2 | `T3.1` is done. `T3.2` is open: `V-7` needs a deployment to staging, and can share it with `T5.2` of step 3. See [Area 3 results](#area-3-results) |
+| 3. Documentation and staging | Done | Areas 1 and 2 | The documentation is updated, and `V-7` passed in staging on 2027-01-02. See [Area 3 results](#area-3-results) |
 
 All results are from 2027-01-02, with uncommitted changes based on commit `22291651`.
 
@@ -243,7 +243,7 @@ All results are from 2027-01-02, with uncommitted changes based on commit `22291
 | `V-4` | Pass: the type check and 24 tests |
 | `V-5` | The limits are met; see [Area 2 results](#area-2-results). The 1,432 files of the local `arbodat` and `Strucke_zenodo_v3` projects and their copies did not change |
 | `V-6` | Pass: `make lint-changed`, `pyright`, `make check-layer-imports`, `make check-doc-links`, and `make test` with 7,535 tests passed and 72 skipped |
-| `V-7` | Not run. It needs a deployment to staging and belongs to `T3.2`. `PH4-AC-1`, `PH4-AC-4`, `PH4-AC-6`, and `PH4-AC-7` stay open until then; their other checks pass |
+| `V-7` | Pass on 2027-01-02, as reported by the person who ran the test. See [Area 3 results](#area-3-results) |
 
 `test_earlier_foreign_key_to_another_entity_matches_the_production_link` failed in one run of `V-2`. It also fails without the changes, for 3 of 240 values of `PYTHONHASHSEED`, such as 71. `src/specifications/constraints.py` makes a list from a set, and the test compares the order of the list. Core is out of scope here, so this was not changed.
 
@@ -261,7 +261,7 @@ The new tests fail without the changes. All nine link warnings in `arbodat` are 
 | `dataset_submission` | 1 of 1 value, in 5 of 5 rows |
 | `ecocode` | 1 of 12 values, in 1 of 114 rows |
 
-The services are tested directly and through the tool. The **Troubleshoot link** dialog itself was not opened in a browser; `V-7` covers that.
+The services are tested directly and through the tool. The **Troubleshoot link** dialog itself was opened in a browser in `V-7`.
 
 ### Area 2 results
 
@@ -311,7 +311,7 @@ Changed after this phase, on 2027-01-02:
 - **Same parent columns as the link.** The data check compared a link on the parent's `public_id` with the public IDs, while the link compares `system_id`. The foreign-key value check, the data type check, and the **Troubleshoot link** dialog now use the columns that the link compares, from `ForeignKeyConfig.compared_remote_keys`. In `arbodat`, the false warning about `dataset_submission` is gone, and the other 18 messages of the complete data check are the same. A link that is skipped because the child already has the column is compared as before. The question about `dataset_submission` in `V-5` therefore no longer applies.
 - **Progress of `run_checks`.** It now waits for the page before the check starts, as `diagnose_link` does. Both use `show_progress` in `tools/base.py`.
 - **`read_check_source`.** A message from a file outside the list could be given the wrong check when its text had a single word in common with it. It is now reported as not found.
-- The rule about `FK_REMOTE_PUBLIC_ID_JOIN` in `instructions.md` was rewritten to match. `V-5` was not repeated.
+- The rule about `FK_REMOTE_PUBLIC_ID_JOIN` in `instructions.md` was rewritten to match. `V-5` was not repeated, but the rule was tested with the real model in staging on 2027-01-02, as reported by the person who ran the test.
 
 Ideas for later work:
 
@@ -323,12 +323,19 @@ Ideas for later work:
 
 The Advisor searches the user guide, so the first three sections were compared for 30 search texts before and after. The new section is now the first result for "link warning", "false alarm", and "which check reports message". For "fixed values", the same three sections come in another order. The first result for the other 26 texts is the same. The texts for the model were not changed after `V-5`, but the user guide was, and `V-5` was not repeated.
 
-`T3.2` is open.
+Staging test, 2027-01-02, with the changes that were made after this phase:
+
+| Check | Result |
+|---|---|
+| `V-7` | Pass, as reported by the person who ran the test. This completes `PH4-AC-1`, `PH4-AC-4`, `PH4-AC-6`, and `PH4-AC-7` |
+| `V-7`, step 1 | On a copy of `arbodat`, the dialog showed 1 row without a match for the link from `ecocode` to `ecocode_definition`, and 229 to 134 rows for the link from `sample` to `feature`. `site` has a missing key value. The false warning about `dataset_submission` is gone |
+
+The results of the other steps were not recorded one by one.
 
 ## Definition Of Done
 
-* [ ] All seven acceptance criteria have passing validation results.
-* [ ] All deliverables are complete, and `V-1` to `V-7` pass.
+* [x] All seven acceptance criteria have passing validation results.
+* [x] All deliverables are complete, and `V-1` to `V-7` pass.
 * [x] The other Advisor tools, the data checks, and the **Troubleshoot link** dialog behave as before, except for the correction in `T1.1`.
 * [x] The documentation matches the code, and the proposal shows step 4 as implemented.
 * [x] Differences from this plan and ideas for later work are recorded here.

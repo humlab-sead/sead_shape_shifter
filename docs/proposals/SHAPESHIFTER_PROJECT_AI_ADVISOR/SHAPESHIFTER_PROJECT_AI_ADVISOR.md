@@ -2,7 +2,7 @@
 
 ## Status
 
-- Approved December 31, 2026. Steps 1 and 2 are implemented and passed their tests in staging on January 1, 2027. Steps 3 and 4 are implemented but not yet tested in staging.
+- Approved December 31, 2026. All four steps are implemented and passed their tests in staging, steps 1 and 2 on January 1, 2027, and steps 3 and 4 on January 2, 2027.
 - Scope: a project chat in Shape Shifter that explains problems, gives modelling advice for SEAD, and suggests entity changes
 - Goal: help project authors fix and improve a project without needing expert knowledge of every part of the system
 - Revised: December 31, 2026. This version replaces the earlier proposal and its phase and task plans, which have been removed. The acceptance criteria are renumbered.
@@ -224,7 +224,7 @@ Stop after any step if the result is good enough. Let user feedback from steps 1
 ## Open Questions
 
 1. How many preview rows may be sent to the model? Decided January 1, 2027: at most 20 for each preview.
-2. Should everyone with project read access have the Advisor from the start, or a small test group first? Decide before production use.
+2. Should everyone with project read access have the Advisor from the start, or a small test group first? Decided January 2, 2027: everyone with project read access, also in production.
 
 ## Final Recommendation
 
