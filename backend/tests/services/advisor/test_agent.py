@@ -170,6 +170,7 @@ async def test_agent_offers_tools_without_a_project_argument() -> None:
         "read_target_entity": ["entity_name"],
         "run_checks": ["check", "entity_name", "full_data"],
         "search_documentation": ["query"],
+        "suggest_entity_change": ["entity_name", "settings", "remove"],
     }
     assert "tool results" in (offered[0].instructions or "")
 
@@ -199,6 +200,7 @@ async def test_agent_offers_each_registered_tool(monkeypatch: pytest.MonkeyPatch
         "read_target_entity",
         "run_checks",
         "search_documentation",
+        "suggest_entity_change",
         "count_entities",
     ]
     assert tools[-1].description == "Count the entities in the project."
@@ -214,6 +216,28 @@ async def test_model_is_told_to_search_the_documentation_for_help_with_the_appli
     assert "call search_documentation" in instructions
     assert "user guide under **Help**" in instructions
     assert "cannot read the Shape Shifter documentation" not in instructions
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "you can suggest a change to one saved entity. The author reviews the change and decides whether to save it.",
+        "Call suggest_entity_change when the author asks for a change or a fix, not when the question only asks for an explanation.",
+        "Read the entity with read_entity first.",
+        "Send a setting that changes completely, including the parts that stay the same.",
+        "A change always applies to the saved entity, not to your earlier suggestion.",
+        "Do not repeat the YAML.",
+        "Never say that the change is made or saved.",
+        "Never present a refused draft as checked.",
+        "A link without how is an inner join. It drops rows that have no match in the parent, whatever the constraints say.",
+    ],
+)
+async def test_model_is_told_how_to_suggest_a_change(rule: str) -> None:
+    """The author sees the difference next to the answer, and nothing is saved until they save it."""
+    _, requests = await ask(lambda _request: completion("An answer"))
+
+    assert rule in read_instructions(requests[0])
 
 
 @pytest.mark.asyncio

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { nextTick, ref } from 'vue'
 import { createPinia } from 'pinia'
@@ -237,22 +237,33 @@ vi.mock('@/stores', () => ({
   useProjectStore: () => ({}),
 }))
 
-vi.mock('@/stores/entity', () => ({
-  useEntityStore: () => ({
-    entities: [
-      { name: 'analysis_entity', entity_data: { type: 'merged' } },
-      { name: 'abundance_source', entity_data: { type: 'entity' } },
-    ],
-    showEditorOverlay: false,
-    overlayEntityName: null,
-    overlayInitialTab: 'form',
-    openEditorOverlay: vi.fn(),
-    closeEditorOverlay: vi.fn(),
-    createEntity: mockGraphState.createEntity,
-    updateEntity: mockGraphState.updateEntity,
-    deleteEntity: vi.fn(async () => undefined),
-  }),
-}))
+const mockEntityState = vi.hoisted(() => ({ store: null as any }))
+
+vi.mock('@/stores/entity', async () => {
+  const vue = await import('vue')
+
+  return {
+    useEntityStore: () => {
+      mockEntityState.store = vue.reactive({
+        entities: [
+          { name: 'analysis_entity', entity_data: { type: 'merged' }, etag: 'etag-1' },
+          { name: 'abundance_source', entity_data: { type: 'entity' }, etag: 'etag-2' },
+        ],
+        entityByName: (name: string) => mockEntityState.store.entities.find((entity: any) => entity.name === name),
+        showEditorOverlay: false,
+        overlayEntityName: null,
+        overlayInitialTab: 'form',
+        overlayDraft: null,
+        openEditorOverlay: vi.fn(),
+        closeEditorOverlay: vi.fn(),
+        createEntity: mockGraphState.createEntity,
+        updateEntity: mockGraphState.updateEntity,
+        deleteEntity: vi.fn(async () => undefined),
+      })
+      return mockEntityState.store
+    },
+  }
+})
 
 vi.mock('@/stores/taskStatus', () => ({
   useTaskStatusStore: () => ({
@@ -318,6 +329,7 @@ function mountProjectDetailView() {
         AdvisorDrawer: {
           name: 'AdvisorDrawer',
           props: ['modelValue', 'hasUnsavedChanges'],
+          emits: ['open-suggestion'],
           template: '<div data-testid="advisor-drawer" />',
         },
         EntityListCard: {
@@ -326,7 +338,12 @@ function mountProjectDetailView() {
           emits: ['ask-advisor'],
           template: '<div data-testid="entity-list-card" />',
         },
-        EntityFormDialog: { template: '<div data-testid="entity-form-dialog" />' },
+        EntityFormDialog: {
+          name: 'EntityFormDialog',
+          props: ['entity', 'draft'],
+          emits: ['saved'],
+          template: '<div data-testid="entity-form-dialog" />',
+        },
         ValidationPanel: {
           name: 'ValidationPanel',
           props: ['advisorEnabled'],
@@ -807,6 +824,92 @@ describe('ProjectDetailView', () => {
     expect(advisor.props('modelValue')).toBe(true)
     expect(store.selection).toEqual({ kind: 'entity', entityName: 'analysis_entity' })
     expect(list.props('entityToEdit')).toBeNull()
+  })
+
+  describe('a suggested change', () => {
+    const suggestion = {
+      entity_name: 'analysis_entity',
+      base_etag: 'etag-1',
+      configuration: { type: 'merged', keys: ['sample_name'] },
+      changed_settings: ['keys'],
+    }
+
+    async function openSuggestion() {
+      mockAdvisorState.getStatus.mockResolvedValue({ enabled: true })
+      const wrapper = mountProjectDetailView()
+      await flushPromises()
+      mockGraphState.fetchEntities.mockClear()
+
+      await wrapper.getComponent({ name: 'AdvisorDrawer' }).vm.$emit('open-suggestion', suggestion)
+      await flushPromises()
+      return wrapper
+    }
+
+    afterEach(() => {
+      mockGraphState.fetchEntities.mockReset()
+      mockGraphState.fetchEntities.mockResolvedValue(undefined)
+    })
+
+    it('opens in the editor when the entity has not changed', async () => {
+      const wrapper = await openSuggestion()
+
+      expect(mockGraphState.fetchEntities).toHaveBeenCalledTimes(1)
+      const open = mockEntityState.store.openEditorOverlay
+      const draft = { configuration: suggestion.configuration, changedSettings: ['keys'] }
+      expect(open.mock.calls).toEqual([['analysis_entity', 'form', draft]])
+      expect((wrapper.vm as any).showErrorSnackbar).toBe(false)
+
+      // An edit in the editor must not change what the chat offers.
+      open.mock.calls[0][2].configuration.keys.push('edited')
+      expect(suggestion.configuration.keys).toEqual(['sample_name'])
+    })
+
+    it('is given to the editor until the entity is saved', async () => {
+      const wrapper = await openSuggestion()
+      const draft = { configuration: suggestion.configuration, changedSettings: ['keys'] }
+      Object.assign(mockEntityState.store, { overlayEntityName: 'analysis_entity', overlayDraft: draft })
+      await nextTick()
+      const editor = wrapper.getComponent({ name: 'EntityFormDialog' })
+      expect([editor.props('entity').name, editor.props('draft')]).toEqual(['analysis_entity', draft])
+
+      await editor.vm.$emit('saved', 'analysis_entity')
+      await flushPromises()
+
+      expect(editor.props('draft')).toBeNull()
+    })
+
+    it.each([
+      ['was changed', (entities: any[]) => entities.map((entity) => ({ ...entity, etag: 'new' }))],
+      ['was deleted', (entities: any[]) => entities.slice(1)],
+    ])('is not opened when the entity %s', async (_label, change) => {
+      const changeEntities = async () => {
+        if (mockEntityState.store) mockEntityState.store.entities = change(mockEntityState.store.entities)
+        return undefined
+      }
+      mockGraphState.fetchEntities.mockImplementation(changeEntities)
+
+      const wrapper = await openSuggestion()
+
+      expect(mockEntityState.store.openEditorOverlay).not.toHaveBeenCalled()
+      expect((wrapper.vm as any).showErrorSnackbar).toBe(true)
+      expect((wrapper.vm as any).errorMessage).toBe(
+        'The entity has changed since this suggestion. Ask the Advisor again.'
+      )
+    })
+
+    it('is not opened when the entities cannot be loaded', async () => {
+      mockAdvisorState.getStatus.mockResolvedValue({ enabled: true })
+      const wrapper = mountProjectDetailView()
+      await flushPromises()
+      mockGraphState.fetchEntities.mockRejectedValue(new Error('The server does not answer'))
+
+      await wrapper.getComponent({ name: 'AdvisorDrawer' }).vm.$emit('open-suggestion', suggestion)
+      await flushPromises()
+
+      expect(mockEntityState.store.openEditorOverlay).not.toHaveBeenCalled()
+      expect((wrapper.vm as any).showErrorSnackbar).toBe(true)
+      expect((wrapper.vm as any).errorMessage).toBe('The server does not answer')
+    })
   })
 
   it('opens the Advisor from the entity details, but not for a data source', async () => {

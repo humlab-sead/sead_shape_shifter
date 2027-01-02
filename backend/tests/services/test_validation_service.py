@@ -949,6 +949,30 @@ class TestValidateTargetModel:
         assert result.info == []
         assert result.status_reason is None
 
+    def test_project_in_memory_is_compared_instead_of_the_saved_one(self, validation_service: ValidationService):
+        """An error that exists only in the given project is found, and the saved project is not loaded."""
+        target_model = {
+            "model": {"name": "Test Model", "version": "1.0.0"},
+            "entities": {"site": {"required": True, "public_id": "site_id"}},
+        }
+
+        def make_project(public_id: str) -> Project:
+            site = {"name": "site", "type": "fixed", "public_id": public_id, "keys": ["label"], "columns": ["label"], "values": [["A"]]}
+            metadata = ProjectMetadata(name="test-project", entity_count=1, target_model=target_model)
+            return Project(entities={"site": site}, options={}, metadata=metadata)
+
+        with patch("backend.app.services.validation_service.get_project_service") as mock_get_service:
+            load_project = mock_get_service.return_value.load_project
+            load_project.return_value = make_project("site_id")
+
+            saved = validation_service.validate_target_model("test-project")
+            load_project.reset_mock()
+            changed = validation_service.validate_target_model("test-project", project=make_project("place_id"))
+
+        assert saved.errors == []
+        assert [(issue.entity, issue.severity) for issue in changed.errors] == [("site", "error")]
+        load_project.assert_not_called()
+
     def test_target_model_validation_groups_warnings_by_severity(self, validation_service: ValidationService):
         """Target-model validation should keep conformance warnings out of the error bucket."""
         mock_api_project = Mock(spec=Project)

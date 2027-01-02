@@ -102,6 +102,21 @@ describe('advisor store', () => {
   })
 
   describe('success', () => {
+    it.each([null, { entity_name: 'sample', base_etag: 'etag-1' }])(
+      'keeps a suggested change with its answer: %o',
+      async (sent) => {
+        const store = await askQuestion('Add a key to sample.')
+
+        FakeEventSource.latest.send({
+          status: 'completed',
+          message: 'Answer ready',
+          metadata: { answer: 'An answer.', sources: [], suggestion: sent },
+        })
+
+        expect(store.messages.map((message) => message.suggestion)).toEqual([undefined, sent ?? undefined])
+      }
+    )
+
     it('shows the question and the progress, and then the answer with its sources', async () => {
       const store = await askQuestion('  Why does sample fail?  ')
 

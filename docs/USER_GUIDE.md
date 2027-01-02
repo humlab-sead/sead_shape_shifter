@@ -232,8 +232,8 @@ Save your work with the button in the editor you are using: **Save** in the enti
 
 The **Advisor** is a chat that answers questions about the open project. Use it when a validation message is
 unclear, when you want advice on how to set up or link an entity, or when you do not know how to do something in
-Shape Shifter. You need only read access to the project. The buttons are shown only when your administrator has turned
-the Advisor on.
+Shape Shifter. It can also suggest a change to an entity, which you review and save yourself. You need only read access
+to the project to ask. The buttons are shown only when your administrator has turned the Advisor on.
 
 1. Select **Advisor** in the project header. The chat opens on the right and stays open when you change tabs.
 2. Type a question and press **Enter**, or select **Send**. Press **Shift+Enter** for a new line.
@@ -270,6 +270,51 @@ input field is empty. Press **Enter** to send it, or write your own.
 You can select one item at a time, and it is sent with your next question only. To send a question without it, remove it
 with the **x** next to it.
 
+### Ask for a Change
+
+The Advisor can suggest a change to one saved entity. Name the entity and say what you want, for example:
+
+- "Allow rows of `sample` that have no match in `sample_type`."
+- "Remove `date_submitted` from the extra columns of `dataset_submission`."
+
+The Advisor checks the change together with the whole project and previews the entity with it. You get a suggestion only
+if the change adds no error to these checks and the entity can be previewed. Otherwise the answer says why there is no
+suggestion.
+
+A suggestion is shown as a card below the answer:
+
+| Part of the card           | Meaning                                                                                                         |
+|----------------------------|-----------------------------------------------------------------------------------------------------------------|
+| This removes               | Settings that the saved entity has and the suggestion does not. Check that you want to remove them              |
+| Lines with **+** and **-** | What is added to the saved entity and what is removed from it. A changed line is shown as both                  |
+| Rows                       | The number of rows in the entity before and with the change                                                     |
+| Messages that remain       | Errors and warnings about the entity that you may still have to deal with                                       |
+| Not checked                | What the Advisor did not check, such as the data checks and the rows of the entities that use this one          |
+
+To use a suggestion:
+
+1. Select **Open in editor**. The entity editor opens with the change, and a notice names the changed settings.
+   Nothing is saved yet.
+2. Review the change, and edit it if needed.
+3. Select **Save**, or **Close** to leave the entity as it was. You need edit access to the project to save.
+4. Run the data checks for the entity in the **Validate** tab. They need the saved entity, so they are never part of a
+   suggestion.
+
+The editor saves the entity in its usual way. It can change the order of the settings and write out a default value, such
+as `check_functional_dependency: true`, in addition to the suggested change.
+
+If the entity has changed since the suggestion was made, it does not open, and you are told to ask again. This also
+happens when you have saved the suggestion and select **Open in editor** once more.
+
+A suggestion cannot:
+
+- add, rename, or delete an entity, or change more than one entity
+- change the type, the local identity settings, or the fixed values of an entity
+- change the columns or the public ID of a `fixed` entity, or remove the public ID of any entity
+- change a materialized entity. Unmaterialize it first
+
+For these changes, ask the Advisor how to make them yourself.
+
 ### What the Sources Mean
 
 **Sources** lists what the Advisor looked at to answer that question. Shape Shifter writes the list, not the
@@ -284,6 +329,7 @@ language model. It shows what was read, not that the answer is correct.
 | Checked `sample`: data checks, sample mode           | The check ran while the Advisor was answering, on a sample of the rows                          |
 | Checked `sample`: data checks, complete mode         | The check ran on all rows                                                                       |
 | Could not check the project: target model checks     | The check did not run, so the project has not passed it. For example, no target model is set    |
+| Checked a change to `sample`: structural checks, ... | The Advisor ran these checks on a changed copy of the entity, even if it then suggested nothing |
 | Read target entity `sample`                          | The Advisor read what the project's target model requires for this entity                       |
 | Read the entity names in the target model            | The Advisor read which entities the target model has, and which of them the project lacks       |
 | Could not read the target model                      | The advice is not based on a target model, because none is set or it could not be loaded        |
@@ -296,7 +342,7 @@ that the Advisor did not look at the project or the documentation again for that
 ### What to Know Before You Ask
 
 - The Advisor sees only the saved version of the project. Save your changes first if you want to ask about them.
-- It cannot change the project. You make the changes yourself.
+- It cannot save anything. It can suggest a change to an entity, and you decide whether to save it.
 - It can search this guide, the configuration guide, the target model guide, and the glossary. If it finds no answer
   there, it refers you to **Help**.
 - It sees at most the first 20 rows of an entity, after all transformations. It does not open your source files.

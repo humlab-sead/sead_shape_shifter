@@ -677,18 +677,20 @@ class ValidationService:
             is_valid=len(entity_errors) == 0, errors=entity_errors, warnings=entity_warnings, status_reason=result.status_reason
         )
 
-    def validate_target_model(self, project_name: str) -> ValidationResult:
+    def validate_target_model(self, project_name: str, *, project: Project | None = None) -> ValidationResult:
         """
         Run target-model conformance validation for a project.
 
-        Loads the project, resolves it to the core model (which expands any
-        @load: reference in metadata.target_model), then runs
+        Loads the saved project unless one is given, resolves it to the core model (which
+        expands any @load: reference in metadata.target_model), then runs
         TargetModelConformanceValidator against the resolved spec.
 
         If the project has no metadata.target_model, returns an empty valid result.
 
         Args:
             project_name: Project name to validate.
+            project: A version of this project in memory, such as one with unsaved changes. It is checked instead of
+                the saved one, and is not changed.
 
         Returns:
             ValidationResult with conformance issues grouped by severity.
@@ -698,7 +700,7 @@ class ValidationService:
         from backend.app.validators.target_model_validator import TargetModelValidator  # pylint: disable=import-outside-toplevel
 
         project_service: ProjectService = get_project_service()
-        api_project: Project = project_service.load_project(project_name)
+        api_project: Project = project_service.load_project(project_name) if project is None else project
         load_warnings = _project_load_warnings(api_project)
         load_errors: list[ValidationError] = list(getattr(api_project, "load_errors", []))
         if load_errors:

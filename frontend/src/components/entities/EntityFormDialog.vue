@@ -96,6 +96,13 @@
               </div>
             </v-alert>
 
+            <v-alert v-if="draft" type="info" variant="tonal" density="compact" class="mb-4" data-testid="draft-notice">
+              Suggested by the Advisor and not saved yet. Changed:
+              <template v-for="(setting, index) in draft.changedSettings" :key="setting"
+                ><template v-if="index > 0">, </template><code>{{ setting }}</code></template
+              >. Review the change before you save it.
+            </v-alert>
+
             <v-window v-model="activeTab">
               <v-window-item value="basic">
                 <v-defaults-provider
@@ -1271,6 +1278,7 @@ import { useEntities, useSuggestions, useEntityPreview, useSettings, useColumnAv
 import { useNotification } from '@/composables/useNotification'
 import { useProjectStore, useEntityStore } from '@/stores'
 import type { EntityResponse, FixedSchema, MappingSyncPending, MappingSyncRetryResult } from '@/api/entities'
+import type { EntityDraft } from '@/stores/entity'
 import type { ForeignKeySuggestion, DependencySuggestion } from '@/composables'
 import * as yaml from 'js-yaml'
 import { AgGridVue } from 'ag-grid-vue3'
@@ -1342,6 +1350,8 @@ interface Props {
   mode: 'create' | 'edit'
   initialTab?: 'form' | 'yaml'
   initialFocus?: ValidationEntityFocus | null
+  /** A change to the entity that is loaded as an unsaved change. Only used in edit mode, when the dialog opens. */
+  draft?: EntityDraft | null
 }
 
 interface Emits {
@@ -1522,6 +1532,60 @@ interface FormData {
 
 const SUPPORTED_FIXED_COLUMN_TYPES = new Set(['int', 'string', 'float', 'bool', 'date'])
 
+const EXCEL_TYPES = ['xlsx', 'openpyxl']
+const FILE_TYPES = ['csv', ...EXCEL_TYPES]
+
+/** The settings that the form reads and writes. All others are saved as they were loaded. */
+const FORM_SETTINGS = new Set([
+  'name',
+  'type',
+  'system_id',
+  'public_id',
+  'surrogate_id',
+  'keys',
+  'columns',
+  'column_types',
+  'values',
+  'materialized',
+  'trim_strings',
+  'source',
+  'data_source',
+  'query',
+  'options',
+  'foreign_keys',
+  'foreign_key_value_sources',
+  'depends_on',
+  'drop_duplicates',
+  'check_functional_dependency',
+  'drop_empty_rows',
+  'filters',
+  'unnest',
+  'append',
+  'branches',
+  'extra_columns',
+  'replacements',
+])
+
+/** The fields of a link that the form reads and writes. */
+const FORM_LINK_FIELDS = new Set([
+  'entity',
+  'local_keys',
+  'remote_keys',
+  'how',
+  'constraints',
+  'extra_columns',
+  'drop_remote_id',
+])
+
+/** The options that the form reads and writes for a file type. It shows no options for other types. */
+const FORM_FILE_OPTIONS = new Set(['filename', 'location', 'sep', 'encoding', 'sheet_name', 'range'])
+
+/** Returns the fields that the form does not know, so that saving does not lose them. */
+function pickOtherFields(value: unknown, known: Set<string>): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return {}
+  return Object.fromEntries(Object.entries(value).filter(([name]) => !known.has(name)))
+}
+
 function normalizeFixedColumnTypes(value: unknown, allowedColumns: string[] = []): Record<string, string> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return {}
@@ -1594,6 +1658,10 @@ interface RawFieldRepresentations {
   } | null
   dropDuplicates: RawDropFieldRepresentation
   dropEmptyRows: RawDropFieldRepresentation
+  append: unknown
+  branches: unknown
+  otherSettings: Record<string, unknown>
+  otherOptions: Record<string, unknown>
 }
 
 function normalizeForeignKeyChipField(value: unknown): string[] {
@@ -1694,6 +1762,10 @@ function captureRawFieldRepresentations(data: Record<string, unknown>): RawField
       : null,
     dropDuplicates: captureRawDropField(data, 'drop_duplicates'),
     dropEmptyRows: captureRawDropField(data, 'drop_empty_rows'),
+    append: data.append,
+    branches: data.branches,
+    otherSettings: pickOtherFields(data, FORM_SETTINGS),
+    otherOptions: pickOtherFields(data.options, FILE_TYPES.includes(String(data.type)) ? FORM_FILE_OPTIONS : new Set()),
   }
 }
 
@@ -1735,6 +1807,19 @@ function getUnchangedRawDropField(
     present: representation.present,
     value: Array.isArray(representation.value) ? [...representation.value] : representation.value,
   }
+}
+
+/** Returns append items or branches as a list. One item can also be written without a list. */
+function normalizeItemsForForm(value: unknown): any[] {
+  if (Array.isArray(value)) return value
+  return typeof value === 'object' && value !== null ? [value] : []
+}
+
+/** Returns the items as they were written, if one item without a list has not changed in the form. */
+function restoreItems(items: any[], original: unknown): unknown {
+  const isUnchanged =
+    !Array.isArray(original) && JSON.stringify(items) === JSON.stringify(normalizeItemsForForm(original))
+  return isUnchanged ? original : items
 }
 
 function normalizeForeignKeysForForm(value: unknown): any[] {
@@ -2411,6 +2496,11 @@ function buildEntityConfigFromFormData(options: BuildEntityConfigOptions = {}): 
     entityData.query = formData.value.query
   }
 
+  const otherOptions = rawRepresentations?.otherOptions ?? {}
+  if (Object.keys(otherOptions).length > 0) {
+    entityData.options = { ...otherOptions }
+  }
+
   // Include file options for CSV and Excel types
   if (isFileType.value && formData.value.options.filename) {
     const options: Record<string, unknown> = {
@@ -2441,7 +2531,7 @@ function buildEntityConfigFromFormData(options: BuildEntityConfigOptions = {}): 
       }
     }
 
-    entityData.options = options
+    entityData.options = { ...options, ...otherOptions }
   }
 
   // Include foreign keys if any
@@ -2504,7 +2594,7 @@ function buildEntityConfigFromFormData(options: BuildEntityConfigOptions = {}): 
         transformedFk.drop_remote_id = fk.drop_remote_id
       }
 
-      return transformedFk
+      return { ...transformedFk, ...pickOtherFields(fk, FORM_LINK_FIELDS) }
     })
   }
 
@@ -2588,10 +2678,10 @@ function buildEntityConfigFromFormData(options: BuildEntityConfigOptions = {}): 
     entityData.unnest = unnest
   }
   if (formData.value.type !== 'merged' && formData.value.advanced.append?.length) {
-    entityData.append = formData.value.advanced.append
+    entityData.append = restoreItems(formData.value.advanced.append, rawRepresentations?.append)
   }
   if (formData.value.type === 'merged' && formData.value.advanced.branches?.length) {
-    entityData.branches = formData.value.advanced.branches
+    entityData.branches = restoreItems(formData.value.advanced.branches, rawRepresentations?.branches)
   }
   if (formData.value.advanced.extra_columns) {
     entityData.extra_columns = formData.value.advanced.extra_columns
@@ -2601,7 +2691,7 @@ function buildEntityConfigFromFormData(options: BuildEntityConfigOptions = {}): 
     entityData.replacements = formData.value.advanced.replacements
   }
 
-  return entityData
+  return { ...entityData, ...rawRepresentations?.otherSettings }
 }
 
 async function refreshPreview() {
@@ -2985,7 +3075,7 @@ watch(
     }
 
     // Fetch files when switching to a file type
-    const wasFileType = oldType && ['csv', 'xlsx', 'openpyxl'].includes(oldType)
+    const wasFileType = oldType && FILE_TYPES.includes(oldType)
     if (isFileType.value && !wasFileType) {
       await fetchProjectFiles()
     }
@@ -3319,11 +3409,11 @@ const availableDataSources = computed(() => {
 
 // File type computed properties
 const isFileType = computed(() => {
-  return ['csv', 'xlsx', 'openpyxl'].includes(formData.value.type)
+  return FILE_TYPES.includes(formData.value.type)
 })
 
 const isExcelType = computed(() => {
-  return ['xlsx', 'openpyxl'].includes(formData.value.type)
+  return EXCEL_TYPES.includes(formData.value.type)
 })
 
 const effectiveEntityColumns = computed(() => {
@@ -3603,7 +3693,8 @@ function yamlToFormData(yamlString: string): boolean {
         advanced: {
           filters: Array.isArray(data.filters) ? data.filters : [],
           unnest: normalizeUnnestForForm(data.unnest),
-          append: Array.isArray(data.append) ? data.append : [],
+          append: normalizeItemsForForm(data.append),
+          branches: normalizeItemsForForm(data.branches),
           extra_columns: data.extra_columns || undefined,
           replacements: data.replacements || undefined,
         },
@@ -4081,6 +4172,27 @@ function loadFormData(entity: EntityResponse) {
   formData.value = buildFormDataFromEntity(entity)
 }
 
+/**
+ * Fills the form from a stored entity, and then from the draft if the dialog was opened with one.
+ * The stored entity is recorded first, so that the draft counts as an unsaved change. Nothing may wait in between:
+ * the watchers would take the draft for an edit by the user, and clear the columns when it has another source.
+ */
+function loadEntityAndDraft(entity: EntityResponse) {
+  suppressFixedSchemaRemap.value = true
+  loadFormData(entity)
+  if (props.draft) {
+    captureInitialSnapshot()
+    loadFormData({ ...entity, entity_data: props.draft.configuration })
+  }
+  yamlContent.value = formDataToYaml()
+}
+
+/** Records the loaded entity as unchanged, or shows that the draft differs from it. */
+function recordLoadedState() {
+  if (props.draft) refreshDirtyState()
+  else captureInitialSnapshot()
+}
+
 function buildFormDataFromEntity(entity: EntityResponse): FormData {
   fixedValuesLayoutError.value = null
   const rawRepresentations = captureRawFieldRepresentations(entity.entity_data)
@@ -4175,8 +4287,8 @@ function buildFormDataFromEntity(entity: EntityResponse): FormData {
     advanced: {
       filters: (entity.entity_data.filters as any[]) || [],
       unnest: normalizeUnnestForForm(entity.entity_data.unnest),
-      append: (entity.entity_data.append as any[]) || [],
-      branches: (entity.entity_data.branches as any[]) || [],
+      append: normalizeItemsForForm(entity.entity_data.append),
+      branches: normalizeItemsForForm(entity.entity_data.branches),
       extra_columns: (entity.entity_data.extra_columns as Record<string, ExtraColumnValue>) || undefined,
       replacements: (entity.entity_data.replacements as Record<string, any>) || undefined,
     },
@@ -4442,6 +4554,10 @@ function handleEntityTypeSelection(value: unknown): void {
     return
   }
 
+  // Options that the form does not show belong to the type that they were written for.
+  if (value !== formData.value.type && rawFieldRepresentations.value) {
+    rawFieldRepresentations.value.otherOptions = {}
+  }
   formData.value.type = value
   if (selectedTargetEntity.value) {
     sourceTypeExplicitlySelected.value = true
@@ -4497,9 +4613,7 @@ watch(
         if (props.entity) {
           debugEntityForm('[EntityFormDialog] Using entity from props (reactive store):', entityName)
           currentEntity.value = props.entity
-          suppressFixedSchemaRemap.value = true
-          loadFormData(props.entity)
-          yamlContent.value = formDataToYaml()
+          loadEntityAndDraft(props.entity)
 
           // Load external values if entity has @load: directive
           await loadExternalValuesIfNeeded(props.entity)
@@ -4510,7 +4624,7 @@ watch(
           }
 
           await refreshFormValidity()
-          captureInitialSnapshot()
+          recordLoadedState()
           suppressFixedSchemaRemap.value = false
         } else {
           // Fallback: fetch from API if entity not provided (shouldn't happen in normal flow)
@@ -4520,9 +4634,7 @@ watch(
             const freshEntity = await api.entities.get(props.projectName, entityName)
             debugEntityForm('[EntityFormDialog] API response received for:', freshEntity.name)
             currentEntity.value = freshEntity
-            suppressFixedSchemaRemap.value = true
-            loadFormData(freshEntity)
-            yamlContent.value = formDataToYaml()
+            loadEntityAndDraft(freshEntity)
 
             // Load external values if entity has @load: directive
             await loadExternalValuesIfNeeded(freshEntity)
@@ -4533,7 +4645,7 @@ watch(
             }
 
             await refreshFormValidity()
-            captureInitialSnapshot()
+            recordLoadedState()
           } catch (err) {
             error.value = err instanceof Error ? err.message : 'Failed to load entity data'
             console.error('Failed to fetch entity data:', err)

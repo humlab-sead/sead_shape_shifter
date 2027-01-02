@@ -64,6 +64,11 @@
           <!-- The renderer turns HTML, links, and images in the answer into text. -->
           <!-- eslint-disable-next-line vue/no-v-html -->
           <div class="answer text-body-2" data-testid="advisor-answer" v-html="renderAdvisorMarkdown(message.text)" />
+          <advisor-suggestion-card
+            v-if="message.suggestion"
+            :suggestion="message.suggestion"
+            @open="emit('open-suggestion', message.suggestion)"
+          />
           <div
             v-if="message.sources.length > 0"
             class="sources text-caption text-medium-emphasis mt-2"
@@ -170,8 +175,10 @@
 import { nextTick, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useAdvisorStore, type AdvisorSelection } from '@/stores/advisor'
+import type { AdvisorSuggestion } from '@/api/advisor'
 import type { ValidationSeverity } from '@/types'
 import { renderAdvisorInline, renderAdvisorMarkdown } from '@/utils/advisorMarkdown'
+import AdvisorSuggestionCard from './AdvisorSuggestionCard.vue'
 
 /** The backend rejects longer questions. */
 const MAX_QUESTION_LENGTH = 4000
@@ -180,6 +187,11 @@ const SEVERITY_LABELS: Record<ValidationSeverity, string> = { error: 'Error', wa
 
 defineProps<{
   hasUnsavedChanges?: boolean
+}>()
+
+const emit = defineEmits<{
+  /** The user wants to see a suggested change in the entity editor. */
+  'open-suggestion': [suggestion: AdvisorSuggestion]
 }>()
 
 const isOpen = defineModel<boolean>({ required: true })

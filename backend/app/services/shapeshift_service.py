@@ -13,6 +13,7 @@ from backend.app.core.config import Settings, settings
 from backend.app.core.state_manager import ApplicationState, get_app_state
 from backend.app.core.utility import friendly_dtype
 from backend.app.mappers.entity_config_mapper import EntityConfigMapper, EntityConfigMapperFactory, EntityMapperContext
+from backend.app.mappers.project_mapper import ProjectMapper
 from backend.app.models.shapeshift import ColumnInfo, PreviewResult
 from backend.app.services.project_service import ProjectService, get_project_service
 from backend.app.utils.caches import ShapeShiftCache, ShapeShiftProjectCache
@@ -108,7 +109,8 @@ class ShapeShiftService:
             PreviewResult with data and metadata
 
         Raises:
-            ValueError: If project or entity not found
+            ValueError: If project or entity not found, or if a directive in override_config names a file outside
+                the folders that the project may read
             RuntimeError: If preview fails
         """
         start_time: float = time.time()
@@ -178,7 +180,14 @@ class ShapeShiftService:
                 ]
                 validation_issues = self._deduplicate_validation_issues(cached_data.validation_issues + cached_dependency_issues)
             else:
-                resolved_cfg: ShapeShiftProject = project.clone().resolve(filename=project.filename, strict=True, **self.settings.env_opts)
+                # A saved project was resolved by ProjectMapper.to_core. Directives in override_config are resolved here,
+                # so they need the same folder limits.
+                resolved_cfg: ShapeShiftProject = project.clone().resolve(
+                    filename=project.filename,
+                    strict=True,
+                    allowed_roots=ProjectMapper.directive_roots(ProjectMapper.project_folder(project_name, project.filename)),
+                    **self.settings.env_opts,
+                )
                 table_store, validation_issues = await self.shapeshift(
                     project=resolved_cfg,
                     entity_name=entity_name,

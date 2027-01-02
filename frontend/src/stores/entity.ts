@@ -9,6 +9,13 @@ import type {
   MappingSyncRetryResult,
 } from '@/api/entities'
 
+/** A change to a saved entity that the editor opens as an unsaved change. */
+export interface EntityDraft {
+  /** The whole configuration of the entity with the change, without its name. */
+  configuration: Record<string, unknown>
+  changedSettings: string[]
+}
+
 export const useEntityStore = defineStore('entity', () => {
   // State
   const entities = ref<EntityResponse[]>([])
@@ -32,6 +39,7 @@ export const useEntityStore = defineStore('entity', () => {
   const showEditorOverlay = ref(false)
   const overlayEntityName = ref<string | null>(null)
   const overlayInitialTab = ref<'form' | 'yaml'>('form')
+  const overlayDraft = ref<EntityDraft | null>(null)
 
   // Diagnostic logging helper for state sync debugging
   // function logState(action: string, details: Record<string, unknown> = {}) {
@@ -323,14 +331,21 @@ export const useEntityStore = defineStore('entity', () => {
     hasUnsavedChanges.value = false
     showEditorOverlay.value = false
     overlayEntityName.value = null
+    overlayDraft.value = null
     mappingSyncPending.value = null
     // logState('reset:after')
   }
 
   // Overlay management
-  function openEditorOverlay(entityName: string, initialTab: 'form' | 'yaml' = 'form') {
+  /** Opens the editor with the saved entity, or with a draft of it that is not saved yet. */
+  function openEditorOverlay(
+    entityName: string,
+    initialTab: 'form' | 'yaml' = 'form',
+    draft: EntityDraft | null = null
+  ) {
     overlayEntityName.value = entityName
     overlayInitialTab.value = initialTab
+    overlayDraft.value = draft
     showEditorOverlay.value = true
   }
 
@@ -338,6 +353,7 @@ export const useEntityStore = defineStore('entity', () => {
     showEditorOverlay.value = false
     overlayEntityName.value = null
     overlayInitialTab.value = 'form'
+    overlayDraft.value = null
   }
 
   return {
@@ -354,6 +370,7 @@ export const useEntityStore = defineStore('entity', () => {
     showEditorOverlay,
     overlayEntityName,
     overlayInitialTab,
+    overlayDraft,
     // Getters
     entitiesByType,
     entityCount,

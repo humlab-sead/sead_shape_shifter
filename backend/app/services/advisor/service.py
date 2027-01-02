@@ -1,7 +1,7 @@
 """Answers the Advisor's questions in the background.
 
 Each question is an operation, which the browser follows through the route that streams an operation's progress.
-The answer and its sources are put in the operation's metadata.
+The answer, its sources, and a suggested change are put in the operation's metadata.
 
 The log gets the operation ID, tool names, duration, token counts and the type of an error. It never gets the
 question, the selected validation message, the answer, or the text of an exception, which can contain any of them.
@@ -30,7 +30,7 @@ from pydantic_ai.usage import RunUsage, UsageLimits
 
 from backend.app.core.config import settings
 from backend.app.core.operation_manager import OperationStatus, operation_manager
-from backend.app.models.advisor import AdvisorValidationMessage
+from backend.app.models.advisor import AdvisorSuggestion, AdvisorValidationMessage
 from backend.app.services.advisor.agent import build_agent
 from backend.app.services.advisor.conversation_store import Conversation, ConversationStore
 from backend.app.services.advisor.outbound import prepare_for_model
@@ -85,10 +85,11 @@ class StartedQuestion:
 
 @dataclass(frozen=True)
 class _Answer:
-    """The model's answer, what the tools looked at, and the conversation's new history."""
+    """The model's answer, what the tools looked at, a change that passed the checks, and the conversation's new history."""
 
     text: str
     sources: list[AdvisorSource]
+    suggestion: AdvisorSuggestion | None
     messages: list[ModelMessage]
 
 
@@ -265,7 +266,7 @@ class AdvisorService:
         prompt = await _compose_prompt(context, question, entity_name, validation_message, is_first_question=not history)
         deps.report("Thinking")
         result = await self._agent.run(prompt, deps=deps, message_history=history, usage=usage, usage_limits=USAGE_LIMITS)
-        return _Answer(text=result.output, sources=deps.sources, messages=result.all_messages())
+        return _Answer(text=result.output, sources=deps.sources, suggestion=deps.suggestion, messages=result.all_messages())
 
     async def _cancel_when_abandoned(self, operation_id: str) -> None:
         """Cancel the question when its operation is cancelled, or removed because the browser disconnected."""
@@ -322,9 +323,13 @@ def _show(operation_id: str, message: str) -> None:
 
 
 def _publish(operation_id: str, answer: _Answer) -> None:
-    """Put the answer and its sources in the operation and mark it as completed."""
+    """Put the answer, its sources and the suggested change in the operation and mark it as completed."""
     if operation := operation_manager.get_progress(operation_id):
-        operation.metadata.update(answer=answer.text, sources=[asdict(source) for source in answer.sources])
+        operation.metadata.update(
+            answer=answer.text,
+            sources=[asdict(source) for source in answer.sources],
+            suggestion=answer.suggestion.model_dump(mode="json") if answer.suggestion else None,
+        )
         operation_manager.complete_operation(operation_id, "Answer ready")
 
 

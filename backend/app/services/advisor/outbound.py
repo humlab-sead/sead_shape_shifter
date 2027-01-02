@@ -11,6 +11,9 @@ from src.utility import replace_env_vars
 
 MAX_MODEL_TEXT_LENGTH = 40_000
 
+REDACTED = "[REDACTED]"
+"""What the model gets instead of a credential. `redact_credentials` writes the same text."""
+
 _MIN_REPLACED_VALUE_LENGTH = 4
 _CREDENTIAL_FIELD = re.compile(r"(?i)(?:password|passwd|pwd|token|secret|api[_-]?key)$")
 _YAML_TYPES = (type(None), bool, int, float, str, date, datetime)
@@ -38,7 +41,7 @@ def _copy_without_credentials(value: Any) -> Any:
     """
     if isinstance(value, dict):
         return {
-            key: "[REDACTED]" if isinstance(key, str) and _CREDENTIAL_FIELD.search(key) else _copy_without_credentials(item)
+            key: REDACTED if isinstance(key, str) and _CREDENTIAL_FIELD.search(key) else _copy_without_credentials(item)
             for key, item in ((_as_yaml_value(name), item) for name, item in value.items())
         }
     if isinstance(value, (list, tuple)):

@@ -13,7 +13,15 @@ from backend.app.models.validation import (
     ValidationResult,
 )
 from backend.app.services.advisor.outbound import prepare_for_model
-from backend.app.services.advisor.tools.base import AdvisorDeps, AdvisorSource, Tools, ask_for_entity, load_project
+from backend.app.services.advisor.tools.base import (
+    AdvisorDeps,
+    AdvisorSource,
+    Tools,
+    ask_for_entity,
+    find_similar_target_entity,
+    load_project,
+    load_target_model,
+)
 from backend.app.services.validation_service import get_validation_service
 
 MAX_ISSUES = 50
@@ -34,6 +42,8 @@ async def run_checks(
     When ran is false, the check did not run and reason says why; the listed issues can be the cause. At most
     50 issues are shown, and issues_left_out says how many are missing. A sample has only some of the rows, so
     its foreign-key warnings can name values that do exist in the full data.
+    When entity_not_covered is set, the target model has no entity with the name you gave. similar_target_entity is
+    a target entity with almost the same name. Tell the author about both.
 
     Args:
         check: structural checks the configuration, target_model compares the project with its target model, and
@@ -66,13 +76,15 @@ async def run_checks(
             result = _without_unrelated_warnings(result, entity_name)
     else:
         if check == "structural":
-            result = _run_structural_checks(project, entity_name)
+            result = run_structural_checks(project, entity_name)
         else:
             result = get_validation_service().validate_target_model(project_name)
         # The service gives a reason only when something stopped the check before it started.
         outcome["ran"] = result.status_reason is None
         if result.status_reason:
             outcome["reason"] = result.status_reason
+        elif check == "target_model" and entity_name:
+            outcome |= describe_missing_target_entity(project, project_name, entity_name)
 
     # Last, so that only the issues are cut when the text is too long.
     outcome |= _describe_issues(result, entity_name)
@@ -81,13 +93,24 @@ async def run_checks(
     return text
 
 
-def _run_structural_checks(project: Project, entity_name: str | None) -> ValidationResult:
+def run_structural_checks(project: Project, entity_name: str | None) -> ValidationResult:
     """Check the configuration of one entity, or of the whole project including the errors found while loading it."""
     service = get_validation_service()
     if entity_name:
         return service.validate_entity(project, entity_name)
     result = service.validate_project(project.model_dump(mode="python"), source_path=project.filename)
     return result.model_copy(update={"errors": project.load_errors + result.errors})
+
+
+def describe_missing_target_entity(project: Project, project_name: str, entity_name: str) -> dict[str, str]:
+    """Return that the target model check does not cover an entity, or nothing when the target model has the entity."""
+    target_model, _ = load_target_model(project, project_name)
+    if target_model is None or entity_name in target_model.entities:
+        return {}
+    missing = {"entity_not_covered": f"The target model has no entity named '{entity_name}', so this check says nothing about it."}
+    if similar := find_similar_target_entity(target_model, entity_name):
+        missing["similar_target_entity"] = similar
+    return missing
 
 
 def _describe_data_run(result: ValidationResult, entity_name: str) -> dict[str, Any]:

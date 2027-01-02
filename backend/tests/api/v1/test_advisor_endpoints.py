@@ -144,7 +144,32 @@ async def test_viewer_gets_an_answer_and_the_project_is_unchanged(viewer: AsyncC
             {"kind": "entity", "label": "Read `site`: saved configuration"},
             {"kind": "check", "label": "Checked the project: structural checks"},
         ],
+        "suggestion": None,
     }
+    assert read_files(tmp_path / PROJECT) == before
+
+
+async def test_viewer_gets_a_suggestion_and_the_project_is_unchanged(viewer: AsyncClient, use_model: Model, tmp_path: Path) -> None:
+    """A suggestion is only advice, so read access is enough. It has the version that the page has of the entity."""
+    change = {"extra_columns": {"label": "site_name"}}
+    call = ToolCallPart("suggest_entity_change", {"entity_name": "site", "settings": change})
+
+    def advise(messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+        answered = any(isinstance(part, ToolReturnPart) for part in messages[-1].parts)
+        return ModelResponse(parts=[TextPart("An answer")] if answered else [call])
+
+    use_model(advise)
+    before = read_files(tmp_path / PROJECT)
+    entity = (await viewer.get(f"/api/v1/projects/{PROJECT}/entities/site")).json()
+
+    started = await ask(viewer, "Add the site name as label.")
+    result = await read_result(viewer, started["operation_id"])
+
+    assert result["status"] == "completed"
+    suggestion = result["metadata"]["suggestion"]
+    assert suggestion["base_etag"] == entity["etag"]
+    assert {"name": "site", **suggestion["configuration"]} == {**entity["entity_data"], **change}
+    assert (suggestion["changed_settings"], suggestion["removed_settings"]) == (["extra_columns"], [])
     assert read_files(tmp_path / PROJECT) == before
 
 
