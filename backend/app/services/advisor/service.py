@@ -57,8 +57,9 @@ FOLLOW_UP_NOTE = (
 
 VALIDATION_MESSAGE_NOTE = (
     "The validation message that the author has selected. It was shown earlier, so the project may have changed since. Run the "
-    "matching check again before you answer: target_model for the category conformance, and otherwise structural or data. If a "
-    "sample does not show the problem, a full check is needed (full_data) before you say that the problem is gone."
+    "matching check again before you answer: diagnose_link for the codes FK_DATA_INTEGRITY and ROW_COUNT_MISMATCH, target_model "
+    "for the category conformance, and otherwise structural or data. If a sample does not show the problem, a full check is "
+    "needed (full_data) before you say that the problem is gone."
 )
 """Sent before a selected validation message."""
 

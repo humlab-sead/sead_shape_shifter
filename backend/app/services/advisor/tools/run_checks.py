@@ -71,9 +71,9 @@ async def run_checks(
         mode = DataValidationMode.COMPLETE if full_data else DataValidationMode.SAMPLE
         result = await get_validation_service().validate_project_data(project_name, [entity_name], validation_mode=mode)
         label = f"{label}, {mode.value} mode"
-        outcome |= {"mode": mode.value, **_describe_data_run(result, entity_name)}
+        outcome |= {"mode": mode.value, **describe_data_run(result, entity_name)}
         if outcome["ran"]:
-            result = _without_unrelated_warnings(result, entity_name)
+            result = without_unrelated_warnings(result, entity_name)
     else:
         if check == "structural":
             result = run_structural_checks(project, entity_name)
@@ -87,7 +87,7 @@ async def run_checks(
             outcome |= describe_missing_target_entity(project, project_name, entity_name)
 
     # Last, so that only the issues are cut when the text is too long.
-    outcome |= _describe_issues(result, entity_name)
+    outcome |= describe_issues(result, entity_name)
     text = prepare_for_model(outcome)
     ctx.deps.add_source(AdvisorSource(kind="check", label=f"{'Checked' if outcome['ran'] else 'Could not check'} {label}"))
     return text
@@ -113,7 +113,7 @@ def describe_missing_target_entity(project: Project, project_name: str, entity_n
     return missing
 
 
-def _describe_data_run(result: ValidationResult, entity_name: str) -> dict[str, Any]:
+def describe_data_run(result: ValidationResult, entity_name: str) -> dict[str, Any]:
     """Return whether the data check of one entity ran, its status, and the reason when it did not complete."""
     status = result.status or DataValidationStatus.FAILED
     run: dict[str, Any] = {"ran": status == DataValidationStatus.COMPLETED, "status": status.value}
@@ -124,7 +124,7 @@ def _describe_data_run(result: ValidationResult, entity_name: str) -> dict[str, 
     return run
 
 
-def _without_unrelated_warnings(result: ValidationResult, entity_name: str) -> ValidationResult:
+def without_unrelated_warnings(result: ValidationResult, entity_name: str) -> ValidationResult:
     """Leave out the structural warnings of other entities, which the service adds to each data check."""
     warnings = [
         issue for issue in result.warnings if issue.category != ValidationCategory.STRUCTURAL or issue.entity in (None, entity_name)
@@ -132,7 +132,7 @@ def _without_unrelated_warnings(result: ValidationResult, entity_name: str) -> V
     return result.model_copy(update={"warnings": warnings})
 
 
-def _describe_issues(result: ValidationResult, entity_name: str | None) -> dict[str, Any]:
+def describe_issues(result: ValidationResult, entity_name: str | None) -> dict[str, Any]:
     """Return the number of errors and warnings, and the first issues without their metadata.
 
     The issues of the given entity come first, then errors before warnings. Metadata is left out because it can

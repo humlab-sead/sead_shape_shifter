@@ -322,6 +322,7 @@ async def test_selected_validation_message_is_sent_with_its_entity(make_service:
     assert "suggestion: Compare the key columns" in prompt
     assert "shown earlier" in prompt
     assert "full_data" in prompt
+    assert "diagnose_link for the codes FK_DATA_INTEGRITY and ROW_COUNT_MISMATCH" in prompt
     assert "source: site" in prompt
     assert sources == [OVERVIEW_SOURCE, {"kind": "entity", "label": "Read `sample`: saved configuration"}]
 

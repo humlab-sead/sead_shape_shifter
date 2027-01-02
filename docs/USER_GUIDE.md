@@ -231,7 +231,7 @@ Save your work with the button in the editor you are using: **Save** in the enti
 ## Ask the Advisor
 
 The **Advisor** is a chat that answers questions about the open project. Use it when a validation message is
-unclear, when you want advice on how to set up or link an entity, or when you do not know how to do something in
+unclear or you doubt that it is right, when you want advice on how to set up or link an entity, or when you do not know how to do something in
 Shape Shifter. It can also suggest a change to an entity, which you review and save yourself. You need only read access
 to the project to ask. The buttons are shown only when your administrator has turned the Advisor on.
 
@@ -249,6 +249,7 @@ Name the entity that you are asking about, or select it first as described below
 - "What do the first rows of `sample` look like?"
 - "How do I add a source file?"
 - "Run a full data check of `sample`." Without the word "full", the Advisor checks only a sample of the rows.
+- "Is the warning about the link from `sample` to `feature` real, and how many rows does it affect?"
 
 If your question is unclear, the Advisor asks you a question back.
 
@@ -269,6 +270,25 @@ input field is empty. Press **Enter** to send it, or write your own.
 
 You can select one item at a time, and it is sent with your next question only. To send a question without it, remove it
 with the **x** next to it.
+
+### Check Whether a Warning Is Real
+
+A link warning can have a larger cause than it shows, and a message can be wrong. Ask about it before you change the
+project, for example:
+
+- "Is the warning about the link from `sample` to `feature` real, and how many rows does it affect?"
+- "Why does `sample` lose rows when it is linked to `feature`?"
+- "Which check reports this, and what does it compare?", with the message selected
+
+For a question about a link, the Advisor checks all rows of the entity again and examines the warnings about the link. This
+can take longer than other answers, and the chat shows which link is being diagnosed. The answer says how many rows were
+compared and how many of them have no match.
+
+Sometimes a warning cannot be examined, for example because the entities are too large. The answer then says why. The
+warning can still be right.
+
+For a question about a check, the Advisor reads the code that produces the message. If it calls a message a false alarm,
+compare its reasons with your data, and report the message to a maintainer of Shape Shifter.
 
 ### Ask for a Change
 
@@ -323,21 +343,25 @@ For these changes, ask the Advisor how to make them yourself.
 **Sources** lists what the Advisor looked at to answer that question. Shape Shifter writes the list, not the
 language model. It shows what was read, not that the answer is correct.
 
-| Source                                               | Meaning                                                                                         |
-|------------------------------------------------------|-------------------------------------------------------------------------------------------------|
-| Read project overview                                | The Advisor read the names, types, and dependencies of the entities                             |
-| Read `sample`: saved configuration                   | The Advisor read the saved settings of this entity                                              |
-| Previewed `sample`: 20 of 134 rows                   | The Advisor saw the columns and the first 20 rows. It does not know what the other rows contain |
-| Could not preview `sample`                           | The entity could not be processed, so the Advisor did not see its data                          |
-| Checked `sample`: data checks, sample mode           | The check ran while the Advisor was answering, on a sample of the rows                          |
-| Checked `sample`: data checks, complete mode         | The check ran on all rows                                                                       |
-| Could not check the project: target model checks     | The check did not run, so the project has not passed it. For example, no target model is set    |
-| Checked a change to `sample`: structural checks, ... | The Advisor ran these checks on a changed copy of the entity, even if it then suggested nothing |
-| Read target entity `sample`                          | The Advisor read what the project's target model requires for this entity                       |
-| Read the entity names in the target model            | The Advisor read which entities the target model has, and which of them the project lacks       |
-| Could not read the target model                      | The advice is not based on a target model, because none is set or it could not be loaded        |
-| Read the user guide: 2. Quick Start > Run Validation | The Advisor read this section of a guide. You can read the user guide under **Help**            |
-| Read the configuration rules                         | The Advisor read short rules about project settings                                             |
+| Source                                                  | Meaning                                                                                         |
+|---------------------------------------------------------|-------------------------------------------------------------------------------------------------|
+| Read project overview                                   | The Advisor read the names, types, and dependencies of the entities                             |
+| Read `sample`: saved configuration                      | The Advisor read the saved settings of this entity                                              |
+| Previewed `sample`: 20 of 134 rows                      | The Advisor saw the columns and the first 20 rows. It does not know what the other rows contain |
+| Could not preview `sample`                              | The entity could not be processed, so the Advisor did not see its data                          |
+| Checked `sample`: data checks, sample mode              | The check ran while the Advisor was answering, on a sample of the rows                          |
+| Checked `sample`: data checks, complete mode            | The check ran on all rows                                                                       |
+| Could not check the project: target model checks        | The check did not run, so the project has not passed it. For example, no target model is set    |
+| Diagnosed the link from `sample` to `feature`, all rows | The Advisor checked all rows of `sample` and examined the warnings about this link              |
+| Could not diagnose the links of `sample`                | The data check did not run, so the Advisor knows nothing about warnings for these links         |
+| Read the check `ForeignKeyIntegrityValidator.validate`  | The Advisor read the code of the check that produces a message                                  |
+| Read the function `compare_foreign_key_values`          | The Advisor read code that a check uses                                                         |
+| Checked a change to `sample`: structural checks, ...    | The Advisor ran these checks on a changed copy of the entity, even if it then suggested nothing |
+| Read target entity `sample`                             | The Advisor read what the project's target model requires for this entity                       |
+| Read the entity names in the target model               | The Advisor read which entities the target model has, and which of them the project lacks       |
+| Could not read the target model                         | The advice is not based on a target model, because none is set or it could not be loaded        |
+| Read the user guide: 2. Quick Start > Run Validation    | The Advisor read this section of a guide. You can read the user guide under **Help**            |
+| Read the configuration rules                            | The Advisor read short rules about project settings                                             |
 
 A documentation search can list sections that turned out not to be useful for the answer. An answer without sources means
 that the Advisor did not look at the project or the documentation again for that question.
@@ -348,7 +372,8 @@ that the Advisor did not look at the project or the documentation again for that
 - It cannot save anything. It can suggest a change to an entity, and you decide whether to save it.
 - It can search this guide, the configuration guide, the target model guide, and the glossary. If it finds no answer
   there, it refers you to **Help**.
-- It sees at most the first 20 rows of an entity, after all transformations. It does not open your source files.
+- In a preview, it sees at most the first 20 rows of an entity, after all transformations. When it diagnoses a link, it
+  sees how many rows are affected and some of their key values. It does not open your source files.
 - It cannot read the mapping file, the provider registry, SIMS, or the reconciliation service. Use the **Reconcile**
   tab to see how far the reconciliation of an entity has come.
 - It checks data for one entity at a time. Use the **Validate** tab to check the data of the whole project.
@@ -682,6 +707,9 @@ Warnings about links or unexpected row counts can have a **Troubleshoot link** b
 The dialog uses data read when you opened it. After 15 minutes the next trial reads the data again, and you have to run the trial once more. If the data has changed since the validation, the dialog may report that the warning no longer occurs.
 
 The button is not available for results from a sample. Run a complete data validation first.
+
+If you do not know what a link warning means or what to change, select **Ask the Advisor** for the message. The Advisor
+examines the same warning and explains it. See [Check Whether a Warning Is Real](#check-whether-a-warning-is-real).
 
 # 8. Reconciliation and Mapping
 

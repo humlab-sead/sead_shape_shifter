@@ -299,6 +299,8 @@ class LinkBaselineService:
                 default_entity=replay_project.metadata.default_entity,
                 table_store=TableStore(),
                 target_entities={local_entity, remote_entity},
+                # Missing and repeated business keys do not stop the run, as in the data check that raises the warning.
+                enforce_business_keys=False,
             )
             await normalizer.normalize()
         except (ValueError, KeyError, FileNotFoundError, OSError) as exc:

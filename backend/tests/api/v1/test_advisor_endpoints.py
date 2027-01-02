@@ -201,6 +201,65 @@ async def test_tools_that_give_advice_do_not_change_the_project(viewer: AsyncCli
     assert read_files(tmp_path / PROJECT) == before
 
 
+async def test_tools_that_investigate_a_warning_do_not_change_the_project(
+    viewer: AsyncClient, authorized_client: AsyncClient, use_model: Model, tmp_path: Path
+) -> None:
+    """A link can be diagnosed, and the code of its check can be read, with read access."""
+    linked_entities: dict[str, dict[str, Any]] = {
+        # Data checks run only for a project with this entity.
+        "data_provider": {
+            "type": "fixed",
+            "public_id": "data_provider_id",
+            "keys": ["data_provider_code"],
+            "columns": ["system_id", "data_provider_id", "data_provider_code"],
+            "values": [[1, 1, "test-provider"]],
+        },
+        "sample": {
+            "type": "fixed",
+            "public_id": "sample_id",
+            "keys": ["sample_name"],
+            "columns": ["system_id", "sample_id", "sample_name", "site"],
+            "values": [[1, None, "S1", "Umeå"], [2, None, "S2", "Lund"]],
+            "foreign_keys": [
+                {
+                    "entity": "site",
+                    "local_keys": ["site"],
+                    "remote_keys": ["site_name"],
+                    "how": "left",
+                    "constraints": {"allow_unmatched_left": True},
+                }
+            ],
+        },
+    }
+    for name, entity_data in linked_entities.items():
+        response = await authorized_client.post(f"/api/v1/projects/{PROJECT}/entities", json={"name": name, "entity_data": entity_data})
+        assert response.status_code == 201, response.text
+    calls = [
+        ToolCallPart("diagnose_link", {"entity_name": "sample", "parent_entity": "site"}),
+        ToolCallPart("read_check_source", {"message": "FK_DATA_INTEGRITY"}),
+    ]
+    results: dict[str, str] = {}
+
+    def advise(messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+        results.update({part.tool_name: str(part.content) for part in messages[-1].parts if isinstance(part, ToolReturnPart)})
+        return ModelResponse(parts=[TextPart("An answer")] if results else calls)
+
+    use_model(advise)
+    before = read_files(tmp_path / PROJECT)
+
+    started = await ask(viewer, "Is the warning about the link from sample to site real?")
+    result = await read_result(viewer, started["operation_id"])
+
+    assert result["status"] == "completed"
+    assert "reproduced: true" in results["diagnose_link"]
+    assert "Lund" in results["diagnose_link"]
+    assert "function: ForeignKeyIntegrityValidator.validate\n" in results["read_check_source"]
+    sources = [(source["kind"], source["label"]) for source in result["metadata"]["sources"]]
+    assert ("check", "Diagnosed the link from `sample` to `site`, all rows") in sources
+    assert ("document", "Read the check `ForeignKeyIntegrityValidator.validate`") in sources
+    assert read_files(tmp_path / PROJECT) == before
+
+
 async def test_viewer_asks_about_a_validation_message(viewer: AsyncClient, use_model: Model) -> None:
     """The message reaches the model, and the entity that it names is read."""
     prompts: list[str] = []

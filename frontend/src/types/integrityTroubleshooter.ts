@@ -68,6 +68,10 @@ export interface IntegrityTroubleshootResponse {
   configured_keys: IntegrityTroubleshootKeys | null
   recorded_orphan_count: number | null
   current_orphan_count: number | null
+  /** Distinct local key values that were compared, with and without a match. */
+  compared_value_count?: number | null
+  /** Local rows that carry those values. */
+  compared_row_count?: number | null
   values: IntegrityTroubleshootValuePage | null
   selected: IntegrityTroubleshootRows | null
 }

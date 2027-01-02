@@ -423,6 +423,29 @@ async def test_inner_join_baseline_matches_the_production_link() -> None:
     assert [issue[0] for issue in issue_tuples(result.issues)] == ["row_count_mismatch"]
 
 
+@pytest.mark.parametrize("source_codes", [["S1", None, "S3"], ["S1", "S1", "S3"]], ids=["missing key value", "repeated key value"])
+@pytest.mark.asyncio
+async def test_link_is_replayed_when_another_entity_has_unusable_keys(source_codes: list[str | None]) -> None:
+    """The data check reports the warning in such a project, so the replay must reproduce it too."""
+    cfg = copy.deepcopy(INNER_JOIN_CFG)
+    cfg["metadata"] = {"data_provider_code": "provider-code", "provider_schema": "schema-code"}
+    orders = cfg["entities"]["orders"]
+    cfg["entities"]["raw_orders"] = {
+        "type": "fixed",
+        "public_id": "raw_order_id",
+        "keys": ["source_code"],
+        "columns": ["source_code", *orders["columns"]],
+        "values": [[code, *row] for code, row in zip(source_codes, orders.pop("values"))],
+    }
+    orders |= {"type": "entity", "source": "raw_orders"}
+
+    metadata = metadata_for(build_saved_project(cfg), local_entity="orders", index=0, link_pass="initial")
+    result = await baseline_for_metadata(cfg, metadata)
+
+    assert (result.status, result.reason) == ("reproduced", "reproduced"), result.message
+    assert (result.row_count_before, result.row_count_after) == (3, 2)
+
+
 @pytest.mark.asyncio
 async def test_baseline_keeps_selected_local_key_that_only_exists_in_source() -> None:
     """The replay extracts selected FK keys that are not declared as entity columns."""

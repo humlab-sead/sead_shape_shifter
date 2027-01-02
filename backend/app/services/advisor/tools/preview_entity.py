@@ -68,7 +68,7 @@ def _describe_preview(preview: PreviewResult) -> dict[str, Any]:
         "total_rows": count_rows(preview),
         "rows_shown": len(preview.rows),
         "columns": [{"name": column.name, "type": column.data_type, "is_key": column.is_key} for column in preview.columns],
-        "rows": [{column: _describe_value(value) for column, value in row.items()} for row in preview.rows],
+        "rows": [{column: describe_value(value) for column, value in row.items()} for row in preview.rows],
     }
 
 
@@ -93,7 +93,7 @@ def _keep_rows_that_fit(outcome: dict[str, Any]) -> dict[str, Any]:
     return keep(bisect_right(range(1, len(rows)), MAX_MODEL_TEXT_LENGTH, key=measure))
 
 
-def _describe_value(value: Any) -> Any:
+def describe_value(value: Any) -> Any:
     """Return a value for the model: None when it is missing, and at most `MAX_VALUE_LENGTH` characters of a long one."""
     if pd.api.types.is_scalar(value) and pd.isna(value):
         return None
